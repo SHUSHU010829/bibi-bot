@@ -43,6 +43,9 @@ module.exports = async (client) => {
     // 喜加一 (限免) 推播去重
     const freeGamesCollection = database.collection("FreeGamesPushed");
 
+    // Kobo 每日 99 書單（每週一份）+ 每日推播紀錄
+    const kobo99WeeksCollection = database.collection("Kobo99Weeks");
+
     // 等級系統 collections
     const userLevelsCollection = database.collection("UserLevels");
     const levelTransactionsCollection = database.collection("LevelTransactions");
@@ -304,6 +307,7 @@ module.exports = async (client) => {
     client.rolePanelsCollection = rolePanelsCollection;
     client.suggestionPanelsCollection = suggestionPanelsCollection;
     client.freeGamesCollection = freeGamesCollection;
+    client.kobo99WeeksCollection = kobo99WeeksCollection;
     client.userLevelsCollection = userLevelsCollection;
     client.levelTransactionsCollection = levelTransactionsCollection;
     client.dailyCheckinCollection = dailyCheckinCollection;
@@ -419,6 +423,10 @@ module.exports = async (client) => {
     client.countdownsCollection = countdownsCollection;
     client.remindersCollection = remindersCollection;
     client.reminderJobsCollection = reminderJobsCollection;
+
+    await kobo99WeeksCollection
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "kobo99_week_ttl" })
+      .catch((e) => console.log(`[WARN] Kobo99Weeks 索引建立失敗：${e.message}`.yellow));
 
     // 提醒事項索引：tick 每分鐘掃 fireAt 已到的任務；完成 / 延後 / 退出依 (提醒, 使用者, 第幾次) 刪任務
     await reminderJobsCollection

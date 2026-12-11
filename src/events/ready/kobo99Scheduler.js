@@ -1,0 +1,57 @@
+require("colors");
+
+const { registerCron } = require("../../utils/cronRegistry");
+const config = require("../../config");
+const { runFetchJob, runSendJob } = require("../../features/kobo99");
+
+module.exports = async (client) => {
+  const cfg = config.kobo99;
+  if (!cfg || !cfg.enabled || process.env.KOBO99_ENABLED === "false") {
+    console.log(`[INFO] Kobo 每日 99 推播未啟用`.gray);
+    return;
+  }
+
+  const webhookUrl = process.env.KOBO99_WEBHOOK_URL;
+  const dryRun = process.env.KOBO99_DRY_RUN === "true";
+  if (!webhookUrl && !dryRun) {
+    console.log(`[ERROR] Kobo 每日 99 推播：KOBO99_WEBHOOK_URL 未設定`.red);
+    return;
+  }
+
+  const collection = client.kobo99WeeksCollection;
+  if (!collection) {
+    console.log(`[ERROR] Kobo 每日 99 推播：Kobo99Weeks collection 未就緒`.red);
+    return;
+  }
+
+  const timezone = cfg.timezone || "Asia/Taipei";
+  const fetchJob = () => runFetchJob({ collection, cfg });
+  const sendJob = () => runSendJob({ collection, cfg, webhookUrl, dryRun });
+
+  // 抓不到（還沒發文）不算失敗，但網路錯誤會丟例外；不要因為連續失敗就把排程停掉
+  registerCron(client, {
+    name: "kobo99.fetch",
+    label: "Kobo 一週99書單抓取",
+    schedule: cfg.fetchCron || "5 6-23 * * 4",
+    timezone,
+    runner: fetchJob,
+    maxConsecutiveErrors: Infinity,
+  });
+  registerCron(client, {
+    name: "kobo99.send",
+    label: "Kobo 每日 99 推播",
+    schedule: cfg.sendCron || "0,30 10-22 * * *",
+    timezone,
+    runner: sendJob,
+    maxConsecutiveErrors: Infinity,
+  });
+
+  if (process.env.KOBO99_RUN_ON_START === "true") {
+    try {
+      await fetchJob();
+      await sendJob();
+    } catch (err) {
+      console.log(`[ERROR] Kobo99 啟動測試失敗：${err.stack || err.message}`.red);
+    }
+  }
+};

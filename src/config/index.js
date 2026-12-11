@@ -50,6 +50,7 @@ const reminder = require("./reminder.json");
 const dbMaintenance = require("./dbMaintenance.json");
 const maintenance = require("./maintenance.json");
 const share = require("./share.json");
+const kobo99 = require("./kobo99.json");
 
 module.exports = {
   ...server,
@@ -102,4 +103,5 @@ module.exports = {
   ...dbMaintenance,
   ...maintenance,
   ...share,
+  ...kobo99,
 };
