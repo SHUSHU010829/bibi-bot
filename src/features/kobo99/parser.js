@@ -5,6 +5,7 @@ const DAY_RE =
 const HEADING_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "p"]);
 const TITLE_TAGS = new Set(["h1", "h2", "h3", "h4", "h5"]);
 const STOP_RE = /^(相關文章|Related articles|延伸閱讀)/i;
+const AUTHOR_RE = /^由\s*.+[@＠]\s*(著|譯|編|繪)/;
 
 const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
 
@@ -34,7 +35,7 @@ const splitTitleLine = (line) => {
 const parseWeeklyPage = (html) => {
   const $ = cheerio.load(html);
   const root = $("article").first().length ? $("article").first() : $("body");
-  const nodes = root.find("h1,h2,h3,h4,h5,p,li,img,a").toArray();
+  const nodes = root.find("h1,h2,h3,h4,h5,p,li,em,i,img,a").toArray();
 
   const entries = [];
   let current = null;
@@ -76,8 +77,12 @@ const parseWeeklyPage = (html) => {
     }
     if (tag === "a") {
       const href = $el.attr("href") || "";
-      if (/kobo\.com\/tw\/[^/]+\/ebook\//.test(href)) current.twUrl = current.twUrl || href;
-      else if (/kobo\.com\/hk\/[^/]+\/ebook\//.test(href)) current.hkUrl = current.hkUrl || href;
+      const isEbook = /kobo\.com\/[^/]+\/[^/]+\/ebook\//.test(href);
+      if (/kobo\.com\/hk\//.test(href) || (isEbook && /查看電子書\s*[（(]\s*HK/i.test(text))) {
+        current.hkUrl = current.hkUrl || href;
+      } else if (isEbook || /^查看電子書$/.test(text)) {
+        current.twUrl = current.twUrl || href;
+      }
       continue;
     }
     if (!text) continue;
@@ -86,10 +91,11 @@ const parseWeeklyPage = (html) => {
       current.publisher = current.publisher || clean(text.replace(/^出版社\s*[:：]/, ""));
       continue;
     }
-    if (/^由\s/.test(text) && !current.author) {
-      current.author = clean(text.replace(/^由\s*/, ""));
+    if (AUTHOR_RE.test(text)) {
+      current.author = current.author || clean(text.replace(/^由\s*/, ""));
       continue;
     }
+    if (tag === "em" || tag === "i") continue;
     if (TITLE_TAGS.has(tag) && !current.titleLine) {
       current.titleLine = text;
       continue;
