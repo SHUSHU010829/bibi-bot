@@ -1,0 +1,12 @@
+{
+  "kobo99": {
+    "enabled": true,
+    "timezone": "Asia/Taipei",
+    "blogUrlTemplate": "https://www.kobo.com/zh/blog/weekly-dd99-{year}-w{week}",
+    "fetchCron": "5 6-23 * * 4",
+    "sendCron": "0,30 10-22 * * *",
+    "requestTimeoutMs": 15000,
+    "keepDays": 120,
+    "messageTemplate": "📚 {date} 週{weekday} Kobo99選書"
+  }
+}
