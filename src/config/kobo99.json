@@ -2,6 +2,7 @@
   "kobo99": {
     "enabled": true,
     "timezone": "Asia/Taipei",
+    "source": "discord",
     "blogUrlTemplate": "https://www.kobo.com/zh/blog/weekly-dd99-{year}-w{week}",
     "fetchCron": "5 6-23 * * 4",
     "sendCron": "0,30 10-22 * * *",

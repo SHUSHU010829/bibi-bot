@@ -1,0 +1,73 @@
+require("colors");
+
+const config = require("../../config");
+const store = require("../../features/kobo99/store");
+const { parseInboxMessage } = require("../../features/kobo99/inbox");
+
+// ============================================================
+// Kobo 每日 99 書單收件頻道
+// Muse 每週四把整理好的書單（JSON）貼到 KOBO99_INBOX_CHANNEL_ID 指定的頻道，
+// 這裡驗證後存進 Kobo99Weeks，每天 10 點的推播排程照常從資料庫取書。
+// ============================================================
+
+const allowedAuthors = () =>
+  (process.env.KOBO99_INBOX_AUTHOR_IDS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+module.exports = async (client, message) => {
+  const channelId = process.env.KOBO99_INBOX_CHANNEL_ID;
+  if (!channelId || message.channelId !== channelId) return;
+  if (message.author?.id === client.user?.id) return;
+
+  const cfg = config.kobo99;
+  if (!cfg || !cfg.enabled || process.env.KOBO99_ENABLED === "false") return;
+
+  const authors = allowedAuthors();
+  if (authors.length && !authors.includes(message.author?.id) && !authors.includes(message.webhookId)) {
+    return;
+  }
+
+  const collection = client.kobo99WeeksCollection;
+  if (!collection) return;
+
+  try {
+    const { found, rawCount, groups } = await parseInboxMessage(message, {
+      timezone: cfg.timezone || "Asia/Taipei",
+      timeoutMs: cfg.requestTimeoutMs,
+    });
+    if (found === 0) return; // 不是書單訊息，安靜略過
+
+    const saved = [];
+    for (const { cycle, books } of groups) {
+      const { total, days } = await store.mergeBooks(collection, {
+        cycle,
+        books,
+        keepDays: cfg.keepDays || 120,
+      });
+      const noLink = books.filter((b) => !b.twUrl || !b.cover).length;
+      saved.push(
+        `${cycle.id}：收到 ${books.length} 本，這期共 ${total} 本 / ${days} 天` +
+          (noLink ? `（${noLink} 本缺連結或封面）` : "")
+      );
+    }
+
+    const accepted = groups.reduce((n, g) => n + g.books.length, 0);
+    const dropped = rawCount - accepted;
+    if (accepted === 0) {
+      await message.react("⚠️").catch(() => {});
+      await message.reply("沒有可用的書：每本都要有 date（YYYY-MM-DD）和 title。").catch(() => {});
+      return;
+    }
+
+    await message.react("✅").catch(() => {});
+    await message
+      .reply(saved.join("\n") + (dropped ? `\n略過 ${dropped} 本（日期或書名不對）` : ""))
+      .catch(() => {});
+    console.log(`[INFO] Kobo99 收件頻道：${saved.join("；")}`.cyan);
+  } catch (err) {
+    console.log(`[ERROR] Kobo99 收件頻道處理失敗：${err.stack || err.message}`.red);
+    await message.react("❌").catch(() => {});
+  }
+};

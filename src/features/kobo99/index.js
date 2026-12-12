@@ -59,7 +59,8 @@ const runSendJob = async ({ collection, cfg, webhookUrl, now = nowIn(cfg), dryRu
 
   let doc = await store.getWeek(collection, cycle.id);
   const hasToday = (d) => (d?.books || []).some((b) => b.date === today);
-  if (!hasToday(doc) && !store.isComplete(doc)) {
+  // 書單來源是網站時才補抓；來源是 Discord 頻道就只看已存的
+  if ((cfg.source || "web") === "web" && !hasToday(doc) && !store.isComplete(doc)) {
     await runFetchJob({ collection, cfg, now, force: true });
     doc = await store.getWeek(collection, cycle.id);
   }

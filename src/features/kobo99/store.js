@@ -25,6 +25,17 @@ const saveWeek = async (collection, { cycle, url, books, keepDays }) => {
   );
 };
 
+// 把新收到的書併進這期：同一天同書名的覆蓋，其餘保留（書單可能分好幾則訊息送來）
+const mergeBooks = async (collection, { cycle, url, books, keepDays }) => {
+  const existing = await getWeek(collection, cycle.id);
+  const key = (b) => `${b.date}|${b.title}`;
+  const merged = new Map((existing?.books || []).map((b) => [key(b), b]));
+  for (const b of books) merged.set(key(b), b);
+  const all = [...merged.values()].sort((a, b) => a.date.localeCompare(b.date));
+  await saveWeek(collection, { cycle, url: url || existing?.url || null, books: all, keepDays });
+  return { total: all.length, days: countDays(all) };
+};
+
 // 先佔位再送，避免兩個排程 / 手動觸發同時跑造成重複推播
 const claimSend = async (collection, cycleId, date) => {
   const res = await collection.updateOne(
@@ -43,4 +54,4 @@ const confirmSend = (collection, cycleId, date) =>
 const releaseSend = (collection, cycleId, date) =>
   collection.updateOne({ _id: cycleId }, { $unset: { [`sent.${date}`]: "" } });
 
-module.exports = { getWeek, isComplete, saveWeek, claimSend, confirmSend, releaseSend };
+module.exports = { getWeek, isComplete, saveWeek, mergeBooks, claimSend, confirmSend, releaseSend };
