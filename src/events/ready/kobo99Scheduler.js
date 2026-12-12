@@ -12,9 +12,10 @@ module.exports = async (client) => {
   }
 
   const webhookUrl = process.env.KOBO99_WEBHOOK_URL;
+  const channelId = process.env.KOBO99_CHANNEL_ID;
   const dryRun = process.env.KOBO99_DRY_RUN === "true";
-  if (!webhookUrl && !dryRun) {
-    console.log(`[ERROR] Kobo 每日 99 推播：KOBO99_WEBHOOK_URL 未設定`.red);
+  if (!channelId && !webhookUrl && !dryRun) {
+    console.log(`[ERROR] Kobo 每日 99 推播：KOBO99_CHANNEL_ID 和 KOBO99_WEBHOOK_URL 都未設定`.red);
     return;
   }
 
@@ -26,7 +27,7 @@ module.exports = async (client) => {
 
   const timezone = cfg.timezone || "Asia/Taipei";
   const fetchJob = () => runFetchJob({ collection, cfg });
-  const sendJob = () => runSendJob({ collection, cfg, webhookUrl, dryRun });
+  const sendJob = () => runSendJob({ collection, cfg, webhookUrl, client, channelId, dryRun });
 
   // 來源是 "web" 才直接抓 Kobo 網站；Kobo 用 Cloudflare 擋伺服器請求，預設改由
   // Discord 頻道收書單（見 events/messageCreate/kobo99Inbox.js）
