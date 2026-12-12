@@ -28,15 +28,22 @@ module.exports = async (client) => {
   const fetchJob = () => runFetchJob({ collection, cfg });
   const sendJob = () => runSendJob({ collection, cfg, webhookUrl, dryRun });
 
-  // 抓不到（還沒發文）不算失敗，但網路錯誤會丟例外；不要因為連續失敗就把排程停掉
-  registerCron(client, {
-    name: "kobo99.fetch",
-    label: "Kobo 一週99書單抓取",
-    schedule: cfg.fetchCron || "5 6-23 * * 4",
-    timezone,
-    runner: fetchJob,
-    maxConsecutiveErrors: Infinity,
-  });
+  // 來源是 "web" 才直接抓 Kobo 網站；Kobo 用 Cloudflare 擋伺服器請求，預設改由
+  // Discord 頻道收書單（見 events/messageCreate/kobo99Inbox.js）
+  const source = cfg.source || "web";
+  if (source === "web") {
+    // 抓不到（還沒發文）不算失敗，但網路錯誤會丟例外；不要因為連續失敗就把排程停掉
+    registerCron(client, {
+      name: "kobo99.fetch",
+      label: "Kobo 一週99書單抓取",
+      schedule: cfg.fetchCron || "5 6-23 * * 4",
+      timezone,
+      runner: fetchJob,
+      maxConsecutiveErrors: Infinity,
+    });
+  } else if (!process.env.KOBO99_INBOX_CHANNEL_ID) {
+    console.log(`[WARN] Kobo 每日 99：書單來源是 Discord，但 KOBO99_INBOX_CHANNEL_ID 未設定`.yellow);
+  }
   registerCron(client, {
     name: "kobo99.send",
     label: "Kobo 每日 99 推播",
@@ -48,7 +55,7 @@ module.exports = async (client) => {
 
   if (process.env.KOBO99_RUN_ON_START === "true") {
     try {
-      await fetchJob();
+      if (source === "web") await fetchJob();
       await sendJob();
     } catch (err) {
       console.log(`[ERROR] Kobo99 啟動測試失敗：${err.stack || err.message}`.red);

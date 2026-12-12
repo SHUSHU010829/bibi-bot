@@ -25,6 +25,10 @@ const runFetchJob = async ({ collection, cfg, now = nowIn(cfg), force = false })
     template: cfg.blogUrlTemplate,
     timeoutMs: cfg.requestTimeoutMs,
   });
+  if (result.status === "blocked") {
+    console.warn(`[WARN] Kobo99 ${cycle.id} 被 Kobo 擋下，抓不到書單：${result.tried.join("；")}`.yellow);
+    return { cycle: cycle.id, status: result.status, tried: result.tried };
+  }
   if (result.status !== "ok") {
     console.log(`[INFO] Kobo99 ${cycle.id} 書單還沒出來：${result.tried.join("；")}`.gray);
     return { cycle: cycle.id, status: result.status, tried: result.tried };
@@ -55,13 +59,17 @@ const runSendJob = async ({ collection, cfg, webhookUrl, now = nowIn(cfg), dryRu
 
   let doc = await store.getWeek(collection, cycle.id);
   const hasToday = (d) => (d?.books || []).some((b) => b.date === today);
-  if (!hasToday(doc) && !store.isComplete(doc)) {
+  // 書單來源是網站時才補抓；來源是 Discord 頻道就只看已存的
+  if ((cfg.source || "web") === "web" && !hasToday(doc) && !store.isComplete(doc)) {
     await runFetchJob({ collection, cfg, now, force: true });
     doc = await store.getWeek(collection, cycle.id);
   }
 
   const books = (doc?.books || []).filter((b) => b.date === today);
-  if (books.length === 0) return { date: today, status: "no_book" };
+  if (books.length === 0) {
+    console.log(`[INFO] Kobo99 ${today} 沒有今天的書，這次不發`.gray);
+    return { date: today, status: "no_book" };
+  }
   if (doc.sent?.[today]) return { date: today, status: "already_sent" };
 
   const claimed = await store.claimSend(collection, cycle.id, today);
