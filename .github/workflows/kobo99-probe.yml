@@ -1,0 +1,16 @@
+name: kobo99-probe
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/kobo99-probe.yml"
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Kobo weekly page
+        run: |
+          URL="https://www.kobo.com/zh/blog/weekly-dd99-2026-w50"
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          curl -sS -o page.html -w "status=%{http_code}\n" -H "User-Agent: $UA" -H "Accept: text/html" -H "Accept-Language: zh-TW,zh;q=0.9" "$URL"
+          echo "bytes=$(wc -c < page.html)"
+          grep -o "Kobo99選書" page.html | wc -l | sed 's/^/kobo99_headings=/'
