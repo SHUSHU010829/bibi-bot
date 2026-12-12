@@ -4,7 +4,7 @@ const { DateTime } = require("luxon");
 const { cycleOf } = require("./week");
 const { fetchCycleBooks } = require("./fetcher");
 const store = require("./store");
-const { buildPayload, postToWebhook } = require("./webhook");
+const { buildPayload, postToWebhook, postToChannel } = require("./webhook");
 
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -53,7 +53,15 @@ const runFetchJob = async ({ collection, cfg, now = nowIn(cfg), force = false })
 /**
  * 推播今天的 99 書。今天的書還沒存就先抓一次；已推過就跳過。
  */
-const runSendJob = async ({ collection, cfg, webhookUrl, now = nowIn(cfg), dryRun = false }) => {
+const runSendJob = async ({
+  collection,
+  cfg,
+  webhookUrl,
+  client,
+  channelId,
+  now = nowIn(cfg),
+  dryRun = false,
+}) => {
   const today = now.toISODate();
   const cycle = cycleOf(now);
 
@@ -88,7 +96,9 @@ const runSendJob = async ({ collection, cfg, webhookUrl, now = nowIn(cfg), dryRu
   }
 
   try {
-    await postToWebhook(webhookUrl, payload, { timeoutMs: cfg.requestTimeoutMs });
+    // 有設推播頻道就用 bot 身分發，否則走 webhook
+    if (channelId) await postToChannel(client, channelId, payload);
+    else await postToWebhook(webhookUrl, payload, { timeoutMs: cfg.requestTimeoutMs });
   } catch (err) {
     await store.releaseSend(collection, cycle.id, today);
     throw err;

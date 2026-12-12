@@ -35,4 +35,17 @@ const postToWebhook = async (webhookUrl, payload, { timeoutMs = 15000 } = {}) =>
   }
 };
 
-module.exports = { buildPayload, postToWebhook };
+// 用 bot 自己的身分發到指定頻道（discord.js 的參數名稱和 webhook API 不同）
+const postToChannel = async (client, channelId, payload) => {
+  const channel = await client.channels.fetch(channelId);
+  if (!channel || !channel.isTextBased()) {
+    throw new Error(`Kobo99 推播頻道 ${channelId} 不存在或不是文字頻道`);
+  }
+  await channel.send({
+    content: payload.content,
+    embeds: payload.embeds,
+    allowedMentions: { parse: [] },
+  });
+};
+
+module.exports = { buildPayload, postToWebhook, postToChannel };
