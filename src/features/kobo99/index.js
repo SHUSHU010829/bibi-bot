@@ -97,7 +97,7 @@ const runSendJob = async ({
 
   try {
     // 有設推播頻道就用 bot 身分發，否則走 webhook
-    if (channelId) await postToChannel(client, channelId, payload);
+    if (channelId) await postToChannel(client, channelId, { books, messageText });
     else await postToWebhook(webhookUrl, payload, { timeoutMs: cfg.requestTimeoutMs });
   } catch (err) {
     await store.releaseSend(collection, cycle.id, today);
