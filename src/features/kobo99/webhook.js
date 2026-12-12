@@ -1,4 +1,11 @@
 const axios = require("axios");
+const {
+  ContainerBuilder,
+  TextDisplayBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
+  MessageFlags,
+} = require("discord.js");
 
 const DESCRIPTION_MAX = 4000;
 const TITLE_MAX = 256;
@@ -11,6 +18,8 @@ const buildPayload = ({ books, messageText }) => ({
   embeds: books.slice(0, 10).map((b) => {
     const embed = { title: truncate(b.title, TITLE_MAX) };
     if (b.twUrl) embed.url = b.twUrl;
+    const author = formatAuthor(b.author);
+    if (author) embed.author = { name: truncate(author, 256) };
     if (b.description) embed.description = truncate(b.description, DESCRIPTION_MAX);
     if (b.cover) embed.image = { url: b.cover };
     return embed;
@@ -35,17 +44,55 @@ const postToWebhook = async (webhookUrl, payload, { timeoutMs = 15000 } = {}) =>
   }
 };
 
-// 用 bot 自己的身分發到指定頻道（discord.js 的參數名稱和 webhook API 不同）
-const postToChannel = async (client, channelId, payload) => {
+// 「由 長谷川英祐@著， 陳朕疆@譯」→「長谷川英祐 著，陳朕疆 譯」
+const formatAuthor = (author) =>
+  author
+    ? author
+        .replace(/^由\s*/, "")
+        .replace(/\s*[@＠]\s*/g, " ")
+        .replace(/\s*[,，]\s*/g, "，")
+        .trim()
+    : null;
+
+const escapeLinkText = (text) => text.replace(/([\[\]])/g, "\\$1");
+
+// Components V2 容器：和 embed 不同，看訊息的人不能用 X 把它收掉
+const buildContainers = ({ books, messageText }) => {
+  const header = new TextDisplayBuilder().setContent(messageText);
+  // Discord 限制：一則訊息最多 40 個元件、文字合計 4000 字，所以最多 5 本並平分簡介長度
+  const picked = books.slice(0, 5);
+  const descMax = Math.floor(3000 / Math.max(picked.length, 1));
+  const containers = picked.map((b) => {
+    const title = `《${escapeLinkText(b.title)}》`;
+    const lines = [b.twUrl ? `### [${title}](${b.twUrl})` : `### ${title}`];
+    const author = formatAuthor(b.author);
+    if (author) lines.push(`-# ${author}`);
+    if (b.description) lines.push("", truncate(b.description, descMax));
+
+    const container = new ContainerBuilder().addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(lines.join("\n"))
+    );
+    if (b.cover) {
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(b.cover))
+      );
+    }
+    return container;
+  });
+  return [header, ...containers];
+};
+
+// 用 bot 自己的身分發到指定頻道
+const postToChannel = async (client, channelId, { books, messageText }) => {
   const channel = await client.channels.fetch(channelId);
   if (!channel || !channel.isTextBased()) {
     throw new Error(`Kobo99 推播頻道 ${channelId} 不存在或不是文字頻道`);
   }
   await channel.send({
-    content: payload.content,
-    embeds: payload.embeds,
+    components: buildContainers({ books, messageText }),
+    flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   });
 };
 
-module.exports = { buildPayload, postToWebhook, postToChannel };
+module.exports = { buildPayload, buildContainers, formatAuthor, postToWebhook, postToChannel };
