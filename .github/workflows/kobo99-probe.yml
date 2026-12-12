@@ -11,6 +11,8 @@ jobs:
         run: |
           URL="https://www.kobo.com/zh/blog/weekly-dd99-2026-w50"
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-          curl -sS -o page.html -w "status=%{http_code}\n" -H "User-Agent: $UA" -H "Accept: text/html" -H "Accept-Language: zh-TW,zh;q=0.9" "$URL"
+          curl -sS -D headers.txt -o page.html -w "status=%{http_code}\n" -H "User-Agent: $UA" -H "Accept: text/html" -H "Accept-Language: zh-TW,zh;q=0.9" "$URL"
           echo "bytes=$(wc -c < page.html)"
           grep -o "Kobo99選書" page.html | wc -l | sed 's/^/kobo99_headings=/'
+          grep -iE "^(server|cf-ray|cf-mitigated|x-akamai|akamai|x-cache|set-cookie: (__cf|_abck|ak_bmsc|datadome))" headers.txt | cut -c1-80
+          grep -oiE "(cloudflare|akamai|datadome|perimeterx|incapsula|captcha|challenge)" page.html | sort | uniq -c
