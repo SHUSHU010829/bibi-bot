@@ -15,7 +15,7 @@ function col(client) {
 }
 
 // attackLimit 由 bossEngine 算好傳進來（本場基礎出刀數＋號角），本模組不 require engine 以免循環。
-async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken, attackLimit }) {
+async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken, attackLimit, effortRatio }) {
   const c = col(client);
   if (!c || !bossDoc) return;
   const settledAt = new Date();
@@ -73,6 +73,7 @@ async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken,
           participants: (ranking || []).length,
           total_damage: totalDamage,
           hp_ratio: bossDoc.hp_ratio ?? null,
+          effort_ratio: typeof effortRatio === "number" ? effortRatio : null,
         },
       },
       upsert: true,

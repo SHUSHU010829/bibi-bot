@@ -1128,15 +1128,18 @@ function buildPlayerStatsContainer({ displayName, summary }) {
     ));
 }
 
-// 難度比例為什麼變：上一場多快打死 / 逃走 → 這次調了多少，以及距離上限還有多遠。
+// 難度比例為什麼變：上一場打死時還剩多少戰力 / 逃走 → 這次調了多少，以及距離上限還有多遠。
 function difficultyLine(adj) {
   const pct = (v) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
-  const target = Math.round((boss?.adaptiveHp?.targetKillRatio ?? 0.75) * 100);
+  const targetPct = Math.round((adj.lastTarget ?? boss?.adaptiveHp?.targetEffortRatio ?? 0.85) * 100);
   let why;
   if (adj.lastStatus == null) why = "還沒有同類型的上一場";
   else if (adj.lastStatus === "expired") why = "上一場被牠逃了";
-  else if (adj.lastKillRatio != null) why = `上一場用 ${Math.round(adj.lastKillRatio * 100)}% 時間打死（目標 ${target}%）`;
-  else why = "上一場沒有時限";
+  else if (adj.lastEffort != null) {
+    why = `上一場打死時只耗掉 ${Math.round(adj.lastEffort * 100)}% 戰力（刀數＋體力・目標 ${targetPct}%）`;
+  } else if (adj.lastKillRatio != null) {
+    why = `上一場用 ${Math.round(adj.lastKillRatio * 100)}% 時間打死（舊場次無戰力紀錄・目標 ${targetPct}%）`;
+  } else why = "上一場沒有時限";
   return `-# 📐 ${why} → 難度比例 ${pct(adj.change)}（目前 ×${adj.ratio.toFixed(2)}，範圍 ×${adj.lo.toFixed(2)}～×${adj.hi.toFixed(2)}）`;
 }
 
@@ -1183,14 +1186,16 @@ function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights
     const lines = fights.slice(0, 5).map((f) =>
       `<t:${Math.floor(f.fight_started_at / 1000)}:d> ${sourceLabel(f.spawn_source)}　`
         + `血 ${(f.max_hp || 0).toLocaleString()}・打 ${(f.total_damage || 0).toLocaleString()}`
-        + `（${f.max_hp ? Math.round((f.total_damage || 0) / f.max_hp * 100) : 0}%）・${f.participants || 0} 人　${fightResultMark(f)}`,
+        + `（${f.max_hp ? Math.round((f.total_damage || 0) / f.max_hp * 100) : 0}%）・${f.participants || 0} 人`
+        + `${typeof f.effort_ratio === "number" ? `・耗戰力 ${Math.round(f.effort_ratio * 100)}%` : ""}　${fightResultMark(f)}`,
     );
     container
       .addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**🗂️ 近期場次**\n${lines.join("\n")}`));
   }
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
-    "-# 預估方式：每位常客「出席率 × 近 5 場每刀平均（越近越重）× 本場刀數」加總，再加新面孔估計、乘難度比例。參數在 boss.json 的自適應血量區塊。",
+    "-# 預估方式：每位常客「出席率 × 近 5 場每刀平均（越近越重）× 本場刀數」加總，再加新面孔估計、乘難度比例。"
+    + "耗戰力＝魔王倒下時全場已經用掉的刀數比例（刀數與體力取少的那個當分母），剩越多下一場就調得越硬。參數在 boss.json 的自適應血量區塊。",
   ));
   return container;
 }

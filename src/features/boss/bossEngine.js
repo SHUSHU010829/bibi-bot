@@ -253,11 +253,37 @@ async function recentDamagePerHit(client, guildId) {
   return { perHit: hits > 0 ? dmg / hits : 0, samples: docs.length };
 }
 
+// 戰力耗用率：魔王倒下的那一刻，全場還剩多少刀打得出來。
+//
+// 為什麼不能只看時間：出刀額度與體力一次就能倒光（一個指令最多 5 刀），
+// 四個人三分鐘就把整場的刀砍完，於是不管血量多少都是「用 4% 時間打死」——
+// 時間差距永遠頂到 maxStepUp，難度比例每場固定 +5%，等於整條回饋線沒有訊號。
+// 真正的瓶頸是刀數與體力，所以改量「還打得動幾刀」：剩越多代表這隻血量還差得遠。
+// 公會加成、攻擊庫存、封魔彈藥的額外刀數都不算進來，寧可低估剩餘戰力、少調一點。
+async function communityEffort(client, bossDoc, ranking, attackLimit) {
+  if (!ranking?.length || !client.miningProfilesCollection) return null;
+  const userIds = ranking.map((r) => r.userId);
+  const profiles = await client.miningProfilesCollection
+    .find({ guildId: bossDoc.guild_id, userId: { $in: userIds } })
+    .toArray()
+    .catch(() => []);
+  const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p).stamina]));
+  let used = 0;
+  let capacity = 0;
+  for (const r of ranking) {
+    const spent = (bossDoc.attack_counts || {})[r.userId] || 0;
+    const left = Math.max(0, Math.min(attackLimit - spent, staminaOf.get(r.userId) ?? 0));
+    used += spent;
+    capacity += spent + left;
+  }
+  return capacity > 0 ? used / capacity : null;
+}
+
 // 難度比例：存在每場的 hp_ratio 上（存來源），下一場從上一場同類型的值接著調。
-//   - 打太快（用時 < targetKillRatio）：小幅上調，差越多調越多，但每場最多 +maxStepUp——
-//     連續幾場都打太快才會一路慢慢變硬，不會一場就跳一大截。
-//   - 逃走：一次 −stepDown。打不完最傷士氣，所以往下要快、往上要慢。
-//   - 用時在目標之後才打死、或沒有時限的場：維持不動。
+//   - 打死了但戰力沒用完（耗用率 < targetEffortRatio）：依還剩多少往上調，差越多調越多，
+//     每場最多 +maxStepUp——連著幾場都打得太輕鬆才會一路變硬，不會一場就跳一大截。
+//     舊場次沒有 effort_ratio 時才退回看「用了多少時間」（targetKillRatio）。
+//   - 逃走：往下調，而且血條差越遠降越多。打不完最傷士氣，所以往下要比往上快。
 async function nextHpRatio(client, guildId, spawnSource) {
   const a = adaptiveCfg();
   const base = a.targetRatio?.[spawnSource] ?? 1;
@@ -271,17 +297,34 @@ async function nextHpRatio(client, guildId, spawnSource) {
       .next()
       .catch(() => null)
     : null;
-  const result = { ratio: base, change: 0, lastKillRatio: null, lastStatus: null, base, lo, hi };
+  const result = {
+    ratio: base, change: 0, lastKillRatio: null, lastEffort: null, lastTarget: null,
+    lastStatus: null, base, lo, hi,
+  };
   if (!last) return result;
   result.lastStatus = last.status;
   let change = 0;
   if (last.status === "expired") {
-    change = -(a.stepDown ?? 0.1);
-  } else if (last.status === "defeated" && last.ends_at != null && last.killed_at) {
-    const used = (last.killed_at - last.started_at) / Math.max(1, last.ends_at - last.started_at);
-    result.lastKillRatio = used;
-    const gap = (a.targetKillRatio ?? 0.75) - used;
-    if (gap > 0) change = Math.min(a.maxStepUp ?? 0.05, gap * (a.stepUpPerGap ?? 0.15));
+    // 舊場次沒有 clear_ratio 時當作「差一點點」，只扣基本幅度，不要憑空多降。
+    const shortfall = Math.max(0, 1 - (last.clear_ratio ?? 1));
+    change = -Math.min(
+      a.maxStepDown ?? 0.35,
+      (a.stepDown ?? 0.1) + shortfall * (a.stepDownPerGap ?? 0.4),
+    );
+  } else if (last.status === "defeated") {
+    const timeUsed = last.ends_at != null && last.killed_at
+      ? (last.killed_at - last.started_at) / Math.max(1, last.ends_at - last.started_at)
+      : null;
+    const effort = typeof last.effort_ratio === "number" ? last.effort_ratio : null;
+    const used = effort ?? timeUsed;
+    result.lastEffort = effort;
+    result.lastKillRatio = effort == null ? timeUsed : null;
+    if (used != null) {
+      const target = effort != null ? (a.targetEffortRatio ?? 0.85) : (a.targetKillRatio ?? 0.75);
+      result.lastTarget = target;
+      const gap = target - used;
+      if (gap > 0) change = Math.min(a.maxStepUp ?? 0.05, gap * (a.stepUpPerGap ?? 0.15));
+    }
   }
   const ratio = Math.min(hi, Math.max(lo, last.hp_ratio * (1 + change)));
   return { ...result, ratio, change: ratio / last.hp_ratio - 1, prevRatio: last.hp_ratio };
@@ -998,6 +1041,10 @@ async function settleBoss(client, bossDoc) {
     punchingBag = counterRanking[0].userId;
   }
 
+  // 本場每人的基礎額度，難度回饋（還剩幾刀）與戰績都用同一份，兩邊算法不能分岔。
+  const attackLimit = baseLimitFor({ ...bossDoc, bars_broken: barsBroken });
+  const effortRatio = await communityEffort(client, bossDoc, ranking, attackLimit);
+
   await client.bossEventsCollection.updateOne(
     { boss_id: bossDoc.boss_id },
     {
@@ -1006,6 +1053,7 @@ async function settleBoss(client, bossDoc) {
         settled_at: Date.now(),
         total_damage: totalDamage,
         participant_count: ranking.length,
+        effort_ratio: effortRatio,
       },
     },
   );
@@ -1019,7 +1067,8 @@ async function settleBoss(client, bossDoc) {
     logs,
     killed,
     barsBroken,
-    attackLimit: baseLimitFor({ ...bossDoc, bars_broken: barsBroken }),
+    attackLimit,
+    effortRatio,
   });
 
   const grade = gradeOf({ killed, clearRatio, bossDoc });
