@@ -84,16 +84,17 @@ async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken,
 }
 
 // 最近的場次摘要。同類型場次夠多就只看同類型（週六場和召喚場來的人不一樣），不夠才混著看。
-async function recentFights(client, guildId, spawnSource, limit) {
+async function recentFights(client, guildId, spawnSource, limit, before) {
   const c = col(client);
   if (!c) return { fights: [], scope: "none" };
   const n = limit ?? acfg().windowFights ?? 10;
+  const when = before != null ? { fight_started_at: { $lt: before } } : {};
   const same = spawnSource
-    ? await c.find({ guild_id: guildId, user_id: null, spawn_source: spawnSource })
+    ? await c.find({ guild_id: guildId, user_id: null, spawn_source: spawnSource, ...when })
       .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => [])
     : [];
   if (same.length >= (acfg().minFights ?? 3)) return { fights: same, scope: "same" };
-  const all = await c.find({ guild_id: guildId, user_id: null })
+  const all = await c.find({ guild_id: guildId, user_id: null, ...when })
     .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => []);
   return { fights: all, scope: "all" };
 }
@@ -114,10 +115,11 @@ function weightedAvg(values, decay) {
 //   每位近期出現過的玩家：出席率 × 近 N 場每刀平均（新的權重高）× 本場出刀數，全部加總；
 //   再加上「新面孔」的平均貢獻（近期每場平均冒出幾個新人 × 新人首場每刀平均）。
 // 每刀平均＝damage / attack_limit：用「可出刀數」而不是實際出刀數，體力不夠、沒打滿的人自然算得比較低。
-async function forecast(client, guildId, spawnSource, hitsPerPlayer) {
+// before：只看這個時間點以前的資料，用來還原「某場開打前」的預估名單。
+async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before } = {}) {
   const a = acfg();
   const c = col(client);
-  const { fights, scope } = await recentFights(client, guildId, spawnSource);
+  const { fights, scope } = await recentFights(client, guildId, spawnSource, undefined, before);
   if (!c || fights.length < (a.minFights ?? 3)) return null;
 
   const bossIds = fights.map((f) => f.boss_id);
@@ -131,7 +133,11 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer) {
   // 個人近況不分場次類型（已用每刀平均換算過），取每人最近 perPlayerFights 場。
   const perN = a.perPlayerFights ?? 5;
   const decay = a.recencyDecay ?? 0.85;
-  const history = await c.find({ guild_id: guildId, user_id: { $in: userIds } })
+  const history = await c.find({
+    guild_id: guildId,
+    user_id: { $in: userIds },
+    ...(before != null ? { fight_started_at: { $lt: before } } : {}),
+  })
     .sort({ fight_started_at: -1 }).toArray().catch(() => []);
   const byUser = new Map();
   for (const r of history) {
@@ -214,4 +220,28 @@ async function playerSummary(client, guildId, userId, limit = 10) {
   };
 }
 
-module.exports = { recordFight, recentFights, forecast, playerSummary };
+// 某場打死時「照出席率本來會來、但還沒出手魔王就倒了」的常客，他們打得出的傷害。
+// 名單用那場開打前的預估還原，所以跟當時設定血量的依據是同一批人。
+async function absentCapacity(client, bossId) {
+  const c = col(client);
+  const none = { damage: 0, players: 0, attendees: 0 };
+  if (!c) return none;
+  const fight = await c.findOne({ boss_id: bossId, user_id: null }).catch(() => null);
+  if (!fight) return none;
+  const fc = await forecast(client, fight.guild_id, fight.spawn_source, fight.attack_limit || 1, {
+    before: fight.fight_started_at,
+  }).catch(() => null);
+  const attendees = await c.find({ boss_id: fight.boss_id, user_id: { $ne: null } })
+    .project({ user_id: 1 }).toArray().catch(() => []);
+  const came = new Set(attendees.map((r) => r.user_id));
+  let damage = 0;
+  let players = 0;
+  for (const p of fc?.players || []) {
+    if (came.has(p.userId)) continue;
+    damage += p.expected;
+    players += p.attendance;
+  }
+  return { damage, players, attendees: came.size };
+}
+
+module.exports = { recordFight, recentFights, forecast, absentCapacity, playerSummary };

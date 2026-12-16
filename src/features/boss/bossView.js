@@ -1135,7 +1135,10 @@ function difficultyLine(adj) {
   let why;
   if (adj.lastStatus == null) why = "還沒有同類型的上一場";
   else if (adj.lastStatus === "expired") why = "上一場被牠逃了";
-  else if (adj.lastEffort != null) {
+  else if (adj.lastEffort != null && adj.lastRawEffort != null) {
+    why = `上一場 ${adj.lastAttendees} 人就打死（只算出手者耗掉 ${Math.round(adj.lastRawEffort * 100)}%）・`
+      + `算進來不及出手的常客約 ${adj.lastAbsentPlayers.toFixed(1)} 人份 → 實際耗掉 ${Math.round(adj.lastEffort * 100)}% 戰力（目標 ${targetPct}%）`;
+  } else if (adj.lastEffort != null) {
     why = `上一場打死時只耗掉 ${Math.round(adj.lastEffort * 100)}% 戰力（刀數＋體力・目標 ${targetPct}%）`;
   } else if (adj.lastKillRatio != null) {
     why = `上一場用 ${Math.round(adj.lastKillRatio * 100)}% 時間打死（舊場次無戰力紀錄・目標 ${targetPct}%）`;
@@ -1195,7 +1198,7 @@ function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights
   }
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
     "-# 預估方式：每位常客「出席率 × 近 5 場每刀平均（越近越重）× 本場刀數」加總，再加新面孔估計、乘難度比例。"
-    + "耗戰力＝魔王倒下時全場已經用掉的刀數比例（刀數與體力取少的那個當分母），剩越多下一場就調得越硬。參數在 boss.json 的自適應血量區塊。",
+    + "耗戰力＝魔王倒下時全場已經用掉的刀數比例（刀數與體力取少的那個當分母），只算有出手的人；調難度時會再把來不及出手的常客依出席率算進分母（魔王越早倒算越多），剩越多下一場就調得越硬。參數在 boss.json 的自適應血量區塊。",
   ));
   return container;
 }

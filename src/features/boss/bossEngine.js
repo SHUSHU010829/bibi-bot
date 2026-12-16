@@ -299,6 +299,7 @@ async function nextHpRatio(client, guildId, spawnSource) {
     : null;
   const result = {
     ratio: base, change: 0, lastKillRatio: null, lastEffort: null, lastTarget: null,
+    lastRawEffort: null, lastAbsentPlayers: 0, lastAttendees: null,
     lastStatus: null, base, lo, hi,
   };
   if (!last) return result;
@@ -315,7 +316,22 @@ async function nextHpRatio(client, guildId, spawnSource) {
     const timeUsed = last.ends_at != null && last.killed_at
       ? (last.killed_at - last.started_at) / Math.max(1, last.ends_at - last.started_at)
       : null;
-    const effort = typeof last.effort_ratio === "number" ? last.effort_ratio : null;
+    const rawEffort = typeof last.effort_ratio === "number" ? last.effort_ratio : null;
+    let effort = rawEffort;
+    // 耗戰力只算到有出手的人：幾個人就打死的話，其他常客根本沒機會出刀，
+    // 不把他們算進分母，打太快反而會被判成「剛好」。魔王越早倒，缺席的人越該算數。
+    if (rawEffort && a.countAbsentRegulars !== false && last.total_damage > 0) {
+      const absent = await bossPlayerStats.absentCapacity(client, last.boss_id)
+        .catch(() => ({ damage: 0, players: 0, attendees: 0 }));
+      const weight = Math.max(0, 1 - (timeUsed ?? 0));
+      const absentDamage = absent.damage * weight;
+      if (absentDamage > 0) {
+        effort = last.total_damage / (last.total_damage / rawEffort + absentDamage);
+        result.lastRawEffort = rawEffort;
+        result.lastAbsentPlayers = absent.players * weight;
+        result.lastAttendees = absent.attendees;
+      }
+    }
     const used = effort ?? timeUsed;
     result.lastEffort = effort;
     result.lastKillRatio = effort == null ? timeUsed : null;

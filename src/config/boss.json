@@ -397,6 +397,7 @@
       "minHistory": 2,
       "targetRatio": { "scheduled": 1.15, "summon": 1.0, "manual": 0.9 },
       "targetEffortRatio": 0.85,
+      "countAbsentRegulars": true,
       "targetKillRatio": 0.75,
       "stepUpPerGap": 0.3,
       "maxStepUp": 0.15,
