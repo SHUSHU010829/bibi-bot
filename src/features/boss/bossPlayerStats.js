@@ -4,6 +4,7 @@
 // 為什麼不直接讀 BossEvents / BossDamageLogs：前者 30 天就清掉、後者是逐刀紀錄，
 // 拿來算「每人近 5 場平均」又慢又短。這裡一場一人一筆，保留 180 天（TTL 錨在 settledAt）。
 require("colors");
+const { DateTime } = require("luxon");
 const { boss } = require("../../config");
 
 function acfg() {
@@ -83,17 +84,32 @@ async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken,
     .catch((e) => console.log(`[BOSS] 戰績寫入失敗 ${bossDoc.boss_id}: ${e.message}`.red));
 }
 
-// 最近的場次摘要。同類型場次夠多就只看同類型（週六場和召喚場來的人不一樣），不夠才混著看。
-async function recentFights(client, guildId, spawnSource, limit, before) {
+// 平日 / 週末：上線人數差很多，出席率要分開算。時區跟排程同一個。
+function dayTypeOf(ms) {
+  const tz = boss?.saturdaySpawn?.timezone || "Asia/Taipei";
+  const weekend = acfg().weekendDays || [6, 7];
+  return weekend.includes(DateTime.fromMillis(ms, { zone: tz }).weekday) ? "weekend" : "weekday";
+}
+
+// 最近的場次摘要，由細到粗：同類型＋同為平日/週末 → 同類型 → 全部，哪一層先湊滿 minFights 就用哪層。
+// at：要預估的那場的時間（決定平日/週末）；不傳就不分。
+async function recentFights(client, guildId, spawnSource, limit, before, at) {
   const c = col(client);
   if (!c) return { fights: [], scope: "none" };
   const n = limit ?? acfg().windowFights ?? 10;
+  const min = acfg().minFights ?? 3;
   const when = before != null ? { fight_started_at: { $lt: before } } : {};
-  const same = spawnSource
-    ? await c.find({ guild_id: guildId, user_id: null, spawn_source: spawnSource, ...when })
-      .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => [])
-    : [];
-  if (same.length >= (acfg().minFights ?? 3)) return { fights: same, scope: "same" };
+  if (spawnSource) {
+    const pool = await c.find({ guild_id: guildId, user_id: null, spawn_source: spawnSource, ...when })
+      .sort({ fight_started_at: -1 }).limit(n * 4).toArray().catch(() => []);
+    if (at != null) {
+      const dayType = dayTypeOf(at);
+      const sameDay = pool.filter((f) => dayTypeOf(f.fight_started_at) === dayType).slice(0, n);
+      if (sameDay.length >= min) return { fights: sameDay, scope: "same_day", dayType };
+    }
+    const same = pool.slice(0, n);
+    if (same.length >= min) return { fights: same, scope: "same" };
+  }
   const all = await c.find({ guild_id: guildId, user_id: null, ...when })
     .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => []);
   return { fights: all, scope: "all" };
@@ -116,10 +132,11 @@ function weightedAvg(values, decay) {
 //   再加上「新面孔」的平均貢獻（近期每場平均冒出幾個新人 × 新人首場每刀平均）。
 // 每刀平均＝damage / attack_limit：用「可出刀數」而不是實際出刀數，體力不夠、沒打滿的人自然算得比較低。
 // before：只看這個時間點以前的資料，用來還原「某場開打前」的預估名單。
-async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before } = {}) {
+// at：要預估的那場在什麼時候（平日/週末出席率不同），預設現在。
+async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, at = Date.now() } = {}) {
   const a = acfg();
   const c = col(client);
-  const { fights, scope } = await recentFights(client, guildId, spawnSource, undefined, before);
+  const { fights, scope, dayType } = await recentFights(client, guildId, spawnSource, undefined, before, at);
   if (!c || fights.length < (a.minFights ?? 3)) return null;
 
   const bossIds = fights.map((f) => f.boss_id);
@@ -192,6 +209,7 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before } 
     hitsPerPlayer,
     fights: fights.length,
     scope,
+    dayType,
     players,
   };
 }
@@ -230,6 +248,7 @@ async function absentCapacity(client, bossId) {
   if (!fight) return none;
   const fc = await forecast(client, fight.guild_id, fight.spawn_source, fight.attack_limit || 1, {
     before: fight.fight_started_at,
+    at: fight.fight_started_at,
   }).catch(() => null);
   const attendees = await c.find({ boss_id: fight.boss_id, user_id: { $ne: null } })
     .project({ user_id: 1 }).toArray().catch(() => []);

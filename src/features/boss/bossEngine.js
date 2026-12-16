@@ -283,35 +283,56 @@ async function communityEffort(client, bossDoc, ranking, attackLimit) {
 //   - 打死了但戰力沒用完（耗用率 < targetEffortRatio）：依還剩多少往上調，差越多調越多，
 //     每場最多 +maxStepUp——連著幾場都打得太輕鬆才會一路變硬，不會一場就跳一大截。
 //     舊場次沒有 effort_ratio 時才退回看「用了多少時間」（targetKillRatio）。
-//   - 逃走：往下調，而且血條差越遠降越多。打不完最傷士氣，所以往下要比往上快。
+//   - 逃走：那場就是「打不動」的極限。實際打掉的比例 × 當場難度比例 ＝ 極限值，
+//     下一場退到極限 × limitSafety，不再固定往下砍一刀。
+//   - 還不知道極限（近 limitMemoryFights 場內沒逃走過）：打死就至少 +probeStepUp，一路試到打不動。
+//   - 知道極限：爬到極限 × limitSafety 就停；在那裡打得還有餘裕（大家變強）才繼續慢慢往上試。
+//     逃走紀錄滑出記憶範圍後會重新試探一次，跟上玩家成長。
+function failureLimit(fight) {
+  if (fight?.status !== "expired" || typeof fight.hp_ratio !== "number") return null;
+  const cleared = fight.max_hp > 0 && fight.total_damage != null
+    ? Math.min(1, fight.total_damage / fight.max_hp)
+    : (fight.clear_ratio ?? null);
+  if (cleared == null) return null;
+  return { ratio: fight.hp_ratio * cleared, cleared, at: fight.started_at };
+}
+
 async function nextHpRatio(client, guildId, spawnSource) {
   const a = adaptiveCfg();
   const base = a.targetRatio?.[spawnSource] ?? 1;
   const lo = base * (a.minAdjust ?? 0.7);
   const hi = base * (a.maxAdjust ?? 2);
-  const last = client.bossEventsCollection
+  const recent = client.bossEventsCollection
     ? await client.bossEventsCollection
       .find({ guild_id: guildId, spawn_source: spawnSource, settled_at: { $exists: true }, hp_ratio: { $type: "number" } })
       .sort({ started_at: -1 })
-      .limit(1)
-      .next()
-      .catch(() => null)
-    : null;
+      .limit(Math.max(1, a.limitMemoryFights ?? 8))
+      .toArray()
+      .catch(() => [])
+    : [];
+  const last = recent[0] || null;
+  const limit = recent.map(failureLimit).find(Boolean) || null;
+  const safety = a.limitSafety ?? 0.92;
   const result = {
     ratio: base, change: 0, lastKillRatio: null, lastEffort: null, lastTarget: null,
     lastRawEffort: null, lastAbsentPlayers: 0, lastAttendees: null,
-    lastStatus: null, base, lo, hi,
+    lastStatus: null, base, lo, hi, limit, nearLimit: false, probing: false,
   };
   if (!last) return result;
   result.lastStatus = last.status;
   let change = 0;
   if (last.status === "expired") {
-    // 舊場次沒有 clear_ratio 時當作「差一點點」，只扣基本幅度，不要憑空多降。
-    const shortfall = Math.max(0, 1 - (last.clear_ratio ?? 1));
-    change = -Math.min(
-      a.maxStepDown ?? 0.35,
-      (a.stepDown ?? 0.1) + shortfall * (a.stepDownPerGap ?? 0.4),
-    );
+    const failed = failureLimit(last);
+    if (failed) {
+      change = Math.max(-(a.maxStepDown ?? 0.35), Math.min(-(a.minStepDown ?? 0.03), (failed.ratio * safety) / last.hp_ratio - 1));
+    } else {
+      // 舊場次沒有 clear_ratio 時當作「差一點點」，只扣基本幅度，不要憑空多降。
+      const shortfall = Math.max(0, 1 - (last.clear_ratio ?? 1));
+      change = -Math.min(
+        a.maxStepDown ?? 0.35,
+        (a.stepDown ?? 0.1) + shortfall * (a.stepDownPerGap ?? 0.4),
+      );
+    }
   } else if (last.status === "defeated") {
     const timeUsed = last.ends_at != null && last.killed_at
       ? (last.killed_at - last.started_at) / Math.max(1, last.ends_at - last.started_at)
@@ -340,6 +361,22 @@ async function nextHpRatio(client, guildId, spawnSource) {
       result.lastTarget = target;
       const gap = target - used;
       if (gap > 0) change = Math.min(a.maxStepUp ?? 0.05, gap * (a.stepUpPerGap ?? 0.15));
+    }
+    const probe = a.probeStepUp ?? 0.02;
+    if (!limit) {
+      // 還不知道極限：打得死就至少再加一點，一路試到打不動的那場為止。
+      change = Math.max(change, probe);
+      result.probing = true;
+    } else {
+      const zone = limit.ratio * safety;
+      const spare = used != null && result.lastTarget != null && used < result.lastTarget;
+      if (last.hp_ratio < zone) {
+        change = Math.min(Math.max(change, probe), zone / last.hp_ratio - 1);
+      } else {
+        // 已經在極限邊緣：打得很吃力就停在這；還有餘裕代表大家變強了，慢慢往上試。
+        change = spare ? Math.min(change, probe) : 0;
+      }
+      result.nearLimit = last.hp_ratio * (1 + change) >= zone - 1e-9;
     }
   }
   const ratio = Math.min(hi, Math.max(lo, last.hp_ratio * (1 + change)));

@@ -1129,12 +1129,22 @@ function buildPlayerStatsContainer({ displayName, summary }) {
 }
 
 // 難度比例為什麼變：上一場打死時還剩多少戰力 / 逃走 → 這次調了多少，以及距離上限還有多遠。
+function scopeLabel(fc) {
+  if (fc.scope === "same_day") return `同類型・只看${fc.dayType === "weekend" ? "週末" : "平日"}場`;
+  if (fc.scope === "same") return "同類型・平日週末混看";
+  return "混合所有類型";
+}
+
 function difficultyLine(adj) {
   const pct = (v) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
   const targetPct = Math.round((adj.lastTarget ?? boss?.adaptiveHp?.targetEffortRatio ?? 0.85) * 100);
   let why;
   if (adj.lastStatus == null) why = "還沒有同類型的上一場";
-  else if (adj.lastStatus === "expired") why = "上一場被牠逃了";
+  else if (adj.lastStatus === "expired") {
+    why = adj.limit
+      ? `上一場被牠逃了（打掉 ${Math.round(adj.limit.cleared * 100)}%）→ 極限約 ×${adj.limit.ratio.toFixed(2)}，退到 ${Math.round((boss?.adaptiveHp?.limitSafety ?? 0.92) * 100)}%`
+      : "上一場被牠逃了";
+  }
   else if (adj.lastEffort != null && adj.lastRawEffort != null) {
     why = `上一場 ${adj.lastAttendees} 人就打死（只算出手者耗掉 ${Math.round(adj.lastRawEffort * 100)}%）・`
       + `算進來不及出手的常客約 ${adj.lastAbsentPlayers.toFixed(1)} 人份 → 實際耗掉 ${Math.round(adj.lastEffort * 100)}% 戰力（目標 ${targetPct}%）`;
@@ -1143,6 +1153,14 @@ function difficultyLine(adj) {
   } else if (adj.lastKillRatio != null) {
     why = `上一場用 ${Math.round(adj.lastKillRatio * 100)}% 時間打死（舊場次無戰力紀錄・目標 ${targetPct}%）`;
   } else why = "上一場沒有時限";
+  if (adj.lastStatus === "defeated") {
+    if (adj.probing) why += "・還沒遇過打不動的場，持續慢慢加碼找極限";
+    else if (adj.limit) {
+      why += adj.nearLimit
+        ? `・已到極限 ×${adj.limit.ratio.toFixed(2)} 的 ${Math.round((boss?.adaptiveHp?.limitSafety ?? 0.92) * 100)}%`
+        : `・往極限 ×${adj.limit.ratio.toFixed(2)} 靠近中`;
+    }
+  }
   return `-# 📐 ${why} → 難度比例 ${pct(adj.change)}（目前 ×${adj.ratio.toFixed(2)}，範圍 ×${adj.lo.toFixed(2)}～×${adj.hi.toFixed(2)}）`;
 }
 
@@ -1166,7 +1184,7 @@ function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights
       `預期全場輸出 **${Math.round(forecast.expected).toLocaleString()}**`
         + `＝常客 ${Math.round(forecast.regulars).toLocaleString()}＋新面孔 ${Math.round(forecast.newcomer).toLocaleString()}`,
       `難度比例 ×${sc.hp_ratio ?? "—"}・每人 ${forecast.hitsPerPlayer} 刀・`
-        + `樣本 ${forecast.fights} 場（${forecast.scope === "same" ? "只看同類型" : "混合所有類型"}）`,
+        + `樣本 ${forecast.fights} 場（${scopeLabel(forecast)}）`,
     );
   } else {
     head.push(`-# 近期戰績不足 ${boss?.adaptiveHp?.minFights ?? 3} 場，還不能用個人平均預估。`);
