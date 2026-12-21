@@ -35,7 +35,7 @@
 
 | 類別 | 技術 |
 | --- | --- |
-| 執行環境 | Node.js 22.x |
+| 執行環境 | Node.js 24.x |
 | Discord SDK | [discord.js](https://discord.js.org/) v14（Slash Command、Buttons、Modal、Embed、Components v2） |
 | 資料庫 | MongoDB Atlas（透過官方 `mongodb` driver） |
 | 排程 | [`node-cron`](https://www.npmjs.com/package/node-cron) |
@@ -45,7 +45,7 @@
 | HTTP / 抓取 | `axios`、`cheerio`（HTML 解析）、`p-limit`（併發控制） |
 | Web 服務 | `express`（健康檢查 / 對外 HTTP 端點，`src/httpServer/`） |
 | 記錄 | `pino` + `pino-pretty` |
-| 部署 | Dockerfile（`node:22-slim`） |
+| 部署 | Dockerfile（`node:24-slim`） |
 | 開發工具 | `nodemon`、`dotenv` |
 
 機器人在 `src/index.js` 啟動，建立 Discord Client 後委派給 `src/handlers/eventHandler.js` 動態載入 `src/events/**` 中所有事件處理器與 `src/commands/**` 中的 Slash Command。

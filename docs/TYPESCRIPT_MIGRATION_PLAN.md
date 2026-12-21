@@ -212,7 +212,7 @@ client.stockMarketCollection       79 次
 
 ### 4.1 決策一：編譯到 `dist/`，**不**用 Node 原生 type stripping
 
-Node 22.23（本專案 Docker 用 `node:22-slim`，實測容器內為 v22.23.5）已經可以不帶 flag 直接 `node foo.ts`，一度看起來可以「完全不加 build step」。**實測否決**：
+Node 22.18+（含本專案升級後的 Node 24）已經可以不帶 flag 直接 `node foo.ts`，一度看起來可以「完全不加 build step」。**實測否決**：
 
 ```js
 // 實測：src/lib.ts 存在，lib.js 不存在
@@ -538,7 +538,7 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
 現況是單階段 + `npm install --omit=dev` + `node src/index.js`。加入 build 後最小改動版本：
 
 ```dockerfile
-FROM node:22-slim
+FROM node:24-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
       fontconfig fonts-noto-cjk libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
@@ -554,6 +554,40 @@ CMD ["node", "dist/index.js"]
 **注意**：不要改成 multi-stage —— `canvas` / `@resvg/resvg-js` 是原生模組，跨 stage 複製 `node_modules` 容易踩到 ABI / 系統函式庫問題。單階段 + `npm prune` 最安全，代價是 image 大一點。
 
 `.dockerignore` 加 `dist`（避免把本機 build 結果帶進去）；`.gitignore` 也加 `dist`。
+
+#### 為什麼是 `node:24-slim`（Phase 0 已先行升級）
+
+Node 22（Jod）2027-04-30 就 EOL，而且已進入 maintenance，所以在動 build pipeline **之前**先把執行環境升掉，
+讓「換 Node」與「加 build step」是兩次獨立可回滾的變更。選 24 而不是 26 的理由是 **Debian base 不變**：
+
+| tag | Debian base | Node |
+|---|---|---|
+| `node:22-slim`（原本） | bookworm | 22.24.0 |
+| **`node:24-slim`（現在）** | **bookworm** | **24.24.0** |
+| `node:26-slim` | **trixie** ← 換 OS | 26.15.1 |
+| `node:26-bookworm-slim` | bookworm | 26.15.1 |
+
+Dockerfile 那串 `apt-get install`（Cairo / Pango / libjpeg62-turbo / libgif7 …）綁的是 Debian 的套件名，
+換到 trixie 會有套件改名的風險（Debian 13 的 time_t 轉換改過一批 lib 的名字），而這個容器裡沒有 docker daemon，
+無法在 merge 前實證。留在 bookworm 就完全沒有這個問題，而 Node 24 LTS 支援到 2028-04，已經夠遠。
+
+升級前已實測（本機裝 Node 24.24.0 與 26.15.1 各跑一次）：
+
+```
+✅ npm install --omit=dev（與 Dockerfile 同一條指令）成功
+✅ 18 個 runtime 依賴全部載入，含 canvas / @resvg/resvg-js / gif-encoder-2 等原生模組
+   （canvas 3.x 走 N-API，prebuild 與 Node ABI 無關，所以跨版本不用重編）
+✅ loader smoke test：111 指令 / 191 事件 handler 全通過
+✅ 假 token 啟動：模組圖完整載入、HTTP server 正常
+```
+
+**唯一還沒實證的是 `docker build` 本身**（容器內沒有 docker daemon，Debian 套件庫也不在網路白名單）。
+由於 base OS 沒變，風險極低；真的要先確認的話在 VPS 上跑一次 `docker build -t bibi-bot:node24-test .` 即可。
+
+未來要再往 Node 26 / trixie 走時，記得那是「換 OS」，要單獨一個 PR 並實際 build 過。
+另外注意 Node 24/26 帶的是 **npm 11**，它對 install script 的授權政策比 npm 10 嚴（會出現
+`install scripts not yet covered by allowScripts` 警告）；目前仍會執行，但未來若改為強制阻擋，
+Dockerfile 的 `npm install` 會安靜地不編 canvas，要留意。
 
 ### 7.4 CI
 
