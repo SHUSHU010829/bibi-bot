@@ -278,7 +278,10 @@ async function autocompleteDisplayBadges(client, interaction, focused) {
     SLOT_NAMES.filter((n) => n !== focused.name)
       .map((n) => interaction.options.getString(n))
       .filter(Boolean)
-      .map((raw) => resolveChoice(raw, all).value)
+      .map((raw) => {
+        const resolved = resolveChoice(raw, all);
+        return resolved.ok ? resolved.value : null;
+      })
       .filter(Boolean)
   );
 

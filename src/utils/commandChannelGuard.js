@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { PermissionFlagsBits } = require("discord.js");
 const loadModule = require("./loadModule");
+const { isModuleFile } = require("./moduleFiles");
 
 const COMMANDS_ROOT = path.join(__dirname, "..", "commands");
 
@@ -40,7 +41,7 @@ function getFolderMap() {
 
   for (const folder of folders) {
     const dir = path.join(COMMANDS_ROOT, folder);
-    for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
+    for (const file of fs.readdirSync(dir).filter(isModuleFile)) {
       try {
         const mod = loadModule(path.join(dir, file));
         if (mod?.data?.name) folderMap[mod.data.name] = folder;

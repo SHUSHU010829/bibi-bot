@@ -1,4 +1,3 @@
-// @ts-check
 // 純 in-memory 速率限制器：用 (userId, key) 滑動視窗，外加每使用者全域配額。
 //
 // 設計重點：
@@ -11,22 +10,47 @@
 //   const r = consume(userId, "cmd:blackjack", { windowMs: 1000, max: 1 });
 //   if (!r.allowed) interaction.reply({ content: `⏳ 請稍候 ${Math.ceil(r.retryAfterMs/1000)} 秒` });
 
-const buckets = new Map();
+interface WindowOptions {
+  windowMs?: number;
+  max?: number;
+}
+
+export interface ConsumeOptions extends WindowOptions {
+  global?: WindowOptions | false;
+}
+
+export interface ConsumeResult {
+  allowed: boolean;
+  retryAfterMs: number;
+}
+
+const buckets = new Map<string, number[]>();
 
 const DEFAULT_GLOBAL = { windowMs: 10_000, max: 8 };
 const DEFAULT_PER_KEY = { windowMs: 3_000, max: 1 };
 
-function bucketKey(userId, key) {
+function bucketKey(userId: string, key: string): string {
   return `${userId}::${key}`;
 }
 
-function pruneAndPush(arr, now, windowMs, push) {
+function pruneAndPush(
+  arr: number[],
+  now: number,
+  windowMs: number,
+  push: boolean
+): void {
   const cutoff = now - windowMs;
   while (arr.length && arr[0] <= cutoff) arr.shift();
   if (push) arr.push(now);
 }
 
-function checkBucket(mapKey, now, windowMs, max, dryRun) {
+function checkBucket(
+  mapKey: string,
+  now: number,
+  windowMs: number,
+  max: number,
+  dryRun: boolean
+): ConsumeResult {
   let arr = buckets.get(mapKey);
   if (!arr) {
     arr = [];
@@ -41,7 +65,11 @@ function checkBucket(mapKey, now, windowMs, max, dryRun) {
   return { allowed: true, retryAfterMs: 0 };
 }
 
-function consume(userId, key, opts = {}) {
+export function consume(
+  userId: string,
+  key: string,
+  opts: ConsumeOptions = {}
+): ConsumeResult {
   if (!userId || !key) return { allowed: true, retryAfterMs: 0 };
   const now = Date.now();
   const perKey = { ...DEFAULT_PER_KEY, ...opts };
@@ -59,12 +87,11 @@ function consume(userId, key, opts = {}) {
   return { allowed: true, retryAfterMs: 0 };
 }
 
-function reset() {
+export function reset(): void {
   buckets.clear();
 }
 
-function size() {
+export function size(): number {
   return buckets.size;
 }
 
-module.exports = { consume, reset, size };

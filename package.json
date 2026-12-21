@@ -4,13 +4,15 @@
   "description": "Discord bot for 逼逼機器人",
   "main": "src/index.js",
   "scripts": {
-    "build": "tsc && node scripts/copyAssets.js",
+    "clean": "node scripts/clean.js",
+    "build": "npm run clean && tsc && node scripts/copyAssets.js",
+    "build:dev": "tsc && node scripts/copyAssets.js",
     "start": "node --enable-source-maps dist/index.js",
     "typecheck": "tsc --noEmit",
-    "smoke": "node ./src/scripts/smoke.js",
+    "smoke": "npm run build && node ./dist/scripts/smoke.js",
     "smoke:dist": "node ./dist/scripts/smoke.js",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start:dev": "nodemon ./src/index.js",
+    "start:dev": "nodemon --watch src --ext ts,js,json,cjs --exec \"npm run build:dev && node --enable-source-maps dist/index.js\"",
     "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
     "update-calendar": "node ./src/scripts/updateCalendar.js",
     "verify-calendar": "node ./src/scripts/verifyCalendar.js"

@@ -1,15 +1,23 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import { DateTime } from "luxon";
 const cron = require("node-cron");
 
 const { xpEvents } = require("../config");
+
+interface XpEvent {
+  cron?: string;
+  multiplier?: number;
+  appliesTo?: string[];
+  name?: string;
+}
+
+export type XpSource = "message" | "voice" | "daily" | "reaction";
 
 /**
  * cron 欄位支援：
  *   - 關鍵字 "weekend" / "friday_night"
  *   - 標準 cron range（用 node-cron 解析）
  */
-function matchKeyword(keyword, now) {
+function matchKeyword(keyword: string, now: DateTime): boolean {
   if (keyword === "weekend") {
     // 0 = Sunday, 6 = Saturday in luxon weekday: 6/7 = Sat/Sun
     return now.weekday === 6 || now.weekday === 7;
@@ -20,15 +28,15 @@ function matchKeyword(keyword, now) {
   return false;
 }
 
-function matchCronRange(expr, now) {
+function matchCronRange(expr: string, now: DateTime): boolean {
   try {
     // 用簡單方式：把 cron expr 當 schedule 註冊一次驗證能 parse，但這裡只需要當下時間是否符合
     // node-cron 沒有公開 match API，自己手寫 minute/hour/dayOfMonth/month/dayOfWeek match
     const [m, h, dom, mon, dow] = expr.trim().split(/\s+/);
-    const matchField = (field, value, max) => {
+    const matchField = (field: string, value: number): boolean => {
       if (field === "*") return true;
       if (field.includes(",")) {
-        return field.split(",").some((p) => matchField(p, value, max));
+        return field.split(",").some((p) => matchField(p, value));
       }
       if (field.includes("-")) {
         const [a, b] = field.split("-").map(Number);
@@ -58,7 +66,7 @@ function matchCronRange(expr, now) {
   }
 }
 
-function isEventActive(event, now) {
+function isEventActive(event: XpEvent, now: DateTime): boolean {
   if (!event?.cron) return false;
   if (event.cron === "weekend" || event.cron === "friday_night") {
     return matchKeyword(event.cron, now);
@@ -70,11 +78,14 @@ function isEventActive(event, now) {
  * 取得當下所有適用 event 的倍率乘積。
  * source 可選 "message" / "voice" / "daily" / "reaction" — 對應 event.appliesTo（沒設則 all）
  */
-function getCurrentMultiplier(source, now) {
+export function getCurrentMultiplier(
+  source: XpSource,
+  now?: DateTime
+): { multiplier: number; names: string[] } {
   if (!Array.isArray(xpEvents) || xpEvents.length === 0) return { multiplier: 1, names: [] };
   const at = now || DateTime.now().setZone("Asia/Taipei");
   let mult = 1;
-  const names = [];
+  const names: string[] = [];
   for (const ev of xpEvents) {
     if (!ev?.multiplier || ev.multiplier <= 0) continue;
     const applies = !ev.appliesTo || ev.appliesTo.length === 0 || ev.appliesTo.includes(source);
@@ -102,4 +113,3 @@ try {
   /* noop */
 }
 
-module.exports = { getCurrentMultiplier };

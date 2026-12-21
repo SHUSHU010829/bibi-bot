@@ -19,6 +19,7 @@ const {
 } = require("discord.js");
 
 const loadModule = require("../../utils/loadModule");
+const { isModuleFile } = require("../../utils/moduleFiles");
 
 const HOME_COLOR = 0x00ae86;
 const CATEGORY_COLOR = 0x5865f2;
@@ -142,7 +143,7 @@ function loadCommandIndex() {
   const commands = [];
   for (const folder of folders) {
     const dirPath = path.join(COMMANDS_ROOT, folder);
-    const files = fs.readdirSync(dirPath).filter((f) => f.endsWith(".js"));
+    const files = fs.readdirSync(dirPath).filter(isModuleFile);
     for (const file of files) {
       try {
         const mod = loadModule(path.join(dirPath, file));

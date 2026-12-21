@@ -1,4 +1,19 @@
-// @ts-check
+import type { GuildMember, Message, VoiceBasedChannel } from "discord.js";
+
+export interface MessageXpConfig {
+  minCharacters?: number;
+  blacklistChannelIds?: string[];
+  whitelistChannelIds?: string[];
+}
+
+export interface VoiceXpConfig {
+  blacklistChannelIds?: string[];
+  afkChannelIds?: string[];
+  ignoreAfkChannel?: boolean;
+  minPeopleInChannel?: number;
+  ignoreMutedDeafened?: boolean;
+}
+
 const MIN_CHAR_DEFAULT = 4;
 
 // Discord 自訂表情符號：<:name:id> 或 <a:name:id>
@@ -6,7 +21,10 @@ const DISCORD_CUSTOM_EMOJI_REGEX = /<a?:\w+:\d+>/g;
 // URL：含 scheme（http/https/ftp 等）或裸網域（example.com/path）
 const URL_REGEX = /(?:https?:\/\/|ftp:\/\/|www\.)\S+|[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/\S*)?/gi;
 
-const isMessageXpEligible = (message, config) => {
+export const isMessageXpEligible = (
+  message: Message,
+  config: MessageXpConfig
+): boolean => {
   if (message.author.bot) return false;
   if (!message.guild) return false;
   if (message.system) return false;
@@ -35,7 +53,11 @@ const isMessageXpEligible = (message, config) => {
   return true;
 };
 
-const isVoiceXpEligible = (member, channel, config) => {
+export const isVoiceXpEligible = (
+  member: GuildMember | null | undefined,
+  channel: VoiceBasedChannel | null | undefined,
+  config: VoiceXpConfig
+): boolean => {
   if (!member || !channel) return false;
   if (member.user.bot) return false;
   if (config.blacklistChannelIds?.includes(channel.id)) return false;
@@ -53,20 +75,20 @@ const isVoiceXpEligible = (member, channel, config) => {
   return true;
 };
 
-const recentMessages = new Map();
+const recentMessages = new Map<string, string[]>();
 
-const similarity = (a, b) => {
+const similarity = (a: string, b: string): number => {
   if (a === b) return 1;
   if (!a || !b) return 0;
-  const bigrams = (s) => {
-    const arr = [];
+  const bigrams = (s: string): string[] => {
+    const arr: string[] = [];
     for (let i = 0; i < s.length - 1; i++) arr.push(s.slice(i, i + 2));
     return arr;
   };
   const ba = bigrams(a);
   const bb = bigrams(b);
   if (ba.length === 0 || bb.length === 0) return 0;
-  const setB = new Map();
+  const setB = new Map<string, number>();
   bb.forEach((g) => setB.set(g, (setB.get(g) || 0) + 1));
   let inter = 0;
   for (const g of ba) {
@@ -78,7 +100,10 @@ const similarity = (a, b) => {
   return (2 * inter) / (ba.length + bb.length);
 };
 
-const isMessageRepetitive = (userId, content) => {
+export const isMessageRepetitive = (
+  userId: string,
+  content: string
+): boolean => {
   const list = recentMessages.get(userId) || [];
   for (const prev of list) {
     if (similarity(prev, content) > 0.8) return true;
@@ -89,4 +114,3 @@ const isMessageRepetitive = (userId, content) => {
   return false;
 };
 
-module.exports = { isMessageXpEligible, isVoiceXpEligible, isMessageRepetitive };
