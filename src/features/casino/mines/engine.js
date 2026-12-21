@@ -1,3 +1,4 @@
+// @ts-check
 // 踩地雷（Mines）核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：

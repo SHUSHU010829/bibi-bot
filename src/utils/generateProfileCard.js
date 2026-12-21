@@ -1,3 +1,4 @@
+// @ts-check
 // 等級卡入口：跟錢包卡共用同一套風格系統，依 styleId 分派到 cardStyles 模組。
 // avatarUrl 會自動 fetch 後轉 base64 data URI 注入給風格元件使用。
 

@@ -1,3 +1,4 @@
+// @ts-check
 const { levelSystem } = require("../config");
 
 const getServerBoostBonus = (member, source) => {

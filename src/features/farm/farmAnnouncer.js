@@ -1,3 +1,4 @@
+// @ts-check
 const { farming } = require("../../config");
 
 async function sendFarmAnnouncement(client, fallbackChannel, content) {

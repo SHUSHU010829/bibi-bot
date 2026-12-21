@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 

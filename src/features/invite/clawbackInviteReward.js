@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const grantCoins = require("../economy/grantCoins");
 const { inviteSystem } = require("../../config");

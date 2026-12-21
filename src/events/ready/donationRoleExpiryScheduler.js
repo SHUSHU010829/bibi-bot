@@ -1,3 +1,4 @@
+// @ts-check
 // 抖內身分組過期掃描：每 10 分鐘掃 DonationRecords 中 roleExpiresAt 已到
 // 期且 roleRemoved 未設的紀錄，從玩家身上移除身分組。
 //

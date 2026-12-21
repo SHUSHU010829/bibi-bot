@@ -1,3 +1,4 @@
+// @ts-check
 // 釣魚系統按鈕處理器（Phase S4）
 //
 // 支援的 customId：

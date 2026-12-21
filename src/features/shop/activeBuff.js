@@ -1,3 +1,4 @@
+// @ts-check
 // 取得使用者目前生效的 buff（xp_boost / coin_boost）。
 // Buff 儲存在 userCoinsCollection.activeBuffs，型別：
 // { type: "xp_boost"|"coin_boost", multiplier: number, expiresAt: Date, source: itemId }

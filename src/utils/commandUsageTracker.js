@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 // 指令使用量追蹤：記憶體計數 + 定時 flush 到 MongoDB。

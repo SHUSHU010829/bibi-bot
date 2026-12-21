@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 module.exports = async (client, interaction) => {

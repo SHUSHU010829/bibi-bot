@@ -1,3 +1,4 @@
+// @ts-check
 // 股票成交量聚合 + 記憶體快取。
 // 提供兩個查詢：
 //   getDailyVolume({ guildId, symbol })      → 當日（Asia/Taipei 00:00 起）買 / 賣股數

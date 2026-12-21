@@ -1,3 +1,4 @@
+// @ts-check
 // 德州撲克牌堆。共用 21 點的牌面編碼：
 //   rank: A 2 3 4 5 6 7 8 9 T J Q K
 //   suit: S H D C

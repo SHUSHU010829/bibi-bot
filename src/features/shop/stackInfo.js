@@ -1,3 +1,4 @@
+// @ts-check
 const { stackMax } = require("./catalog");
 const { getTodayBoughtQty } = require("./dailyLimits");
 const { getOrCreate: getMiningProfile } = require("../mining/miningProfile");

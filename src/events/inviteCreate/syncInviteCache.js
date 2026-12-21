@@ -1,3 +1,4 @@
+// @ts-check
 const { inviteSystem } = require("../../config");
 const { setInviteUses } = require("../../features/invite/inviteCache");
 

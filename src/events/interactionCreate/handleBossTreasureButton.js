@@ -1,3 +1,4 @@
+// @ts-check
 // BOSS 亂入寶箱按鈕
 //
 // 開寶箱：boss_chest_<bossId>_<treasureId>（公用，先搶先贏，無 owner 鎖）

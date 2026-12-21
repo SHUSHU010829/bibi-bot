@@ -1,3 +1,4 @@
+// @ts-check
 // 火箭 in-process tick 管理器：每局一支 setInterval，
 // 負責定時 edit 訊息 + 偵測 bust / autocashout 觸發時機。
 //

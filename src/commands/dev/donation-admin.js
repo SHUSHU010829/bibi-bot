@@ -1,3 +1,4 @@
+// @ts-check
 // /donation-admin — 抖內人工補發 / 查詢工具（dev only）
 //
 //   /donation-admin list                  列出未處理的 unmatched_donations

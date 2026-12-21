@@ -1,3 +1,4 @@
+// @ts-check
 const WEEKDAY_EN = ["", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
 /**

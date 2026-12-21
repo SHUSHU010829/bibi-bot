@@ -1,3 +1,4 @@
+// @ts-check
 const { hostedEvents: hostedEventsConfig } = require("../../config");
 
 const DEFAULT_REFUND_FEE_RATE = 0.3;

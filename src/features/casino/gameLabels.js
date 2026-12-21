@@ -1,3 +1,4 @@
+// @ts-check
 // 賭場遊戲的中文顯示標籤，所有玩家 / admin 看得到的賭場結算（economyDashboard、casinoStats、
 // economyDailyReport…）一律從這裡取，避免分散多份各自漏更新而印出英文 key。
 // 新增賭場遊戲時務必同步補進這裡的兩個 map。

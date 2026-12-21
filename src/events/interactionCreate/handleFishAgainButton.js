@@ -1,3 +1,4 @@
+// @ts-check
 // 釣魚結果訊息上「🎣 再釣一次」按鈕處理器。
 //
 // 按鈕 customId = fish_again_<ownerId>_<location>（見 commands/fishing/fish.js）。

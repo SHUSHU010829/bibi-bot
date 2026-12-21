@@ -1,3 +1,4 @@
+// @ts-check
 // 取目前 state="buffing" 的世界事件，把 rewards.buffs 疊加成一個 buff map。
 // 給 buffResolver 引用以套用到全服所有玩家。
 // 設計：每分鐘 schedulerjs 會檢查 ends_at 過期事件並轉成 state="ended"，

@@ -1,3 +1,4 @@
+// @ts-check
 // MongoDB-backed voice session store. Survives bot restarts so users already
 // in voice keep their original joinedAt and continue earning XP minute-by-minute.
 

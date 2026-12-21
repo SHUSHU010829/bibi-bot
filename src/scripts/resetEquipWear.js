@@ -1,3 +1,4 @@
+// @ts-check
 require("dotenv/config");
 require("colors");
 const { MongoClient } = require("mongodb");

@@ -1,3 +1,4 @@
+// @ts-check
 // 風格註冊表：把每個風格 module 的 wallet/level markup builder 集中起來。
 // 加新風格的三步驟：1) 新增 .js 檔；2) 在這裡 require 進來；3) 在 STYLES 加 key。
 

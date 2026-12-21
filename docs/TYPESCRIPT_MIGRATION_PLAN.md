@@ -1,0 +1,730 @@
+# TypeScript 漸進遷移計畫
+
+> 本文 = 一次徹底的架構體檢 + 可執行的 JS → TS 遷移路線圖。
+> 所有數字與「實測」結論都是在這個 repo 上真的跑過指令量出來的，不是估計值。
+> 最後更新：2026-12-21
+
+---
+
+## 0. 結論摘要（先看這段）
+
+| 項目 | 結論 |
+|---|---|
+| 可行性 | **可行，且本專案體質比想像中好**：零 ESM 混用、只有 4 條循環依賴、分層大致乾淨 |
+| 規模 | 773 個 JS 檔 / 156,845 行（src），另有 56 個 JSON config |
+| 實測基準 | 非 strict 模式 `tsc --checkJs` 全專案只有 **1,994 個錯誤**，其中 **445 個檔案（58%）本來就零錯誤** |
+| strict 天花板 | 14,878 個錯誤，但其中 **10,119 個（68%）只是「參數沒寫型別」** —— 是逐檔轉換的自然產物，不是技術債 |
+| 執行方式 | **編譯到 `dist/`（tsc build）**。Node 22 原生 type stripping 不可行（實測：extensionless `require` 不解析 `.ts`） |
+| 最高 CP 值的第一步 | 寫 `src/types/client.d.ts` 做 discord.js 模組擴充 —— 一個檔案讓全專案 125 個 collection 立刻有型別 |
+| 最大風險 | **零測試**（`npm test` 目前是 `exit 1`）。這是整個計畫裡唯一需要先補的前置工程 |
+| 最大地雷 | 事件 / 按鈕 handler 轉 `.ts` 時若寫 `export default` 會**靜默失效**（loader 判斷 `typeof === "function"`）。必須用 `export =` |
+| 建議節奏 | Phase 0–2 一週內可完成且零風險；Phase 3–6 以「一週 1–2 個功能模組」的速度推，不設截止日 |
+
+---
+
+## 1. 現況盤點
+
+### 1.1 規模
+
+| 層 | 檔案數 | 行數 | 備註 |
+|---|---:|---:|---|
+| `src/features` | 347 | 78,830 | 49 個功能子目錄，業務邏輯主體 |
+| `src/events` | 191 | 33,701 | 其中 `interactionCreate/` 89 檔、`ready/` 78 檔 |
+| `src/commands` | 111 | 28,042 | 27 個分類 |
+| `src/utils` | 91 | 12,014 | 含 30+ 個 canvas/satori 繪圖產生器 |
+| `src/httpServer` | 16 | 2,609 | 對 bibi-website 的 REST API |
+| `src/constants` / `src/services` / `src/scripts` / `src/tool` / `src/handlers` / `src/config` | 13 | 1,511 | |
+| `scripts/`（維運腳本） | 8 | — | 一次性 migration |
+| **合計（src）** | **773** | **156,845** | |
+
+### 1.2 模組系統（好消息）
+
+- **100% CommonJS**，零 `import` / `export` 語句 → 不存在 CJS/ESM 混用地獄。
+- 相對 `require` 共 2,482 處，其中 **只有 3 處帶 `.js` 副檔名** → 幾乎全是 extensionless（這點決定了執行方式，見 §4.1）。
+- 52 處靜態 `require("*.json")`，3 處動態 `require(path.join(...))`。
+- `module.exports = { ... }` 478 檔 / `module.exports = fn` 237 檔 —— 兩種 export 形狀都存在，轉 TS 時對應不同寫法（見 §4.3）。
+- 全專案 `node --check` 零語法錯誤。
+
+### 1.3 外部依賴的型別現況
+
+| 套件 | 型別來源 | 需不需要裝 @types |
+|---|---|---|
+| discord.js v14（360 檔使用） | 內建 | 否 |
+| mongodb v6（9 檔直接 import，其餘走 client） | 內建 | 否 |
+| luxon（85 檔） | 無 | **要** `@types/luxon` |
+| express v4（httpServer） | 無 | **要** `@types/express@4` |
+| axios / cheerio / pino / p-limit | 內建 | 否 |
+| colors | 無（只用 `require("colors")` 的 String 擴充） | 需 `@types/colors` 或自寫 `.d.ts` |
+| canvas / @resvg/resvg-js / satori / gif-encoder-2 / tyme4ts / opencc-js | 部分內建、部分無 | 個案處理，最壞用 `declare module` 塞一行 |
+
+---
+
+## 2. 架構體檢：七個會直接影響遷移的結構事實
+
+### 2.1 `client` 是服務定位器（God Object）
+
+`src/events/ready/connectDb.js`（**2,071 行**）在 ready 時把 **125 個 MongoDB collection** 掛到 `client` 上，全專案靠 `client.xxxCollection` 存取資料。跨全專案共有 **139 個不同的 `client.*` 屬性**在被讀取。
+
+使用熱度前段：
+
+```
+client.miningProfilesCollection   221 次
+client.userCoinsCollection        186 次
+client.marketListingsCollection   102 次
+client.userLevelsCollection       101 次
+client.coinTransactionsCollection  89 次
+client.stockMarketCollection       79 次
+```
+
+**對遷移的意義**：這其實是**好事**。因為存取集中在 `client` 這一個介面上，只要對 discord.js 的 `Client` 做一次模組擴充，**不用改任何一行業務程式碼**，全專案 1,000+ 處資料存取就同時有了型別與自動補全。這是整個計畫裡投入產出比最高的一步（見 §6.1）。
+
+**長期債**：`connectDb.js` 同時負責「建連線 / 宣告 collection / 掛 client / 建索引」四件事，2,071 行無法 review。建議在 Phase 1 順手拆成 `src/db/collections.ts`（宣告 + 型別）與 `src/db/indexes.ts`（建索引），但**不要**在同一個 PR 裡做（見 §8 的單軸原則）。
+
+### 2.2 `config` 是單一扁平命名空間
+
+`src/config/index.js` 把 50 個 top-level JSON 用 `...spread` 併成一顆物件，**被 414 個檔案 import**（全專案最高）。
+
+風險：
+- **key 碰撞無聲無息**。兩個 JSON 若有同名 top-level key，後面的直接蓋掉前面，沒有任何警告。
+- 沒有 schema，打錯 key 只會在執行時拿到 `undefined`。
+
+**對遷移的意義**：`resolveJsonModule` 會讓 TS 從 JSON 內容**自動推導出精確的字面量型別**，不用手寫任何 interface，`config` 就會變成全專案最完整的型別來源之一；而且 spread 後的碰撞會因為型別不相容而被 tsc 當場抓出來。這是第二高 CP 值的一步，成本是 0（打開一個 compiler option）。
+
+### 2.3 約定式載入器（目錄掃描）
+
+`src/handlers/eventHandler.js` 用 `getAllFiles()` 掃 `src/events/<eventName>/` 的每個檔案，並在**每次事件派發時**逐一 `require` 後循序 `await` 執行；`validations/` 資料夾被映射成 `interactionCreate`。
+
+實際影響：**每一次 interaction 都會跑過 89 個 handler**（每個自己比對 `customId` 前綴後 early return），而 `chatInputCommandValidator` / `autocompleteHandler` 每次還會呼叫 `getLocalCommands()` 重新組一次 111 個指令模組的陣列。
+
+**對遷移的意義**：
+1. 載入器靠「掃目錄 + extensionless require」運作 → 直接決定了必須編譯到 `dist/`（§4.1），且 `getAllFiles` 必須排除 `.d.ts` / `.map`。
+2. handler 沒有型別契約（沒有 `interface ButtonHandler`），型別化時要補；補完就能在編譯期擋掉「忘了做 owner 驗證」以外的簽章錯誤。
+3. 效能問題（89 個 handler 循序 await、每次重建指令表）**不在本次遷移範圍**，但 Phase 5 改 handler 時是順手引入 `customId prefix → handler` 註冊表的最佳時機。
+
+### 2.4 資料存取沒有 DAO 層
+
+全專案散落 **408 個 `findOne` / 319 個 `updateOne` / 96 個 `insertOne`**，直接寫在 feature service 裡。只有少數功能有集中入口（`features/mining/miningProfile.js` 的 `getOrCreate`、`features/bank/creditService.js` 的 `getProfile`）。DB 欄位用 snake_case（`batch_pass_expires_at`），程式碼變數用 camelCase。
+
+**對遷移的意義**：不需要為了 TS 先蓋一層 Repository（那是另一個獨立的重構）。正確做法是**只定義 document interface**，讓 `Collection<MiningProfile>` 的泛型自動把型別推到每個 `findOne` 的回傳值。`updateOne` 的 `$set` / `$inc` 也會被 mongodb driver 的型別檢查（打錯欄位名會報錯）。
+
+### 2.5 分層大致乾淨（優點，要守住）
+
+抽查 `commands/mining/buff.js`、`commands/boss/attack.js` 等：指令層確實只做「取參數 → 呼叫 service → 呈現」，業務邏輯在 `features/`，呈現在 `features/*/xxxView.js`。CLAUDE.md 的架構規則有被遵守。
+
+**對遷移的意義**：可以安全地**由下而上**轉換（utils → features → views → commands/handlers），每一層轉完都能獨立驗收。
+
+### 2.6 循環依賴只有 4 條
+
+```
+1) features/boss/bossBars.js        > features/boss/bossSkills.js
+2) features/economy/grantCoins.js   > features/quests/questService.js
+3) features/economy/grantCoins.js   > features/quests/questService.js > features/quests/questAssignmentService.js
+4) features/barter/barterService.js > features/barter/barterView.js
+```
+
+以 347 個 feature 檔的規模來說這極低。TS 本身能處理循環 `require`（型別層不受影響），但第 2、3 條牽涉到 `grantCoins`（被 100 個檔案 import，全專案第二熱），轉換時型別推導會比較難看，建議在轉 `features/economy` 之前先用「把 quest hook 改成 eventBus 訂閱」的方式解掉。
+
+### 2.7 零測試 / 零 lint / 零 typecheck ← 最大風險
+
+- `package.json` 的 `test` 是 `echo "Error: no test specified" && exit 1`。
+- 沒有 eslint / prettier / jsconfig / tsconfig / editorconfig。
+- CI（`.github/workflows/deploy.yml`）只做一件事：push 到 `master` 就 SSH 進 VPS `docker compose up -d --build`。**沒有任何 pre-merge 檢查**。
+
+**對遷移的意義**：重構 156k 行而沒有測試 = 純靠人工驗收。但也不必為了遷移先補 100% 覆蓋率 —— TS 本身就是這個專案的第一道自動化防線。務實作法：
+
+1. Phase 0 先補**CI typecheck gate**（擋住型別退步），這比補測試便宜一百倍。
+2. 針對**純函式且高風險**的模組補 Node 內建 `node:test` 單元測試：`utils/levelMath.js`、`utils/choiceInput.js`、`utils/parseBetAmount.js`、`features/mining/equipDurability.js`、`features/buff/buffResolver.js`、`features/dungeon/battleEngine.js`。這幾支是「算錯會直接影響玩家財產」的核心，且無 I/O，好測。
+3. 其餘靠「轉換不改行為」的紀律 + 分批上線（見 §8）。
+
+### 2.8 其他體檢發現（非阻塞，順手處理）
+
+| 發現 | 數量 / 位置 | 建議 |
+|---|---|---|
+| `\|\| {}` / `?? {}` 防禦性空物件 | **770 處**（236 檔） | 違反 CLAUDE.md「不做防禦性空轉」；也是 TS 非 strict 模式下 **1,029 個錯誤的主因**（`{}` union 成員上沒有該屬性）。轉檔時一併移除 |
+| `\|\| []` | 352 處 | 同上，但危害較小（array 存取不報錯） |
+| `console.log` vs 統一 logger | 1,121 處 console.log，只有 57 檔用 `utils/logger` | 不在本計畫範圍，但轉檔時可順手換 |
+| 目錄命名疑似重複 | `features/level` vs `features/leveling`、`features/reminder` vs `features/reminders`、`features/market` vs `features/marketplace` | 各自內容不同（例：`reminder` 是倒數提醒、`reminders` 是冷卻通知設定），但命名會誤導。Phase 7 統一改名 |
+| `src/utils/cardRenderer.js` 硬寫 Worker 檔名 | `new Worker(path.join(__dirname, "cardRenderWorker.js"))` | 轉 `.ts` 後路徑仍指向編譯後的 `.js`，**只有在編譯到 dist 的方案下才正確**（又一個支持 §4.1 的理由） |
+| `src/config/survey/index.js` 動態 require JSON | `require(path.join(templatesDir, file))` | tsc **不會**把這些 JSON 複製到 dist，必須加 copy 步驟（§7.1） |
+| `findOneAndUpdate` 的 `res.value \|\| res` 死碼 | `.value \|\| res` 20 處、`.value \|\| locked` 19 處、`.value \|\| upd` 18 處、`.value \|\| updated` 16 處、`.value \|\| result` 8 處（marketplaceService 單檔 14 處） | **Phase 1 由 tsc 抓出來的真實發現**。mongodb v6 的 `findOneAndUpdate` 預設回傳 `WithId<T> \| null`（文件本身），沒有 v5 的 `{ value }` 包裝，所以 `.value` 永遠是 undefined、`\|\| x` 那半邊永遠成立。行為目前是對的，但只要有文件真的存在名為 `value` 的欄位就會拿到錯東西。各模組轉換時順手清掉（已清 `miningProfile.js`） |
+
+---
+
+## 3. 實測基準線（我真的跑了 tsc）
+
+在 repo 根目錄用 `allowJs + checkJs` 掃全部 773 個 JS 檔，實測結果：
+
+### 3.1 非 strict 模式：1,994 個錯誤
+
+| 錯誤碼 | 數量 | 意義 | 處置 |
+|---|---:|---|---|
+| TS2339 | 1,352 | 屬性不存在 | 其中 **1,029 個是 `{}` 型別**（來自 `\|\| {}` 防禦寫法）→ 移除該寫法即消失 |
+| TS2345 | 526 | 參數型別不符 | 多半是「同一函式在不同分支回傳不同形狀的物件」，推導出的聯集對不上 → 明確宣告回傳型別即解 |
+| TS2353 | 71 | 物件字面量有未知屬性 | 同上 |
+| 其餘 | 45 | 重複宣告、算術型別等 | 個案處理，多半是真 bug 的徵兆 |
+
+**關鍵數字**：有錯誤的只有 **328 個檔案**，也就是 **445 個檔案（58%）在非 strict 模式下本來就零錯誤**。這 445 檔可以在 Phase 0 直接加 `// @ts-check` 鎖住，一行程式碼都不用改。
+
+錯誤最集中的檔案（轉換順序要放後面）：
+
+```
+100  src/commands/fishing/fish.js
+ 57  src/events/interactionCreate/handleGuildClubButton.js
+ 54  src/features/theft/theftService.js
+ 51  src/features/fishing/fishService.js
+ 43  src/commands/mining/dungeon.js
+ 43  src/commands/guild_club/guild.js
+ 39  src/features/boss/bossEngine.js
+ 38  src/features/marketplace/marketplaceService.js
+```
+
+### 3.2 strict 模式：14,878 個錯誤（天花板）
+
+| 錯誤碼 | 數量 | 意義 |
+|---|---:|---|
+| TS7006 | 8,099 | 參數隱含 any |
+| TS7031 | 2,020 | 解構參數隱含 any |
+| TS2339 | 1,581 | 屬性不存在 |
+| TS7053 | 989 | 用字串當索引（`obj[key]`）|
+| TS2345 | 583 | 參數型別不符 |
+| TS18046 / TS18048 / TS18047 | 1,000 | `unknown` / 可能 undefined / 可能 null |
+
+**解讀**：TS7006 + TS7031 = **10,119 個（68%）只是「函式參數需要寫型別」**。這不是要修的 bug，而是逐檔轉換時自然會寫下去的東西。真正需要動腦的是剩下的 ~4,700 個，平均分攤到 773 個檔案 = 每檔約 6 個。**這個數字證明逐檔轉換是可行的，不需要大重寫。**
+
+### 3.3 由此決定的轉換順序
+
+錯誤密度低 + 被依賴度高的先轉。被 import 次數排行（內部模組）：
+
+```
+414  src/config            ← Phase 1（零成本，只要開 resolveJsonModule）
+100  features/economy/grantCoins
+ 99  constants/coin
+ 71  utils/safeAck
+ 68  utils/cronRegistry
+ 57  utils/logger
+ 52  utils/errorTracker
+ 51  utils/rateLimiter
+ 50  features/mining/miningProfile
+```
+
+---
+
+## 4. 執行方式決策（都用實驗驗證過，不是查文件抄的）
+
+### 4.1 決策一：編譯到 `dist/`，**不**用 Node 原生 type stripping
+
+Node 22.18+（含本專案升級後的 Node 24）已經可以不帶 flag 直接 `node foo.ts`，一度看起來可以「完全不加 build step」。**實測否決**：
+
+```js
+// 實測：src/lib.ts 存在，lib.js 不存在
+require("./src/lib.ts")   // ✅ 可以
+require("./src/lib")      // ❌ MODULE_NOT_FOUND
+```
+
+Node 的 CJS resolver **不會**把 `.ts` 加進 extensionless 的副檔名搜尋序列。本專案有 **2,482 處 extensionless require**，代表每轉一個檔案就要同步改掉所有 import 它的檔案 —— 不可接受。
+
+**結論**：採用標準方案 `tsc` 編譯整個 `src/`（含 `.js`，靠 `allowJs`）到 `dist/`，production 跑 `node dist/index.js`。
+
+已實測驗證可行的三件事：
+
+```
+✅ tsc 以 allowJs 把 .js 原樣輸出、.ts 編譯輸出，混在同一個 dist 裡可以互相 require
+✅ resolveJsonModule 會把「靜態 require 到的」 .json 一起複製進 dist
+✅ .js 可以 extensionless require 編譯後的 .ts；.ts 也可以 extensionless import .js
+```
+
+另外，`dist/` 與 `src/` 同在專案根目錄下一層，所以所有 `path.join(__dirname, "../../fonts")` 這類路徑**編譯後依然正確**（`dist/utils/../../fonts` = `<root>/fonts`）。目錄掃描（`getAllFiles`）也會自然掃到 `dist/commands/`、`dist/events/`。
+
+### 4.2 決策二：維持 CommonJS，**絕不**同時改 ESM
+
+`"module": "commonjs"` 一路到底。CJS→ESM 是另一個完全獨立的遷移（牽涉 `__dirname`、動態 require、所有相對路徑要補副檔名），**兩件事同時做必翻車**。等 100% TS 之後再評估，而且大概率不需要做。
+
+### 4.3 決策三：`allowJs: true` + `checkJs: false`，逐檔用 `// @ts-check` 開關
+
+這讓「尚未轉換的 .js」不會噴錯阻擋 CI，而已經檢查過的檔案用一行註解鎖住品質。Phase 0 可以一口氣替 §3.1 那 445 個零錯誤檔案加上 `// @ts-check`。
+
+### 4.4 決策四：strict 分段開啟
+
+```
+Phase 1  strict: false + noImplicitThis + alwaysStrict          （基準線 1,994 錯）
+Phase 3  + strictNullChecks（只對 .ts 檔生效，因為 checkJs: false）
+Phase 5  + noImplicitAny
+Phase 7  strict: true + noUncheckedIndexedAccess（可選）
+```
+
+### 4.5 三個已驗證的地雷
+
+**地雷 1：handler 轉 `.ts` 時用 `export default` 會靜默失效** ⚠️ 最危險
+
+`eventHandler.js` 的判斷是 `if (typeof eventFunction === "function")`，不符合就只印一行 log 然後跳過。實測：
+
+```
+export default async function h() {}   →  typeof = object, keys: ['default']   ❌ handler 整個不會執行
+async function h() {}; export = h;     →  typeof = function                    ✅
+```
+
+191 個 event 檔 + 111 個 command 檔都走這個 loader。**規則：所有 `module.exports = fn` 形狀的檔案，轉 TS 一律用 `export =`。**
+同時建議在 Phase 0 就把 loader 改成相容寫法（`const fn = mod?.default ?? mod;`），把這個地雷永久拆掉。
+
+**地雷 2：動態 require 的 JSON 不會進 dist**
+
+`src/config/survey/index.js` 用 `require(path.join(templatesDir, file))` 掃模板目錄。tsc 看不到這種 require，`dist/config/survey/templates/` 會是空的 → bot 啟動時問卷直接失效。
+解法：build 腳本加一行 `cp -r src/config/survey/templates dist/config/survey/` 或直接用 `fs.readFileSync + JSON.parse` 取代動態 require。`src/data/*.json`（`utils/dataPaths.js` 的 seed 來源）同理。
+
+**地雷 3：`getAllFiles` 會掃到非 handler 檔案**
+
+轉換後 `dist/events/*/` 只會有 `.js`，安全；但若之後在 `src/events/**` 放 `.d.ts` 或在 `src/commands/**` 放 `types.ts`，loader 會把它們當 handler/command require 進來。
+解法：`getAllFiles` 加副檔名過濾（只收 `.js`，且排除 `.d.ts` / `.test.js` / `.map`）。
+
+---
+
+## 5. 分階段計畫
+
+每個 Phase 都是**可以獨立上線、獨立回滾**的。括號內是粗估工作量（以單人、熟悉 codebase 為基準）。
+
+---
+
+### Phase 0 — 建立防線，不動任何一行業務程式碼（0.5–1 天）
+
+**目標**：讓「型別退步」在 PR 階段就被擋下，而且此時專案連一個 `.ts` 都還沒有。
+
+1. 裝 devDependencies：`typescript@5`、`@types/node@22`、`@types/luxon`、`@types/express@4`。
+2. 新增 `tsconfig.json`（見 §7.2），`checkJs: false`、`noEmit: true`、`strict: false`。
+3. `package.json` 加 `"typecheck": "tsc --noEmit"`，**不改任何既有 script**。
+4. 新增 `.github/workflows/ci.yml`：PR 與 push 時跑 `npm ci && npm run typecheck`（現在會是綠的，因為 checkJs 關著）。
+5. 修 §4.5 地雷 1：`eventHandler.js` / `getLocalCommands.js` 改成相容 `export default`。
+6. 修 §4.5 地雷 3：`getAllFiles` 加副檔名過濾。
+7. 把 §3.1 那 445 個零錯誤檔案加上 `// @ts-check`（用腳本批次加，再跑一次 typecheck 確認全綠）。
+
+**驗收**：`npm run typecheck` 綠；bot 行為零變化（只改了 loader 的相容性）。
+**風險**：極低。唯一會動到執行期的是 loader，改動不到 5 行。
+
+---
+
+### Phase 1 — 型別地基（1–2 天，整個計畫 CP 值最高的一段）
+
+**目標**：在不轉換任何業務檔案的前提下，讓 `client.*Collection` 與 `config` 全專案有型別。
+
+1. 建 `src/types/`：
+   - `client.d.ts`：discord.js `Client` 模組擴充，宣告 126 個 collection + `database` + `voiceXpSessions`（見 §6.1）。用腳本從 `connectDb.js` 抽，沒有手打。
+   - `db/` 下放 document interface。原訂「熱度前 10 名」，**實際只寫了 4 個**：`MiningProfile`（~90 欄）、`UserCoins`、`CoinTransaction`、`UserLevels`。理由見下方。
+   - `command.ts`：`BibiCommand` 介面。實測 111 個指令檔的 export 形狀一致，一個介面涵蓋（套上去後 tsc 立刻抓出介面漏了 `testMode` / `botPermissions` 兩個欄位，已補）。
+   - `handler.ts`：`EventHandler<K extends keyof ClientEvents>`、`InteractionHandler`、`ReadyHandler`。
+   - `mongo.ts`：`fields<T>()` 寫入 helper（見 §6.1 決定二）。
+2. `tsconfig.json` 打開 `resolveJsonModule`（Phase 0 已一併開了，config 立刻有型別，零改動）。
+3. ~~幫沒有型別的套件補 `src/types/shims.d.ts`~~ —— **實測不需要**。discord.js、luxon、express、node-cron、opencc-js、gif-encoder-2、tyme4ts 的型別都解析得到（自帶 `.d.ts` 或已裝 `@types`），這一步整個刪掉。
+4. 跑 `npm run typecheck` 維持 0 錯（checkJs 關閉 + 446 檔 `@ts-check`）。
+
+**只寫 4 個 document interface 的理由**：寫 interface 的成本不在打字，而在「逐欄去 DB 和程式碼裡確認哪些欄位真的存在、型別是什麼」。`MiningProfile` 有 `defaultProfile()` 當 schema 單一真相來源可以對照驗證；其餘 6 個（`MarketListing`、`StockMarket`、`BossEvent`、`QuestProgress`、`UserInventory`、`GuildClub`）沒有這種集中定義，欄位散在各 service 的 `$set` 裡，硬寫出來的 interface 會是「猜的」——反而比 `Document` 更危險（看起來有型別，其實是錯的）。這 6 個改成**各自 feature 轉換時順手補**，那時正好要把該模組的欄位全部讀過一遍。
+
+**驗收**（已通過）：任一個 `@ts-check` 檔案裡 `client.` 會列出 126 個 collection；`client.miningProfilesCollection.findOne()` 的回傳值有 `MiningProfile` 型別（實測 `prof.batch_pass_count` 推導為 `number`、`client.notAThingCollection` 報 TS2339）。
+**風險**：型別檔本身為零（不進執行期），但決定一的兩個配套改動有行為變更，見 §6.1。
+
+---
+
+### Phase 2 — 葉節點 utils / constants 轉 `.ts`（3–5 天）
+
+**目標**：第一批真的 `.ts` 檔案 + 把 build pipeline 跑通。
+
+**範圍**：`src/constants/*`（4 檔）、`src/utils/` 裡無專案內部依賴的純函式：
+`levelMath`、`levelTier`、`parseBetAmount`、`choiceInput`、`lruCache`、`rateLimiter`、`safeAck`、`xpGuards`、`xpMultiplier`、`plainifyUserMentions`、`changeTraditional`、`getAllFiles`、`dataPaths`、`errorTracker`、`cronRegistry`、`logger`。
+
+**同時完成**：
+- §7.1 的 build / Docker / npm script 改造（這是第一次真的需要 `dist/`）。
+- 針對 `levelMath` / `choiceInput` / `parseBetAmount` 補 `node:test` 單元測試（§2.7），`npm test` 從 `exit 1` 變成真的會跑。
+
+**驗收**：`npm run build && node dist/index.js` 能正常啟動並連上 Discord；`npm test` 綠；Docker image build 成功。
+**風險**：中（第一次改部署流程）。回滾 = revert 該 PR，Dockerfile 回到 `node src/index.js`。
+**建議**：這個 Phase 的部署改造**單獨一個 PR**，先在 VPS 上手動 `docker compose up --build` 驗一次再合。
+
+---
+
+### Phase 3 — 核心 feature service 轉換（持續進行，每週 1–2 個模組）
+
+**目標**：把「算錯會影響玩家財產」的業務邏輯型別化，這是遷移的真正價值所在。
+
+建議順序（依賴少 → 多、錯誤少 → 多）：
+
+```
+1. features/buff/*          （buffResolver 是全專案加成的單一入口，型別化收益最大）
+2. features/economy/*       （grantCoins 被 100 檔依賴；先解掉 §2.6 的循環依賴）
+3. features/mining/*        （miningProfile / equipDurability / craftMaterials）
+4. features/fishing/*
+5. features/guild_club/*
+6. features/stock/*
+7. features/boss/*、features/dungeon/*
+8. features/marketplace/*、features/theft/*（錯誤最多，放最後）
+```
+
+**每個模組的收尾動作**：補齊它用到的 collection document interface（Phase 1 只寫了前 10 名）。
+
+**驗收**：每個模組轉完後，該模組的 `|| {}` 防禦寫法歸零、`tsc` 零錯誤、相關指令在測試伺服器手動走一次 happy path + 一條失敗路徑。
+
+---
+
+### Phase 4 — view 層轉換（與 Phase 3 交錯進行）
+
+**目標**：讓 CLAUDE.md 的 UX 規則由「人工 review」升級成「編譯期阻擋」。
+
+164 個檔案使用 `ContainerBuilder`。轉成 `.ts` 之後，CLAUDE.md 裡明文列出的那條坑 ——
+**「`addComponents` 不存在於 ContainerBuilder」** —— 會直接變成編譯錯誤，不用再靠人記得。
+同理，`addActionRowComponents` / `addSectionComponents` 的參數型別也會被檢查。
+
+另外可以用型別把專案規則編碼進去（見 §6.3）：
+- `customId` 用 template literal type 約束成 `${prefix}_${string}`，讓「忘了帶 ownerId」無法通過編譯。
+- 元件數量上限（CLAUDE.md UX #8 的 40 個）無法用型別表達，但可以在 `buildContainer` 包一層 runtime assert。
+
+---
+
+### Phase 5 — commands / events / handlers 轉換（持續進行）
+
+**目標**：指令與互動層全面套上 `BibiCommand` / `InteractionHandler` 介面。
+
+- **務必遵守 §4.5 地雷 1**：`export =`，不要 `export default`。
+- 轉換 `src/events/interactionCreate/` 時，順手引入 `customId prefix → handler` 註冊表，解掉 §2.3 的「每次互動跑 89 個 handler」。這是行為變更，**獨立 PR**。
+- `src/httpServer/`（16 檔）可以在這個階段一起做，`@types/express` 會把 `req.params` / `req.query` 型別化，順便讓 `docs/BIBI_BOT_API_CONTRACT.md` 的回應格式有機會抽成共用型別（未來可以匯出給 bibi-website 用）。
+
+---
+
+### Phase 6 — 收尾（1–2 天）
+
+1. `src/index.js` → `src/index.ts`（含那段 undici multipart patch，`client.rest.options.makeRequest` 的覆寫需要 `@ts-expect-error` 或型別斷言）。
+2. `scripts/` 與 `src/scripts/` 維運腳本轉換（或維持 `.js` 並在 tsconfig 排除）。
+3. 移除所有 `// @ts-check` 註解（此時已無 `.js`）。
+4. `allowJs: false`、`strict: true`。
+5. CI 加 `tsc --noEmit` 以外的 `eslint` + `@typescript-eslint`（可選）。
+
+---
+
+### Phase 7 — 結構性重構（遷移完成後，獨立專案）
+
+這些**不屬於**TS 遷移，但遷移完成後做起來會安全很多：
+
+- 拆 `connectDb.ts`（2,071 行）→ `db/collections.ts` + `db/indexes.ts`。
+- `client` 服務定位器 → `db` 物件注入（移除 125 個掛在 Client 上的屬性）。
+- 統一目錄命名（`level`/`leveling`、`reminder`/`reminders`、`market`/`marketplace`）。
+- `console.log`（1,121 處）→ 統一 logger。
+- interactionCreate 的 handler 註冊表（若 Phase 5 未做）。
+
+---
+
+## 6. 型別骨架設計（Phase 1 實際要寫的東西）
+
+### 6.1 `src/types/client.d.ts` —— 最高 CP 值的一個檔案
+
+```ts
+import type { Collection, Db, Document } from "mongodb";
+import type { MiningProfileDoc, UserCoinsDoc, UserLevelsDoc, CoinTransaction } from "./db";
+
+declare module "discord.js" {
+  interface Client {
+    database: Db;
+
+    // 熱度前段：有精確 document 型別
+    miningProfilesCollection: Collection<MiningProfileDoc>;
+    userCoinsCollection: Collection<UserCoinsDoc>;
+    userLevelsCollection: Collection<UserLevelsDoc>;
+    coinTransactionsCollection: Collection<CoinTransaction>;
+
+    // 尚未定義 document 的：先掛 Document，之後逐步換掉
+    bingoHallCardsCollection: Collection<Document>;
+    // ...（共 126 個）
+  }
+}
+```
+
+兩個設計決定（已拍板，Phase 1 實作如下）：
+
+**決定一：不加 `?`（non-optional），但讓它變成真的。**
+
+原本的選項是加 `?` 把 undefined 攤在型別上，代價是 Phase 3 之後每個存取點都要寫 guard。實際盤點後選了反方向：`client.*Collection` 全部宣告為必填，然後**動手讓執行期真的不可能是 undefined**。兩個配套改動（有行為變更，不是純型別）：
+
+1. `src/events/ready/connectDb.js`：缺 `MONGO_URI` 時從「log 警告後 return，讓 bot 帶著空 DB 繼續跑」改成 `process.exit(1)`。原本的行為是每一支指令各自在摸到 undefined collection 時爆 TypeError，等於把一個設定錯誤攤成上百個不相干的錯誤訊息。
+2. `src/httpServer/middleware/requireDatabase.js`（新檔）：掛在 `/api` 底下，`client.database` 還沒掛上來時一律回 `503 { error: "starting" }`。
+   這個不是假想狀況——`src/index.js` 的 `startHttpServer(client)` 在 `client.login()` **之前**就執行，而 collection 是在 ready 事件的 `connectDb` 才掛上去，中間有一段真實空窗期。實測：舊行為下 `GET /api/v1/u/:userId`（公開端點，無 auth、4 處 collection 存取、零 guard）在這段期間回 TypeError 500；加了 middleware 後回 503，`/health` 與 `/diagnostics` 不受影響（它們就是用來回報「還沒好」的）。
+
+剩下的洞：MongoDB 連線**失敗**（URI 有設但連不上）時仍然只 log 不 exit，那段期間 Discord 指令還是會爆。沒有一併改是因為連線失敗通常是暫時性的，直接 exit 會變成重啟迴圈——這個 trade-off 留給之後決定，HTTP 那邊已經被 middleware 蓋住。
+
+既有的 314 個 `if (!client.xCollection) return;` 不急著清：它們現在只是恆真判斷，留著不影響型別，各模組轉換時順手移除即可。
+
+**決定二：有 `normalize()` 邊界的模組走兩層型別。**
+
+```ts
+// 寬鬆層：DB 原樣，舊文件可能缺欄位
+export type MiningProfileDoc = Partial<MiningProfile> & {
+  userId: string;
+  guildId: string;
+};
+
+// 領域層：normalize() 之後，業務邏輯拿到的東西，全必填
+export interface MiningProfile { /* ~90 個欄位 */ }
+```
+
+`Collection<XxxDoc>` 用寬鬆層（讀出來的東西本來就可能缺欄位），`normalize()` 是唯一的轉型點，之後的業務邏輯一律吃全必填的 `Xxx`。好處是「舊文件缺欄位」這件事只在 DB 邊界存在，不會汙染到 50 個 `getOrCreate()` 呼叫端——否則每個欄位存取都要 `?.` 或 `?? 0`，等於把 §2.8 要清掉的防禦寫法用型別正當化。
+
+配套的三件事：
+
+- **DB 欄位名原樣保留，不做 camelCase 對應**。各 collection 的命名慣例本來就不一致（`miningProfiles` / `marketListings` / `bossEvents` 是 snake_case，`userCoins` / `userLevels` / `stockMarket` 是 camelCase，`marketListings` 甚至同時有 `guild_id` 和 `userId`）。加一層對應只會製造「程式裡叫 A、DB 裡叫 B」的查詢地獄。
+- **interface 要和 `defaultProfile()` 互相驗證**。`defaultProfile()` 加上 `@returns {MiningProfile}` 之後，tsc 會雙向檢查：interface 多一個欄位 → `defaultProfile` 報 TS2741（少給）；型別寫錯 → 報 TS2322。實測兩個方向都會擋下來，所以 interface 不會偷偷和真實 schema 脫節。
+- **寫入側加 `fields<T>()` helper**（`src/types/mongo.ts`）。這是因為實測發現 `Collection<T>` **抓不到** `$set` / `$inc` / filter 裡的欄位名打錯（mongodb 自己的 `StrictUpdateFilter` 也抓不到，因為它的 `StrictMatchKeysAndValues<T>` 結尾是 `& Document`）。`fields<T>()` 用 `NestedPaths` 把合法路徑列舉出來，實測可以擋下 `conut`（TS2561）、`"backpack.stoen"` / `"fish_bag.shrak"` / `"repair_tools.mithril"`（TS2353），同時照常接受合法的 dot-notation。
+
+產生這 126 行的方法：直接從 `connectDb.js` 用腳本抽（`grep -oP 'client\.\w+Collection'`），不要手打。
+
+### 6.2 `src/types/command.ts`
+
+```ts
+import type { SlashCommandBuilder, SlashCommandSubcommandsOnlyBuilder,
+              ChatInputCommandInteraction, AutocompleteInteraction, Client } from "discord.js";
+
+export interface BibiCommand {
+  data: SlashCommandBuilder | SlashCommandSubcommandsOnlyBuilder;
+  run: (client: Client, interaction: ChatInputCommandInteraction) => Promise<void>;
+  ephemeral?: boolean;
+  devOnly?: boolean;
+  autocomplete?: (client: Client, interaction: AutocompleteInteraction) => Promise<void>;
+}
+```
+
+實測：111 個指令檔全部 export `data` + `run`，20 個帶 `ephemeral`、14 個帶 `autocomplete`、8 個帶 `devOnly` —— 介面一次到位，沒有例外要處理。
+
+### 6.3 eventBus 的型別化事件表（小改動、大收益）
+
+`src/features/eventBus/index.js` 目前把 payload 契約寫在**註解**裡。改成型別：
+
+```ts
+export interface BusEvents {
+  "coin.delta":      { userId: string; guildId: string; delta: number; source: string; meta?: unknown };
+  "item.gained":     { userId: string; guildId: string; itemType: string; itemId: string; qty: number; source: string };
+  "mine.done":       { userId: string; guildId: string; ore: string; qty: number; mineCountTotal: number };
+  "boss.attacked":   { userId: string; guildId: string; bossId: string; damage: number; isCounter: boolean; phaseAfter: number };
+  // ...
+}
+
+export function on<K extends keyof BusEvents>(e: K, fn: (p: BusEvents[K]) => unknown): () => void;
+export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): void;
+```
+
+之後 `emit("mine.done", { ... })` 少帶欄位、打錯事件名都會在編譯期爆掉。這正是 CLAUDE.md 想用註解維持的契約，改由編譯器執行。
+
+### 6.4 config 型別
+
+**不要手寫 interface。** 打開 `resolveJsonModule` 後 `src/config/index.js` 的回傳型別會自動從這 50 個 JSON 推導出來（含每個 key 的字面量型別）。只有兩件事要補：
+
+- `src/config/server.js`（動態組的部分）加 JSDoc 或轉 `.ts`。
+- `src/config/survey/index.js`（動態掃模板）明確宣告回傳型別。
+
+---
+
+## 7. 建置 / 部署變更
+
+### 7.1 `package.json`
+
+```jsonc
+{
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc && npm run copy:assets",
+    "copy:assets": "cp -r src/config/survey/templates dist/config/survey/ && cp -r src/data dist/",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test",
+    "start": "node dist/index.js",
+    "start:dev": "tsx watch ./src/index.ts",
+    "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js"
+  }
+}
+```
+
+`copy:assets` 是 §4.5 地雷 2 的解法。`start:dev` 用 `tsx`（開發期不需要 build；production 不用它）。
+
+### 7.2 `tsconfig.json`（Phase 0 版本）
+
+```jsonc
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "rootDir": "src",
+    "outDir": "dist",
+    "allowJs": true,
+    "checkJs": false,          // Phase 0：逐檔用 // @ts-check 開
+    "noEmit": true,            // Phase 2 改成 false 並啟用 outDir
+    "resolveJsonModule": true, // Phase 1 打開
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": false,           // 依 §4.4 分段開
+    "types": ["node"]
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
+```
+
+`skipLibCheck: true` 是必要的（discord.js + mongodb 的 d.ts 互相檢查會很慢）。
+
+### 7.3 `Dockerfile`（Phase 2 改造）
+
+現況是單階段 + `npm install --omit=dev` + `node src/index.js`。加入 build 後最小改動版本：
+
+```dockerfile
+FROM node:24-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      fontconfig fonts-noto-cjk libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
+      libjpeg62-turbo libgif7 librsvg2-2 \
+    && rm -rf /var/lib/apt/lists/*
+COPY package.json ./
+RUN npm install                      # 需要 devDependencies 才能 build
+COPY . .
+RUN npm run build && npm prune --omit=dev
+CMD ["node", "dist/index.js"]
+```
+
+**注意**：不要改成 multi-stage —— `canvas` / `@resvg/resvg-js` 是原生模組，跨 stage 複製 `node_modules` 容易踩到 ABI / 系統函式庫問題。單階段 + `npm prune` 最安全，代價是 image 大一點。
+
+`.dockerignore` 加 `dist`（避免把本機 build 結果帶進去）；`.gitignore` 也加 `dist`。
+
+#### 為什麼是 `node:24-slim`（Phase 0 已先行升級）
+
+Node 22（Jod）2027-04-30 就 EOL，而且已進入 maintenance，所以在動 build pipeline **之前**先把執行環境升掉，
+讓「換 Node」與「加 build step」是兩次獨立可回滾的變更。選 24 而不是 26 的理由是 **Debian base 不變**：
+
+| tag | Debian base | Node |
+|---|---|---|
+| `node:22-slim`（原本） | bookworm | 22.24.0 |
+| **`node:24-slim`（現在）** | **bookworm** | **24.24.0** |
+| `node:26-slim` | **trixie** ← 換 OS | 26.15.1 |
+| `node:26-bookworm-slim` | bookworm | 26.15.1 |
+
+Dockerfile 那串 `apt-get install`（Cairo / Pango / libjpeg62-turbo / libgif7 …）綁的是 Debian 的套件名，
+換到 trixie 會有套件改名的風險（Debian 13 的 time_t 轉換改過一批 lib 的名字），而這個容器裡沒有 docker daemon，
+無法在 merge 前實證。留在 bookworm 就完全沒有這個問題，而 Node 24 LTS 支援到 2028-04，已經夠遠。
+
+升級前已實測（本機裝 Node 24.24.0 與 26.15.1 各跑一次）：
+
+```
+✅ npm install --omit=dev（與 Dockerfile 同一條指令）成功
+✅ 18 個 runtime 依賴全部載入，含 canvas / @resvg/resvg-js / gif-encoder-2 等原生模組
+   （canvas 3.x 走 N-API，prebuild 與 Node ABI 無關，所以跨版本不用重編）
+✅ loader smoke test：111 指令 / 191 事件 handler 全通過
+✅ 假 token 啟動：模組圖完整載入、HTTP server 正常
+```
+
+**唯一還沒實證的是 `docker build` 本身**（容器內沒有 docker daemon，Debian 套件庫也不在網路白名單）。
+由於 base OS 沒變，風險極低；真的要先確認的話在 VPS 上跑一次 `docker build -t bibi-bot:node24-test .` 即可。
+
+未來要再往 Node 26 / trixie 走時，記得那是「換 OS」，要單獨一個 PR 並實際 build 過。
+另外注意 Node 24/26 帶的是 **npm 11**，它對 install script 的授權政策比 npm 10 嚴（會出現
+`install scripts not yet covered by allowScripts` 警告）；目前仍會執行，但未來若改為強制阻擋，
+Dockerfile 的 `npm install` 會安靜地不編 canvas，要留意。
+
+### 7.4 CI
+
+現在 `.github/workflows/deploy.yml` 只在 push master 時部署。新增 `ci.yml`：
+
+```yaml
+on: [pull_request, push]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build        # Phase 2 之後加
+```
+
+**重要**：deploy.yml 的流程是 VPS 上 `git pull + docker compose up --build`，**build 失敗等於部署失敗**。所以 CI 的 `npm run build` 必須在 merge 前就是綠的，否則 master 一推就是壞的部署（舊容器會繼續跑，但新版上不去）。
+
+---
+
+## 8. 轉換單一檔案的標準流程（SOP）
+
+1. **先讀，不要改**：確認這個檔案的 export 形狀（`module.exports = fn` → `export =`；`module.exports = {}` → 具名 export）。
+2. `git mv foo.js foo.ts`（用 `git mv`，保住 blame 歷史）。
+3. `require` → `import`。`module.exports` → `export` / `export =`。
+4. 跑 `npx tsc --noEmit`，由上往下修錯誤。
+5. 修錯誤時的優先順序：
+   - **參數型別**（TS7006/7031）：直接寫上去，不要用 `any`。
+   - **`|| {}` 造成的 `{}` union**（TS2339）：移除防禦寫法（符合 CLAUDE.md「不做防禦性空轉」），而不是加 `as any`。
+   - **回傳形狀不一致**（TS2345/2353）：替函式寫明確的回傳 interface。`{ ok: false, reason: string } | { ok: true, ... }` 這種 discriminated union 是本專案 service 的標準回傳形狀，寫成型別後呼叫端的 `if (!result.ok) return` 會變成真正的型別窄化。
+   - **真的無解**：`// @ts-expect-error <原因>`（會在問題消失時自己報錯，比 `@ts-ignore` 好），禁止用 `as any` 蓋過去。
+6. 手動驗收：該檔案對應的指令在測試伺服器走一次成功路徑 + 一次失敗路徑。
+7. commit。
+
+### PR 規則（單軸原則）
+
+- **一個 PR 只做一件事**：要嘛「轉型別」，要嘛「改行為」，不可混。混在一起的 PR 無法 review，出問題也不知道是型別改壞還是邏輯改壞。
+- 一個 PR 的轉換範圍 ≤ 一個 feature 子目錄。
+- PR 描述要寫「這次轉了哪些檔案 / 順手移除了幾個 `|| {}` / 有沒有行為變更（預設應該是「無」）」。
+- 任何「順手修的 bug」獨立成 PR，並在描述說明是轉換過程發現的。
+
+---
+
+## 9. 風險清單與回滾
+
+| 風險 | 機率 | 影響 | 對策 |
+|---|---|---|---|
+| handler 用 `export default` 導致靜默失效 | 高（最容易犯） | 嚴重：功能整個不動但不報錯 | Phase 0 先改 loader 相容；SOP 第 1 步強制確認 export 形狀 |
+| 動態 require 的 JSON 沒進 dist | 高 | 中：問卷 / data seed 失效 | `copy:assets` script；Phase 2 部署前手動驗證 `dist/` 內容 |
+| build 失敗 → master 部署中斷 | 中 | 中：新版上不去，舊容器續跑 | CI 在 merge 前跑 `npm run build` |
+| 轉換時「順手」改了行為 | 中 | 嚴重：玩家財產計算出錯 | 單軸原則；每個 PR 都要手動走一次 happy + error path |
+| 原生模組（canvas/resvg）在新 Docker 流程壞掉 | 低 | 嚴重：繪圖全掛 | 維持單階段 Dockerfile，不做 multi-stage |
+| ~~`strictNullChecks` 開啟後 `client.*Collection` 到處要 guard~~ | — | — | **已解決**：§6.1 決定一改成 non-optional + 執行期 fail fast / 503，不需要 guard 也不需要 `requireDb()` helper |
+| `connectDb` fail fast 後，設定錯誤變成「容器一直重啟」 | 低 | 低：但要看得懂 log | 只在「缺 `MONGO_URI`」時 exit（永遠不會自己好的設定錯誤），連線失敗仍只 log |
+| `src/types/db/` 的 interface 與真實 DB 脫節 | 中 | 中：型別說謊比沒型別更危險 | 有 `defaultProfile()` 可對照的才寫 interface（見 Phase 1）；其餘維持 `Document` 直到該模組轉換 |
+| 遷移做到一半停擺，長期停在混合狀態 | 中 | 低 | 混合狀態本身是穩定的（allowJs），不會壞掉；但要避免 `src/types/` 的 document interface 與實際 DB 脫節 |
+
+**回滾策略**：每個 Phase 都是獨立 PR，revert 即可。Phase 2（部署改造）是唯一需要在 VPS 上驗證的節點 —— 合併前先在 VPS 手動 `docker compose build` 跑一次。
+
+---
+
+## 10. 進度追蹤指標
+
+建議在 README 或本文件維護一張表，每個 PR 更新：
+
+| 指標 | 現況（Phase 1 完成，2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
+|---|---:|---:|---:|---:|
+| `.ts` 檔案數 / 總數 | **8** / 783 | 25 / 783 | 500 / 783 | 783 / 783 |
+| `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
+| 有 `// @ts-check` 的 `.js` | **447** | 460 | — | — |
+| `\|\| {}` 防禦寫法 | 770 | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 單元測試檔案數 | 0 | 3 | 10 | — |
+
+Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
+`getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
+
+Phase 1 已完成的項目：`src/types/` 八個型別檔（`client.d.ts` 126 個 collection、
+`db/{miningProfile,economy,level,index}`、`command.ts`、`handler.ts`、`mongo.ts`）、
+`miningProfile.js` 的兩層型別邊界標註、決定一的兩個配套改動
+（`connectDb` fail fast、httpServer 的 503 middleware）。
+下一步是 Phase 2（葉節點 utils / constants 轉 `.ts` + 建置改造）。
+
+一行指令量測：
+
+```bash
+echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) guard=$(grep -rho '|| {}' src | wc -l)"
+```
+
+---
+
+## 11. 建議加進 CLAUDE.md 的規則（遷移期間）
+
+遷移開始後，以下規則要寫進 CLAUDE.md，否則新寫的程式碼會持續產生要回頭清的債：
+
+1. **新檔案一律用 `.ts` 寫**，不要再新增 `.js`。
+2. **`module.exports = fn` 形狀的檔案（event / command / handler）轉 TS 一律用 `export =`**，禁止 `export default`。
+3. **禁止 `as any` 與 `@ts-ignore`**；真的需要跳過檢查用 `// @ts-expect-error <原因>`。
+4. **禁止新增 `|| {}` / `?? {}` 防禦寫法**（既有規則「不做防禦性空轉」的具體化）。
+5. **service 的回傳值一律寫成 discriminated union**（`{ ok: false; reason: string } | { ok: true; ... }`），不要靠呼叫端自己猜形狀。
+6. **新增 collection 時，同步在 `src/types/client.d.ts` 宣告並寫 document interface**（和既有「新增 collection 要建索引」規則並列）。
+7. **新增 eventBus 事件時，同步更新 `BusEvents` 型別表**（取代目前寫在註解裡的 payload 契約）。
+8. **改 DB 欄位時，`defaultProfile()`（或等價的 schema 來源）與 `src/types/db/` 的 interface 要一起改**；tsc 會雙向擋，但別為了讓它過就把欄位改成 optional。
+9. **寫入用 `fields<T>()` 包起來**（`$set` / `$setOnInsert` / `$inc` 的欄位名才會被檢查）；`Collection<T>` 本身抓不到欄位名打錯。
+10. **`findOneAndUpdate` 不要再寫 `res.value || res`**：mongodb v6 直接回傳文件，`.value` 是 v5 殘留的死碼。

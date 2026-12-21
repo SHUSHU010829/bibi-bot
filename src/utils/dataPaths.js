@@ -1,3 +1,4 @@
+// @ts-check
 // Resolves data file paths with persistent-volume support.
 // On Zeabur (or any platform), set DATA_DIR=/data (mounted volume) so runtime
 // state survives redeploys. Without DATA_DIR, falls back to src/data/ for

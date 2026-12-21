@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 // _id = 使用者 login (小寫)，存上一次已通知的 streamId。

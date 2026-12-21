@@ -1,3 +1,4 @@
+// @ts-check
 const { getItem } = require("./catalog");
 
 // 從 /背包 的「賣出」按鈕開啟「輸入數量」彈窗：sellm_open_<ownerId>_<itemType>_<itemKey>

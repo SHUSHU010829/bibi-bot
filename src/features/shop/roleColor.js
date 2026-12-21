@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 // 取得（或建立）某個 hex 對應的 guild role；以 ShopRoleCache 去重

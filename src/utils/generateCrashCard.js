@@ -1,3 +1,4 @@
+// @ts-check
 const { renderCard } = require("./cardRenderer");
 
 const PALETTE_WIN = {

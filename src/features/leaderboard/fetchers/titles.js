@@ -1,3 +1,4 @@
+// @ts-check
 const titleLeaderboard = require("../titleLeaderboard");
 
 // 稱號收藏榜：依已解鎖稱號數排名（全時）。

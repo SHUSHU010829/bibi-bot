@@ -1,3 +1,4 @@
+// @ts-check
 // 總點數賠率表（4-17，3 / 18 與圍骰重複所以不開放）
 const TOTAL_PAYOUTS = {
   4: 60,

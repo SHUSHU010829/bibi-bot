@@ -1,3 +1,4 @@
+// @ts-check
 // 共用的角色面板資料存取層：優先使用 MongoDB（在 Zeabur 上能跨重新部署持久），
 // 若 Mongo 未連線則 fallback 到 src/data/role-panels.json（僅作為開發環境或第一次
 // 部署的種子；在 Zeabur 上對檔案的寫入不會在重啟後保留）。

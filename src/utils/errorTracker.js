@@ -1,3 +1,4 @@
+// @ts-check
 // 簡易 in-memory 失敗計數器：用 source 標籤分群，方便 /diagnostics 端點觀察
 // 哪個服務在最近一段時間內噴了多少錯誤。
 //

@@ -1,7 +1,16 @@
+// @ts-check
 // 集中管理 MiningProfiles 的預設欄位與讀取，避免 schema 預設散落各處。
 const { mining, fishing, farming, dungeon } = require("../../config");
 const { EQUIP_SLOTS } = require("./equipDurability");
 
+/**
+ * 這支是 MiningProfiles 的 schema 來源。型別契約在 src/types/db/miningProfile.ts，
+ * 由 tsc 檢查兩邊一致：這裡少給一個欄位就會編譯失敗。
+ *
+ * @param {string} userId
+ * @param {string} guildId
+ * @returns {import("../../types/db").MiningProfile}
+ */
 function defaultProfile(userId, guildId) {
   return {
     userId,
@@ -100,8 +109,14 @@ function defaultProfile(userId, guildId) {
 }
 
 // 補齊舊文件可能缺少的欄位（例如先前只由商店購買 upsert 出來的 doc）。
+//
+// 這支是兩層型別的邊界：進來的是 DB 原樣（欄位可能缺），出去的是欄位保證齊全的
+// 領域型別，業務邏輯拿到的都是後者（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §6.1）。
+/**
+ * @param {import("../../types/db").MiningProfileDoc} doc
+ * @returns {import("../../types/db").MiningProfile}
+ */
 function normalize(doc) {
-  if (!doc) return doc;
   doc.backpack = { stone: 0, coal: 0, iron: 0, gold: 0, diamond: 0, compost: 0, monster_slime: 0, moonlight_dew: 0, ...(doc.backpack || {}) };
   doc.lifetime_ore = { stone: 0, coal: 0, iron: 0, gold: 0, diamond: 0, ...(doc.lifetime_ore || {}) };
   doc.seed_bag = { seed_carrot: 0, seed_corn: 0, seed_strawberry: 0, seed_black_rose: 0, ...(doc.seed_bag || {}) };
@@ -257,9 +272,16 @@ function normalize(doc) {
     doc.dungeon_auto_potion_tier = "smallest";
   }
 
-  return doc;
+  // 兩層型別的唯一轉型點：上面逐欄補齊後，doc 已符合 MiningProfile 的全必填約定。
+  return /** @type {import("../../types/db").MiningProfile} */ (doc);
 }
 
+/**
+ * @param {import("discord.js").Client} client
+ * @param {string} userId
+ * @param {string} guildId
+ * @returns {Promise<import("../../types/db").MiningProfile>}
+ */
 async function getOrCreate(client, userId, guildId) {
   const now = new Date();
   const res = await client.miningProfilesCollection.findOneAndUpdate(
@@ -270,7 +292,7 @@ async function getOrCreate(client, userId, guildId) {
     },
     { upsert: true, returnDocument: "after" }
   );
-  return normalize(res.value || res);
+  return normalize(res);
 }
 
 // 三袋共用的擴充上限。已超出上限的舊帳號不動 DB、也不沒收既有物品：

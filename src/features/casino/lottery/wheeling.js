@@ -1,3 +1,4 @@
+// @ts-check
 // 包牌:把 N 個 base 號碼展開成所有 C(N, k) 組票券。
 
 const { generateCombinations, combinationCount, getLotteryConfig } = require("./numbers");

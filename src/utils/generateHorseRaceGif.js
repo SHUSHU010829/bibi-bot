@@ -1,3 +1,4 @@
+// @ts-check
 // 賽馬比賽動畫 GIF。米色配色，與 generateHorseRaceResultCard 同調。
 // 把 simulateRace 的 keyframes 線性插值成 30 幀平滑動畫，再加 4 幀定格收尾。
 // 尺寸刻意壓在 Discord 8 MB 上限內：640×400, 34 frames, octree quality 20。

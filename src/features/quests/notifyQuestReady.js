@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { EmbedBuilder, MessageFlags } = require("discord.js");
 const questRewards = require("./questRewards");

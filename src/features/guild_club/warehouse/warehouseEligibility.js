@@ -1,3 +1,4 @@
+// @ts-check
 const { guildWarehouse } = require("../../../config");
 const { dayKeyOf, resolveSettings } = require("./warehouseSettings");
 

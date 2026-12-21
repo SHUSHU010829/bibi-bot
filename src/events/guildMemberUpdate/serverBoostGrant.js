@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { levelSystem } = require("../../config");
 const grantXp = require("../../features/leveling/grantXp");

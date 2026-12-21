@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+jobs:
+  typecheck:
+    name: 型別檢查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # 本 repo 的 .gitignore 排除 package-lock.json，所以不能用 npm ci。
+      # --ignore-scripts 跳過 canvas / resvg 的原生建置：型別檢查只需要 .d.ts，
+      # 不需要能實際執行，省掉 CI 上最慢也最容易壞的一段。
+      - name: 安裝相依套件
+        run: npm install --no-audit --no-fund --ignore-scripts
+
+      - name: tsc --noEmit
+        run: npm run typecheck

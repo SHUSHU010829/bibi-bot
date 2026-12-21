@@ -1,3 +1,4 @@
+// @ts-check
 // 極簡 LRU：用 Map 的插入順序，set/get 命中時把 key 移到尾端，超過 max 砍最舊。
 class LruCache {
   constructor(max = 256) {

@@ -1,3 +1,4 @@
+// @ts-check
 const FORTUNE_THEMES = {
   大吉: {
     bg: "#C9302C",

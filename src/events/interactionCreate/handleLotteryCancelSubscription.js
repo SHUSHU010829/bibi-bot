@@ -1,3 +1,4 @@
+// @ts-check
 // 處理樂透訂閱取消按鈕。
 
 const logger = require("../../utils/logger");

@@ -1,3 +1,4 @@
+// @ts-check
 // server config：guild ID 與開發者白名單從環境變數讀（避免公開 repo 直接寫死）。
 // 其餘 channel / role ID 屬於公開識別碼，留在 server.json。
 const base = require("./server.json");

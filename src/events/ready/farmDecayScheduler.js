@@ -1,3 +1,4 @@
+// @ts-check
 // 農場 status 切換掃描器（Phase D）
 // 每小時掃一次：growing→ready（到成熟時間）、ready→rotted（過保鮮期）。
 //

@@ -1,3 +1,4 @@
+// @ts-check
 // 21 點牌堆：1 副 52 張，每局 freshShuffledDeck() 重新洗。
 // 牌的編碼：2 字元字串
 //   rank: A 2 3 4 5 6 7 8 9 T J Q K

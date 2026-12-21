@@ -1,3 +1,4 @@
+// @ts-check
 const logger = require("../utils/logger");
 const { trackError, trackSuccess } = require("../utils/errorTracker");
 const { tierForAmount } = require("../features/donation/code");

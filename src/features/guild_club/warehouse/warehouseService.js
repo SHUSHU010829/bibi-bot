@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { guildWarehouse } = require("../../../config");
 const grantCoins = require("../../economy/grantCoins");

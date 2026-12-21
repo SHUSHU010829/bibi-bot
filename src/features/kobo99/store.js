@@ -1,3 +1,4 @@
+// @ts-check
 const countDays = (books) => new Set((books || []).map((b) => b.date)).size;
 
 const getWeek = (collection, cycleId) => collection.findOne({ _id: cycleId });

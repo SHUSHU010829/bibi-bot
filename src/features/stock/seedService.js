@@ -1,3 +1,4 @@
+// @ts-check
 const { stockSystem } = require("../../config");
 
 // 把 config pool 裡「DB 尚未存在」的股票補進 StockMarket。

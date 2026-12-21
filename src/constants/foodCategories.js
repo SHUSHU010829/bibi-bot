@@ -1,3 +1,4 @@
+// @ts-check
 const CATEGORIES = {
   breakfast: { label: "早餐", emoji: "🌅" },
   lunch: { label: "午餐", emoji: "🌞" },

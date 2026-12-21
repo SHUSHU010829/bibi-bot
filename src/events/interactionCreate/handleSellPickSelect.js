@@ -1,3 +1,4 @@
+// @ts-check
 // 背包品項太多時的「選擇要賣出的…」下拉選單 → 開啟輸入數量彈窗（同 sellm_open_ 按鈕）。
 // customId 格式：sellm_pick_<ownerId>_<itemType>，選項 value 為 itemKey。
 

@@ -1,3 +1,4 @@
+// @ts-check
 // 賭場「🔁 再來一局」按鈕統一處理器。
 //
 // 按鈕 customId = rb_<game>_<ownerId>（見 features/casino/replay.js）。

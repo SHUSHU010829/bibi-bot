@@ -1,3 +1,4 @@
+// @ts-check
 // 搶紅包按鈕：customId = rp_grab_<gameId>。
 // 用單一文件 aggregation-pipeline update 原子地分配一包，避免併發重複搶 / 超發。
 

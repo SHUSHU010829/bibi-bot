@@ -1,3 +1,4 @@
+// @ts-check
 // 擊殺後的收尾：結算 → 發獎 → 公告。玩家攻擊與管理指令共用同一條路徑，
 // 兩邊各寫一份的話其中一份遲早會漏發獎或漏公告。
 const bossEngine = require("./bossEngine");

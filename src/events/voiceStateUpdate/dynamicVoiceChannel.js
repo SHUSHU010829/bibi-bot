@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 const { ChannelType, PermissionFlagsBits } = require("discord.js");

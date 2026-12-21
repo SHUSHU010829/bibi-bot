@@ -1,3 +1,4 @@
+// @ts-check
 // 抖內 session 過期排程：每 5 分鐘把 expiresAt 已到的 pending session 翻
 // status=expired。MongoDB TTL 設 24 小時當「保留期」，業務上 30 分鐘該過
 // 期由這個 cron 處理，避免 webhook 慢送進來時 doc 已被 mongo 刪掉。

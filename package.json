@@ -4,6 +4,7 @@
   "description": "Discord bot for 逼逼機器人",
   "main": "src/index.js",
   "scripts": {
+    "typecheck": "tsc --noEmit",
     "test": "echo \"Error: no test specified\" && exit 1",
     "start:dev": "nodemon ./src/index.js",
     "reset-equip-wear": "node ./src/scripts/resetEquipWear.js",
@@ -14,7 +15,7 @@
   "author": "ShuShu",
   "license": "ISC",
   "engines": {
-    "node": "22.x"
+    "node": "24.x"
   },
   "dependencies": {
     "@resvg/resvg-js": "^2.6.2",
@@ -37,5 +38,11 @@
     "satori": "^0.26.0",
     "satori-html": "^0.3.2",
     "tyme4ts": "^1.4.1"
+  },
+  "devDependencies": {
+    "@types/express": "^4.17.25",
+    "@types/luxon": "^3.7.6",
+    "@types/node": "^24.19.5",
+    "typescript": "^5.9.3"
   }
 }

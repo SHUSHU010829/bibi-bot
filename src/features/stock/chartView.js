@@ -1,3 +1,4 @@
+// @ts-check
 // 股價走勢圖容器:把 K 線渲染成可直接 editReply 的 Components V2 Container + 附件。
 // /股市 走勢、/股市 報價、/檔案 持股 都共用這個 builder。
 

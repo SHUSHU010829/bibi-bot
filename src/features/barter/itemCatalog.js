@@ -1,3 +1,4 @@
+// @ts-check
 const { mining, farming, fishing } = require("../../config");
 
 const TYPES = ["ore", "crop", "fish"];

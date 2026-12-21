@@ -1,3 +1,4 @@
+// @ts-check
 // 體力藥水「使用」按鈕處理器：customId = mining_use_stamina_potion_<ownerId>
 //
 // 從 /背包 點擊「使用」→ 扣 1 罐 + 補體力。體力滿時用 Container 提示，不扣藥水。

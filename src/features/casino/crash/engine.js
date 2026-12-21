@@ -1,3 +1,4 @@
+// @ts-check
 // Crash / 火箭 核心引擎：純函數，不接觸 DB / Discord。
 //
 // 互動式版本：

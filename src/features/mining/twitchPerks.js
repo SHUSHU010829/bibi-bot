@@ -1,3 +1,4 @@
+// @ts-check
 const { twitchPerks, twitchSync } = require("../../config");
 
 // tier → 角色 ID 對照沿用 level.json 的 twitchSync.tierRoleIds（與訂閱倍率同一組角色）。

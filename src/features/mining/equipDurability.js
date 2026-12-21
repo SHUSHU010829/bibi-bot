@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { mining, dungeon, fishing } = require("../../config");
 const buildingService = require("../guild_club/buildingService");

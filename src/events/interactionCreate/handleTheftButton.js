@@ -1,3 +1,4 @@
+// @ts-check
 // 盜賊系統按鈕：
 //   theft_hunt_<wantedUserId>  任何人可點 → 追捕該通緝犯（公開結果）
 //   theft_noto_<ownerId>       查看自己的惡名與戰績（owner 限定）

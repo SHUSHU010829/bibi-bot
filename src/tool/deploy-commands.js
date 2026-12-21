@@ -1,3 +1,4 @@
+// @ts-check
 const { REST, Routes, ApplicationCommandType } = require("discord.js");
 const { serverId } = require("../config");
 

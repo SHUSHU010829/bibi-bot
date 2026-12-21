@@ -1,3 +1,4 @@
+// @ts-check
 // /排行榜 互動：類別下拉選單 + 期間切換按鈕
 require("colors");
 

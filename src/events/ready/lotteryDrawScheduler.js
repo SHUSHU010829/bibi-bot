@@ -1,3 +1,4 @@
+// @ts-check
 // 樂透開獎排程:每個玩法依 drawWeekdays / drawHour 各自排程。
 // 啟動時補建當期 open draw,確保玩家可以買票。
 

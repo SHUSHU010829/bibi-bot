@@ -1,3 +1,4 @@
+// @ts-check
 // 稱號收藏排行：依 UserLevels.gameTitles 陣列長度排名（全時）。
 // 同時供 /排行榜 fetcher 與 Dashboard HTTP API 取用。
 

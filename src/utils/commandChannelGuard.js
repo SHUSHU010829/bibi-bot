@@ -1,8 +1,10 @@
+// @ts-check
 require("colors");
 
 const fs = require("fs");
 const path = require("path");
 const { PermissionFlagsBits } = require("discord.js");
+const loadModule = require("./loadModule");
 
 const COMMANDS_ROOT = path.join(__dirname, "..", "commands");
 
@@ -40,7 +42,7 @@ function getFolderMap() {
     const dir = path.join(COMMANDS_ROOT, folder);
     for (const file of fs.readdirSync(dir).filter((f) => f.endsWith(".js"))) {
       try {
-        const mod = require(path.join(dir, file));
+        const mod = loadModule(path.join(dir, file));
         if (mod?.data?.name) folderMap[mod.data.name] = folder;
       } catch {
         /* 載入失敗的指令略過，不影響頻道判斷 */

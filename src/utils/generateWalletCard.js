@@ -1,3 +1,4 @@
+// @ts-check
 // 錢包卡入口：根據使用者裝備的風格 dispatch 到對應 cardStyles 模組。
 // Satori 限制請見各 cardStyles/*.js 檔案。
 

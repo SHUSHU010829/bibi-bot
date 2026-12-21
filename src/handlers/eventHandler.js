@@ -1,7 +1,9 @@
+// @ts-check
 require("colors");
 
 const { join } = require("path");
 const getAllFiles = require("../utils/getAllFiles");
+const loadModule = require("../utils/loadModule");
 const maintenanceMode = require("../utils/maintenanceMode");
 
 module.exports = (client) => {
@@ -34,7 +36,7 @@ module.exports = (client) => {
       }
 
       for (const eventFile of eventFiles) {
-        const eventFunction = require(eventFile);
+        const eventFunction = loadModule(eventFile);
         if (typeof eventFunction === "function") {
           try {
             await eventFunction(client, ...args);

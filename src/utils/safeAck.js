@@ -1,3 +1,4 @@
+// @ts-check
 // 互動 ack 統一入口：務必「先 ack（defer）再做 DB／運算」，否則慢查詢吃掉 Discord
 // 的 3 秒回應視窗後，後續的 reply／update／editReply 會噴 DiscordAPIError[10062]
 // Unknown interaction。

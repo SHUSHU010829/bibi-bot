@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 const getLocalCommands = require("../../utils/getLocalCommands");

@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { MessageFlags } = require("discord.js");
 const eventExchangeService = require("../../features/event/eventExchangeService");

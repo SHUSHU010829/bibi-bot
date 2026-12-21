@@ -1,3 +1,4 @@
+// @ts-check
 // 最強操盤手（stock_king）歷屆頒發紀錄。
 //
 // 每週一結算頒發稱號時寫一筆 StockKingHistory（guildId + weekStart 唯一），

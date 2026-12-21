@@ -1,3 +1,4 @@
+// @ts-check
 // 德州撲克手牌評估：7 張取 5 張最佳。
 // 評分結構：[category, ...tiebreakers]，element-wise 比大小即可。
 // category 越大越好。

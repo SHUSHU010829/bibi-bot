@@ -8,11 +8,14 @@ module.exports = async (client) => {
   // 造成連線洩漏。
   if (client.database) return;
 
+  // 沒有 MONGO_URI 就不可能掛上任何 collection，繼續跑只會讓每一支指令在摸到
+  // undefined collection 時各自爆 TypeError。直接結束程序，讓部署端重啟並把
+  // 設定問題暴露在 log 最上面（型別上 client.*Collection 一律視為必然存在，
+  // 見 docs/TYPESCRIPT_MIGRATION_PLAN.md §6.1）。
   if (!process.env.MONGO_URI) {
-    console.log(`[ERROR] MONGO_URI environment variable is not set!`.red);
-    console.log(`[ERROR] Please set MONGO_URI in your .env (see .env.example)`.red);
-    console.log(`[WARNING] Database features will be disabled until this is fixed`.yellow);
-    return;
+    console.log(`[FATAL] MONGO_URI environment variable is not set!`.red);
+    console.log(`[FATAL] Please set MONGO_URI in your .env (see .env.example)`.red);
+    process.exit(1);
   }
 
   const mongoClient = new MongoClient(process.env.MONGO_URI);

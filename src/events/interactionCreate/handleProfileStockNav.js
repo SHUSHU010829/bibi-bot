@@ -1,3 +1,4 @@
+// @ts-check
 // /股市 持股 面板的導覽按鈕：切換「持股 / 融券」分頁、上一頁 / 下一頁、重新整理。
 //
 // customId 格式:`pf_stknav_<tab>_<page>_<ownerUid>`(見 features/profile/views/stockHoldings.js)。

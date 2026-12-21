@@ -1,3 +1,4 @@
+// @ts-check
 // 街頭塗鴉風格：黑底磚牆 + 螢光黃噴漆字 + 紅色陰影 + 黃膠帶旋轉貼紙
 // Satori 限制：原 spec 用 Anton 體，這裡退回 NotoSansTC-Black 並加上 transform: skewX(-8deg) 模擬斜體。
 //   主數字陰影：絕對定位實心紅色塊 + offset，再疊上黃色主字。

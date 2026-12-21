@@ -1,3 +1,4 @@
+// @ts-check
 module.exports = async (client, guildId) => {
   let applicationsCommands;
 

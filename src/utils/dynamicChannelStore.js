@@ -1,3 +1,4 @@
+// @ts-check
 // Persistent store for dynamic voice channel ownership.
 // Survives redeploys via the data volume so we can reconcile orphan empty
 // channels and keep owner permissions consistent after restarts.

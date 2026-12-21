@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { MessageFlags } = require("discord.js");
 const { boss, guildClub } = require("../../config");

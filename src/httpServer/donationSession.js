@@ -1,3 +1,4 @@
+// @ts-check
 const crypto = require("node:crypto");
 const logger = require("../utils/logger");
 const { trackError, trackSuccess } = require("../utils/errorTracker");

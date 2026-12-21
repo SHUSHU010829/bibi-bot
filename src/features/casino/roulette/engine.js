@@ -1,3 +1,4 @@
+// @ts-check
 // src/features/casino/roulette/engine.js
 
 const { BET_TYPES } = require('./numbers');

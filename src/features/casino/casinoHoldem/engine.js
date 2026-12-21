@@ -1,3 +1,4 @@
+// @ts-check
 // Casino Hold'em（單人對莊家德州撲克）核心邏輯。
 // 重用德州撲克的 7 取 5 評估器（poker/hand.js）與牌堆（poker/deck.js）。
 //

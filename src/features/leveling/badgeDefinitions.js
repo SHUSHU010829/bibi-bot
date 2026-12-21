@@ -1,3 +1,4 @@
+// @ts-check
 const BADGE_CATEGORIES = {
   level: "🏆 等級成就",
   streak: "🔥 連勝成就",

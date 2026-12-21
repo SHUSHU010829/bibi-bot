@@ -1,3 +1,4 @@
+// @ts-check
 // 俄羅斯輪盤按鈕：rr_join_<gameId> / rr_start_<gameId> / rr_cancel_<gameId>。
 
 const { MessageFlags } = require("discord.js");

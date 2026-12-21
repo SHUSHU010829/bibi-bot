@@ -1,3 +1,4 @@
+// @ts-check
 const { stockSystem } = require("../../config");
 const { cleanupInput } = require("./symbolInput");
 

@@ -1,3 +1,4 @@
+// @ts-check
 module.exports = (existing, local) => {
   const changed = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
 

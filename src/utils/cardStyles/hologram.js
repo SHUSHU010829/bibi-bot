@@ -1,3 +1,4 @@
+// @ts-check
 // 全息投影風格：深藍 + 虹彩多層疊字 + 四角 L 形掃描框 + 半透明色帶分區
 // Satori 限制：四角 L 形透過設定特定 border 邊呈現。
 //   六角形頭像近似：borderRadius: 12 + transform: rotate(45deg) 的菱形變體。

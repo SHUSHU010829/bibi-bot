@@ -1,3 +1,4 @@
+// @ts-check
 // /排行榜 類別註冊：定義所有可選類別與支援的時間區間。
 // 每個類別的 fetcher 函式統一回傳 { rows, total, myRank?, myDetail? }，
 // 由 render.js 用同一套樣板呈現。

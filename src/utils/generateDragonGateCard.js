@@ -1,3 +1,4 @@
+// @ts-check
 const { classifyDeck, valueOf } = require("../features/casino/dragonGate/engine");
 const { renderCard: renderCardToPng } = require("./cardRenderer");
 

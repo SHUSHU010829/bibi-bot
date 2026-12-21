@@ -1,3 +1,4 @@
+// @ts-check
 // 深挖結果訊息上「🔮 再挖一次」按鈕處理器。
 //
 // 按鈕 customId = deepmine_again_<ownerId>（見 commands/mining/deepMine.js）。

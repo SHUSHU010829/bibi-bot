@@ -1,3 +1,4 @@
+// @ts-check
 // 挖礦成功訊息上「🎒 查看背包」按鈕處理器。
 //
 // 按鈕 customId = mine_bag_<ownerId>（見 commands/mining/mine.js）。

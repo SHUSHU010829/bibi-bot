@@ -1,3 +1,4 @@
+// @ts-check
 const getFortuneTheme = require("./getFortuneTheme");
 const { renderCard } = require("./cardRenderer");
 

@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { ObjectId } = require("mongodb");
 const { assignColorRole, removeColorRole } = require("./roleColor");

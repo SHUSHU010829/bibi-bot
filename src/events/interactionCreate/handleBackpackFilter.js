@@ -1,3 +1,4 @@
+// @ts-check
 // 背包分類篩選 handler。
 // 玩家在 /背包 選單選擇分類後，以 ephemeral update 重新渲染對應區塊。
 // customId 格式：backpack_cat_<userId>（StringSelectMenu）
