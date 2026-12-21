@@ -25,3 +25,23 @@ jobs:
 
       - name: tsc --noEmit
         run: npm run typecheck
+
+  smoke:
+    name: 煙霧測試
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # 這一關不能加 --ignore-scripts：載入指令檔會連帶 require canvas /
+      # @resvg/resvg-js / gif-encoder-2（經由 src/utils/generate*Gif.js），
+      # 跳過 install script 就拿不到 prebuild，煙霧測試第一關就會失敗。
+      # 字型是 lazy 註冊的（ensureFonts()），所以這裡不需要 fontconfig。
+      - name: 安裝相依套件（含原生 prebuild）
+        run: npm install --no-audit --no-fund
+
+      - name: npm run smoke
+        run: npm run smoke

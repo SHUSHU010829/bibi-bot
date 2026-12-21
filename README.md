@@ -256,6 +256,20 @@ docker run -d --env-file .env --name bibi-bot discord-bot
 
 ---
 
+## 開發檢查
+
+```bash
+npm run typecheck   # tsc --noEmit，型別退步會擋在這裡（CI 也會跑）
+npm run smoke       # 不連 Discord / MongoDB 的啟動煙霧測試（CI 也會跑）
+```
+
+`npm run smoke` 驗的是「這份程式碼還起得來」：原生模組（canvas / resvg /
+gif-encoder-2 / satori）可用、`src/config` 底下的 JSON 全部解析得過、88 支
+指令與 191 支 event handler 都載得進來且 export 形狀正確、HTTP 路由掛得起來
+且 DB 未就緒時回 503。部署前（尤其是改過 Dockerfile 或 Node 版本後）跑一次。
+
+---
+
 ## 維運腳本
 
 ```bash
