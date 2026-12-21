@@ -17,6 +17,8 @@ const {
   MessageFlags,
 } = require("discord.js");
 
+const loadModule = require("../../utils/loadModule");
+
 const HOME_COLOR = 0x00ae86;
 const CATEGORY_COLOR = 0x5865f2;
 const COMMAND_COLOR = 0xfaa61a;
@@ -142,7 +144,7 @@ function loadCommandIndex() {
     const files = fs.readdirSync(dirPath).filter((f) => f.endsWith(".js"));
     for (const file of files) {
       try {
-        const mod = require(path.join(dirPath, file));
+        const mod = loadModule(path.join(dirPath, file));
         if (!mod || !mod.data || !mod.data.name) continue;
         if (mod.deleted || mod.subcommandOnly) continue;
         if (mod.data.name === "help") continue;

@@ -1,0 +1,23 @@
+{
+  // Phase 0：只當「型別檢查閘門」用，不產生任何輸出。
+  // checkJs 關著，改用逐檔 `// @ts-check` 開啟，讓尚未整理過的檔案不會擋住 CI。
+  // 各階段要怎麼收緊見 docs/TYPESCRIPT_MIGRATION_PLAN.md §4.4 與 §7.2。
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023"],
+    "module": "commonjs",
+    "moduleResolution": "node10",
+    "rootDir": "src",
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "strict": false,
+    "types": ["node"]
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
