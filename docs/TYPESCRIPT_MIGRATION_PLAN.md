@@ -241,6 +241,24 @@ Node 的 CJS resolver **不會**把 `.ts` 加進 extensionless 的副檔名搜�
 
 另外，`dist/` 與 `src/` 同在專案根目錄下一層，所以所有 `path.join(__dirname, "../../fonts")` 這類路徑**編譯後依然正確**（`dist/utils/../../fonts` = `<root>/fonts`）。目錄掃描（`getAllFiles`）也會自然掃到 `dist/commands/`、`dist/events/`。
 
+#### Phase 2 補充：tsc 對現有 `.js` 的輸出是可證明的純排版
+
+把 776 個 `.js` 編譯到 `dist/` 之後逐檔比對原始碼（忽略 sourceMappingURL 註解）：
+
+| 比對方式 | 相同 / 總數 |
+|---|---|
+| 逐字元 | 3 / 776 |
+| 忽略空白 | 490 / 776 |
+| 忽略空白 + 函式呼叫的尾逗號 | **776 / 776** |
+
+也就是說 tsc 只做了三件事：重新縮排、刪空行、拿掉 `f(a, b,)` 這種尾逗號，
+**沒有任何語意轉換**。原本擔心的 `useDefineForClassFields`（`target: ES2022` 會預設開啟，
+會改變 class field 的語意）也不適用——全專案只有一個 class（`utils/lruCache.js`）且無繼承。
+
+這讓「編譯到 dist」這個決策的風險從「要逐檔人工檢查」降到「只要驗 build 產物能載入」。
+
+---
+
 ### 4.2 決策二：維持 CommonJS，**絕不**同時改 ESM
 
 `"module": "commonjs"` 一路到底。CJS→ESM 是另一個完全獨立的遷移（牽涉 `__dirname`、動態 require、所有相對路徑要補副檔名），**兩件事同時做必翻車**。等 100% TS 之後再評估，而且大概率不需要做。
@@ -525,22 +543,40 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
 
 ### 7.1 `package.json`
 
+**Phase 2 實作結果**（與原本的草案有三處出入，見下）：
+
 ```jsonc
 {
-  "main": "dist/index.js",
   "scripts": {
-    "build": "tsc && npm run copy:assets",
-    "copy:assets": "cp -r src/config/survey/templates dist/config/survey/ && cp -r src/data dist/",
+    "build": "tsc && node scripts/copyAssets.js",
+    "start": "node --enable-source-maps dist/index.js",
     "typecheck": "tsc --noEmit",
-    "test": "node --test",
-    "start": "node dist/index.js",
-    "start:dev": "tsx watch ./src/index.ts",
-    "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js"
+    "smoke": "node ./src/scripts/smoke.js",
+    "smoke:dist": "node ./dist/scripts/smoke.js",
+    "start:dev": "nodemon ./src/index.js",
+    "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
+    "update-calendar": "node ./src/scripts/updateCalendar.js",
+    "verify-calendar": "node ./src/scripts/verifyCalendar.js"
   }
 }
 ```
 
-`copy:assets` 是 §4.5 地雷 2 的解法。`start:dev` 用 `tsx`（開發期不需要 build；production 不用它）。
+1. **`copy:assets` 改成 `scripts/copyAssets.js`**，不用 `cp -r`。原草案的
+   `cp -r src/config/survey/templates dist/config/survey/ && cp -r src/data dist/`
+   有兩個問題：寫死了「只有這兩個目錄有資產」（之後新增就會漏，而且是到正式環境才炸），
+   以及 `cp --parents` 這類寫法在 macOS 上行為不同。改成 Node 腳本無差別複製 src 底下
+   **全部** JSON（實測 56 個）並印出數量，build log 一眼看得出有沒有少。
+2. **`start` 加 `--enable-source-maps`**（搭配 `tsconfig` 的 `sourceMap: true`）。
+   實測有效：假 token 啟動時的 stack trace 指向 `src/index.js:138`，而不是 `dist/`。
+3. **`start:dev` 暫時維持 `nodemon ./src/index.js`**，沒有換成 `tsx`。目前執行期的
+   require graph 裡還沒有任何 `.ts`（`src/types/` 全是型別檔，只有 `mongo.ts` 有
+   runtime 函式而還沒有人 import），所以從 src 跑仍然正常。要換 `tsx` 是第一批葉節點
+   轉 `.ts` 那個 PR 的事，到時候一起驗。
+4. `test` 維持原樣：單元測試是 Phase 2 的後半段，還沒做。
+5. **`update-calendar` / `verify-calendar` 刻意留在 `src/`**：它們寫的是
+   `__dirname/../data/calender.json`，也就是 repo 裡那份（要 commit 進版控、隨映像部署）。
+   指向 `dist/` 會寫到容器內的暫存副本，等於什麼也沒做。只有 `reset-equip-wear`
+   這種「會 require src 模組、在容器裡跑」的才改指 `dist/`。
 
 ### 7.2 `tsconfig.json`（Phase 0 版本）
 
@@ -574,18 +610,14 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
 
 現況是單階段 + `npm install --omit=dev` + `node src/index.js`。加入 build 後最小改動版本：
 
+實際落地的版本就是這樣（apt 那段完全沒動）：
+
 ```dockerfile
-FROM node:24-slim
-WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      fontconfig fonts-noto-cjk libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
-      libjpeg62-turbo libgif7 librsvg2-2 \
-    && rm -rf /var/lib/apt/lists/*
 COPY package.json ./
 RUN npm install                      # 需要 devDependencies 才能 build
 COPY . .
 RUN npm run build && npm prune --omit=dev
-CMD ["node", "dist/index.js"]
+CMD ["node", "--enable-source-maps", "dist/index.js"]
 ```
 
 **注意**：不要改成 multi-stage —— `canvas` / `@resvg/resvg-js` 是原生模組，跨 stage 複製 `node_modules` 容易踩到 ABI / 系統函式庫問題。單階段 + `npm prune` 最安全，代價是 image 大一點。
@@ -710,7 +742,16 @@ Phase 1 已完成的項目：`src/types/` 八個型別檔（`client.d.ts` 126 �
 `db/{miningProfile,economy,level,index}`、`command.ts`、`handler.ts`、`mongo.ts`）、
 `miningProfile.js` 的兩層型別邊界標註、決定一的兩個配套改動
 （`connectDb` fail fast、httpServer 的 503 middleware）。
-下一步是 Phase 2（葉節點 utils / constants 轉 `.ts` + 建置改造）。
+Phase 2 前半（建置改造）已完成：`tsconfig` 改成輸出到 `dist/` + sourceMap、
+`scripts/copyAssets.js` 複製 56 個 JSON 資產、Dockerfile 加 build step 並在 build 後
+`npm prune --omit=dev`、CI 的煙霧測試改成跑 `dist/` 版（連 build 一起驗）。
+另外修掉一個 `/data` 改成持久化 volume 後才浮現的問題：`calender.json` 是唯讀資產，
+原本走 `getDataFile()`（DATA_DIR）會被 seed 一次就凍住，更新 repo 再部署不會生效，
+已改成直接讀隨映像帶進來的那份。
+
+下一步是 Phase 2 後半：葉節點 utils / constants 轉 `.ts`（第一批真正的 `.ts` 檔案，
+屆時要一併解決 `start:dev` 與 `getAllFiles` / `help.js` 寫死 `.js` 副檔名的問題），
+以及 `levelMath` / `choiceInput` / `parseBetAmount` 的單元測試。
 
 一行指令量測：
 

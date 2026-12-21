@@ -27,7 +27,7 @@ jobs:
         run: npm run typecheck
 
   smoke:
-    name: 煙霧測試
+    name: 建置與煙霧測試
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -43,5 +43,10 @@ jobs:
       - name: 安裝相依套件（含原生 prebuild）
         run: npm install --no-audit --no-fund
 
-      - name: npm run smoke
-        run: npm run smoke
+      # 跑 dist 版而不是 src 版：這樣同時驗了 build 本身，以及「真正會被部署的
+      # 那份產物」能不能載入。漏複製資產（JSON）之類的問題只有這樣才抓得到。
+      - name: npm run build
+        run: npm run build
+
+      - name: npm run smoke:dist
+        run: npm run smoke:dist

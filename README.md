@@ -184,6 +184,10 @@ docker build -t discord-bot .
 docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 ```
 
+映像內會自己跑 `npm run build`（`tsc` 編譯 `src/` → `dist/`，再複製 JSON 資產），
+然後 `npm prune --omit=dev` 把 build 用的套件清掉，最後以 `node dist/index.js` 啟動。
+`dist/` 不進 git 也不進 build context，每次都在映像裡重新產生。
+
 `-v bot-data:/data` 不能省：`.env` 的 `DATA_DIR` 指向 `/data`，少了這個 volume，
 檔案型的 runtime 狀態（動態語音頻道的擁有者對應表）每次重建容器就會歸零。
 用 `docker compose` 的話 compose 檔已經掛好了，不用自己加。
@@ -264,7 +268,9 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 
 ```bash
 npm run typecheck   # tsc --noEmit，型別退步會擋在這裡（CI 也會跑）
-npm run smoke       # 不連 Discord / MongoDB 的啟動煙霧測試（CI 也會跑）
+npm run build       # tsc 編譯 src/ → dist/，再複製 JSON 資產
+npm run smoke       # 不連 Discord / MongoDB 的啟動煙霧測試（跑 src）
+npm run smoke:dist  # 同上，但跑 dist/（CI 跑的是這個）
 ```
 
 `npm run smoke` 驗的是「這份程式碼還起得來」：原生模組（canvas / resvg /
@@ -278,7 +284,7 @@ gif-encoder-2 / satori）可用、`src/config` 底下的 JSON 全部解析得過
 
 ```bash
 # 行事曆
-npm run update-calendar           # 從 TaiwanCalendar 抓最新行事曆
+npm run update-calendar           # 從 TaiwanCalendar 抓最新行事曆（寫回 src/data/，要 commit）
 npm run verify-calendar           # 驗證行事曆 JSON 完整性
 npm run convert-calendar          # 行事曆格式轉換
 
