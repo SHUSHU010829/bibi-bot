@@ -655,14 +655,18 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-| 指標 | 現況（2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 0 完成，2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | 0 / 773 | 20 / 773 | 500 / 773 | 773 / 773 |
-| `tsc --noEmit` 錯誤數 | 0（checkJs 關閉） | 0 | 0 | 0 |
-| 有 `// @ts-check` 的 `.js` | 0 | 445 | — | — |
+| `.ts` 檔案數 / 總數 | 0 / 774 | 20 / 774 | 500 / 774 | 774 / 774 |
+| `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
+| 有 `// @ts-check` 的 `.js` | **446** | 446 | — | — |
 | `\|\| {}` 防禦寫法 | 770 | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | 0 / 125 | 10 / 125 | 60 / 125 | 125 / 125 |
 | 單元測試檔案數 | 0 | 3 | 10 | — |
+
+Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
+`getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
+下一步是 Phase 1（型別地基：`src/types/client.d.ts` 與前 10 個 collection 的 document interface）。
 
 一行指令量測：
 
