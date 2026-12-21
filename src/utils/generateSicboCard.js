@@ -1,3 +1,4 @@
+// @ts-check
 const LruCache = require("./lruCache");
 const { renderCard } = require("./cardRenderer");
 

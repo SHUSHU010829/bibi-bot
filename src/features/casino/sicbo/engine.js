@@ -1,3 +1,4 @@
+// @ts-check
 const { TOTAL_PAYOUTS } = require("./paytable");
 
 // 結算單一注。

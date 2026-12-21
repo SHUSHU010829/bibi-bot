@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 const { isGameRoom, closeRoom } = require("../../features/gameRoom/service");

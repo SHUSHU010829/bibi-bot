@@ -1,3 +1,4 @@
+// @ts-check
 const TIERS = [
   { min: 0,   key: "bronze",   label: "青銅",   color: "#A77044", emoji: "🥉" },
   { min: 10,  key: "silver",   label: "白銀",   color: "#9BA4B4", emoji: "🥈" },

@@ -1,3 +1,4 @@
+// @ts-check
 // 烹飪材料名稱表（唯一一份）：魚、蔬菜、煤炭的中文標籤。
 // command / view / button handler 全部共用，避免某一份漏更新而印出英文 id。
 

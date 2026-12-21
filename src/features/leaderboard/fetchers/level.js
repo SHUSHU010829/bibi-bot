@@ -1,3 +1,4 @@
+// @ts-check
 const { getLevelProgress } = require("../../../utils/levelMath");
 const { getTier } = require("../../../utils/levelTier");
 const { getTwitchSubBonus } = require("../../../utils/twitchSubBonus");

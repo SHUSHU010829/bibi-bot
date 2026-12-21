@@ -1,3 +1,4 @@
+// @ts-check
 // 挖礦排行的多維度資料層：次數 / 市值 / 鑽石。
 // 同時供 /排行榜 的 fetcher 與 Dashboard HTTP API 取用，確保兩邊口徑一致。
 

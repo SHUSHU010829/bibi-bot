@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { EmbedBuilder } = require("discord.js");
 const notifyPrefs = require("../reminders/notifyPrefs");

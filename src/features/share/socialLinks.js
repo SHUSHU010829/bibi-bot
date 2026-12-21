@@ -1,3 +1,4 @@
+// @ts-check
 const { share } = require("../../config");
 
 // X / Twitter 與 IG 不抓頁面，只把網址整理成乾淨的永久連結（丟掉 ?s= / ?t= / ?igsh= 這類追蹤碼），

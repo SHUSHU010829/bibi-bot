@@ -1,3 +1,4 @@
+// @ts-check
 // 地下城「🔄 繼續探索」按鈕處理器。
 //
 // 按鈕 customId = dungeon_continue_<ownerId>（見 commands/mining/dungeon.js）。

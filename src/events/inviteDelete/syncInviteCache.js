@@ -1,3 +1,4 @@
+// @ts-check
 const { inviteSystem } = require("../../config");
 const { removeInvite } = require("../../features/invite/inviteCache");
 

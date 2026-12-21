@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const questService = require("./questService");
 const notifyQuestClaim = require("./notifyQuestClaim");

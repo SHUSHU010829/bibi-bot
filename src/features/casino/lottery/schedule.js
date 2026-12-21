@@ -1,3 +1,4 @@
+// @ts-check
 // 樂透各玩法的開獎排程工具。
 // 玩法可在 casino.json 用 drawWeekdays (1=Mon..7=Sun, luxon 慣例) + drawHour 設定。
 

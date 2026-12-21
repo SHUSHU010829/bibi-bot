@@ -1,3 +1,4 @@
+// @ts-check
 // 量測主執行緒 event loop delay：用 perf_hooks.monitorEventLoopDelay
 // 取得直方圖，每次取樣後 reset，可以看到最近一段時間內主執行緒被阻塞多嚴重。
 //

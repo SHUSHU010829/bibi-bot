@@ -1,3 +1,4 @@
+// @ts-check
 const { mining } = require("../../config");
 const { weightedRandom } = require("./weightedRandom");
 const eventEngine = require("../event/eventEngine");

@@ -1,3 +1,4 @@
+// @ts-check
 // 從 /背包 探險道具區點「使用 1 張」藏寶圖
 // customId: use_treasure_map_<ownerId>
 

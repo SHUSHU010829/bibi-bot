@@ -1,3 +1,4 @@
+// @ts-check
 const { mining } = require("../../../config");
 const miningLeaderboard = require("../miningLeaderboard");
 const { COIN_EMOJI } = require("../../../constants/coin");

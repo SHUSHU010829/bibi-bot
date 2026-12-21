@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { registerCron } = require("../../utils/cronRegistry");
 const { finalizeProposal } = require("../../features/voting/finalizeProposal");

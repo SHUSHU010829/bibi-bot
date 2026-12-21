@@ -1,3 +1,4 @@
+// @ts-check
 // /通知設定 面板按鈕處理器。
 //
 // 按鈕 customId = notifyset_<action>_<userId>（見 features/reminders/notifySettingsView.js）。

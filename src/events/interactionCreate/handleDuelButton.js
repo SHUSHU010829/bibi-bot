@@ -1,3 +1,4 @@
+// @ts-check
 // 決鬥按鈕：
 //   duel_accept_<duelId>   對手接受 → 判定勝負、發放彩池
 //   duel_decline_<duelId>  對手拒絕 / 挑戰者取消 → 退回賭注

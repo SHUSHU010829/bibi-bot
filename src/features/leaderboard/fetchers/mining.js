@@ -1,3 +1,4 @@
+// @ts-check
 const { mining } = require("../../../config");
 const rankService = require("../../mining/rankService");
 

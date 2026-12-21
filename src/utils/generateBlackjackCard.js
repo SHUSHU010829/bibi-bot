@@ -1,3 +1,4 @@
+// @ts-check
 const { evaluateHand } = require("../features/casino/blackjack/hand");
 const {
   FIVE_CARD_THRESHOLD,

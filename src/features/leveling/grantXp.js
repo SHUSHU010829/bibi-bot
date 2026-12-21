@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { DateTime } = require("luxon");
 const { getLevelProgress } = require("../../utils/levelMath");

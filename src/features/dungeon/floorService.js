@@ -1,3 +1,4 @@
+// @ts-check
 // Phase H+ 樓層 / 副本主題解鎖檢查與查詢
 //
 // 純函式（不碰 DB）：輸入「玩家 profile + level」+ config，輸出「可以走哪些主題 / 樓層 / 為什麼鎖」。

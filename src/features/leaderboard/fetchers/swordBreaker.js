@@ -1,3 +1,4 @@
+// @ts-check
 const { dungeon } = require("../../../config");
 const swordBreakService = require("../../dungeon/swordBreakService");
 

@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { ContainerBuilder, TextDisplayBuilder, MessageFlags } = require("discord.js");
 const marketplaceService = require("../../features/marketplace/marketplaceService");

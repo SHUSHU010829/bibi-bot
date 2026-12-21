@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } = require("discord.js");
 

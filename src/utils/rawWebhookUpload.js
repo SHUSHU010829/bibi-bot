@@ -1,3 +1,4 @@
+// @ts-check
 // 繞過 discord.js / @discordjs/rest，直接用 undici 對 Discord webhook
 // 送 multipart followUp / PATCH。用來診斷圖卡上傳一直 SocketError 是
 // discord.js 自己組 multipart body 的 bug，還是更底層的 undici/網路問題。

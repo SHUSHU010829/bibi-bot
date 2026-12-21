@@ -1,3 +1,4 @@
+// @ts-check
 const { reminder: cfg } = require("../../config");
 
 function minutesText(minutes) {

@@ -1,3 +1,4 @@
+// @ts-check
 const { getOrCreate, backpackCapacity, backpackUsed } = require("../mining/miningProfile");
 const { mining } = require("../../config");
 

@@ -1,3 +1,4 @@
+// @ts-check
 const userSettings = require("../features/settings/userSettings");
 
 /**

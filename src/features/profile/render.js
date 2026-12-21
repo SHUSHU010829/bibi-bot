@@ -1,3 +1,4 @@
+// @ts-check
 // /檔案 dispatcher：永遠以本人、公開訊息呈現，按鈕只限本人切換分頁。
 // customId 格式：pf|<tab>|<ownerUid>，handler 會比對 interaction.user.id === ownerUid。
 

@@ -1,3 +1,4 @@
+// @ts-check
 const { calcOdds, valueOf } = require("../features/casino/hilo/engine");
 const { renderCard: renderCardToPng } = require("./cardRenderer");
 

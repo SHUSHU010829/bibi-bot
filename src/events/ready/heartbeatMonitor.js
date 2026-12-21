@@ -1,3 +1,4 @@
+// @ts-check
 const { registerCron } = require("../../utils/cronRegistry");
 
 // 存活心跳:每分鐘往外部監控服務 push 一次。網址放環境變數 HEALTHCHECK_URL

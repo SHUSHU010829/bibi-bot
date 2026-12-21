@@ -1,3 +1,4 @@
+// @ts-check
 const { inviteSystem } = require("../../config");
 const clawbackInviteReward = require("../../features/invite/clawbackInviteReward");
 

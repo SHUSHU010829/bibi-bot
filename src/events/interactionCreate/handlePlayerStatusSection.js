@@ -1,3 +1,4 @@
+// @ts-check
 // 狀態面板分類下拉切換：customId 為 pStatSec_<userId>，value 為 section id。
 require("colors");
 const { MessageFlags } = require("discord.js");

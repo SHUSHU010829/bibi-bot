@@ -1,3 +1,4 @@
+// @ts-check
 const { coinsForAmount, roleName } = require("./code");
 
 const ITEM_NAMES = {

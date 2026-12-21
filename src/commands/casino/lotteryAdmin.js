@@ -1,3 +1,4 @@
+// @ts-check
 // /lotteryadmin — 開發者用樂透除錯工具。
 
 require("colors");

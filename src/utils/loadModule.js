@@ -1,3 +1,4 @@
+// @ts-check
 // 動態載入「一個檔案 = 一個 handler / 一個指令」的模組。
 //
 // 遷移到 TypeScript 時，`export default handler` 編譯出來是 `{ __esModule: true,

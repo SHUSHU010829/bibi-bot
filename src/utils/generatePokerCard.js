@@ -1,3 +1,4 @@
+// @ts-check
 // 德州撲克桌面圖卡（公牌 + 玩家列）。
 // 取材自 generateBlackjackCard 的 satori 風格，保持與 21 點圖卡相近的視覺。
 

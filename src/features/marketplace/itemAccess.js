@@ -1,3 +1,4 @@
+// @ts-check
 const { mining, fishing, farming } = require("../../config");
 const orePriceEngine = require("../market/orePriceEngine");
 

@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { inviteSystem } = require("../../config");
 const { findUsedInvite } = require("../../features/invite/inviteCache");

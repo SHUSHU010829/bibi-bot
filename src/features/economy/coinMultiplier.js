@@ -1,3 +1,4 @@
+// @ts-check
 const { coinSystem } = require("../../config");
 
 const getCoinTwitchSubBonus = (member, source) => {

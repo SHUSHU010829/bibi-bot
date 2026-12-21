@@ -1,3 +1,4 @@
+// @ts-check
 // 樂透期中提醒 cron 掃描器,每小時整點掃一次。
 
 require("colors");

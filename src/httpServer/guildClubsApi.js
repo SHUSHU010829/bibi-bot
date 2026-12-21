@@ -1,3 +1,4 @@
+// @ts-check
 const express = require("express");
 const guildClubQuest = require("../features/guild_club/guildClubQuest");
 

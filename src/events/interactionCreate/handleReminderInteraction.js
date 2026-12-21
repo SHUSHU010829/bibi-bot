@@ -1,3 +1,4 @@
+// @ts-check
 // /提醒 的按鈕與選單：
 //   rmdg_<action>_<reminderId>                       揪團訊息上的公開按鈕（任何人可按）
 //   rmd_<action>_<ownerId>_<reminderId>[_<occ>[_<min>]]  個人面板 / 私訊上的按鈕，只有本人能按

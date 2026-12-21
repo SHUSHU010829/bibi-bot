@@ -1,3 +1,4 @@
+// @ts-check
 // 卡面風格共用工具：數字轉漢字、轉中文位數念法、千分位、XP 進度、頭像 fallback
 // 注意：滿足 Satori 限制，所有元件最終會以 HTML 字串透過 satori-html 轉成 JSX 結構。
 // — 不能用 SVG <pattern>、clip-path、mix-blend-mode、box-shadow blur，

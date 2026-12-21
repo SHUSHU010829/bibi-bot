@@ -1,3 +1,4 @@
+// @ts-check
 const { DateTime } = require("luxon");
 
 const normalize = (raw) => {

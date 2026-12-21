@@ -1,3 +1,4 @@
+// @ts-check
 // 挖礦成功訊息上「⛏️ 再挖一次」按鈕處理器。
 //
 // 按鈕 customId = mine_again_<ownerId>（見 commands/mining/mine.js）。

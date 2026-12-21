@@ -1,3 +1,4 @@
+// @ts-check
 // 集中管理 MiningProfiles 的預設欄位與讀取，避免 schema 預設散落各處。
 const { mining, fishing, farming, dungeon } = require("../../config");
 const { EQUIP_SLOTS } = require("./equipDurability");

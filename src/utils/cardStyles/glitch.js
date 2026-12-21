@@ -1,3 +1,4 @@
+// @ts-check
 // 故障藝術風格：黑底 + RGB 三層分離疊字 + 橫向錯位色帶 + 等寬字體
 // Satori 限制：mix-blend-mode 不支援 → 用 position:absolute + opacity 直接疊。
 // 三層疊字必須父層 position:relative + 明確寬高。

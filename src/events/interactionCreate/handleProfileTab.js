@@ -1,3 +1,4 @@
+// @ts-check
 // /檔案 分頁切換按鈕：只允許原呼叫者點擊，更新訊息切到該分頁。
 require("colors");
 const { MessageFlags } = require("discord.js");

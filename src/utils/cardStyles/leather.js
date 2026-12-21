@@ -1,3 +1,4 @@
+// @ts-check
 // 皮革撲克風格：深咖啡 + 燙金邊框 + 撲克牌四角佈局 + 中央大圖騰
 // Satori 限制：右下角元素需要用 transform: rotate(180deg) 反轉。
 //   橢圓頭像框：borderRadius: 50% + 寬高比 100:120。

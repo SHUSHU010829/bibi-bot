@@ -1,3 +1,4 @@
+// @ts-check
 // 把字串中的 `<@userId>` / `<@!userId>` 換成 guild member 的 displayName，
 // 避免排行榜、戰報、結算等 Top N 列表把上榜玩家通通 ping 進私人房間。
 // channel mention（<#...>）、role mention（<@&...>）一律不動。

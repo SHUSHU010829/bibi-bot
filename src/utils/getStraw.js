@@ -1,3 +1,4 @@
+// @ts-check
 module.exports = async () => {
   const strawList = [
     { outcome: "🌈 大吉", weight: 5 },

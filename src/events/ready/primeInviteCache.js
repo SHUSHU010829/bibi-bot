@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { inviteSystem } = require("../../config");
 const { primeCache } = require("../../features/invite/inviteCache");

@@ -1,3 +1,4 @@
+// @ts-check
 // /個人設定 面板的按鈕處理器。
 // customId 格式：usersettings_<userId>_<action>（見 features/settings/userSettingsView.js）
 

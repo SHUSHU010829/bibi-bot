@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { MessageFlags, PermissionFlagsBits } = require("discord.js");
 

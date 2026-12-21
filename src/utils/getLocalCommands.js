@@ -1,3 +1,4 @@
+// @ts-check
 const { join } = require("path");
 const getAllFiles = require("./getAllFiles");
 const loadModule = require("./loadModule");

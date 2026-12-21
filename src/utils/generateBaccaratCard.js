@@ -1,3 +1,4 @@
+// @ts-check
 // 百家樂（Baccarat）桌面圖卡：閒（PLAYER）/ 莊（BANKER）兩手牌 + 點數 + 結果橫幅。
 // satori 風格沿用 generatePokerCard 的撲克牌繪製原語（SUIT_PATHS / renderCard）。
 // baccarat 的牌是 { rank: 1-13, suit: "♠♥♦♣" }，與 poker 的 "AS" 字串不同，

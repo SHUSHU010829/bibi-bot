@@ -1,3 +1,4 @@
+// @ts-check
 const { randomInt } = require("../utils/levelMath");
 const grantXp = require("../features/leveling/grantXp");
 const grantCoins = require("../features/economy/grantCoins");

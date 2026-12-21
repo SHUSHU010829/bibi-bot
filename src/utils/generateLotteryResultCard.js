@@ -1,3 +1,4 @@
+// @ts-check
 // 樂透開獎結果圖卡。米色 + 3px 框,延用既有 satori 配置。
 
 const LruCache = require("./lruCache");

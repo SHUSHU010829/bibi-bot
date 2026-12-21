@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 async function getPosition(client, userId, guildId, symbol) {

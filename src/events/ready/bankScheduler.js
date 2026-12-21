@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 
 const { coinSystem, bank } = require("../../config");

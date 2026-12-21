@@ -1,3 +1,4 @@
+// @ts-check
 const { questSystem } = require("../../config");
 const eventEngine = require("../event/eventEngine");
 

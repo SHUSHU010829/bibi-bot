@@ -1,3 +1,4 @@
+// @ts-check
 const express = require("express");
 const createFlushChatScoreHandler = require("./flushChatScore");
 const createDonationSessionHandler = require("./donationSession");

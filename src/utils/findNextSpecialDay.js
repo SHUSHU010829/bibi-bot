@@ -1,3 +1,4 @@
+// @ts-check
 const fs = require("fs");
 const { DateTime } = require("luxon");
 const { getDataFile } = require("./dataPaths");

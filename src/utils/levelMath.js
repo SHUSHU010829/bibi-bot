@@ -1,3 +1,4 @@
+// @ts-check
 const xpForLevel = (level) => 5 * level * level + 50 * level + 100;
 
 const getLevelProgress = (totalXp) => {

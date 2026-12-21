@@ -1,3 +1,4 @@
+// @ts-check
 // 賽馬結算圖卡。米色 + 3px 框,延用既有 satori 配置。
 
 const LruCache = require("./lruCache");

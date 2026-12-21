@@ -1,3 +1,4 @@
+// @ts-check
 /**
  * GET /api/v1/admin/me — website 用來判斷當前 session 使用者是否 admin
  *

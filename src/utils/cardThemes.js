@@ -1,3 +1,4 @@
+// @ts-check
 // 等級卡主題：accent color override（不指定就用 tier.color）
 const CARD_THEMES = {
   default: { label: "預設（依 tier 顏色）", accent: null },

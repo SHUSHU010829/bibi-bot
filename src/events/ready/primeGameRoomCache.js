@@ -1,3 +1,4 @@
+// @ts-check
 require("colors");
 const { primeCache } = require("../../features/gameRoom/service");
 

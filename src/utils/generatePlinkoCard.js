@@ -1,3 +1,4 @@
+// @ts-check
 // 彈珠台（Plinko）結果圖：用 satori（HTML/CSS flex）+ 內嵌 SVG 畫板面。
 //   - 釘板與落球路徑用一張絕對定位的 SVG 畫（circle 釘、path 路徑、circle 球）。
 //   - 底部落點格倍率用 HTML flex 排版（satori 對文字最穩），命中格高亮。

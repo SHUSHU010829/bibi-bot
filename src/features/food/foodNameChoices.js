@@ -1,3 +1,4 @@
+// @ts-check
 const { buildChoices } = require("../../utils/choiceInput");
 
 // 食物名稱的選項來源：autocomplete 清單與「刪除」的輸入解析共用同一份。

@@ -1,3 +1,4 @@
+// @ts-check
 // 廟宇籤詩風格：米黃紙底 + 朱紅外框 + 大寫漢字數字 + 紅色印章
 // Satori 限制：印章用 transform: rotate 模擬，紙質紋理用 radial-gradient 一個 spot。
 

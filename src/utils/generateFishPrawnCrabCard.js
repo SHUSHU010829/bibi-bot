@@ -1,3 +1,4 @@
+// @ts-check
 const LruCache = require("./lruCache");
 const { renderCard } = require("./cardRenderer");
 const { SYMBOL_BY_KEY } = require("../features/casino/fishPrawnCrab/engine");

@@ -1,3 +1,4 @@
+// @ts-check
 // 蒸汽波風格：深紫底 + 條紋粉紅太陽 + 青藍透視網格地平線 + 半中半英
 // Satori 限制：clip-path 不支援 → 條紋太陽用一個圓 + 多條黑色橫條覆蓋。
 //   transformOrigin + rotate 模擬透視輻射線。

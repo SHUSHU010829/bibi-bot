@@ -1,3 +1,4 @@
+// @ts-check
 // 釣魚結果訊息上「自動吃稀有魚餌」開關按鈕處理器。
 //
 // 按鈕 customId = fish_bait_auto_<ownerId>（見 commands/fishing/fish.js）。

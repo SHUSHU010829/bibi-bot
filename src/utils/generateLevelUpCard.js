@@ -1,3 +1,4 @@
+// @ts-check
 const { getTier } = require("./levelTier");
 const LruCache = require("./lruCache");
 const { renderCard, fetchAvatarDataUri } = require("./cardRenderer");
