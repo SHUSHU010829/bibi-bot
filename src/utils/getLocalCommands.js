@@ -3,6 +3,10 @@ const { join } = require("path");
 const getAllFiles = require("./getAllFiles");
 const loadModule = require("./loadModule");
 
+/**
+ * @param {string[]} [exceptions]
+ * @returns {import("../types/command").BibiCommand[]}
+ */
 module.exports = (exceptions = []) => {
   let localCommands = [];
   const commandCategories = getAllFiles(

@@ -1,0 +1,290 @@
+// discord.js 的 Client 模組擴充：connectDb 在 ready 時把所有 collection 掛到 client 上，
+// 全專案靠 client.xxxCollection 存取資料（2,158 處 / 339 檔）。這個檔案讓那些存取點
+// 全部有型別與自動補全，而且不用改動任何一行業務程式碼。
+//
+// 這些屬性宣告為「必填」而非 optional，是刻意的決定（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §6.1）：
+//   - connectDb 在缺 MONGO_URI 時 fail fast（process.exit），不再半殘執行
+//   - httpServer 在 collection 尚未掛上前，碰 DB 的路由一律回 503
+// 所以「collection 是 undefined」這個狀態在正常執行期不存在，型別不需要替它說謊。
+//
+// 型別標註進度：目前 4 個最熱的 collection 有 document interface，其餘先掛 Document。
+// 轉換各 feature 時再補上對應的 interface（見 §10 進度表）。
+
+import type { Collection, Db, Document } from "mongodb";
+import type {
+  MiningProfileDoc,
+  UserCoinsDoc,
+  UserLevelsDoc,
+  CoinTransaction,
+} from "./db";
+
+/** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
+export interface VoiceXpSession {
+  joinedAt: number;
+  [key: string]: unknown;
+}
+
+declare module "discord.js" {
+  interface Client {
+    /** MorningBot database handle（dashboardQueryApi 用它動態取 collection） */
+    database: Db;
+
+    /** BarterListings */
+    barterListingsCollection: Collection<Document>;
+    /** BingoHallCards */
+    bingoHallCardsCollection: Collection<Document>;
+    /** BingoHallRounds */
+    bingoHallRoundsCollection: Collection<Document>;
+    /** BlackjackGames */
+    blackjackGamesCollection: Collection<Document>;
+    /** BossDamageLogs */
+    bossDamageLogsCollection: Collection<Document>;
+    /** BossEvents */
+    bossEventsCollection: Collection<Document>;
+    /** BossPlayerStats */
+    bossPlayerStatsCollection: Collection<Document>;
+    /** BossSummonState */
+    bossSummonStateCollection: Collection<Document>;
+    /** CasinoHoldemGames */
+    casinoHoldemGamesCollection: Collection<Document>;
+    /** CasinoLastBets */
+    casinoLastBetsCollection: Collection<Document>;
+    /** ChannelActivity */
+    channelActivityCollection: Collection<Document>;
+    /** CoinDeposits */
+    coinDepositsCollection: Collection<Document>;
+    /** CoinTransactions */
+    coinTransactionsCollection: Collection<CoinTransaction>;
+    /** FoodList */
+    collection: Collection<Document>;
+    /** CommandStats */
+    commandStatsCollection: Collection<Document>;
+    /** CooldownReminders */
+    cooldownRemindersCollection: Collection<Document>;
+    /** Countdowns */
+    countdownsCollection: Collection<Document>;
+    /** Counters */
+    countersCollection: Collection<Document>;
+    /** CrashGames */
+    crashGamesCollection: Collection<Document>;
+    /** CreditFlags */
+    creditFlagsCollection: Collection<Document>;
+    /** CreditProfiles */
+    creditProfilesCollection: Collection<Document>;
+    /** CronJobLog */
+    cronJobLogCollection: Collection<Document>;
+    /** DailyCheckin */
+    dailyCheckinCollection: Collection<Document>;
+    /** DashboardAuditLog */
+    dashboardAuditLogCollection: Collection<Document>;
+    /** DonationRecords */
+    donationRecordsCollection: Collection<Document>;
+    /** DonationSessions */
+    donationSessionsCollection: Collection<Document>;
+    /** DragonGateGames */
+    dragonGateGamesCollection: Collection<Document>;
+    /** DuelGames */
+    duelGamesCollection: Collection<Document>;
+    /** DungeonRuns */
+    dungeonRunsCollection: Collection<Document>;
+    /** EconomySnapshots */
+    economySnapshotsCollection: Collection<Document>;
+    /** EventAnnouncements */
+    eventAnnouncementsCollection: Collection<Document>;
+    /** EventFundDonations */
+    eventFundDonationsCollection: Collection<Document>;
+    /** FarmPlots */
+    farmPlotsCollection: Collection<Document>;
+    /** FishLogs */
+    fishLogsCollection: Collection<Document>;
+    /** FreeGamesPushed */
+    freeGamesCollection: Collection<Document>;
+    /** GameRooms */
+    gameRoomsCollection: Collection<Document>;
+    /** GaslightPost */
+    gaslightCollection: Collection<Document>;
+    /** GoldDeposits */
+    goldDepositsCollection: Collection<Document>;
+    /** GoldHoldings */
+    goldHoldingsCollection: Collection<Document>;
+    /** GuildClubApplications */
+    guildClubApplicationsCollection: Collection<Document>;
+    /** GuildClubContributions */
+    guildClubContributionsCollection: Collection<Document>;
+    /** GuildClubInvitations */
+    guildClubInvitationsCollection: Collection<Document>;
+    /** GuildClubLogs */
+    guildClubLogsCollection: Collection<Document>;
+    /** GuildClubMembers */
+    guildClubMembersCollection: Collection<Document>;
+    /** GuildClubQuestClaims */
+    guildClubQuestClaimsCollection: Collection<Document>;
+    /** GuildClubWarehouse */
+    guildClubWarehouseCollection: Collection<Document>;
+    /** GuildClubWarehouseDaily */
+    guildClubWarehouseDailyCollection: Collection<Document>;
+    /** GuildClubWarehouseLogs */
+    guildClubWarehouseLogsCollection: Collection<Document>;
+    /** GuildsClub */
+    guildsClubCollection: Collection<Document>;
+    /** HiloGames */
+    hiloGamesCollection: Collection<Document>;
+    /** HorseRaceGames */
+    horseRaceGamesCollection: Collection<Document>;
+    /** HostedEvents */
+    hostedEventsCollection: Collection<Document>;
+    /** InviteCache */
+    inviteCacheCollection: Collection<Document>;
+    /** InviteRecords */
+    inviteRecordsCollection: Collection<Document>;
+    /** JackpotPool */
+    jackpotPoolCollection: Collection<Document>;
+    /** KenoGames */
+    kenoGamesCollection: Collection<Document>;
+    /** Kobo99Weeks */
+    kobo99WeeksCollection: Collection<Document>;
+    /** LevelRoles */
+    levelRolesCollection: Collection<Document>;
+    /** LevelTransactions */
+    levelTransactionsCollection: Collection<Document>;
+    /** Loans */
+    loansCollection: Collection<Document>;
+    /** LotteryDraws */
+    lotteryDrawsCollection: Collection<Document>;
+    /** LotterySubscriptions */
+    lotterySubscriptionsCollection: Collection<Document>;
+    /** LotteryTickets */
+    lotteryTicketsCollection: Collection<Document>;
+    /** LotteryWheels */
+    lotteryWheelsCollection: Collection<Document>;
+    /** MarketListings */
+    marketListingsCollection: Collection<Document>;
+    /** MarketSales */
+    marketSalesCollection: Collection<Document>;
+    /** MarketplaceMailbox */
+    marketplaceMailboxCollection: Collection<Document>;
+    /** MessageStats */
+    messageStatsCollection: Collection<Document>;
+    /** MineLogs */
+    mineLogsCollection: Collection<Document>;
+    /** MinesGames */
+    minesGamesCollection: Collection<Document>;
+    /** MiningProfiles */
+    miningProfilesCollection: Collection<MiningProfileDoc>;
+    /** NotifySettings */
+    notifySettingsCollection: Collection<Document>;
+    /** OreMarketPrices */
+    oreMarketPricesCollection: Collection<Document>;
+    /** PendingTransfers */
+    pendingTransfersCollection: Collection<Document>;
+    /** PokerGames */
+    pokerGamesCollection: Collection<Document>;
+    /** QuestAssignments */
+    questAssignmentsCollection: Collection<Document>;
+    /** QuestProgress */
+    questProgressCollection: Collection<Document>;
+    /** QuestSettings */
+    questSettingsCollection: Collection<Document>;
+    /** QuizGames */
+    quizGamesCollection: Collection<Document>;
+    /** Readmoo99Weeks */
+    readmoo99WeeksCollection: Collection<Document>;
+    /** Recommendations */
+    recommendationsCollection: Collection<Document>;
+    /** RedPacketGames */
+    redPacketGamesCollection: Collection<Document>;
+    /** ReminderJobs */
+    reminderJobsCollection: Collection<Document>;
+    /** Reminders */
+    remindersCollection: Collection<Document>;
+    /** RolePanels */
+    rolePanelsCollection: Collection<Document>;
+    /** RouletteGames */
+    rouletteGamesCollection: Collection<Document>;
+    /** RssWeeklyPosts */
+    rssWeeklyPostsCollection: Collection<Document>;
+    /** RussianRouletteGames */
+    russianRouletteGamesCollection: Collection<Document>;
+    /** SavingsAccounts */
+    savingsAccountsCollection: Collection<Document>;
+    /** ScratchGames */
+    scratchGamesCollection: Collection<Document>;
+    /** ServerFlags */
+    serverFlagsCollection: Collection<Document>;
+    /** ShopRoleCache */
+    shopRoleCacheCollection: Collection<Document>;
+    /** ShopTransactions */
+    shopTransactionsCollection: Collection<Document>;
+    /** StockBroadcast */
+    stockBroadcastCollection: Collection<Document>;
+    /** StockEventDefs */
+    stockEventDefsCollection: Collection<Document>;
+    /** StockEvents */
+    stockEventsCollection: Collection<Document>;
+    /** StockInsiderTips */
+    stockInsiderTipsCollection: Collection<Document>;
+    /** StockKingHistory */
+    stockKingHistoryCollection: Collection<Document>;
+    /** StockMarket */
+    stockMarketCollection: Collection<Document>;
+    /** StockPrices */
+    stockPricesCollection: Collection<Document>;
+    /** StockShorts */
+    stockShortsCollection: Collection<Document>;
+    /** StockTransactions */
+    stockTransactionsCollection: Collection<Document>;
+    /** StockTreasury */
+    stockTreasuryCollection: Collection<Document>;
+    /** SuggestionPanels */
+    suggestionPanelsCollection: Collection<Document>;
+    /** SurveyResponses */
+    surveyResponsesCollection: Collection<Document>;
+    /** SwordBreaks */
+    swordBreaksCollection: Collection<Document>;
+    /** TheftLogs */
+    theftLogsCollection: Collection<Document>;
+    /** TheftProfiles */
+    theftProfilesCollection: Collection<Document>;
+    /** TowerGames */
+    towerGamesCollection: Collection<Document>;
+    /** TwitchLiveState */
+    twitchLiveStateCollection: Collection<Document>;
+    /** TwitchScoreFlushes */
+    twitchScoreFlushesCollection: Collection<Document>;
+    /** UnmatchedDonations */
+    unmatchedDonationsCollection: Collection<Document>;
+    /** UserCoins */
+    userCoinsCollection: Collection<UserCoinsDoc>;
+    /** UserInventory */
+    userInventoryCollection: Collection<Document>;
+    /** UserLevels */
+    userLevelsCollection: Collection<UserLevelsDoc>;
+    /** UserPortfolio */
+    userPortfolioCollection: Collection<Document>;
+    /** UserSettings */
+    userSettingsCollection: Collection<Document>;
+    /** VoiceSessions */
+    voiceSessionsCollection: Collection<Document>;
+    /** VoiceStats */
+    voiceStatsCollection: Collection<Document>;
+    /** VotingProposals */
+    votingProposalsCollection: Collection<Document>;
+    /** WantedList */
+    wantedListCollection: Collection<Document>;
+    /** WelfareClaims */
+    welfareClaimsCollection: Collection<Document>;
+    /** WorkProfiles */
+    workProfilesCollection: Collection<Document>;
+    /** WorldEventAnnouncements */
+    worldEventAnnouncementsCollection: Collection<Document>;
+    /** WorldEventContributions */
+    worldEventContributionsCollection: Collection<Document>;
+    /** WorldEvents */
+    worldEventsCollection: Collection<Document>;
+
+    /** 語音 XP session 表，第一次使用時才建立 */
+    voiceXpSessions?: Map<string, VoiceXpSession>;
+  }
+}
+
+export {};
