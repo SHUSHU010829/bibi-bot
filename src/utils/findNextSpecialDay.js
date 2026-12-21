@@ -1,9 +1,14 @@
 // @ts-check
 const fs = require("fs");
+const path = require("path");
 const { DateTime } = require("luxon");
-const { getDataFile } = require("./dataPaths");
+const { DEFAULTS_DIR } = require("./dataPaths");
 
-const CALENDAR_FILE = getDataFile("calender.json");
+// 行事曆是唯讀資產：由 npm run update-calendar 寫回 repo、隨映像一起部署，
+// 執行期沒有任何地方會改它。所以要讀隨映像帶進來的那份，不能走 DATA_DIR——
+// DATA_DIR 是持久化 volume，只會在檔案不存在時 seed 一次，之後更新 repo 裡的
+// 行事曆再部署也不會生效（舊的那份會一直留在 volume 裡）。
+const CALENDAR_FILE = path.join(DEFAULTS_DIR, "calender.json");
 
 function loadCalenderData() {
   try {

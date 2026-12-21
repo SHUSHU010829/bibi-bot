@@ -18,8 +18,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # 先複製 package.json 以利 docker layer cache
 COPY package.json ./
 
-RUN npm install --omit=dev
+# build 需要 devDependencies（typescript），裝完整份，build 完再 prune 掉。
+# 不改 multi-stage：canvas / @resvg/resvg-js 是原生模組，跨 stage 複製
+# node_modules 容易踩到 ABI 與系統函式庫問題，單階段 + prune 最安全。
+RUN npm install
 
 COPY . .
 
-CMD ["node", "src/index.js"]
+RUN npm run build && npm prune --omit=dev
+
+# --enable-source-maps 讓 stack trace 指回 src/ 的行號而不是 dist/
+CMD ["node", "--enable-source-maps", "dist/index.js"]

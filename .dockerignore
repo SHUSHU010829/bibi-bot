@@ -7,3 +7,5 @@ node_modules
 *.md
 docs/
 src/data/calender.backup_*.json
+# build 產物：映像內會自己 build，不要把本機結果帶進去
+dist
