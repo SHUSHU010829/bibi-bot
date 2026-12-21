@@ -136,6 +136,12 @@ client.stockMarketCollection       79 次
 2. 針對**純函式且高風險**的模組補 Node 內建 `node:test` 單元測試：`utils/levelMath.js`、`utils/choiceInput.js`、`utils/parseBetAmount.js`、`features/mining/equipDurability.js`、`features/buff/buffResolver.js`、`features/dungeon/battleEngine.js`。這幾支是「算錯會直接影響玩家財產」的核心，且無 I/O，好測。
 3. 其餘靠「轉換不改行為」的紀律 + 分批上線（見 §8）。
 
+**Phase 1 後補充**：第 1 點（CI typecheck gate）已完成，另外補了 `npm run smoke`
+（`src/scripts/smoke.js`）—— 不連 Discord / MongoDB，驗原生模組、config JSON、
+88 支指令與 191 支 handler 的載入與 export 形狀、HTTP 路由與 503 行為。tsc 看不到
+這些（它不執行 `require`），所以這道關卡和型別檢查是互補的：**tsc 擋型別退步，
+smoke 擋「載不起來」**。第 2 點的單元測試仍未動。
+
 ### 2.8 其他體檢發現（非阻塞，順手處理）
 
 | 發現 | 數量 / 位置 | 建議 |

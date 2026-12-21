@@ -39,6 +39,11 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    volumes:
+      # .env 的 DATA_DIR 指到這裡。沒有這個 volume 的話 /data 會跟著容器一起重建，
+      # 檔案型的 runtime 狀態每次 docker compose up --build 就歸零
+      #（目前只剩 dynamic-voice-channels.json；role / suggestion panel 已改走 Mongo）。
+      - bot-data:/data
     # 等 mongo 通過 healthcheck 再啟動，避免第一次啟動搶連線失敗
     depends_on:
       mongo:
@@ -73,5 +78,6 @@ networks:
 
 volumes:
   mongo-data:
+  bot-data:
   caddy_data:
   caddy_config:
