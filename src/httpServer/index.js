@@ -14,6 +14,7 @@ const createAdminCronRouter = require("./adminCronApi");
 const createAdminEconomyRouter = require("./adminEconomyApi");
 const createPublicProfileHandler = require("./publicProfileApi");
 const requireAdmin = require("./middleware/requireAdmin");
+const requireDatabase = require("./middleware/requireDatabase");
 const logger = require("../utils/logger");
 const { snapshot } = require("../utils/errorTracker");
 const eventLoopMonitor = require("../utils/eventLoopMonitor");
@@ -57,6 +58,9 @@ module.exports = function startHttpServer(client) {
       eventLoopDelayMs: eventLoopMonitor.snapshot(),
     });
   });
+
+  // /health 與 /diagnostics 刻意不擋（它們就是用來回報「還沒好」的）。
+  app.use("/api", requireDatabase(client));
 
   app.post("/api/twitch-chat-score", createFlushChatScoreHandler(client));
 
