@@ -146,6 +146,7 @@ client.stockMarketCollection       79 次
 | 目錄命名疑似重複 | `features/level` vs `features/leveling`、`features/reminder` vs `features/reminders`、`features/market` vs `features/marketplace` | 各自內容不同（例：`reminder` 是倒數提醒、`reminders` 是冷卻通知設定），但命名會誤導。Phase 7 統一改名 |
 | `src/utils/cardRenderer.js` 硬寫 Worker 檔名 | `new Worker(path.join(__dirname, "cardRenderWorker.js"))` | 轉 `.ts` 後路徑仍指向編譯後的 `.js`，**只有在編譯到 dist 的方案下才正確**（又一個支持 §4.1 的理由） |
 | `src/config/survey/index.js` 動態 require JSON | `require(path.join(templatesDir, file))` | tsc **不會**把這些 JSON 複製到 dist，必須加 copy 步驟（§7.1） |
+| `findOneAndUpdate` 的 `res.value \|\| res` 死碼 | `.value \|\| res` 20 處、`.value \|\| locked` 19 處、`.value \|\| upd` 18 處、`.value \|\| updated` 16 處、`.value \|\| result` 8 處（marketplaceService 單檔 14 處） | **Phase 1 由 tsc 抓出來的真實發現**。mongodb v6 的 `findOneAndUpdate` 預設回傳 `WithId<T> \| null`（文件本身），沒有 v5 的 `{ value }` 包裝，所以 `.value` 永遠是 undefined、`\|\| x` 那半邊永遠成立。行為目前是對的，但只要有文件真的存在名為 `value` 的欄位就會拿到錯東西。各模組轉換時順手清掉（已清 `miningProfile.js`） |
 
 ---
 
@@ -305,16 +306,19 @@ async function h() {}; export = h;     →  typeof = function                   
 **目標**：在不轉換任何業務檔案的前提下，讓 `client.*Collection` 與 `config` 全專案有型別。
 
 1. 建 `src/types/`：
-   - `client.d.ts`：discord.js `Client` 模組擴充，宣告 125 個 collection（見 §6.1）。
-   - `db/` 下放 document interface，**先只寫熱度前 10 名**：`MiningProfile`、`UserCoins`、`UserLevels`、`MarketListing`、`CoinTransaction`、`StockMarket`、`BossEvent`、`QuestProgress`、`UserInventory`、`GuildClub`。其餘先 `Document`。
-   - `command.ts`：`BibiCommand` 介面（`data` / `run` / `ephemeral?` / `autocomplete?` / `devOnly?`）—— 實測 111 個指令檔的 export 形狀完全一致，這個介面一次就能涵蓋。
-   - `handler.ts`：`EventHandler<K extends keyof ClientEvents>`、`InteractionHandler`。
-2. `tsconfig.json` 打開 `resolveJsonModule`（config 立刻有型別，零改動）。
-3. 幫沒有型別的套件補 `src/types/shims.d.ts`（`colors`、`opencc-js`、`gif-encoder-2` 等）。
-4. 跑一次 `--checkJs` 全掃，記錄新基準線（預期會比 1,994 更低，因為 config / client 的推導變精確了）。
+   - `client.d.ts`：discord.js `Client` 模組擴充，宣告 126 個 collection + `database` + `voiceXpSessions`（見 §6.1）。用腳本從 `connectDb.js` 抽，沒有手打。
+   - `db/` 下放 document interface。原訂「熱度前 10 名」，**實際只寫了 4 個**：`MiningProfile`（~90 欄）、`UserCoins`、`CoinTransaction`、`UserLevels`。理由見下方。
+   - `command.ts`：`BibiCommand` 介面。實測 111 個指令檔的 export 形狀一致，一個介面涵蓋（套上去後 tsc 立刻抓出介面漏了 `testMode` / `botPermissions` 兩個欄位，已補）。
+   - `handler.ts`：`EventHandler<K extends keyof ClientEvents>`、`InteractionHandler`、`ReadyHandler`。
+   - `mongo.ts`：`fields<T>()` 寫入 helper（見 §6.1 決定二）。
+2. `tsconfig.json` 打開 `resolveJsonModule`（Phase 0 已一併開了，config 立刻有型別，零改動）。
+3. ~~幫沒有型別的套件補 `src/types/shims.d.ts`~~ —— **實測不需要**。discord.js、luxon、express、node-cron、opencc-js、gif-encoder-2、tyme4ts 的型別都解析得到（自帶 `.d.ts` 或已裝 `@types`），這一步整個刪掉。
+4. 跑 `npm run typecheck` 維持 0 錯（checkJs 關閉 + 446 檔 `@ts-check`）。
 
-**驗收**：在任一個已加 `// @ts-check` 的檔案裡打 `client.` 會跳出 125 個 collection 的補全；打 `client.miningProfilesCollection.findOne()` 回傳值有 `MiningProfile` 型別。
-**風險**：零（全是 `.d.ts`，不進執行期）。
+**只寫 4 個 document interface 的理由**：寫 interface 的成本不在打字，而在「逐欄去 DB 和程式碼裡確認哪些欄位真的存在、型別是什麼」。`MiningProfile` 有 `defaultProfile()` 當 schema 單一真相來源可以對照驗證；其餘 6 個（`MarketListing`、`StockMarket`、`BossEvent`、`QuestProgress`、`UserInventory`、`GuildClub`）沒有這種集中定義，欄位散在各 service 的 `$set` 裡，硬寫出來的 interface 會是「猜的」——反而比 `Document` 更危險（看起來有型別，其實是錯的）。這 6 個改成**各自 feature 轉換時順手補**，那時正好要把該模組的欄位全部讀過一遍。
+
+**驗收**（已通過）：任一個 `@ts-check` 檔案裡 `client.` 會列出 126 個 collection；`client.miningProfilesCollection.findOne()` 的回傳值有 `MiningProfile` 型別（實測 `prof.batch_pass_count` 推導為 `number`、`client.notAThingCollection` 報 TS2339）。
+**風險**：型別檔本身為零（不進執行期），但決定一的兩個配套改動有行為變更，見 §6.1。
 
 ---
 
@@ -409,35 +413,62 @@ async function h() {}; export = h;     →  typeof = function                   
 ### 6.1 `src/types/client.d.ts` —— 最高 CP 值的一個檔案
 
 ```ts
-import type { Collection, Document } from "mongodb";
-import type { Db } from "mongodb";
-import type { MiningProfile, UserCoins, UserLevels /* ... */ } from "./db";
+import type { Collection, Db, Document } from "mongodb";
+import type { MiningProfileDoc, UserCoinsDoc, UserLevelsDoc, CoinTransaction } from "./db";
 
 declare module "discord.js" {
   interface Client {
-    database?: Db;
+    database: Db;
 
     // 熱度前段：有精確 document 型別
-    miningProfilesCollection?: Collection<MiningProfile>;
-    userCoinsCollection?: Collection<UserCoins>;
-    userLevelsCollection?: Collection<UserLevels>;
-    // ...
+    miningProfilesCollection: Collection<MiningProfileDoc>;
+    userCoinsCollection: Collection<UserCoinsDoc>;
+    userLevelsCollection: Collection<UserLevelsDoc>;
+    coinTransactionsCollection: Collection<CoinTransaction>;
 
     // 尚未定義 document 的：先掛 Document，之後逐步換掉
-    bingoHallCardsCollection?: Collection<Document>;
-    // ...（共 125 個）
+    bingoHallCardsCollection: Collection<Document>;
+    // ...（共 126 個）
   }
 }
 ```
 
-兩個設計決定要先拍板：
+兩個設計決定（已拍板，Phase 1 實作如下）：
 
-1. **要不要加 `?`（optional）**：`connectDb` 在沒有 `MONGO_URI` 時會直接 return，所以執行期這些屬性**真的可能是 undefined**，而且程式裡到處是 `if (!client.miningProfilesCollection) return;` 的檢查。
-   → **建議加 `?`**。這會讓 `strictNullChecks` 開啟後強迫每個存取點都檢查，正好把現有那些檢查正當化（而不是當成「防禦性空轉」刪掉）。代價是 Phase 3 轉換時要多寫 `?.` 或前置 guard。
-2. **document 型別要多嚴格**：DB 欄位是 snake_case 且很多是「後來才加的欄位」（舊文件沒有）。
-   → 建議大部分欄位宣告為 optional，只有 `userId` / `guildId` 這種保證存在的才必填。
+**決定一：不加 `?`（non-optional），但讓它變成真的。**
 
-產生這 125 行的方法：直接從 `connectDb.js` 用腳本抽（`grep -oP 'client\.\w+Collection'`），不要手打。
+原本的選項是加 `?` 把 undefined 攤在型別上，代價是 Phase 3 之後每個存取點都要寫 guard。實際盤點後選了反方向：`client.*Collection` 全部宣告為必填，然後**動手讓執行期真的不可能是 undefined**。兩個配套改動（有行為變更，不是純型別）：
+
+1. `src/events/ready/connectDb.js`：缺 `MONGO_URI` 時從「log 警告後 return，讓 bot 帶著空 DB 繼續跑」改成 `process.exit(1)`。原本的行為是每一支指令各自在摸到 undefined collection 時爆 TypeError，等於把一個設定錯誤攤成上百個不相干的錯誤訊息。
+2. `src/httpServer/middleware/requireDatabase.js`（新檔）：掛在 `/api` 底下，`client.database` 還沒掛上來時一律回 `503 { error: "starting" }`。
+   這個不是假想狀況——`src/index.js` 的 `startHttpServer(client)` 在 `client.login()` **之前**就執行，而 collection 是在 ready 事件的 `connectDb` 才掛上去，中間有一段真實空窗期。實測：舊行為下 `GET /api/v1/u/:userId`（公開端點，無 auth、4 處 collection 存取、零 guard）在這段期間回 TypeError 500；加了 middleware 後回 503，`/health` 與 `/diagnostics` 不受影響（它們就是用來回報「還沒好」的）。
+
+剩下的洞：MongoDB 連線**失敗**（URI 有設但連不上）時仍然只 log 不 exit，那段期間 Discord 指令還是會爆。沒有一併改是因為連線失敗通常是暫時性的，直接 exit 會變成重啟迴圈——這個 trade-off 留給之後決定，HTTP 那邊已經被 middleware 蓋住。
+
+既有的 314 個 `if (!client.xCollection) return;` 不急著清：它們現在只是恆真判斷，留著不影響型別，各模組轉換時順手移除即可。
+
+**決定二：有 `normalize()` 邊界的模組走兩層型別。**
+
+```ts
+// 寬鬆層：DB 原樣，舊文件可能缺欄位
+export type MiningProfileDoc = Partial<MiningProfile> & {
+  userId: string;
+  guildId: string;
+};
+
+// 領域層：normalize() 之後，業務邏輯拿到的東西，全必填
+export interface MiningProfile { /* ~90 個欄位 */ }
+```
+
+`Collection<XxxDoc>` 用寬鬆層（讀出來的東西本來就可能缺欄位），`normalize()` 是唯一的轉型點，之後的業務邏輯一律吃全必填的 `Xxx`。好處是「舊文件缺欄位」這件事只在 DB 邊界存在，不會汙染到 50 個 `getOrCreate()` 呼叫端——否則每個欄位存取都要 `?.` 或 `?? 0`，等於把 §2.8 要清掉的防禦寫法用型別正當化。
+
+配套的三件事：
+
+- **DB 欄位名原樣保留，不做 camelCase 對應**。各 collection 的命名慣例本來就不一致（`miningProfiles` / `marketListings` / `bossEvents` 是 snake_case，`userCoins` / `userLevels` / `stockMarket` 是 camelCase，`marketListings` 甚至同時有 `guild_id` 和 `userId`）。加一層對應只會製造「程式裡叫 A、DB 裡叫 B」的查詢地獄。
+- **interface 要和 `defaultProfile()` 互相驗證**。`defaultProfile()` 加上 `@returns {MiningProfile}` 之後，tsc 會雙向檢查：interface 多一個欄位 → `defaultProfile` 報 TS2741（少給）；型別寫錯 → 報 TS2322。實測兩個方向都會擋下來，所以 interface 不會偷偷和真實 schema 脫節。
+- **寫入側加 `fields<T>()` helper**（`src/types/mongo.ts`）。這是因為實測發現 `Collection<T>` **抓不到** `$set` / `$inc` / filter 裡的欄位名打錯（mongodb 自己的 `StrictUpdateFilter` 也抓不到，因為它的 `StrictMatchKeysAndValues<T>` 結尾是 `& Document`）。`fields<T>()` 用 `NestedPaths` 把合法路徑列舉出來，實測可以擋下 `conut`（TS2561）、`"backpack.stoen"` / `"fish_bag.shrak"` / `"repair_tools.mithril"`（TS2353），同時照常接受合法的 dot-notation。
+
+產生這 126 行的方法：直接從 `connectDb.js` 用腳本抽（`grep -oP 'client\.\w+Collection'`），不要手打。
 
 ### 6.2 `src/types/command.ts`
 
@@ -644,7 +675,9 @@ jobs:
 | build 失敗 → master 部署中斷 | 中 | 中：新版上不去，舊容器續跑 | CI 在 merge 前跑 `npm run build` |
 | 轉換時「順手」改了行為 | 中 | 嚴重：玩家財產計算出錯 | 單軸原則；每個 PR 都要手動走一次 happy + error path |
 | 原生模組（canvas/resvg）在新 Docker 流程壞掉 | 低 | 嚴重：繪圖全掛 | 維持單階段 Dockerfile，不做 multi-stage |
-| `strictNullChecks` 開啟後 `client.*Collection` 到處要 guard | 中 | 低：只是變囉嗦 | 提供 `requireDb(client)` helper 做一次性窄化 |
+| ~~`strictNullChecks` 開啟後 `client.*Collection` 到處要 guard~~ | — | — | **已解決**：§6.1 決定一改成 non-optional + 執行期 fail fast / 503，不需要 guard 也不需要 `requireDb()` helper |
+| `connectDb` fail fast 後，設定錯誤變成「容器一直重啟」 | 低 | 低：但要看得懂 log | 只在「缺 `MONGO_URI`」時 exit（永遠不會自己好的設定錯誤），連線失敗仍只 log |
+| `src/types/db/` 的 interface 與真實 DB 脫節 | 中 | 中：型別說謊比沒型別更危險 | 有 `defaultProfile()` 可對照的才寫 interface（見 Phase 1）；其餘維持 `Document` 直到該模組轉換 |
 | 遷移做到一半停擺，長期停在混合狀態 | 中 | 低 | 混合狀態本身是穩定的（allowJs），不會壞掉；但要避免 `src/types/` 的 document interface 與實際 DB 脫節 |
 
 **回滾策略**：每個 Phase 都是獨立 PR，revert 即可。Phase 2（部署改造）是唯一需要在 VPS 上驗證的節點 —— 合併前先在 VPS 手動 `docker compose build` 跑一次。
@@ -655,18 +688,23 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-| 指標 | 現況（Phase 0 完成，2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 1 完成，2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | 0 / 774 | 20 / 774 | 500 / 774 | 774 / 774 |
+| `.ts` 檔案數 / 總數 | **8** / 783 | 25 / 783 | 500 / 783 | 783 / 783 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
-| 有 `// @ts-check` 的 `.js` | **446** | 446 | — | — |
+| 有 `// @ts-check` 的 `.js` | **447** | 460 | — | — |
 | `\|\| {}` 防禦寫法 | 770 | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | 0 / 125 | 10 / 125 | 60 / 125 | 125 / 125 |
+| 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 單元測試檔案數 | 0 | 3 | 10 | — |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
-下一步是 Phase 1（型別地基：`src/types/client.d.ts` 與前 10 個 collection 的 document interface）。
+
+Phase 1 已完成的項目：`src/types/` 八個型別檔（`client.d.ts` 126 個 collection、
+`db/{miningProfile,economy,level,index}`、`command.ts`、`handler.ts`、`mongo.ts`）、
+`miningProfile.js` 的兩層型別邊界標註、決定一的兩個配套改動
+（`connectDb` fail fast、httpServer 的 503 middleware）。
+下一步是 Phase 2（葉節點 utils / constants 轉 `.ts` + 建置改造）。
 
 一行指令量測：
 
@@ -687,3 +725,6 @@ echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) gu
 5. **service 的回傳值一律寫成 discriminated union**（`{ ok: false; reason: string } | { ok: true; ... }`），不要靠呼叫端自己猜形狀。
 6. **新增 collection 時，同步在 `src/types/client.d.ts` 宣告並寫 document interface**（和既有「新增 collection 要建索引」規則並列）。
 7. **新增 eventBus 事件時，同步更新 `BusEvents` 型別表**（取代目前寫在註解裡的 payload 契約）。
+8. **改 DB 欄位時，`defaultProfile()`（或等價的 schema 來源）與 `src/types/db/` 的 interface 要一起改**；tsc 會雙向擋，但別為了讓它過就把欄位改成 optional。
+9. **寫入用 `fields<T>()` 包起來**（`$set` / `$setOnInsert` / `$inc` 的欄位名才會被檢查）；`Collection<T>` 本身抓不到欄位名打錯。
+10. **`findOneAndUpdate` 不要再寫 `res.value || res`**：mongodb v6 直接回傳文件，`.value` 是 v5 殘留的死碼。
