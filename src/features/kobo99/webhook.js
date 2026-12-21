@@ -17,7 +17,8 @@ const buildPayload = ({ books, messageText }) => ({
   content: messageText,
   embeds: books.slice(0, 10).map((b) => {
     const embed = { title: truncate(b.title, TITLE_MAX) };
-    if (b.twUrl) embed.url = b.twUrl;
+    const link = b.url || b.twUrl;
+    if (link) embed.url = link;
     const author = formatAuthor(b.author);
     if (author) embed.author = { name: truncate(author, 256) };
     if (b.description) embed.description = truncate(b.description, DESCRIPTION_MAX);
@@ -64,7 +65,8 @@ const buildContainers = ({ books, messageText }) => {
   const descMax = Math.floor(3000 / Math.max(picked.length, 1));
   const containers = picked.map((b) => {
     const title = `《${escapeLinkText(b.title)}》`;
-    const lines = [b.twUrl ? `### [${title}](${b.twUrl})` : `### ${title}`];
+    const link = b.url || b.twUrl;
+    const lines = [link ? `### [${title}](${link})` : `### ${title}`];
     const author = formatAuthor(b.author);
     if (author) lines.push(`-# ${author}`);
     if (b.description) lines.push("", truncate(b.description, descMax));
@@ -86,7 +88,7 @@ const buildContainers = ({ books, messageText }) => {
 const postToChannel = async (client, channelId, { books, messageText }) => {
   const channel = await client.channels.fetch(channelId);
   if (!channel || !channel.isTextBased()) {
-    throw new Error(`Kobo99 推播頻道 ${channelId} 不存在或不是文字頻道`);
+    throw new Error(`99 書單推播頻道 ${channelId} 不存在或不是文字頻道`);
   }
   await channel.send({
     components: buildContainers({ books, messageText }),
