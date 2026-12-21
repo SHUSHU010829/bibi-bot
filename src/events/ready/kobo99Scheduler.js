@@ -3,6 +3,7 @@ require("colors");
 const { registerCron } = require("../../utils/cronRegistry");
 const config = require("../../config");
 const { runFetchJob, runSendJob } = require("../../features/kobo99");
+const { SOURCES } = require("../../features/kobo99/sources");
 
 module.exports = async (client) => {
   const cfg = config.kobo99;
@@ -27,7 +28,50 @@ module.exports = async (client) => {
 
   const timezone = cfg.timezone || "Asia/Taipei";
   const fetchJob = () => runFetchJob({ collection, cfg });
-  const sendJob = () => runSendJob({ collection, cfg, webhookUrl, client, channelId, dryRun });
+
+  // 推播目標：Kobo 一定有；Readmoo 預設跟 Kobo 發在同一個頻道（或同一個 webhook），
+  // 在 Kobo 那則之後送出。READMOO99_CHANNEL_ID / READMOO99_WEBHOOK_URL 可改發到別處。
+  const targets = [
+    {
+      source: SOURCES.kobo,
+      collection,
+      messageTemplate: cfg.messageTemplate,
+      channelId,
+      webhookUrl,
+    },
+  ];
+  const readmooCfg = cfg.readmoo || {};
+  if (readmooCfg.enabled !== false && process.env.READMOO99_ENABLED !== "false") {
+    if (client.readmoo99WeeksCollection) {
+      targets.push({
+        source: SOURCES.readmoo,
+        collection: client.readmoo99WeeksCollection,
+        messageTemplate: readmooCfg.messageTemplate,
+        channelId: process.env.READMOO99_CHANNEL_ID || channelId,
+        webhookUrl: process.env.READMOO99_WEBHOOK_URL || webhookUrl,
+      });
+    } else {
+      console.log(`[ERROR] Readmoo 每日 99 推播：Readmoo99Weeks collection 未就緒`.red);
+    }
+  } else {
+    console.log(`[INFO] Readmoo 每日 99 推播未啟用`.gray);
+  }
+
+  // 依序發，一家失敗不影響另一家；有失敗就丟出去讓 cron 記錄，下一輪（30 分鐘後）重試
+  const sendJob = async () => {
+    const results = [];
+    const errors = [];
+    for (const t of targets) {
+      try {
+        results.push(await runSendJob({ ...t, cfg, client, dryRun }));
+      } catch (err) {
+        console.log(`[ERROR] ${t.source.label}99 推播失敗：${err.stack || err.message}`.red);
+        errors.push(`${t.source.label}: ${err.message}`);
+      }
+    }
+    if (errors.length) throw new Error(`每日 99 推播失敗：${errors.join("；")}`);
+    return results;
+  };
 
   // 來源是 "web" 才直接抓 Kobo 網站；Kobo 用 Cloudflare 擋伺服器請求，預設改由
   // Discord 頻道收書單（見 events/messageCreate/kobo99Inbox.js）
@@ -47,7 +91,7 @@ module.exports = async (client) => {
   }
   registerCron(client, {
     name: "kobo99.send",
-    label: "Kobo 每日 99 推播",
+    label: "每日 99 推播（Kobo / Readmoo）",
     schedule: cfg.sendCron || "0,30 10-22 * * *",
     timezone,
     runner: sendJob,

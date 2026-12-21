@@ -5,6 +5,7 @@ const { cycleOf } = require("./week");
 const { fetchCycleBooks } = require("./fetcher");
 const store = require("./store");
 const { buildPayload, postToWebhook, postToChannel } = require("./webhook");
+const { SOURCES } = require("./sources");
 
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -51,11 +52,14 @@ const runFetchJob = async ({ collection, cfg, now = nowIn(cfg), force = false })
 };
 
 /**
- * 推播今天的 99 書。今天的書還沒存就先抓一次；已推過就跳過。
+ * 推播今天的 99 書。source 決定是 Kobo 還是 Readmoo（預設 Kobo）。
+ * Kobo 且來源是網站時，今天的書還沒存就先抓一次；已推過就跳過。
  */
 const runSendJob = async ({
   collection,
   cfg,
+  source = SOURCES.kobo,
+  messageTemplate,
   webhookUrl,
   client,
   channelId,
@@ -68,31 +72,36 @@ const runSendJob = async ({
   let doc = await store.getWeek(collection, cycle.id);
   const hasToday = (d) => (d?.books || []).some((b) => b.date === today);
   // 書單來源是網站時才補抓；來源是 Discord 頻道就只看已存的
-  if ((cfg.source || "web") === "web" && !hasToday(doc) && !store.isComplete(doc)) {
+  if (
+    source.canFetchWeb &&
+    (cfg.source || "web") === "web" &&
+    !hasToday(doc) &&
+    !store.isComplete(doc)
+  ) {
     await runFetchJob({ collection, cfg, now, force: true });
     doc = await store.getWeek(collection, cycle.id);
   }
 
   const books = (doc?.books || []).filter((b) => b.date === today);
   if (books.length === 0) {
-    console.log(`[INFO] Kobo99 ${today} 沒有今天的書，這次不發`.gray);
-    return { date: today, status: "no_book" };
+    console.log(`[INFO] ${source.label}99 ${today} 沒有今天的書，這次不發`.gray);
+    return { source: source.key, date: today, status: "no_book" };
   }
-  if (doc.sent?.[today]) return { date: today, status: "already_sent" };
+  if (doc.sent?.[today]) return { source: source.key, date: today, status: "already_sent" };
 
   const claimed = await store.claimSend(collection, cycle.id, today);
-  if (!claimed) return { date: today, status: "already_sent" };
+  if (!claimed) return { source: source.key, date: today, status: "already_sent" };
 
   const weekday = books[0].weekday || WEEKDAY_ZH[now.weekday - 1];
-  const messageText = (cfg.messageTemplate || "📚 {date} 週{weekday} Kobo99選書")
+  const messageText = (messageTemplate || source.defaultTemplate)
     .replace("{date}", now.toFormat("MM/dd"))
     .replace("{weekday}", weekday);
   const payload = buildPayload({ books, messageText });
 
   if (dryRun) {
-    console.log(`[DRY-RUN] Kobo99 ${today}：\n${JSON.stringify(payload, null, 2)}`.yellow);
+    console.log(`[DRY-RUN] ${source.label}99 ${today}：\n${JSON.stringify(payload, null, 2)}`.yellow);
     await store.releaseSend(collection, cycle.id, today);
-    return { date: today, status: "dry_run", books: books.length };
+    return { source: source.key, date: today, status: "dry_run", books: books.length };
   }
 
   try {
@@ -104,8 +113,8 @@ const runSendJob = async ({
     throw err;
   }
   await store.confirmSend(collection, cycle.id, today);
-  console.log(`[INFO] Kobo99 ${today} 已推播 ${books.length} 本`.cyan);
-  return { date: today, status: "sent", books: books.length };
+  console.log(`[INFO] ${source.label}99 ${today} 已推播 ${books.length} 本`.cyan);
+  return { source: source.key, date: today, status: "sent", books: books.length };
 };
 
 module.exports = { runFetchJob, runSendJob };

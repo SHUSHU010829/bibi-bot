@@ -8,6 +8,10 @@
     "sendCron": "0,30 10-22 * * *",
     "requestTimeoutMs": 15000,
     "keepDays": 120,
-    "messageTemplate": "📚 {date} 週{weekday} Kobo99選書"
+    "messageTemplate": "📚 {date} 週{weekday} Kobo99選書",
+    "readmoo": {
+      "enabled": true,
+      "messageTemplate": "📚 {date} 週{weekday} Readmoo 99選書"
+    }
   }
 }
