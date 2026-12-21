@@ -181,8 +181,12 @@ node src/index.js
 
 ```bash
 docker build -t discord-bot .
-docker run -d --env-file .env --name bibi-bot discord-bot
+docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 ```
+
+`-v bot-data:/data` 不能省：`.env` 的 `DATA_DIR` 指向 `/data`，少了這個 volume，
+檔案型的 runtime 狀態（動態語音頻道的擁有者對應表）每次重建容器就會歸零。
+用 `docker compose` 的話 compose 檔已經掛好了，不用自己加。
 
 ---
 
