@@ -4,11 +4,14 @@
   "description": "Discord bot for 逼逼機器人",
   "main": "src/index.js",
   "scripts": {
+    "build": "tsc && node scripts/copyAssets.js",
+    "start": "node --enable-source-maps dist/index.js",
     "typecheck": "tsc --noEmit",
     "smoke": "node ./src/scripts/smoke.js",
+    "smoke:dist": "node ./dist/scripts/smoke.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "start:dev": "nodemon ./src/index.js",
-    "reset-equip-wear": "node ./src/scripts/resetEquipWear.js",
+    "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
     "update-calendar": "node ./src/scripts/updateCalendar.js",
     "verify-calendar": "node ./src/scripts/verifyCalendar.js"
   },

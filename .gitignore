@@ -15,3 +15,6 @@ src/data/rss_state.json
 
 # Test output
 /tmp
+
+# tsc build 產物
+dist
