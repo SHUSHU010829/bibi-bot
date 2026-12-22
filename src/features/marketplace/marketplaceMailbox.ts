@@ -33,7 +33,7 @@ export async function deposit(
     itemType: MarketItemType;
     itemKey: string;
     qty: number;
-    listingId?: string | null;
+    listingId?: string | number | null;
     listingType?: string | null;
     reason?: MailboxReason | string;
   },
@@ -76,7 +76,7 @@ export async function refundOreWithOverflow(
     ore: string;
     qty: number;
     source?: string;
-    listingId?: string | null;
+    listingId?: string | number | null;
     listingType?: string | null;
     reason?: MailboxReason | string;
   },

@@ -1,15 +1,20 @@
-// @ts-check
-const { getOrCreate, backpackCapacity, backpackUsed } = require("../mining/miningProfile");
-const { mining } = require("../../config");
+import type { Client } from "discord.js";
+import { getOrCreate, backpackCapacity, backpackUsed } from "../mining/miningProfile";
+import { mining } from "../../config";
+import type { BarterItemType, MiningProfile } from "../../types/db";
 
-function bagPath(type, key) {
+function bagPath(type: string, key: string): string | null {
   if (type === "ore") return `backpack.${key}`;
   if (type === "crop") return `veggie_bag.${key}`;
   if (type === "fish") return `fish_bag.${key}`;
   return null;
 }
 
-function readQty(profile, type, key) {
+export function readQty(
+  profile: Pick<MiningProfile, "backpack" | "veggie_bag" | "fish_bag"> | null | undefined,
+  type: string,
+  key: string,
+): number {
   if (!profile) return 0;
   if (type === "ore") return profile.backpack?.[key] || 0;
   if (type === "crop") return profile.veggie_bag?.[key] || 0;
@@ -17,7 +22,14 @@ function readQty(profile, type, key) {
   return 0;
 }
 
-async function deduct(client, userId, guildId, type, key, qty) {
+export async function deduct(
+  client: Client,
+  userId: string,
+  guildId: string,
+  type: string,
+  key: string,
+  qty: number,
+): Promise<boolean> {
   const path = bagPath(type, key);
   if (!path) return false;
   await client.miningProfilesCollection.updateOne(
@@ -27,7 +39,14 @@ async function deduct(client, userId, guildId, type, key, qty) {
   return true;
 }
 
-async function add(client, userId, guildId, type, key, qty) {
+export async function add(
+  client: Client,
+  userId: string,
+  guildId: string,
+  type: string,
+  key: string,
+  qty: number,
+): Promise<boolean> {
   const path = bagPath(type, key);
   if (!path) return false;
   await client.miningProfilesCollection.updateOne(
@@ -43,13 +62,17 @@ async function add(client, userId, guildId, type, key, qty) {
 }
 
 // 接受者收到物品時的容量檢查（目前只有礦石有 slot 上限，作物 / 魚為 map 無上限）。
-async function canReceive(client, userId, guildId, type, qty) {
+export async function canReceive(
+  client: Client,
+  userId: string,
+  guildId: string,
+  type: BarterItemType | string,
+  qty: number,
+): Promise<{ ok: true } | { ok: false; cap: number; used: number }> {
   if (type !== "ore") return { ok: true };
   const profile = await getOrCreate(client, userId, guildId);
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
-  if (used + qty > cap) return { ok: false, cap, used };
-  return { ok: true };
+  if (used + qty > cap) return { ok: false as const, cap, used };
+  return { ok: true as const };
 }
-
-module.exports = { readQty, deduct, add, canReceive };

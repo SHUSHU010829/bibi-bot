@@ -1,13 +1,20 @@
-const { barter } = require("../../config");
-const { getItemDef } = require("./itemCatalog");
-const inventory = require("./inventoryAdapter");
-const { getOrCreate } = require("../mining/miningProfile");
-const grantCoins = require("../economy/grantCoins");
-const mailbox = require("../marketplace/marketplaceMailbox");
+import type { Client } from "discord.js";
+import { getItemDef } from "./itemCatalog";
+import type { BarterItemDef } from "./itemCatalog";
+import * as inventory from "./inventoryAdapter";
+import { getOrCreate } from "../mining/miningProfile";
+import grantCoins from "../economy/grantCoins";
+import * as mailbox from "../marketplace/marketplaceMailbox";
+import { cfg, computeFee, totalValue } from "./barterFees";
+import { buildSoldDmMessage } from "./barterView";
+import type { BarterItemType, BarterListing } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+
+export { cfg, computeFee, totalValue };
 
 // 清理玩家自填標題：剝掉 Discord mention / channel / @everyone / 換行，trim、限長 30。
 // 空字串視為「沒設標題」回傳 null。
-function sanitizeTitle(raw) {
+function sanitizeTitle(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   let s = raw
     .replace(/<@!?\d+>/g, "")
@@ -23,7 +30,11 @@ function sanitizeTitle(raw) {
 }
 
 // 把託管物品退回賣家：礦石走信箱溢出，其他類型沒有容量上限直接寫回。
-async function _refundOffer(client, listing, reason) {
+async function _refundOffer(
+  client: Client,
+  listing: BarterListing,
+  reason: "cancelled" | "expired",
+): Promise<void> {
   const { type, key, qty } = listing.offer;
   if (type === "ore") {
     const res = await mailbox.refundOreWithOverflow(client, {
@@ -50,35 +61,47 @@ async function _refundOffer(client, listing, reason) {
   await inventory.add(client, listing.seller_id, listing.guild_id, type, key, qty).catch(() => {});
 }
 
-function cfg() {
-  return barter || {};
-}
-
-function totalValue(offerDef, offerQty, wantDef, wantQty) {
-  return (offerDef.price || 0) * offerQty + (wantDef.price || 0) * wantQty;
-}
-
-function computeFee(offerDef, offerQty, wantDef, wantQty) {
-  const value = totalValue(offerDef, offerQty, wantDef, wantQty);
-  return Math.max(0, Math.floor(value * (cfg().feeRate ?? 0.01)));
-}
-
-async function genListingId(client, guildId) {
+async function genListingId(client: Client, guildId: string): Promise<number> {
   const last = await client.barterListingsCollection
     .find({ guild_id: guildId })
     .sort({ listing_id: -1 })
     .limit(1)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as BarterListing[]);
   return (last[0]?.listing_id || 0) + 1;
 }
 
-async function createListing(client, {
-  sellerId, sellerName, guildId,
-  offerType, offerKey, offerQty,
-  wantType, wantKey, wantQty,
-  title,
-}) {
+export async function createListing(
+  client: Client,
+  {
+    sellerId,
+    sellerName,
+    guildId,
+    offerType,
+    offerKey,
+    offerQty,
+    wantType,
+    wantKey,
+    wantQty,
+    title,
+  }: {
+    sellerId: string;
+    sellerName: string;
+    guildId: string;
+    offerType: BarterItemType;
+    offerKey: string;
+    offerQty: number;
+    wantType: BarterItemType;
+    wantKey: string;
+    wantQty: number;
+    title?: string | null;
+  },
+): Promise<
+  | { ok: false; reason: "disabled" | "no_offer_item" | "no_want_item" | "same_item" | "bad_offer_qty" | "bad_want_qty" | "untradeable" }
+  | { ok: false; reason: "too_many"; max: number }
+  | { ok: false; reason: "insufficient"; have: number; offerDef: BarterItemDef }
+  | { ok: true; listing: BarterListing; offerDef: BarterItemDef; wantDef: BarterItemDef; fee: number }
+> {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
   if (!client.barterListingsCollection) return { ok: false, reason: "disabled" };
@@ -120,7 +143,7 @@ async function createListing(client, {
   const expiresAt = new Date(now.getTime() + (c.expiresMs ?? 604800000));
   const fee = computeFee(offerDef, offerQty, wantDef, wantQty);
 
-  const doc = {
+  const doc: BarterListing = {
     listing_id: listingId,
     guild_id: guildId,
     seller_id: sellerId,
@@ -139,11 +162,15 @@ async function createListing(client, {
   return { ok: true, listing: doc, offerDef, wantDef, fee };
 }
 
-async function listActive(client, guildId, { limit, skip = 0 } = {}) {
+export async function listActive(
+  client: Client,
+  guildId: string,
+  { limit, skip = 0 }: { limit?: number; skip?: number } = {},
+): Promise<{ listings: BarterListing[]; total: number }> {
   if (!client.barterListingsCollection) return { listings: [], total: 0 };
   const c = cfg();
   const pageSize = limit ?? c.pageSize ?? 5;
-  const filter = { guild_id: guildId, status: "active", expires_at: { $gt: new Date() } };
+  const filter = { guild_id: guildId, status: "active" as const, expires_at: { $gt: new Date() } };
   const [listings, total] = await Promise.all([
     client.barterListingsCollection.find(filter).sort({ created_at: -1 }).skip(skip).limit(pageSize).toArray(),
     client.barterListingsCollection.countDocuments(filter),
@@ -151,7 +178,11 @@ async function listActive(client, guildId, { limit, skip = 0 } = {}) {
   return { listings, total };
 }
 
-async function listByOwner(client, guildId, userId) {
+export async function listByOwner(
+  client: Client,
+  guildId: string,
+  userId: string,
+): Promise<BarterListing[]> {
   if (!client.barterListingsCollection) return [];
   return client.barterListingsCollection
     .find({ guild_id: guildId, seller_id: userId, status: "active" })
@@ -159,12 +190,22 @@ async function listByOwner(client, guildId, userId) {
     .toArray();
 }
 
-async function getListing(client, guildId, listingId) {
+export async function getListing(
+  client: Client,
+  guildId: string,
+  listingId: number,
+): Promise<BarterListing | null> {
   if (!client.barterListingsCollection) return null;
   return client.barterListingsCollection.findOne({ guild_id: guildId, listing_id: listingId });
 }
 
-async function cancelListing(client, { listingId, guildId, userId }) {
+export async function cancelListing(
+  client: Client,
+  { listingId, guildId, userId }: { listingId: number; guildId: string; userId: string },
+): Promise<
+  | { ok: false; reason: "disabled" | "not_found" | "not_owner" | "not_active" | "race" }
+  | { ok: true; listing: BarterListing }
+> {
   if (!client.barterListingsCollection) return { ok: false, reason: "disabled" };
   const listing = await getListing(client, guildId, listingId);
   if (!listing) return { ok: false, reason: "not_found" };
@@ -176,13 +217,34 @@ async function cancelListing(client, { listingId, guildId, userId }) {
     { $set: { status: "cancelled", settled_at: new Date(), updated_at: new Date() } },
     { returnDocument: "after" },
   );
-  if (!(locked?.value || locked)) return { ok: false, reason: "race" };
+  if (!locked) return { ok: false, reason: "race" };
 
   await _refundOffer(client, listing, "cancelled");
   return { ok: true, listing };
 }
 
-async function acceptListing(client, { listingId, guildId, acceptorId, acceptorName, member }) {
+export async function acceptListing(
+  client: Client,
+  {
+    listingId,
+    guildId,
+    acceptorId,
+    acceptorName,
+    member,
+  }: {
+    listingId: number;
+    guildId: string;
+    acceptorId: string;
+    acceptorName: string;
+    member?: MemberLike | null;
+  },
+): Promise<
+  | { ok: false; reason: "disabled" | "not_found" | "not_active" | "own_listing" | "expired" | "untradeable" | "race" | "grant_failed" }
+  | { ok: false; reason: "insufficient_want"; have: number; wantDef: BarterItemDef; need: number }
+  | { ok: false; reason: "acceptor_full"; cap: number; used: number }
+  | { ok: false; reason: "insufficient_fee"; balance: number; fee: number }
+  | { ok: true; listing: BarterListing; offerDef: BarterItemDef; wantDef: BarterItemDef; fee: number }
+> {
   if (!client.barterListingsCollection) return { ok: false, reason: "disabled" };
   const listing = await getListing(client, guildId, listingId);
   if (!listing) return { ok: false, reason: "not_found" };
@@ -220,7 +282,7 @@ async function acceptListing(client, { listingId, guildId, acceptorId, acceptorN
     { $set: { status: "settling", updated_at: new Date() } },
     { returnDocument: "after" },
   );
-  if (!(locked?.value || locked)) return { ok: false, reason: "race" };
+  if (!locked) return { ok: false, reason: "race" };
 
   // 扣手續費
   if (fee > 0) {
@@ -264,7 +326,6 @@ async function acceptListing(client, { listingId, guildId, acceptorId, acceptorN
   );
 
   if (client.users) {
-    const { buildSoldDmMessage } = require("./barterView");
     const dmPayload = buildSoldDmMessage({
       listing: { ...listing, settled_at: new Date() },
       offerDef,
@@ -280,7 +341,7 @@ async function acceptListing(client, { listingId, guildId, acceptorId, acceptorN
 }
 
 // cron / lazy：把過期的 active listing 轉成 expired 並退還託管物品
-async function sweepExpired(client) {
+export async function sweepExpired(client: Client): Promise<{ expired: number }> {
   if (!client.barterListingsCollection) return { expired: 0 };
   const expired = await client.barterListingsCollection
     .find({ status: "active", expires_at: { $lte: new Date() } })
@@ -291,21 +352,8 @@ async function sweepExpired(client) {
       { $set: { status: "expired", settled_at: new Date(), updated_at: new Date() } },
       { returnDocument: "after" },
     );
-    if (!(locked?.value || locked)) continue;
+    if (!locked) continue;
     await _refundOffer(client, l, "expired");
   }
   return { expired: expired.length };
 }
-
-module.exports = {
-  cfg,
-  computeFee,
-  totalValue,
-  createListing,
-  listActive,
-  listByOwner,
-  getListing,
-  cancelListing,
-  acceptListing,
-  sweepExpired,
-};

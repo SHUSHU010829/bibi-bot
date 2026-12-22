@@ -26,6 +26,13 @@ import type {
   UserInventoryDoc,
   MarketSale,
   MarketListing,
+  BarterListing,
+  OreMarketPriceDoc,
+  FarmPlotDoc,
+  WorldEventDoc,
+  WorldEventContribution,
+  WorldEventAnnouncement,
+  ServerFlagDoc,
   MarketplaceMail,
   PendingTransfer,
   MineLog,
@@ -105,7 +112,7 @@ declare module "discord.js" {
     database: Db;
 
     /** BarterListings */
-    barterListingsCollection: Collection<Document>;
+    barterListingsCollection: Collection<BarterListing>;
     /** BingoHallCards */
     bingoHallCardsCollection: Collection<BingoHallCardDoc>;
     /** BingoHallRounds */
@@ -169,7 +176,7 @@ declare module "discord.js" {
     /** EventFundDonations */
     eventFundDonationsCollection: Collection<Document>;
     /** FarmPlots */
-    farmPlotsCollection: Collection<Document>;
+    farmPlotsCollection: Collection<FarmPlotDoc>;
     /** FishLogs */
     fishLogsCollection: Collection<FishLog>;
     /** FreeGamesPushed */
@@ -249,7 +256,7 @@ declare module "discord.js" {
     /** NotifySettings */
     notifySettingsCollection: Collection<Document>;
     /** OreMarketPrices */
-    oreMarketPricesCollection: Collection<Document>;
+    oreMarketPricesCollection: Collection<OreMarketPriceDoc>;
     /** PendingTransfers */
     pendingTransfersCollection: Collection<PendingTransfer>;
     /** PokerGames */
@@ -285,7 +292,7 @@ declare module "discord.js" {
     /** ScratchGames */
     scratchGamesCollection: Collection<ScratchGameDoc>;
     /** ServerFlags */
-    serverFlagsCollection: Collection<Document>;
+    serverFlagsCollection: Collection<ServerFlagDoc>;
     /** ShopRoleCache */
     shopRoleCacheCollection: Collection<ShopRoleCacheDoc>;
     /** ShopTransactions */
@@ -351,11 +358,11 @@ declare module "discord.js" {
     /** WorkProfiles */
     workProfilesCollection: Collection<Document>;
     /** WorldEventAnnouncements */
-    worldEventAnnouncementsCollection: Collection<Document>;
+    worldEventAnnouncementsCollection: Collection<WorldEventAnnouncement>;
     /** WorldEventContributions */
-    worldEventContributionsCollection: Collection<Document>;
+    worldEventContributionsCollection: Collection<WorldEventContribution>;
     /** WorldEvents */
-    worldEventsCollection: Collection<Document>;
+    worldEventsCollection: Collection<WorldEventDoc>;
 
     /** 語音 XP session 表，第一次使用時才建立 */
     voiceXpSessions?: Map<string, VoiceXpSession>;

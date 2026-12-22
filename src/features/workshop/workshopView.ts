@@ -8,8 +8,9 @@
 //   wsCancel_<userId>               — confirm_needed 時的「取消」
 // 修復按鈕沿用既有 mining_repair_material_ / mining_repair_weapon_ / mining_repair_rod_
 
-require("colors");
-const {
+import "colors";
+import type { Client } from "discord.js";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -20,14 +21,14 @@ const {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, craft, dungeon, fishing } = require("../../config");
-const { getOrCreate } = require("../mining/miningProfile");
-const { ownedMaterial, materialLabel } = require("../mining/craftMaterials");
-const { maxCraftTimes } = require("../mining/craftService");
-const { playerAtk } = require("../mining/dungeonService");
-const {
+import { mining, craft, dungeon, fishing } from "../../config";
+import { getOrCreate } from "../mining/miningProfile";
+import { ownedMaterial, materialLabel } from "../mining/craftMaterials";
+import { maxCraftTimes, craftRecipes } from "../mining/craftService";
+import { playerAtk } from "../mining/dungeonService";
+import {
   getPickaxeRepairCost,
   getWeaponRepairCost,
   getRodRepairCost,
@@ -35,32 +36,49 @@ const {
   applyRepairDiscount,
   REPAIR_TOOL_TARGETS,
   repairToolTargetEquipped,
-} = require("../mining/mineService");
-const { toolEffectText } = require("../mining/repairTools");
+} from "../mining/mineService";
+import { toolEffectText } from "../mining/repairTools";
 // 武器 / 盾的中文標籤只有一份：features/dungeon/equipDurabilityView（CLAUDE.md #9）
-const { weaponLabel, shieldLabel } = require("../dungeon/equipDurabilityView");
-const buildingService = require("../guild_club/buildingService");
-const trapTiers = require("../farm/trapTiers");
-const { effectiveMaxOf, bonusSuffix } = require("../mining/equipDurability");
-const {
+import { weaponLabel, shieldLabel } from "../dungeon/equipDurabilityView";
+import * as buildingService from "../guild_club/buildingService";
+import * as trapTiers from "../farm/trapTiers";
+import { effectiveMaxOf, bonusSuffix } from "../mining/equipDurability";
+import {
   REPAIR_MATERIAL_PREFIX,
   REPAIR_WEAPON_PREFIX,
   REPAIR_ROD_PREFIX,
   REPAIR_SHIELD_PREFIX,
-} = require("../shop/backpackView");
+} from "../shop/backpackView";
+import type { EquipSlot } from "../mining/equipDurability";
+import type { BuildingBuffs } from "../guild_club/buildingService";
+import type { MiningProfile } from "../../types/db";
 
-const TAB_PREFIX = "wsTab_";
-const CRAFT_SUB_PREFIX = "wsCraftSub_";
-const CRAFT_PREFIX = "wsCraft_";
-const CRAFT_ALL_PREFIX = "wsCraftAll_";
-const CONFIRM_PREFIX = "wsConfirm_";
-const CANCEL_PREFIX = "wsCancel_";
-const REPAIR_TOOL_PREFIX = "wsRepairTool_";
-const REPAIR_TOOL_APPLY_PREFIX = "wsRepairToolApply_";
+import type { CraftRecipe } from "../mining/craftService";
+import type { RepairToolDef } from "../mining/repairTools";
 
-const TABS = ["equipment", "craft", "repair"];
+type Recipe = CraftRecipe;
 
-const CRAFT_SUBS = [
+/** craftService 的三種「打造被擋下」結果，buildCraftLimitContainer 只讀這幾個欄位 */
+interface CraftLimitResult {
+  reason: string;
+  recipe: Recipe;
+  maxStock?: number;
+  have?: number;
+  need?: number;
+}
+
+export const TAB_PREFIX = "wsTab_";
+export const CRAFT_SUB_PREFIX = "wsCraftSub_";
+export const CRAFT_PREFIX = "wsCraft_";
+export const CRAFT_ALL_PREFIX = "wsCraftAll_";
+export const CONFIRM_PREFIX = "wsConfirm_";
+export const CANCEL_PREFIX = "wsCancel_";
+export const REPAIR_TOOL_PREFIX = "wsRepairTool_";
+export const REPAIR_TOOL_APPLY_PREFIX = "wsRepairToolApply_";
+
+export const TABS = ["equipment", "craft", "repair"];
+
+export const CRAFT_SUBS = [
   { id: "pickaxe", label: "鎬子", emoji: "⛏️", types: ["pickaxe"] },
   { id: "repair", label: "維修", emoji: "🛠️", types: ["repair_tool"] },
   // 武器與盾牌各自獨立分頁：合計 10 個配方併在一頁會頂破元件上限 40
@@ -72,27 +90,31 @@ const CRAFT_SUBS = [
   { id: "boss", label: "討伐", emoji: "💥", types: ["sealing_ammo", "boss_item"] },
   { id: "event", label: "活動", emoji: "🛤️", types: ["pioneer_hammer"] },
 ];
-const CRAFT_SUB_IDS = CRAFT_SUBS.map((s) => s.id);
+export const CRAFT_SUB_IDS = CRAFT_SUBS.map((s) => s.id);
 
-function pickaxeLabel(key) {
+function pickaxeLabel(key: string): string {
   const def = mining?.pickaxes?.[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 // 鎬子的 CD 減免有固定分鐘與比例兩段（比例是在固定扣完後才乘），兩段都要寫給玩家看
-function pickaxeCdText(def) {
+function pickaxeCdText(def: { cdReductionMs?: number; cdReductionPct?: number }): string {
   const min = Math.round((def.cdReductionMs || 0) / 60000);
   const pct = def.cdReductionPct || 0;
   return pct > 0 ? `CD -${min} 分後再 -${pct}%` : `CD -${min} 分`;
 }
-function rodLabel(key) {
+function rodLabel(key: string): string {
   const def = (fishing?.rods || {})[key] || {};
   return `${def.emoji || "🎣"} ${def.name || key}`;
 }
 
 // 維修工具用 Select 而非每階一個 Section+按鈕：6 階原本要 20 個元件，
 // 修復分頁實測已到 37/40，再加一階就爆掉。Select 固定 2 個元件、可放 25 個選項。
-function repairToolSelect(userId, ownedTiers, tools) {
-  return new ActionRowBuilder().addComponents(
+function repairToolSelect(
+  userId: string,
+  ownedTiers: Array<[string, RepairToolDef]>,
+  tools: Record<string, number>,
+): ActionRowBuilder<StringSelectMenuBuilder> {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`${REPAIR_TOOL_PREFIX}${userId}`)
       .setPlaceholder("選一張維修工具使用")
@@ -109,7 +131,7 @@ function repairToolSelect(userId, ownedTiers, tools) {
 }
 
 
-const equippedLabel = (profile, target) => {
+const equippedLabel = (profile: MiningProfile, target: EquipSlot): string => {
   if (target === "pickaxe") return pickaxeLabel(profile.pickaxe);
   if (target === "weapon") return weaponLabel(profile.weapon);
   if (target === "shield") return shieldLabel(profile.shield);
@@ -118,7 +140,17 @@ const equippedLabel = (profile, target) => {
 
 // 維修工具第二段：選完工具後跳這張面板挑要修哪件裝備。
 // 不做成「工具 × 裝備」的 24 個 Select 選項，避免選單變成一面牆。
-function buildRepairToolTargetPanel({ userId, tier, def, profile }) {
+export function buildRepairToolTargetPanel({
+  userId,
+  tier,
+  def,
+  profile,
+}: {
+  userId: string;
+  tier: string;
+  def: RepairToolDef;
+  profile: MiningProfile;
+}): ContainerBuilder {
   const c = new ContainerBuilder()
     .setAccentColor(0x16a085)
     .addTextDisplayComponents(
@@ -128,16 +160,19 @@ function buildRepairToolTargetPanel({ userId, tier, def, profile }) {
     )
     .addSeparatorComponents(new SeparatorBuilder());
 
-  const rows = [];
-  const row = new ActionRowBuilder();
-  for (const [target, spec] of Object.entries(REPAIR_TOOL_TARGETS)) {
+  const rows: string[] = [];
+  const row = new ActionRowBuilder<ButtonBuilder>();
+  for (const [target, spec] of Object.entries(REPAIR_TOOL_TARGETS) as Array<
+    [EquipSlot, (typeof REPAIR_TOOL_TARGETS)[EquipSlot]]
+  >) {
     const equipped = repairToolTargetEquipped(profile, target);
-    const curMax = profile[spec.maxField];
-    const blocked = equipped && (def.maxDelta || 0) < 0 && curMax + def.maxDelta < 10;
+    const curMax = profile[spec.maxField] || 0;
+    const maxDelta = def.maxDelta || 0;
+    const blocked = equipped && maxDelta < 0 && curMax + maxDelta < 10;
     rows.push(
       equipped
         ? `${spec.emoji} **${spec.label}**：${equippedLabel(profile, target)}（耐久 ${profile[spec.duraField] ?? "—"}/${curMax}）`
-          + (blocked ? `　-# 上限會降到 ${curMax + def.maxDelta}，低於 10 不可用` : "")
+          + (blocked ? `　-# 上限會降到 ${curMax + maxDelta}，低於 10 不可用` : "")
         : `${spec.emoji} **${spec.label}**：未裝備`,
     );
     row.addComponents(
@@ -159,8 +194,8 @@ function buildRepairToolTargetPanel({ userId, tier, def, profile }) {
 
 // 分類用 Select 而非一排按鈕：按鈕版每個分頁要 1 顆（分頁數 >5 還得多一個 ActionRow），
 // 在元件上限 40 之下會擠掉配方；Select 固定只花 2 個元件。
-function craftSubSelect(userId, currentSub) {
-  return new ActionRowBuilder().addComponents(
+function craftSubSelect(userId: string, currentSub: string): ActionRowBuilder<StringSelectMenuBuilder> {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`${CRAFT_SUB_PREFIX}${userId}`)
       .setPlaceholder("選擇合成分類")
@@ -176,8 +211,8 @@ function craftSubSelect(userId, currentSub) {
   );
 }
 
-function tabRow(userId, current) {
-  return new ActionRowBuilder().addComponents(
+function tabRow(userId: string, current: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${TAB_PREFIX}${userId}_equipment`)
       .setLabel("裝備")
@@ -199,7 +234,7 @@ function tabRow(userId, current) {
   );
 }
 
-function formatCostInline(profile, cost) {
+function formatCostInline(profile: MiningProfile, cost?: Record<string, number>): string {
   if (!cost) return "";
   return Object.entries(cost)
     .map(([mat, qty]) => {
@@ -211,7 +246,15 @@ function formatCostInline(profile, cost) {
 }
 
 // ─── 裝備分頁 ────────────────────────────────────────────────────────────────
-function buildEquipmentTab(container, { userId, displayName, profile, equipMaxPct = 0 }) {
+function buildEquipmentTab(
+  container: ContainerBuilder,
+  {
+    userId,
+    displayName,
+    profile,
+    equipMaxPct = 0,
+  }: { userId: string; displayName: string; profile: MiningProfile; equipMaxPct?: number },
+): void {
   const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
   container
     .setAccentColor(0x95a5a6)
@@ -304,16 +347,20 @@ function buildEquipmentTab(container, { userId, displayName, profile, equipMaxPc
 
 // ─── 合成分頁 ────────────────────────────────────────────────────────────────
 // 組一個配方的說明文字（材料盤點 + 屬性／效果），合成與合成全部共用。
-function recipeBodyText(recipe, profile, type) {
-    const matParts = Object.entries(recipe.materials).map(([mat, need]) => {
+function recipeBodyText(
+  recipe: Recipe,
+  profile: MiningProfile,
+  type?: string,
+): { body: string; craftable: boolean } {
+    const matParts = Object.entries(recipe.materials || {}).map(([mat, need]) => {
       const have = ownedMaterial(profile, mat);
       const ok = have >= need;
       return `${ok ? "✅" : "❌"} ${materialLabel(mat)} ${have}/${need}`;
     });
-    const craftable = Object.entries(recipe.materials).every(
+    const craftable = Object.entries(recipe.materials || {}).every(
       ([mat, need]) => ownedMaterial(profile, mat) >= need,
     );
-    const resultId = recipe.result?.id;
+    const resultId = recipe.result?.id || "";
     let propLine = "";
     if (type === "repair_tool") {
       const tdef = (craft?.repairTools || {})[resultId] || {};
@@ -355,9 +402,9 @@ function recipeBodyText(recipe, profile, type) {
     } else if (type === "pioneer_hammer") {
       propLine = `效果：解鎖全服共建活動的投入資格（非消耗品，持有一把即可）`;
     } else if (type === "ore") {
-      const odef = mining?.ores?.[recipe.result?.id] || {};
+      const odef = mining?.ores?.[resultId] || {};
       const oqty = recipe.result?.qty ?? 1;
-      propLine = `效果：產出 ${odef.emoji || ""} ${odef.name || recipe.result?.id} ×${oqty}（佔背包格）`;
+      propLine = `效果：產出 ${odef.emoji || ""} ${odef.name || resultId} ×${oqty}（佔背包格）`;
     } else if (type === "weapon") {
       const wdef = (dungeon?.weapons || {})[resultId] || {};
       const totalAtk = (dungeon?.baseAtk ?? 20) + (wdef.atk || 0);
@@ -396,7 +443,13 @@ function recipeBodyText(recipe, profile, type) {
     return { body, craftable };
 }
 
-function craftableSection(container, recipes, profile, type, userId) {
+function craftableSection(
+  container: ContainerBuilder,
+  recipes: Recipe[],
+  profile: MiningProfile,
+  type: string | undefined,
+  userId: string,
+): void {
   for (const recipe of recipes) {
     const { body, craftable } = recipeBodyText(recipe, profile, type);
     container.addSectionComponents(
@@ -415,7 +468,12 @@ function craftableSection(container, recipes, profile, type, userId) {
 }
 
 // 賭石碎石回收專用：每個配方一段文字 + 一排「合成（1 顆）／合成全部（N 顆）」按鈕。
-function appraisalCraftSection(container, recipes, profile, userId) {
+function appraisalCraftSection(
+  container: ContainerBuilder,
+  recipes: Recipe[],
+  profile: MiningProfile,
+  userId: string,
+): void {
   const cap = Math.max(1, mining?.stoneAppraisal?.maxBatch || 50);
   for (const recipe of recipes) {
     const { body, craftable } = recipeBodyText(recipe, profile, "stone_appraisal_trigger");
@@ -423,7 +481,7 @@ function appraisalCraftSection(container, recipes, profile, userId) {
     container
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${CRAFT_PREFIX}${userId}_${recipe.id}`)
             .setLabel("合成 1 顆")
@@ -441,7 +499,15 @@ function appraisalCraftSection(container, recipes, profile, userId) {
   }
 }
 
-function buildCraftTab(container, { userId, displayName, profile, craftSub }) {
+function buildCraftTab(
+  container: ContainerBuilder,
+  {
+    userId,
+    displayName,
+    profile,
+    craftSub,
+  }: { userId: string; displayName: string; profile: MiningProfile; craftSub: string },
+): void {
   if (!CRAFT_SUB_IDS.includes(craftSub)) craftSub = "pickaxe";
 
   container
@@ -456,7 +522,7 @@ function buildCraftTab(container, { userId, displayName, profile, craftSub }) {
       ),
     );
 
-  const recipes = craft?.recipes || [];
+  const recipes = craftRecipes();
   const pickaxes = recipes.filter((r) => (r.result?.type || "pickaxe") === "pickaxe");
   const weapons = recipes.filter((r) => r.result?.type === "weapon");
   const shields = recipes.filter((r) => r.result?.type === "shield");
@@ -631,7 +697,22 @@ function buildCraftTab(container, { userId, displayName, profile, craftSub }) {
 }
 
 // ─── 修復分頁 ────────────────────────────────────────────────────────────────
-function buildRepairTab(container, { userId, displayName, profile, repairDiscountPct = 0, equipMaxPct = 0 }) {
+function buildRepairTab(
+  container: ContainerBuilder,
+  {
+    userId,
+    displayName,
+    profile,
+    repairDiscountPct = 0,
+    equipMaxPct = 0,
+  }: {
+    userId: string;
+    displayName: string;
+    profile: MiningProfile;
+    repairDiscountPct?: number;
+    equipMaxPct?: number;
+  },
+): void {
   const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
   container
     .setAccentColor(0x16a085)
@@ -652,7 +733,7 @@ function buildRepairTab(container, { userId, displayName, profile, repairDiscoun
       profile.pickaxe !== "wood" &&
       typeof profile.pickaxe_durability === "number" &&
       typeof profile.pickaxe_max_durability === "number" &&
-      profile.pickaxe_durability < effMaxOf("pickaxe");
+      profile.pickaxe_durability < (effMaxOf("pickaxe") || 0);
     const dura =
       profile.pickaxe === "wood" || profile.pickaxe_durability == null
         ? "永久"
@@ -734,7 +815,7 @@ function buildRepairTab(container, { userId, displayName, profile, repairDiscoun
         cost !== null &&
         typeof profile.shield_durability === "number" &&
         typeof profile.shield_max_durability === "number" &&
-        profile.shield_durability < effMaxOf("shield");
+        profile.shield_durability < (effMaxOf("shield") || 0);
       const dura =
         profile.shield_durability == null
           ? "—"
@@ -771,7 +852,7 @@ function buildRepairTab(container, { userId, displayName, profile, repairDiscoun
       rKey !== "bamboo" &&
       typeof profile.rod_durability === "number" &&
       typeof profile.rod_max_durability === "number" &&
-      profile.rod_durability < effMaxOf("rod");
+      profile.rod_durability < (effMaxOf("rod") || 0);
     const dura =
       rKey === "bamboo" || profile.rod_durability == null
         ? "永久"
@@ -803,7 +884,7 @@ function buildRepairTab(container, { userId, displayName, profile, repairDiscoun
   const tools = profile.repair_tools || {};
   const ownedTiers = Object.entries((craft?.repairTools || {}))
     .filter(([tier]) => (tools[tier] || 0) > 0);
-  const anyTargetEquipped = Object.keys(REPAIR_TOOL_TARGETS).some((t) =>
+  const anyTargetEquipped = (Object.keys(REPAIR_TOOL_TARGETS) as EquipSlot[]).some((t) =>
     repairToolTargetEquipped(profile, t),
   );
   if (ownedTiers.length > 0 && anyTargetEquipped) {
@@ -832,12 +913,27 @@ function buildRepairTab(container, { userId, displayName, profile, repairDiscoun
 }
 
 // ─── 主入口 ──────────────────────────────────────────────────────────────────
-async function buildView(client, { userId, guildId, displayName, tab = "equipment", craftSub = "pickaxe" }) {
+export async function buildView(
+  client: Client,
+  {
+    userId,
+    guildId,
+    displayName,
+    tab = "equipment",
+    craftSub = "pickaxe",
+  }: {
+    userId: string;
+    guildId: string;
+    displayName: string;
+    tab?: string;
+    craftSub?: string;
+  },
+) {
   if (!TABS.includes(tab)) tab = "equipment";
   const profile = await getOrCreate(client, userId, guildId);
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
+    .catch(() => ({}) as BuildingBuffs);
   const repairDiscountPct = guildBuffs.equipment_repair_discount_pct || 0;
   const equipMaxPct = guildBuffs.equipment_max_durability_pct || 0;
 
@@ -857,7 +953,7 @@ async function buildView(client, { userId, guildId, displayName, tab = "equipmen
 
 // 封魔彈藥 / 拓荒錘 的專屬失敗：庫存已滿、逼幣不足、已持有。
 // 庫存滿了的下一步：彈藥與討伐道具的「用掉才能再做」講法不同，各講各的。
-function stockLimitHint(result) {
+function stockLimitHint(result: CraftLimitResult): string {
   if (result.recipe?.result?.type === "boss_item") {
     const bossItems = require("../boss/bossItems");
     const def = bossItems.itemDef(result.recipe.result.id);
@@ -866,7 +962,7 @@ function stockLimitHint(result) {
   return "一隻魔王只能投 1 個——投進場上的魔王用掉後就能再打造一個";
 }
 
-function buildCraftLimitContainer(result) {
+export function buildCraftLimitContainer(result: CraftLimitResult): ContainerBuilder {
   if (result.reason === "stock_limit") {
     return new ContainerBuilder()
       .setAccentColor(0xe67e22)
@@ -884,13 +980,15 @@ function buildCraftLimitContainer(result) {
       );
   }
   if (result.reason === "insufficient_coins") {
+    const need = result.need || 0;
+    const have = result.have || 0;
     return new ContainerBuilder()
       .setAccentColor(0xe74c3c)
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# 💸 逼幣不足`))
       .addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `打造 **${result.recipe.name}** 除了材料還要 **${result.need.toLocaleString()}** 逼幣\n你目前有 **${result.have.toLocaleString()}** 逼幣，還缺 **${(result.need - result.have).toLocaleString()}**`,
+          `打造 **${result.recipe.name}** 除了材料還要 **${need.toLocaleString()}** 逼幣\n你目前有 **${have.toLocaleString()}** 逼幣，還缺 **${(need - have).toLocaleString()}**`,
         ),
       )
       .addTextDisplayComponents(
@@ -905,20 +1003,3 @@ function buildCraftLimitContainer(result) {
       new TextDisplayBuilder().setContent(`**${result.recipe.name}** 是非消耗品，持有一把就夠了。`),
     );
 }
-
-module.exports = {
-  buildView,
-  buildCraftLimitContainer,
-  TAB_PREFIX,
-  CRAFT_SUB_PREFIX,
-  CRAFT_PREFIX,
-  CRAFT_ALL_PREFIX,
-  CONFIRM_PREFIX,
-  CANCEL_PREFIX,
-  REPAIR_TOOL_PREFIX,
-  REPAIR_TOOL_APPLY_PREFIX,
-  buildRepairToolTargetPanel,
-  TABS,
-  CRAFT_SUBS,
-  CRAFT_SUB_IDS,
-};

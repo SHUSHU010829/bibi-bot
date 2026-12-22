@@ -63,7 +63,7 @@ interface CraftEquipDef {
 
 // craft.json 推出來的 materials 會是「每個配方各自的字面量 key」聯集，彼此不相容，
 // 所以這裡統一收斂成 CraftRecipe[]（materials 為開放的 Record）。
-function craftRecipes(): CraftRecipe[] {
+export function craftRecipes(): CraftRecipe[] {
   return (craft.recipes || []) as unknown as CraftRecipe[];
 }
 

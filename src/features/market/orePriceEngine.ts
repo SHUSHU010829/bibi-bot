@@ -1,7 +1,9 @@
-require("colors");
+import "colors";
+import type { Client } from "discord.js";
+import type { OreMarketPriceDoc, PriceMap } from "../../types/db";
 
-const { DateTime } = require("luxon");
-const { mining, fishing, farming } = require("../../config");
+import { DateTime } from "luxon";
+import { mining, fishing, farming } from "../../config";
 
 // Phase F — 每日礦石市價波動引擎
 //
@@ -13,6 +15,20 @@ const { mining, fishing, farming } = require("../../config");
 
 const DEFAULT_TZ = "Asia/Taipei";
 
+/** 一天的行情：沒有 DB 時 persisted 為 false，純用計算值 */
+interface DailyPrices {
+  date: string;
+  prices: PriceMap;
+  factors: PriceMap;
+  persisted: boolean;
+}
+
+/** 走勢查詢的一點 */
+interface PricePoint {
+  date: string;
+  price: number;
+}
+
 function marketCfg() {
   return (mining && mining.oreMarket) || {};
 }
@@ -23,7 +39,7 @@ function oreDefs() {
 
 // 穩定字串雜湊（djb2 變體），讓每種礦石有獨立 seed 偏移，
 // 不受 ores 物件的鍵順序或數量影響。
-function hashStr(str) {
+function hashStr(str: string): number {
   let h = 5381;
   for (let i = 0; i < str.length; i += 1) {
     h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
@@ -32,7 +48,7 @@ function hashStr(str) {
 }
 
 // mulberry32 — 由整數 seed 產生確定性 PRNG（回傳 0~1）
-function mulberry32(seed) {
+function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return function next() {
     a |= 0;
@@ -43,17 +59,17 @@ function mulberry32(seed) {
   };
 }
 
-function timezone() {
+export function timezone(): string {
   return marketCfg().timezone || DEFAULT_TZ;
 }
 
 // 取得指定時區的「今天」字串 YYYYMMDD
-function todayDate(tz = timezone()) {
+export function todayDate(tz: string = timezone()): string {
   return DateTime.now().setZone(tz).toFormat("yyyyMMdd");
 }
 
 // 由日期字串 + 礦石 key 推導當日浮動係數（預設 0.70 ~ 1.30）
-function factorFor(dateStr, oreKey) {
+export function factorFor(dateStr: string, oreKey: string): number {
   const cfg = marketCfg();
   const min = typeof cfg.minFactor === "number" ? cfg.minFactor : 0.7;
   const max = typeof cfg.maxFactor === "number" ? cfg.maxFactor : 1.3;
@@ -64,9 +80,9 @@ function factorFor(dateStr, oreKey) {
 }
 
 // 計算指定日期所有礦石的收購價（純函式，不碰 DB）
-function computePrices(dateStr) {
-  const prices = {};
-  const factors = {};
+export function computePrices(dateStr: string): { prices: PriceMap; factors: PriceMap } {
+  const prices: PriceMap = {};
+  const factors: PriceMap = {};
   for (const [key, def] of Object.entries(oreDefs())) {
     const base = def.price || 0;
     const factor = factorFor(dateStr, key);
@@ -78,7 +94,10 @@ function computePrices(dateStr) {
 }
 
 // 取得（必要時 freeze）某日的收購價。回傳 { date, prices, factors, persisted }
-async function getDailyPrices(client, dateStr = todayDate()) {
+export async function getDailyPrices(
+  client: Client | null,
+  dateStr: string = todayDate(),
+): Promise<DailyPrices> {
   const computed = computePrices(dateStr);
   const col = client && client.oreMarketPricesCollection;
   if (!col) {
@@ -109,13 +128,17 @@ async function getDailyPrices(client, dateStr = todayDate()) {
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[MARKET] freeze 當日價格失敗 date=${dateStr}: ${e.message}`.yellow));
+    .catch((e) => console.log(`[MARKET] freeze 當日價格失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }
 
 // 取得單一礦石今日收購價；無 DB 或無紀錄時 fallback 到基礎價。
-async function getOrePrice(client, oreKey, dateStr = todayDate()) {
+export async function getOrePrice(
+  client: Client | null,
+  oreKey: string,
+  dateStr: string = todayDate(),
+): Promise<number> {
   const def = oreDefs()[oreKey];
   const base = def ? def.price || 0 : 0;
   const { prices } = await getDailyPrices(client, dateStr);
@@ -124,7 +147,11 @@ async function getOrePrice(client, oreKey, dateStr = todayDate()) {
 }
 
 // 取得某礦石近 N 天價格走勢（由舊到新）。回傳 [{ date, price }]
-async function getPriceHistory(client, oreKey, days = 7) {
+export async function getPriceHistory(
+  client: Client | null,
+  oreKey: string,
+  days = 7,
+): Promise<PricePoint[]> {
   const col = client && client.oreMarketPricesCollection;
   if (!col) return [];
   const docs = await col
@@ -132,15 +159,20 @@ async function getPriceHistory(client, oreKey, days = 7) {
     .sort({ date: -1 })
     .limit(days)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as OreMarketPriceDoc[]);
   return docs
-    .map((d) => ({ date: d.date, price: d.prices ? d.prices[oreKey] : undefined }))
-    .filter((d) => typeof d.price === "number")
+    .map((d) => (typeof d.prices?.[oreKey] === "number"
+      ? { date: d.date, price: d.prices[oreKey] }
+      : null))
+    .filter((d): d is PricePoint => d !== null)
     .reverse();
 }
 
 // 清掉超過保留天數的歷史價格
-async function pruneOld(client, retentionDays = marketCfg().retentionDays || 90) {
+export async function pruneOld(
+  client: Client | null,
+  retentionDays: number = marketCfg().retentionDays || 90,
+): Promise<number> {
   const col = client && client.oreMarketPricesCollection;
   if (!col) return 0;
   const cutoff = DateTime.now()
@@ -159,12 +191,12 @@ function fishDefs() {
   return (fishing && fishing.fish) || {};
 }
 
-function computeFishPrices(dateStr) {
+export function computeFishPrices(dateStr: string): { prices: PriceMap; factors: PriceMap } {
   const cfg = marketCfg(); // 沿用礦石的 minFactor / maxFactor 設定
   const min = typeof cfg.minFactor === "number" ? cfg.minFactor : 0.7;
   const max = typeof cfg.maxFactor === "number" ? cfg.maxFactor : 1.3;
-  const prices = {};
-  const factors = {};
+  const prices: PriceMap = {};
+  const factors: PriceMap = {};
   for (const [key, def] of Object.entries(fishDefs())) {
     const base = def.price || 0;
     const dateInt = parseInt(dateStr, 10) || 0;
@@ -177,7 +209,10 @@ function computeFishPrices(dateStr) {
   return { prices, factors };
 }
 
-async function getDailyFishPrices(client, dateStr = todayDate()) {
+export async function getDailyFishPrices(
+  client: Client | null,
+  dateStr: string = todayDate(),
+): Promise<DailyPrices> {
   const computed = computeFishPrices(dateStr);
   const col = client && client.oreMarketPricesCollection;
   if (!col) {
@@ -204,13 +239,17 @@ async function getDailyFishPrices(client, dateStr = todayDate()) {
       },
       { upsert: true }
     )
-    .catch((e) => console.log(`[MARKET] freeze 魚類市價失敗 date=${dateStr}: ${e.message}`.yellow));
+    .catch((e) => console.log(`[MARKET] freeze 魚類市價失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }
 
 // 取得某魚近 N 天價格走勢（由舊到新）
-async function getFishPriceHistory(client, fishKey, days = 7) {
+export async function getFishPriceHistory(
+  client: Client | null,
+  fishKey: string,
+  days = 7,
+): Promise<PricePoint[]> {
   const col = client && client.oreMarketPricesCollection;
   if (!col) return [];
   const docs = await col
@@ -218,10 +257,12 @@ async function getFishPriceHistory(client, fishKey, days = 7) {
     .sort({ date: -1 })
     .limit(days)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as OreMarketPriceDoc[]);
   return docs
-    .map((d) => ({ date: d.date, price: d.fishPrices ? d.fishPrices[fishKey] : undefined }))
-    .filter((d) => typeof d.price === "number")
+    .map((d) => (typeof d.fishPrices?.[fishKey] === "number"
+      ? { date: d.date, price: d.fishPrices[fishKey] }
+      : null))
+    .filter((d): d is PricePoint => d !== null)
     .reverse();
 }
 
@@ -233,7 +274,7 @@ function cropDefs() {
   return (farming && farming.crops) || {};
 }
 
-function cropBasePrice(key) {
+export function cropBasePrice(key: string): number {
   const explicit = farming?.sellPrices?.[key];
   if (typeof explicit === "number") return explicit;
   const def = cropDefs()[key];
@@ -250,12 +291,12 @@ function cropMarketCfg() {
   return (farming && farming.cropMarket) || marketCfg();
 }
 
-function computeCropPrices(dateStr) {
+export function computeCropPrices(dateStr: string): { prices: PriceMap; factors: PriceMap } {
   const cfg = cropMarketCfg();
   const min = typeof cfg.minFactor === "number" ? cfg.minFactor : 0.7;
   const max = typeof cfg.maxFactor === "number" ? cfg.maxFactor : 1.3;
-  const prices = {};
-  const factors = {};
+  const prices: PriceMap = {};
+  const factors: PriceMap = {};
   for (const key of Object.keys(cropDefs())) {
     const base = cropBasePrice(key);
     const dateInt = parseInt(dateStr, 10) || 0;
@@ -268,7 +309,10 @@ function computeCropPrices(dateStr) {
   return { prices, factors };
 }
 
-async function getDailyCropPrices(client, dateStr = todayDate()) {
+export async function getDailyCropPrices(
+  client: Client | null,
+  dateStr: string = todayDate(),
+): Promise<DailyPrices> {
   const computed = computeCropPrices(dateStr);
   const col = client && client.oreMarketPricesCollection;
   if (!col) {
@@ -294,19 +338,27 @@ async function getDailyCropPrices(client, dateStr = todayDate()) {
       },
       { upsert: true }
     )
-    .catch((e) => console.log(`[MARKET] freeze 農產品行情失敗 date=${dateStr}: ${e.message}`.yellow));
+    .catch((e) => console.log(`[MARKET] freeze 農產品行情失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }
 
-async function getCropPrice(client, cropKey, dateStr = todayDate()) {
+export async function getCropPrice(
+  client: Client | null,
+  cropKey: string,
+  dateStr: string = todayDate(),
+): Promise<number> {
   const base = cropBasePrice(cropKey);
   const { prices } = await getDailyCropPrices(client, dateStr);
   const price = prices && typeof prices[cropKey] === "number" ? prices[cropKey] : base;
   return price;
 }
 
-async function getCropPriceHistory(client, cropKey, days = 7) {
+export async function getCropPriceHistory(
+  client: Client | null,
+  cropKey: string,
+  days = 7,
+): Promise<PricePoint[]> {
   const col = client && client.oreMarketPricesCollection;
   if (!col) return [];
   const docs = await col
@@ -314,28 +366,11 @@ async function getCropPriceHistory(client, cropKey, days = 7) {
     .sort({ date: -1 })
     .limit(days)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as OreMarketPriceDoc[]);
   return docs
-    .map((d) => ({ date: d.date, price: d.cropPrices ? d.cropPrices[cropKey] : undefined }))
-    .filter((d) => typeof d.price === "number")
+    .map((d) => (typeof d.cropPrices?.[cropKey] === "number"
+      ? { date: d.date, price: d.cropPrices[cropKey] }
+      : null))
+    .filter((d): d is PricePoint => d !== null)
     .reverse();
 }
-
-module.exports = {
-  todayDate,
-  computePrices,
-  computeFishPrices,
-  computeCropPrices,
-  factorFor,
-  getDailyPrices,
-  getDailyFishPrices,
-  getDailyCropPrices,
-  getOrePrice,
-  getCropPrice,
-  cropBasePrice,
-  getPriceHistory,
-  getFishPriceHistory,
-  getCropPriceHistory,
-  pruneOld,
-  timezone,
-};
