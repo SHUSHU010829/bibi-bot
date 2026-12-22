@@ -8,32 +8,32 @@
 // 按鈕 customId 格式：notifyset_<action>_<userId>
 //   action ∈ { master, mining, work, fish, crash, dungeon, farm, quest }
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const reminder = require("./cooldownReminderService");
-const notifyPrefs = require("./notifyPrefs");
-const questNotifyPref = require("../quests/questNotifyPref");
+import * as reminder from "./cooldownReminderService";
+import * as notifyPrefs from "./notifyPrefs";
+import * as questNotifyPref from "../quests/questNotifyPref";
 
-const CUSTOM_ID_PREFIX = "notifyset";
+export const CUSTOM_ID_PREFIX = "notifyset";
 
 // 面板上會出現的「冷卻到點」類型（沿用 cooldownReminderService 的 type）。
 // dungeon 嚴格來說不是冷卻，而是體力補滿提醒；通知行為相同所以共用同一條鏈路。
-const COOLDOWN_ACTIONS = ["mining", "work", "fish", "crash", "dungeon", "farm"];
+export const COOLDOWN_ACTIONS = ["mining", "work", "fish", "crash", "dungeon", "farm"];
 const ACTIONS = ["master", ...COOLDOWN_ACTIONS, "quest"];
 
-function buildCustomId(action, userId) {
+export function buildCustomId(action, userId) {
   return `${CUSTOM_ID_PREFIX}_${action}_${userId}`;
 }
 
 // 解析 notifyset_<action>_<userId>。userId 為純數字 Discord ID，不含底線。
-function parseCustomId(customId) {
+export function parseCustomId(customId) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -54,7 +54,7 @@ function toggleButton(action, userId, enabled, label) {
 }
 
 // 讀取所有偏好並組出 /通知設定 的 V2 容器。
-async function buildContainer(client, userId, guildId) {
+export async function buildContainer(client, userId, guildId) {
   const [
     masterEnabled,
     miningState,
@@ -131,7 +131,7 @@ async function buildContainer(client, userId, guildId) {
 
   // 第一排：總開關。後兩排：各情境（一排最多 5 顆）。
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(buildCustomId("master", userId))
         .setLabel(`通知總開關：${masterEnabled ? "開" : "關"}`)
@@ -140,7 +140,7 @@ async function buildContainer(client, userId, guildId) {
     )
   );
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       toggleButton("mining", userId, states.mining, "挖礦到點"),
       toggleButton("work", userId, states.work, "打工到點"),
       toggleButton("fish", userId, states.fish, "釣魚到點"),
@@ -149,7 +149,7 @@ async function buildContainer(client, userId, guildId) {
     )
   );
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       toggleButton("farm", userId, states.farm, "農場成熟"),
       toggleButton("quest", userId, states.quest, "任務完成 DM")
     )
@@ -157,11 +157,3 @@ async function buildContainer(client, userId, guildId) {
 
   return container;
 }
-
-module.exports = {
-  CUSTOM_ID_PREFIX,
-  COOLDOWN_ACTIONS,
-  buildCustomId,
-  parseCustomId,
-  buildContainer,
-};

@@ -6,16 +6,16 @@
 // 按鈕 customId 格式：usersettings_<userId>_<action>
 //   action ∈ { publicProfile }
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const userSettings = require("./userSettings");
+import * as userSettings from "./userSettings";
 
 const CUSTOM_ID_PREFIX = "usersettings";
 const ACTIONS = ["publicProfile"];
@@ -24,7 +24,7 @@ function buildCustomId(userId, action) {
   return `${CUSTOM_ID_PREFIX}_${userId}_${action}`;
 }
 
-function parseCustomId(customId) {
+export function parseCustomId(customId) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -36,7 +36,7 @@ function parseCustomId(customId) {
   return { userId, action };
 }
 
-async function buildContainer(client, userId, guildId) {
+export async function buildContainer(client, userId, guildId) {
   const settings = await userSettings.get(client, userId, guildId);
 
   const isPublic = settings.publicProfile;
@@ -72,7 +72,5 @@ async function buildContainer(client, userId, guildId) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(publicProfileBlock),
     )
-    .addActionRowComponents(new ActionRowBuilder().addComponents(toggleBtn));
+    .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(toggleBtn));
 }
-
-module.exports = { buildContainer, parseCustomId };

@@ -1,12 +1,13 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { Filter } from "mongodb";
+import type { FoodDoc } from "../../../types/db";
 
-const autocompleteBeverageStore = require("../../../utils/autocompleteBeverageStore");
-const { CATEGORY_LABEL } = require("../../../constants/foodCategories");
+import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
+import { CATEGORY_LABEL } from "../../../constants/foodCategories";
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const { options } = interaction;
-  const foodListStr = options.getString("食物清單");
+  const foodListStr = options.getString("食物清單") || "";
   const category = options.getString("類別");
   const beverageStore = options.getString("飲料店")?.trim() || null;
 
@@ -16,7 +17,7 @@ async function run(client, interaction) {
 
   try {
     const foodNames = [
-      ...new Set(
+      ...new Set<string>(
         foodListStr
           .split(/[,，、;；]+/)
           .map((name) => name.trim())
@@ -29,7 +30,7 @@ async function run(client, interaction) {
       return;
     }
 
-    const existingQuery = { name: { $in: foodNames }, category };
+    const existingQuery: Filter<FoodDoc> = { name: { $in: foodNames }, category };
     if (category === "beverage" && beverageStore) {
       existingQuery.beverageStore = beverageStore;
     }
@@ -42,7 +43,7 @@ async function run(client, interaction) {
     const toInsert = foodNames
       .filter((name) => !existingNames.has(name))
       .map((name) => {
-        const doc = { name, category, drawCount: 0 };
+        const doc: FoodDoc = { name, category, drawCount: 0 };
         if (category === "beverage" && beverageStore) {
           doc.beverageStore = beverageStore;
         }
@@ -88,4 +89,4 @@ async function run(client, interaction) {
   }
 }
 
-module.exports = { run, autocomplete: autocompleteBeverageStore };
+export { autocompleteBeverageStore as autocomplete };

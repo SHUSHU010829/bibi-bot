@@ -120,6 +120,7 @@ async function handleGroupButton(client, interaction, action, reminderId) {
   }
 }
 
+/** @returns {import("../../features/reminder/reminderView").Delivery} */
 function deliveryState(rem, userId, occTs) {
   return {
     reminder: rem,
@@ -186,6 +187,7 @@ async function handleOwnerAction(client, interaction, action, userId, rest) {
     const result = await service.updateParticipant(client, rem._id, userId, field, value);
     if (!result.ok) return panel(interaction, notFound());
     const p = service.participantOf(result.reminder, userId);
+    if (!p) return panel(interaction, notFound());
     const notice =
       action === "lead"
         ? `✅ 已改為：${leadLabel(p.leadMinutes)}`

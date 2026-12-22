@@ -1,14 +1,13 @@
-// @ts-check
-require("colors");
-const { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } = require("discord.js");
+import "colors";
+import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } from "discord.js";
 
-const { reminder: cfg } = require("../../config");
-const { buildDeliveryContainer, buildGroupMessage, ts } = require("./reminderView");
+import { reminder as cfg } from "../../config";
+import { buildDeliveryContainer, buildGroupMessage, ts } from "./reminderView";
 
 const CANNOT_DM = 50007;
 
 // 私訊優先；對方關閉私訊時（且設定允許）退回建立提醒的頻道 @ 本人。
-async function sendDelivery(client, d) {
+export async function sendDelivery(client, d) {
   const userId = d.participant.userId;
   const guildName = client.guilds.cache.get(d.reminder.guildId)?.name;
   const user = await client.users.fetch(userId).catch(() => null);
@@ -41,7 +40,7 @@ async function sendDelivery(client, d) {
     });
 }
 
-async function refreshGroupMessage(client, rem, state = "active") {
+export async function refreshGroupMessage(client, rem, state = "active") {
   if (!rem?.channelId || !rem?.messageId) return;
   const channel = await client.channels.fetch(rem.channelId).catch(() => null);
   const message = await channel?.messages?.fetch(rem.messageId).catch(() => null);
@@ -56,7 +55,7 @@ async function refreshGroupMessage(client, rem, state = "active") {
 }
 
 // 揪團到點時在原頻道喊一聲，@ 所有參加者（Discord 單則最多 100 個 user mention）。
-async function announceGroup(client, rem, occurrenceAt) {
+export async function announceGroup(client, rem, occurrenceAt) {
   if (!cfg?.groupAnnounceInChannel || !rem.channelId || !rem.participants?.length) return;
   const channel = await client.channels.fetch(rem.channelId).catch(() => null);
   if (!channel?.isTextBased?.()) return;
@@ -81,5 +80,3 @@ async function announceGroup(client, rem, occurrenceAt) {
     })
     .catch((e) => console.log(`[REMINDER] 揪團到點播報失敗 ${rem._id}：${e?.message || e}`.yellow));
 }
-
-module.exports = { sendDelivery, refreshGroupMessage, announceGroup };

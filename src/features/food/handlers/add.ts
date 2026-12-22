@@ -1,11 +1,12 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const { MessageFlags } = require("discord.js");
-const autocompleteBeverageStore = require("../../../utils/autocompleteBeverageStore");
-const { CATEGORY_LABEL } = require("../../../constants/foodCategories");
+import { MessageFlags } from "discord.js";
+import type { Filter } from "mongodb";
+import type { FoodDoc } from "../../../types/db";
+import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
+import { CATEGORY_LABEL } from "../../../constants/foodCategories";
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const { options } = interaction;
   const newFood = options.getString("食物名稱")?.trim();
   const category = options.getString("類別");
@@ -24,7 +25,7 @@ async function run(client, interaction) {
   await interaction.deferReply();
 
   try {
-    const foodData = {
+    const foodData: FoodDoc = {
       name: newFood,
       category: category,
       drawCount: 0,
@@ -34,7 +35,7 @@ async function run(client, interaction) {
       foodData.beverageStore = beverageStore;
     }
 
-    let checkQuery = { name: newFood, category: category };
+    const checkQuery: Filter<FoodDoc> = { name: newFood, category };
     if (category === "beverage" && beverageStore) {
       checkQuery.beverageStore = beverageStore;
     }
@@ -70,4 +71,4 @@ async function run(client, interaction) {
   }
 }
 
-module.exports = { run, autocomplete: autocompleteBeverageStore };
+export { autocompleteBeverageStore as autocomplete };

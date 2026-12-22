@@ -1,6 +1,6 @@
-require("colors");
+import "colors";
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -10,25 +10,26 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { CATEGORY_DISPLAY } = require("../../../constants/foodCategories");
+import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
+import type { FoodDoc } from "../../../types/db";
 
 const PAGE_TEXT_LIMIT = 3500;
 const ITEMS_PER_PAGE = 50;
 const PAGINATION_TIMEOUT = 5 * 60 * 1000;
 const ACCENT_COLOR = 0x00ae86;
 
-function paginateArray(array, itemsPerPage) {
-  const pages = [];
+function paginateArray<T>(array: T[], itemsPerPage: number) {
+  const pages: T[][] = [];
   for (let i = 0; i < array.length; i += itemsPerPage) {
     pages.push(array.slice(i, i + itemsPerPage));
   }
   return pages;
 }
 
-function createPaginationButtons(currentPage, totalPages) {
-  return new ActionRowBuilder().addComponents(
+function createPaginationButtons(currentPage: number, totalPages: number) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("first")
       .setLabel("⏮️")
@@ -57,11 +58,11 @@ function createPaginationButtons(currentPage, totalPages) {
   );
 }
 
-function createCategoryPages(category, foodList) {
-  const pages = [];
+function createCategoryPages(category: string | null, foodList: FoodDoc[]) {
+  const pages: string[] = [];
 
   if (category === "beverage") {
-    const byStore = {};
+    const byStore: Record<string, string[]> = {};
     foodList.forEach((food) => {
       const store = food.beverageStore || "其他";
       (byStore[store] = byStore[store] || []).push(food.name);
@@ -88,7 +89,7 @@ function createCategoryPages(category, foodList) {
   return pages.length > 0 ? pages : ["（無資料）"];
 }
 
-function createAllCategoriesPages(categorizedFood) {
+function createAllCategoriesPages(categorizedFood: Record<string, FoodDoc[]>) {
   const order = [
     "breakfast",
     "lunch",
@@ -98,7 +99,7 @@ function createAllCategoriesPages(categorizedFood) {
     "uncategorized",
   ];
 
-  const blocks = [];
+  const blocks: string[] = [];
   for (const cat of order) {
     const foods = categorizedFood[cat];
     if (!foods || foods.length === 0) continue;
@@ -109,7 +110,7 @@ function createAllCategoriesPages(categorizedFood) {
         : `**${CATEGORY_DISPLAY[cat] || cat}**`;
 
     if (cat === "beverage") {
-      const byStore = {};
+      const byStore: Record<string, string[]> = {};
       foods.forEach((f) => {
         const store = f.beverageStore || "其他";
         (byStore[store] = byStore[store] || []).push(f.name);
@@ -123,7 +124,7 @@ function createAllCategoriesPages(categorizedFood) {
     }
   }
 
-  const pages = [];
+  const pages: string[] = [];
   let current = "";
   for (const block of blocks) {
     if (current && current.length + block.length + 2 > PAGE_TEXT_LIMIT) {
@@ -144,6 +145,12 @@ function buildPageContainer({
   currentPage,
   withControls = true,
   uncategorizedNotice = null,
+}: {
+  headerTitle: string;
+  pages: string[];
+  currentPage: number;
+  withControls?: boolean;
+  uncategorizedNotice?: string | null;
 }) {
   const container = new ContainerBuilder()
     .setAccentColor(ACCENT_COLOR)
@@ -183,7 +190,7 @@ function buildPageContainer({
   return container;
 }
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const collection = client.collection;
   const category = interaction.options.getString("類別");
 
@@ -201,15 +208,15 @@ async function run(client, interaction) {
       return;
     }
 
-    let headerTitle;
-    let pages;
-    let uncategorizedNotice = null;
+    let headerTitle: string;
+    let pages: string[];
+    let uncategorizedNotice: string | null = null;
 
     if (category) {
       headerTitle = `## 📚 ${CATEGORY_DISPLAY[category]} 選項`;
       pages = createCategoryPages(category, foodList);
     } else {
-      const categorized = {
+      const categorized: Record<string, FoodDoc[]> = {
         breakfast: [],
         lunch: [],
         dinner: [],
@@ -314,5 +321,3 @@ async function run(client, interaction) {
       .catch(() => {});
   }
 }
-
-module.exports = { run };

@@ -1,16 +1,15 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const autocompleteBeverageStore = require("../../../utils/autocompleteBeverageStore");
+import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const { options } = interaction;
   const beverageStore = options.getString("飲料店")?.trim();
   const menuText = options.getString("菜單");
@@ -26,7 +25,7 @@ async function run(client, interaction) {
       return;
     }
 
-    let items = [];
+    let items: string[] = [];
     let lines = menuText.split(/\n+/);
 
     lines.forEach((line) => {
@@ -162,4 +161,4 @@ async function run(client, interaction) {
   }
 }
 
-module.exports = { run, autocomplete: autocompleteBeverageStore };
+export { autocompleteBeverageStore as autocomplete };

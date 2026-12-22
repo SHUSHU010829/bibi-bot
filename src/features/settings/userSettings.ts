@@ -1,4 +1,3 @@
-// @ts-check
 /**
  * 玩家個人偏好設定服務。
  *
@@ -10,15 +9,24 @@
  * 未來其他偏好（e.g. 語言、時區、預設挖礦地點…）也可以加進來。
  */
 
-const DEFAULTS = {
+import type { Client } from "discord.js";
+import type { MatchKeysAndValues } from "mongodb";
+import type { UserSettingsDoc } from "../../types/db";
+
+/** mongodb 的 MatchKeysAndValues 是 Readonly，這裡要先累積再 $set。 */
+type MutableSet<T> = {
+  -readonly [K in keyof MatchKeysAndValues<T>]: MatchKeysAndValues<T>[K];
+};
+
+export const DEFAULTS = {
   publicProfile: true,
 };
 
-function coll(client) {
+function coll(client: Client) {
   return client.userSettingsCollection || null;
 }
 
-async function get(client, userId, guildId) {
+export async function get(client: Client, userId: string, guildId: string) {
   const c = coll(client);
   if (!c) return { ...DEFAULTS };
   const doc = await c.findOne({ userId, guildId }).catch(() => null);
@@ -28,10 +36,15 @@ async function get(client, userId, guildId) {
   };
 }
 
-async function set(client, userId, guildId, partial) {
+export async function set(
+  client: Client,
+  userId: string,
+  guildId: string,
+  partial: { publicProfile?: boolean },
+) {
   const c = coll(client);
   if (!c) return null;
-  const $set = {};
+  const $set: MutableSet<UserSettingsDoc> = {};
   if (typeof partial.publicProfile === "boolean") {
     $set.publicProfile = partial.publicProfile;
   }
@@ -53,7 +66,11 @@ async function set(client, userId, guildId, partial) {
   return get(client, userId, guildId);
 }
 
-async function togglePublicProfile(client, userId, guildId) {
+export async function togglePublicProfile(
+  client: Client,
+  userId: string,
+  guildId: string,
+) {
   const cur = await get(client, userId, guildId);
   return set(client, userId, guildId, { publicProfile: !cur.publicProfile });
 }
@@ -64,10 +81,14 @@ async function togglePublicProfile(client, userId, guildId) {
  * 回傳 Set<userId> 表示「不希望公開」的人（用 inverse 語意是因為大部分人都會
  * 是預設公開，反向集合通常更小）。
  */
-async function getHiddenUserIds(client, guildId, userIds) {
+export async function getHiddenUserIds(
+  client: Client,
+  guildId: string,
+  userIds: string[],
+): Promise<Set<string>> {
   const c = coll(client);
   if (!c || !Array.isArray(userIds) || userIds.length === 0) {
-    return new Set();
+    return new Set<string>();
   }
   const docs = await c
     .find({
@@ -80,11 +101,3 @@ async function getHiddenUserIds(client, guildId, userIds) {
     .catch(() => []);
   return new Set(docs.map((d) => d.userId));
 }
-
-module.exports = {
-  get,
-  set,
-  togglePublicProfile,
-  getHiddenUserIds,
-  DEFAULTS,
-};

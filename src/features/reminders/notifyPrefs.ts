@@ -1,4 +1,3 @@
-// @ts-check
 // 通知總開關（master switch）服務。
 //
 // 玩家可在 /通知設定 面板用「通知總開關」一次靜音／開啟所有私訊提醒。
@@ -16,7 +15,7 @@ function coll(client) {
 }
 
 // 讀取總開關。沒有資料 → 預設開啟（true）。
-async function isMasterEnabled(client, userId, guildId) {
+export async function isMasterEnabled(client, userId, guildId) {
   const c = coll(client);
   if (!c) return true;
   const doc = await c.findOne({ userId, guildId }).catch(() => null);
@@ -25,7 +24,7 @@ async function isMasterEnabled(client, userId, guildId) {
 }
 
 // 切換總開關，回傳新的狀態 { ok, enabled }。
-async function toggleMaster(client, userId, guildId) {
+export async function toggleMaster(client, userId, guildId) {
   const c = coll(client);
   if (!c) return { ok: false };
 
@@ -46,8 +45,3 @@ async function toggleMaster(client, userId, guildId) {
 
   return { ok: true, enabled: nextEnabled };
 }
-
-module.exports = {
-  isMasterEnabled,
-  toggleMaster,
-};

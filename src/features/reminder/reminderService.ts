@@ -1,8 +1,26 @@
-const { ObjectId } = require("mongodb");
-const { DateTime } = require("luxon");
+import { ObjectId } from "mongodb";
+import type { Client } from "discord.js";
+import { DateTime } from "luxon";
 
-const { reminder: cfg } = require("../../config");
-const { TZ } = require("./timeParser");
+import { reminder as cfg } from "../../config";
+import { TZ } from "./timeParser";
+import type {
+  ReminderDoc,
+  ReminderKind,
+  ReminderJobDoc,
+  ReminderParticipant,
+  ReminderRepeat,
+} from "../../types/db";
+
+type ReminderLike = Pick<ReminderDoc, "repeat"> &
+  Partial<Pick<ReminderDoc, "anchorAt" | "occurrenceIndex" | "repeatUntil">>;
+
+/** 參加者可自訂的欄位；nagCount 沒給時吃 config 預設。 */
+export interface ParticipantPrefs {
+  leadMinutes?: number;
+  nagMinutes?: number;
+  nagCount?: number;
+}
 
 // 資料模型：
 //   Reminders     一筆提醒（個人 / 揪團），只存「來源狀態」：錨點時間、重複規則、目前第幾次（dueAt）、
@@ -14,10 +32,10 @@ const { TZ } = require("./timeParser");
 //                   nag      追加提醒，直到按「完成」或次數用完
 //   每位參加者的任務獨立，所以揪團成員可以各自微調提前時間、追加頻率，互不影響。
 
-const KIND_PERSONAL = "personal";
-const KIND_GROUP = "group";
+export const KIND_PERSONAL = "personal";
+export const KIND_GROUP = "group";
 
-const STEP = {
+const STEP: Record<string, Record<string, number>> = {
   daily: { days: 1 },
   weekdays: { days: 1 },
   weekends: { days: 1 },
@@ -29,18 +47,18 @@ const STEP = {
   yearly: { years: 1 },
 };
 
-function isRepeating(rem) {
-  return !!STEP[rem?.repeat];
+export function isRepeating(rem?: { repeat?: string } | null) {
+  return !!(rem?.repeat && STEP[rem.repeat]);
 }
 
-function matchesRepeat(repeat, dt) {
+function matchesRepeat(repeat: string, dt: DateTime) {
   if (repeat === "weekdays") return dt.weekday <= 5;
   if (repeat === "weekends") return dt.weekday >= 6;
   return true;
 }
 
 // 永遠從錨點加 n 個步長，而不是從上一次累加：1/31 每月 → 2/28 → 3/31，不會漂移成每月 28 號。
-function occurrenceAt(anchorAt, repeat, n) {
+function occurrenceAt(anchorAt: Date, repeat: string, n: number) {
   const step = STEP[repeat];
   const anchor = DateTime.fromJSDate(anchorAt, { zone: TZ() });
   const scaled = Object.fromEntries(Object.entries(step).map(([k, v]) => [k, v * n]));
@@ -48,13 +66,13 @@ function occurrenceAt(anchorAt, repeat, n) {
 }
 
 // 回傳嚴格晚於 after 的下一次 { at, index }；沒有了（不重複 / 超過重複到期日）回 null。
-function nextOccurrence(rem, after) {
+export function nextOccurrence(rem: ReminderLike, after: Date) {
   if (!isRepeating(rem)) return null;
   const afterMs = new Date(after).getTime();
   const until = rem.repeatUntil ? new Date(rem.repeatUntil).getTime() : Infinity;
   const limit = cfg?.maxOccurrenceScan || 5000;
   for (let n = (rem.occurrenceIndex || 0) + 1, i = 0; i < limit; n += 1, i += 1) {
-    const dt = occurrenceAt(rem.anchorAt, rem.repeat, n);
+    const dt = occurrenceAt(rem.anchorAt as Date, rem.repeat, n);
     if (dt.toMillis() > until) return null;
     if (!matchesRepeat(rem.repeat, dt)) continue;
     if (dt.toMillis() > afterMs) return { at: dt.toJSDate(), index: n };
@@ -63,13 +81,16 @@ function nextOccurrence(rem, after) {
 }
 
 // 建立時若第一次就落在不符合的日子（例：「平日」卻選了週六），往後找第一個符合的。
-function firstOccurrence(at, repeat) {
+export function firstOccurrence(at: Date, repeat?: string) {
   const dt = DateTime.fromJSDate(at, { zone: TZ() });
-  if (!isRepeating({ repeat }) || matchesRepeat(repeat, dt)) return { at, index: 0 };
-  return nextOccurrence({ anchorAt: at, repeat, occurrenceIndex: 0 }, at);
+  if (!isRepeating({ repeat }) || matchesRepeat(repeat as string, dt)) return { at, index: 0 };
+  return nextOccurrence(
+    { anchorAt: at, repeat: repeat as ReminderRepeat, occurrenceIndex: 0 },
+    at,
+  );
 }
 
-function toObjectId(id) {
+function toObjectId(id: unknown) {
   try {
     return id instanceof ObjectId ? id : new ObjectId(String(id));
   } catch {
@@ -77,11 +98,17 @@ function toObjectId(id) {
   }
 }
 
-function participantOf(rem, userId) {
+export function participantOf(
+  rem: Pick<ReminderDoc, "participants"> | null | undefined,
+  userId: string,
+): ReminderParticipant | null {
   return (rem?.participants || []).find((p) => p.userId === userId) || null;
 }
 
-function buildParticipant(userId, { leadMinutes = 0, nagMinutes = 0, nagCount } = {}) {
+function buildParticipant(
+  userId: string,
+  { leadMinutes = 0, nagMinutes = 0, nagCount }: ParticipantPrefs = {},
+): ReminderParticipant {
   return {
     userId,
     leadMinutes,
@@ -91,30 +118,64 @@ function buildParticipant(userId, { leadMinutes = 0, nagMinutes = 0, nagCount } 
   };
 }
 
-function userJobsFor(rem, participant, now = new Date()) {
-  const jobs = [];
+function userJobsFor(
+  rem: ReminderDoc,
+  participant: ReminderParticipant | null,
+  now = new Date(),
+): ReminderJobDoc[] {
+  const jobs: ReminderJobDoc[] = [];
+  if (!participant) return jobs;
   const due = new Date(rem.dueAt);
   if (due <= now) return jobs;
-  const base = { reminderId: rem._id, userId: participant.userId, occurrenceAt: due };
+  const base = {
+    reminderId: rem._id as ObjectId,
+    userId: participant.userId,
+    occurrenceAt: due,
+  };
   if (participant.leadMinutes > 0) {
     const leadAt = new Date(due.getTime() - participant.leadMinutes * 60_000);
-    if (leadAt > now) jobs.push({ ...base, kind: "lead", fireAt: leadAt });
+    if (leadAt > now) jobs.push({ ...base, kind: "lead" as const, fireAt: leadAt });
   }
-  jobs.push({ ...base, kind: "due", fireAt: due });
+  jobs.push({ ...base, kind: "due" as const, fireAt: due });
   return jobs;
 }
 
-async function insertJobs(client, jobs) {
+async function insertJobs(client: Client, jobs: ReminderJobDoc[]) {
   if (jobs.length) await client.reminderJobsCollection.insertMany(jobs);
 }
 
-async function createReminder(
-  client,
-  { kind, guildId, channelId, ownerId, title, note, at, repeat, repeatUntil, leadMinutes, nagMinutes, nagCount },
+export interface CreateReminderInput extends ParticipantPrefs {
+  kind: ReminderKind;
+  guildId: string;
+  channelId: string;
+  ownerId: string;
+  title: string;
+  note?: string;
+  at: Date;
+  repeat?: string;
+  repeatUntil?: Date | null;
+}
+
+export async function createReminder(
+  client: Client,
+  {
+    kind,
+    guildId,
+    channelId,
+    ownerId,
+    title,
+    note,
+    at,
+    repeat,
+    repeatUntil,
+    leadMinutes,
+    nagMinutes,
+    nagCount,
+  }: CreateReminderInput,
 ) {
   const first = firstOccurrence(at, repeat);
-  if (!first) return { ok: false, reason: "no_occurrence" };
-  const doc = {
+  if (!first) return { ok: false as const, reason: "no_occurrence" as const };
+  const doc: ReminderDoc = {
     kind,
     guildId,
     channelId,
@@ -122,7 +183,7 @@ async function createReminder(
     ownerId,
     title,
     note: note || "",
-    repeat: isRepeating({ repeat }) ? repeat : "none",
+    repeat: (isRepeating({ repeat }) ? repeat : "none") as ReminderRepeat,
     repeatUntil: repeatUntil || null,
     anchorAt: at,
     occurrenceIndex: first.index,
@@ -132,46 +193,61 @@ async function createReminder(
     finished: false,
     createdAt: new Date(),
   };
-  if (repeatUntil && first.at > repeatUntil) return { ok: false, reason: "until_before_first" };
+  if (repeatUntil && first.at > repeatUntil)
+    return { ok: false as const, reason: "until_before_first" as const };
   const { insertedId } = await client.remindersCollection.insertOne(doc);
   doc._id = insertedId;
   await insertJobs(client, [
-    { reminderId: insertedId, userId: null, kind: "advance", fireAt: doc.dueAt, occurrenceAt: doc.dueAt },
+    {
+      reminderId: insertedId,
+      userId: null,
+      kind: "advance" as const,
+      fireAt: doc.dueAt,
+      occurrenceAt: doc.dueAt,
+    },
     ...userJobsFor(doc, doc.participants[0]),
   ]);
-  return { ok: true, reminder: doc };
+  return { ok: true as const, reminder: doc };
 }
 
-async function setMessageId(client, reminderId, messageId) {
+export async function setMessageId(
+  client: Client,
+  reminderId: ObjectId,
+  messageId: string,
+) {
   await client.remindersCollection.updateOne({ _id: reminderId }, { $set: { messageId } });
 }
 
-async function getReminder(client, id) {
+export async function getReminder(client: Client, id: unknown) {
   const oid = toObjectId(id);
   if (!oid) return null;
   return client.remindersCollection.findOne({ _id: oid });
 }
 
-async function listForUser(client, userId) {
+export async function listForUser(client: Client, userId: string) {
   return client.remindersCollection
     .find({ finished: false, "participants.userId": userId })
     .sort({ dueAt: 1 })
     .toArray();
 }
 
-async function countPersonal(client, userId) {
-  return client.remindersCollection.countDocuments({ kind: KIND_PERSONAL, ownerId: userId, finished: false });
+export async function countPersonal(client: Client, userId: string) {
+  return client.remindersCollection.countDocuments({
+    kind: KIND_PERSONAL,
+    ownerId: userId,
+    finished: false,
+  });
 }
 
-async function countGroups(client, guildId) {
+export async function countGroups(client: Client, guildId: string) {
   return client.remindersCollection.countDocuments({ kind: KIND_GROUP, guildId, finished: false });
 }
 
-async function joinGroup(client, id, userId) {
+export async function joinGroup(client: Client, id: unknown, userId: string) {
   const rem = await getReminder(client, id);
-  if (!rem || rem.kind !== KIND_GROUP) return { ok: false, reason: "not_found" };
-  if (rem.finished) return { ok: false, reason: "finished", reminder: rem };
-  if (participantOf(rem, userId)) return { ok: false, reason: "already", reminder: rem };
+  if (!rem || rem.kind !== KIND_GROUP) return { ok: false as const, reason: "not_found" as const };
+  if (rem.finished) return { ok: false as const, reason: "finished" as const, reminder: rem };
+  if (participantOf(rem, userId)) return { ok: false as const, reason: "already" as const, reminder: rem };
   const max = cfg?.maxParticipants || 100;
   const participant = buildParticipant(userId, { leadMinutes: rem.defaultLeadMinutes });
   const res = await client.remindersCollection.findOneAndUpdate(
@@ -186,17 +262,23 @@ async function joinGroup(client, id, userId) {
   );
   if (!res) {
     const fresh = await getReminder(client, id);
-    if (fresh && participantOf(fresh, userId)) return { ok: false, reason: "already", reminder: fresh };
-    if (fresh && !fresh.finished) return { ok: false, reason: "full", reminder: fresh, max };
-    return { ok: false, reason: fresh ? "finished" : "not_found", reminder: fresh };
+    if (fresh && participantOf(fresh, userId))
+      return { ok: false as const, reason: "already" as const, reminder: fresh };
+    if (fresh && !fresh.finished)
+      return { ok: false as const, reason: "full" as const, reminder: fresh, max };
+    return {
+      ok: false as const,
+      reason: (fresh ? "finished" : "not_found") as "finished" | "not_found",
+      reminder: fresh,
+    };
   }
   await insertJobs(client, userJobsFor(res, participant));
-  return { ok: true, reminder: res, participant };
+  return { ok: true as const, reminder: res, participant };
 }
 
-async function leaveGroup(client, id, userId) {
+export async function leaveGroup(client: Client, id: unknown, userId: string) {
   const oid = toObjectId(id);
-  if (!oid) return { ok: false, reason: "not_found" };
+  if (!oid) return { ok: false as const, reason: "not_found" as const };
   const res = await client.remindersCollection.findOneAndUpdate(
     { _id: oid, kind: KIND_GROUP, "participants.userId": userId },
     { $pull: { participants: { userId } } },
@@ -204,24 +286,34 @@ async function leaveGroup(client, id, userId) {
   );
   if (!res) {
     const rem = await getReminder(client, oid);
-    return { ok: false, reason: rem ? "not_joined" : "not_found", reminder: rem };
+    return {
+      ok: false as const,
+      reason: (rem ? "not_joined" : "not_found") as "not_joined" | "not_found",
+      reminder: rem,
+    };
   }
   await client.reminderJobsCollection.deleteMany({ reminderId: oid, userId });
-  return { ok: true, reminder: res };
+  return { ok: true as const, reminder: res };
 }
 
 const SETTABLE = new Set(["leadMinutes", "nagMinutes", "nagCount"]);
 
-async function updateParticipant(client, id, userId, field, value) {
+export async function updateParticipant(
+  client: Client,
+  id: unknown,
+  userId: string,
+  field: string,
+  value: number,
+) {
   if (!SETTABLE.has(field)) throw new Error(`updateParticipant: 不支援的欄位 ${field}`);
   const oid = toObjectId(id);
-  if (!oid) return { ok: false, reason: "not_found" };
+  if (!oid) return { ok: false as const, reason: "not_found" as const };
   const res = await client.remindersCollection.findOneAndUpdate(
     { _id: oid, "participants.userId": userId },
     { $set: { [`participants.$.${field}`]: value } },
     { returnDocument: "after" },
   );
-  if (!res) return { ok: false, reason: "not_found" };
+  if (!res) return { ok: false as const, reason: "not_found" as const };
 
   // 追加設定在每次到點時才讀，不用重排；提前時間要重排本次的 lead 任務。
   if (field === "leadMinutes" && !res.finished) {
@@ -234,10 +326,10 @@ async function updateParticipant(client, id, userId, field, value) {
     const lead = userJobsFor(res, participantOf(res, userId)).filter((j) => j.kind === "lead");
     await insertJobs(client, lead);
   }
-  return { ok: true, reminder: res };
+  return { ok: true as const, reminder: res };
 }
 
-async function cancelReminder(client, id) {
+export async function cancelReminder(client: Client, id: unknown) {
   const oid = toObjectId(id);
   if (!oid) return null;
   const rem = await client.remindersCollection.findOneAndDelete({ _id: oid });
@@ -245,40 +337,74 @@ async function cancelReminder(client, id) {
   return rem;
 }
 
-function occurrenceFilter(reminderId, userId, occurrenceAt) {
+function occurrenceFilter(
+  reminderId: ObjectId,
+  userId: string,
+  occurrenceAt: Date | string | number,
+) {
   return { reminderId, userId, occurrenceAt: new Date(occurrenceAt) };
 }
 
 // 按「完成」：停掉這一次剩下的追加 / 延後。不重複的個人提醒順便結束。
-async function markDone(client, rem, userId, occurrenceAt) {
-  await client.reminderJobsCollection.deleteMany(occurrenceFilter(rem._id, userId, occurrenceAt));
+export async function markDone(
+  client: Client,
+  rem: ReminderDoc,
+  userId: string,
+  occurrenceAt: Date | string | number,
+) {
+  await client.reminderJobsCollection.deleteMany(
+    occurrenceFilter(rem._id as ObjectId, userId, occurrenceAt),
+  );
   if (rem.kind === KIND_PERSONAL && !isRepeating(rem) && !rem.finished) {
-    await finish(client, rem._id);
+    await finish(client, rem._id as ObjectId);
   }
 }
 
 // 「這次不用提醒」：在提前提醒時就跳過本次到點與追加。
-async function skipOccurrence(client, rem, userId, occurrenceAt) {
-  await client.reminderJobsCollection.deleteMany(occurrenceFilter(rem._id, userId, occurrenceAt));
+export async function skipOccurrence(
+  client: Client,
+  rem: ReminderDoc,
+  userId: string,
+  occurrenceAt: Date | string | number,
+) {
+  await client.reminderJobsCollection.deleteMany(
+    occurrenceFilter(rem._id as ObjectId, userId, occurrenceAt),
+  );
 }
 
-async function snooze(client, rem, userId, occurrenceAt, minutes, now = new Date()) {
-  await client.reminderJobsCollection.deleteMany(occurrenceFilter(rem._id, userId, occurrenceAt));
+export async function snooze(
+  client: Client,
+  rem: ReminderDoc,
+  userId: string,
+  occurrenceAt: Date | string | number,
+  minutes: number,
+  now = new Date(),
+) {
+  await client.reminderJobsCollection.deleteMany(
+    occurrenceFilter(rem._id as ObjectId, userId, occurrenceAt),
+  );
   const fireAt = new Date(now.getTime() + minutes * 60_000);
   await insertJobs(client, [
-    { reminderId: rem._id, userId, kind: "due", fireAt, occurrenceAt: new Date(occurrenceAt), snoozed: true },
+    {
+      reminderId: rem._id as ObjectId,
+      userId,
+      kind: "due" as const,
+      fireAt,
+      occurrenceAt: new Date(occurrenceAt),
+      snoozed: true,
+    },
   ]);
   return fireAt;
 }
 
-async function finish(client, reminderId, now = new Date()) {
+async function finish(client: Client, reminderId: ObjectId, now = new Date()) {
   await client.remindersCollection.updateOne(
     { _id: reminderId, finished: false },
     { $set: { finished: true, finishedAt: now } },
   );
 }
 
-async function listDueJobs(client, now = new Date()) {
+export async function listDueJobs(client: Client, now = new Date()) {
   return client.reminderJobsCollection
     .find({ fireAt: { $lte: now } })
     .sort({ fireAt: 1 })
@@ -289,7 +415,7 @@ async function listDueJobs(client, now = new Date()) {
 // 領取並執行一筆任務。回傳要送出的通知（由 scheduler 負責發 Discord 訊息），沒有則回 null。
 //   { type: "deliver", reminder, participant, kind, occurrenceAt, nagIndex, nagTotal, snoozed }
 //   { type: "advanced", reminder, previousDueAt, ended }
-async function processJob(client, job, now = new Date()) {
+export async function processJob(client: Client, job: ReminderJobDoc, now = new Date()) {
   const claimed = await client.reminderJobsCollection.findOneAndDelete({ _id: job._id });
   if (!claimed) return null;
   const rem = await client.remindersCollection.findOne({ _id: claimed.reminderId });
@@ -299,8 +425,13 @@ async function processJob(client, job, now = new Date()) {
     if (rem.finished || new Date(rem.dueAt).getTime() !== new Date(claimed.occurrenceAt).getTime()) return null;
     const next = nextOccurrence(rem, now);
     if (!next) {
-      await finish(client, rem._id, now);
-      return { type: "advanced", reminder: { ...rem, finished: true }, previousDueAt: rem.dueAt, ended: true };
+      await finish(client, rem._id as ObjectId, now);
+      return {
+        type: "advanced" as const,
+        reminder: { ...rem, finished: true },
+        previousDueAt: rem.dueAt,
+        ended: true,
+      };
     }
     const updated = await client.remindersCollection.findOneAndUpdate(
       { _id: rem._id, dueAt: rem.dueAt },
@@ -309,19 +440,30 @@ async function processJob(client, job, now = new Date()) {
     );
     if (!updated) return null;
     await insertJobs(client, [
-      { reminderId: rem._id, userId: null, kind: "advance", fireAt: next.at, occurrenceAt: next.at },
+      {
+        reminderId: rem._id as ObjectId,
+        userId: null,
+        kind: "advance" as const,
+        fireAt: next.at,
+        occurrenceAt: next.at,
+      },
       ...updated.participants.flatMap((p) => userJobsFor(updated, p, now)),
     ]);
-    return { type: "advanced", reminder: updated, previousDueAt: rem.dueAt, ended: false };
+    return {
+      type: "advanced" as const,
+      reminder: updated,
+      previousDueAt: rem.dueAt,
+      ended: false,
+    };
   }
 
-  const participant = participantOf(rem, claimed.userId);
+  const participant = participantOf(rem, claimed.userId as string);
   if (!participant) return null;
   // bot 離線錯過的提前提醒：到點都過了就不用再「提前」。
   if (claimed.kind === "lead" && now >= new Date(claimed.occurrenceAt)) return null;
 
   const nagTotal = participant.nagMinutes > 0 ? participant.nagCount : 0;
-  const nagIndex = claimed.kind === "nag" ? claimed.nagIndex : 0;
+  const nagIndex = claimed.kind === "nag" ? (claimed.nagIndex ?? 0) : 0;
   if (claimed.kind !== "lead" && nagIndex < nagTotal) {
     await insertJobs(client, [
       {
@@ -335,7 +477,7 @@ async function processJob(client, job, now = new Date()) {
     ]);
   }
   return {
-    type: "deliver",
+    type: "deliver" as const,
     reminder: rem,
     participant,
     kind: claimed.kind,
@@ -345,27 +487,3 @@ async function processJob(client, job, now = new Date()) {
     snoozed: !!claimed.snoozed,
   };
 }
-
-module.exports = {
-  KIND_PERSONAL,
-  KIND_GROUP,
-  isRepeating,
-  nextOccurrence,
-  firstOccurrence,
-  participantOf,
-  createReminder,
-  setMessageId,
-  getReminder,
-  listForUser,
-  countPersonal,
-  countGroups,
-  joinGroup,
-  leaveGroup,
-  updateParticipant,
-  cancelReminder,
-  markDone,
-  skipOccurrence,
-  snooze,
-  listDueJobs,
-  processJob,
-};
