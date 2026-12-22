@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SectionBuilder,
@@ -12,80 +12,122 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-} = require("discord.js");
-const { mining, fishing, farming, guildWarehouse } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const itemAccess = require("./itemAccess");
+} from "discord.js";
+import { guildWarehouse } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import * as itemAccess from "./itemAccess";
+import { resolveListingItem, resolveListingPayItem } from "./itemAccess";
+import type { MarketItemType, MarketListing, MarketListingType } from "../../types/db";
+import type { WithId } from "mongodb";
 
-// 與 marketplaceService.resolveListingItem 同邏輯，這裡 inline 以避免循環依賴
-function resolveListingItem(listing) {
-  if (!listing) return null;
-  if (listing.item_type === "fish" || listing.fish_key) {
-    return { item_type: "fish", item_key: listing.fish_key || listing.item_key };
-  }
-  if (listing.item_type === "veggie" || listing.veggie_key) {
-    return { item_type: "veggie", item_key: listing.veggie_key || listing.item_key };
-  }
-  return { item_type: "ore", item_key: listing.ore || listing.item_key };
+/** 畫面上拿到的掛單：DB 讀出來的 WithId，或剛建立還沒回寫 _id 的 doc */
+type Listing = MarketListing | WithId<MarketListing>;
+
+/** swap 的 give / want（建單時一定成對寫入） */
+type SwapSide = { type: MarketItemType; key: string; qty: number };
+
+/** 逛攤清單的篩選狀態（"all" = 不篩） */
+export interface BrowseFilters {
+  listingType?: MarketListingType | "all";
+  itemType?: MarketItemType | "all";
 }
 
-function resolveListingPayItem(listing) {
-  if (!listing) return null;
-  if (listing.pay_item_type) {
-    return { item_type: listing.pay_item_type, item_key: listing.pay_item_key, qty: listing.pay_qty };
-  }
-  if (listing.pay_ore) {
-    return { item_type: "ore", item_key: listing.pay_ore, qty: listing.pay_qty };
-  }
-  return null;
+/** 清單類畫面的回傳：Components v2 的 Container + flags */
+export interface ViewPayload {
+  container: ContainerBuilder;
+  rows: never[];
+  flags: MessageFlags;
+}
+
+/** 二次確認面板：Container + 一排確認 / 取消鈕（ephemeral） */
+export interface ConfirmPayload {
+  container: ContainerBuilder;
+  row: ActionRowBuilder<ButtonBuilder>;
+  flags: number;
+}
+
+export type ConfirmAction = "buy" | "accept" | "fulfill" | "cancel";
+
+/** marketplaceService.getBulkPreview 的成功支 */
+export interface BulkPreview {
+  listing: Listing;
+  item: itemAccess.ListingItem;
+  have: number;
+  remaining: number;
+  sellable: number;
+}
+
+/** marketplaceService.getBulkSellPreview 的成功支 */
+export interface BulkSellPreview {
+  listing: Listing;
+  item: itemAccess.ListingItem;
+  unit: number;
+  remaining: number;
+  balance: number;
+  buyable: number;
+}
+
+/** marketplaceService.getSwapPreview 的成功支 */
+export interface SwapPreview {
+  listing: Listing;
+  give: SwapSide;
+  want: SwapSide;
+  haveWant: number;
+  remainingWant: number;
+  sellable: number;
+  giveForSellable: number;
+  filledWant: number;
 }
 
 // customId 前綴常數（與 handleMarketInteraction 共用）
-const BUY_PREFIX      = "market_buy_";
-const ACCEPT_PREFIX   = "market_accept_";
-const FULFILL_PREFIX  = "market_fulfill_";
-const BID_PREFIX      = "market_bid_";
+export const BUY_PREFIX      = "market_buy_";
+export const ACCEPT_PREFIX   = "market_accept_";
+export const FULFILL_PREFIX  = "market_fulfill_";
+export const BID_PREFIX      = "market_bid_";
 // 收購：賣給他 → 預覽面板 → 一鍵賣出 / 自訂數量
-const BULK_SELL_PREFIX    = "market_bulksell_";
-const BULK_CONFIRM_PREFIX = "market_bulkconfirm_";
-const BULK_CUSTOM_PREFIX  = "market_bulkcustom_";
-const BULK_MODAL_PREFIX   = "market_bulkmodal_";
+export const BULK_SELL_PREFIX    = "market_bulksell_";
+export const BULK_CONFIRM_PREFIX = "market_bulkconfirm_";
+export const BULK_CUSTOM_PREFIX  = "market_bulkcustom_";
+export const BULK_MODAL_PREFIX   = "market_bulkmodal_";
 // 賣單（賣單）：購買 → 預覽面板 → 一鍵買入 / 自訂數量
-const BULKSELL_BUY_PREFIX     = "market_bsbuy_";
-const BULKSELL_CONFIRM_PREFIX = "market_bsconfirm_";
-const BULKSELL_CUSTOM_PREFIX  = "market_bscustom_";
-const BULKSELL_MODAL_PREFIX   = "market_bsmodal_";
+export const BULKSELL_BUY_PREFIX     = "market_bsbuy_";
+export const BULKSELL_CONFIRM_PREFIX = "market_bsconfirm_";
+export const BULKSELL_CUSTOM_PREFIX  = "market_bscustom_";
+export const BULKSELL_MODAL_PREFIX   = "market_bsmodal_";
 // 物物交換（swap）：賣給他 → 預覽面板 → 一鍵換出 / 自訂數量
-const SWAP_SELL_PREFIX    = "market_swapsell_";
-const SWAP_CONFIRM_PREFIX = "market_swapconfirm_";
-const SWAP_CUSTOM_PREFIX  = "market_swapcustom_";
-const SWAP_MODAL_PREFIX   = "market_swapmodal_";
+export const SWAP_SELL_PREFIX    = "market_swapsell_";
+export const SWAP_CONFIRM_PREFIX = "market_swapconfirm_";
+export const SWAP_CUSTOM_PREFIX  = "market_swapcustom_";
+export const SWAP_MODAL_PREFIX   = "market_swapmodal_";
 // 續租：market_renew_<ownerId>_<listingId>_<days>
-const RENEW_PREFIX = "market_renew_";
+export const RENEW_PREFIX = "market_renew_";
 // CANCEL 格式：market_cancel_<sellerId>_<listingId>（owner 驗證在 handler，渲染時也只給賣家看）
-const CANCEL_PREFIX   = "market_cancel_";
-const CONFIRM_BUY     = "market_confirm_buy_";
-const CONFIRM_ACCEPT  = "market_confirm_accept_";
-const CONFIRM_FULFILL = "market_confirm_fulfill_";
-const CONFIRM_CANCEL  = "market_confirm_cancel_";
-const ABORT_ID        = "market_abort";
-const PAGE_PREV       = "market_page_prev_";
-const PAGE_NEXT       = "market_page_next_";
-const REFRESH_ID      = "market_refresh_";
-const VIEW_BROWSE_ID  = "market_view_browse";
-const VIEW_MYSTALL_ID = "market_view_mystall";
-const VIEW_MYBIDS_ID  = "market_view_mybids";
-const VIEW_BARTER_ID  = "market_view_barter";
+export const CANCEL_PREFIX   = "market_cancel_";
+export const CONFIRM_BUY     = "market_confirm_buy_";
+export const CONFIRM_ACCEPT  = "market_confirm_accept_";
+export const CONFIRM_FULFILL = "market_confirm_fulfill_";
+export const CONFIRM_CANCEL  = "market_confirm_cancel_";
+export const ABORT_ID        = "market_abort";
+export const PAGE_PREV       = "market_page_prev_";
+export const PAGE_NEXT       = "market_page_next_";
+export const REFRESH_ID      = "market_refresh_";
+export const VIEW_BROWSE_ID  = "market_view_browse";
+export const VIEW_MYSTALL_ID = "market_view_mystall";
+export const VIEW_MYBIDS_ID  = "market_view_mybids";
+export const VIEW_BARTER_ID  = "market_view_barter";
 
-function oreLabel(oreKey) {
-  const def = mining?.ores?.[oreKey] || {};
+export function oreLabel(oreKey: string | null | undefined): string {
+  const def = itemAccess.getItemDef("ore", oreKey) || {};
   return `${def.emoji || "⛏️"} ${def.name || oreKey || "未知物品"}`;
 }
 
 // 統一 item 顯示：依 item_type 決定礦石/魚/農產品
-function itemLabel(listing) {
+export function itemLabel(listing: Listing): string {
   if (listing.listing_type === "guild_sell") {
-    const def = guildWarehouse?.items?.[listing.item_id] || {};
+    const def =
+      (guildWarehouse?.items as Record<string, itemAccess.ItemDef> | undefined)?.[
+        listing.item_id || ""
+      ] || {};
     return `${def.emoji || "📦"} ${def.name || listing.item_id || "未知物品"}`;
   }
   const item = resolveListingItem(listing);
@@ -93,11 +135,11 @@ function itemLabel(listing) {
 }
 
 // 市集篩選器 customId 前綴
-const FILTER_TYPE_ID = "market_filter_type";
-const FILTER_ITEM_ID = "market_filter_item";
+export const FILTER_TYPE_ID = "market_filter_type";
+export const FILTER_ITEM_ID = "market_filter_item";
 
-function typeLabel(type) {
-  const map = {
+function typeLabel(type: MarketListingType): string {
+  const map: Record<string, string> = {
     sell: "賣出",
     barter: "換物",
     want: "徵求",
@@ -110,8 +152,8 @@ function typeLabel(type) {
   return map[type] || type;
 }
 
-function typeBadge(type) {
-  const map = {
+function typeBadge(type: MarketListingType): string {
+  const map: Record<string, string> = {
     sell: "💰",
     barter: "🔄",
     want: "📋",
@@ -125,7 +167,7 @@ function typeBadge(type) {
 }
 
 // 收購進度條：▰ 已收 / ▱ 未收（固定 10 格）
-function progressBar(filled, total) {
+function progressBar(filled: number, total: number): string {
   const t = Math.max(1, total);
   const ratio = Math.max(0, Math.min(1, filled / t));
   const done = Math.round(ratio * 10);
@@ -133,7 +175,7 @@ function progressBar(filled, total) {
 }
 
 // 組單筆掛單的文字敘述
-function listingText(l) {
+export function listingText(l: Listing): string {
   const expiresEpoch = Math.floor(new Date(l.expires_at).getTime() / 1000);
   const badge = typeBadge(l.listing_type);
   const titleLine = l.title ? `📌 ${l.title}\n` : "";
@@ -142,14 +184,14 @@ function listingText(l) {
   if (l.listing_type === "sell") {
     return (
       `${header}\n` +
-      `${itemLabel(l)} ×${l.qty}　💰 **${l.price.toLocaleString()}** ${COIN_EMOJI}\n` +
+      `${itemLabel(l)} ×${l.qty}　💰 **${(l.price || 0).toLocaleString()}** ${COIN_EMOJI}\n` +
       `賣家：${l.seller_name || "?"}　截止 <t:${expiresEpoch}:R>`
     );
   }
   if (l.listing_type === "guild_sell") {
     return (
       `${header}\n` +
-      `${itemLabel(l)} ×${l.qty}　💰 **${l.price.toLocaleString()}** ${COIN_EMOJI}\n` +
+      `${itemLabel(l)} ×${l.qty}　💰 **${(l.price || 0).toLocaleString()}** ${COIN_EMOJI}\n` +
       `🏰 ${l.guild_club_name || "公會"}（上架：${l.seller_name || "?"}）　截止 <t:${expiresEpoch}:R>\n` +
       `-# 收益全額進公會金庫`
     );
@@ -167,7 +209,7 @@ function listingText(l) {
     const wantStr = itemAccess.itemLabel(wantItem.item_type, wantItem.item_key, l.qty);
     const payStr = payItem
       ? itemAccess.itemLabel(payItem.item_type, payItem.item_key, payItem.qty)
-      : `**${l.pay_coin.toLocaleString()}** ${COIN_EMOJI}`;
+      : `**${(l.pay_coin || 0).toLocaleString()}** ${COIN_EMOJI}`;
     return (
       `${header}\n` +
       `徵求 ${wantStr}　付 ${payStr}\n` +
@@ -197,8 +239,8 @@ function listingText(l) {
     );
   }
   if (l.listing_type === "swap") {
-    const give = l.give || {};
-    const want = l.want || {};
+    const give = (l.give || {}) as Partial<SwapSide>;
+    const want = (l.want || {}) as Partial<SwapSide>;
     const filled = l.filled_qty || 0;
     const wantTotal = want.qty || 0;
     const remaining = Math.max(0, wantTotal - filled);
@@ -215,7 +257,7 @@ function listingText(l) {
     const item = resolveListingItem(l);
     const bidLine = l.current_bid
       ? `目前最高：**${l.current_bid.toLocaleString()}** ${COIN_EMOJI}（${l.bidder_name || "匿名"}）`
-      : `起標：**${l.start_price.toLocaleString()}** ${COIN_EMOJI}（尚無人出價）`;
+      : `起標：**${(l.start_price || 0).toLocaleString()}** ${COIN_EMOJI}（尚無人出價）`;
     const buyoutLine = l.buyout_price
       ? `　💰 一口價 **${l.buyout_price.toLocaleString()}** ${COIN_EMOJI}` : "";
     return (
@@ -229,7 +271,10 @@ function listingText(l) {
 }
 
 // 組單筆掛單對應的操作按鈕（作為 Section 右側配件，與該筆掛單同排）
-function listingAccessoryButton(l, viewerIsSeller = false) {
+function listingAccessoryButton(
+  l: Listing,
+  viewerIsSeller = false,
+): ButtonBuilder | null {
   if (viewerIsSeller) {
     // 賣家自己看到的攤位：只顯示下架鈕，customId 嵌入 sellerId 供 handler 驗證
     return new ButtonBuilder()
@@ -293,14 +338,25 @@ function listingAccessoryButton(l, viewerIsSeller = false) {
 
 // 把 filter 狀態編碼進翻頁 customId，格式：<prefix><page>:<listingType>:<itemType>
 // 例：market_page_next_2:sell:fish
-function encodePageId(prefix, page, { listingType = "all", itemType = "all" } = {}) {
+function encodePageId(
+  prefix: string,
+  page: number,
+  { listingType = "all", itemType = "all" }: BrowseFilters = {},
+): string {
   return `${prefix}${page}:${listingType}:${itemType}`;
 }
 
 // ─── 逛攤清單 ─────────────────────────────────────────────────────────────────
 // filters: { listingType: "all"|"sell"|"barter"|"want"|"auction", itemType: "all"|"ore"|"fish" }
 // viewerId：用來判斷某筆掛單是否屬於觀看者，是的話按鈕改顯示下架（owner gating at render time）
-function buildBrowseView(listings, total, page, pageSize, filters = {}, viewerId = null) {
+export function buildBrowseView(
+  listings: Listing[],
+  total: number,
+  page: number,
+  pageSize: number,
+  filters: BrowseFilters = {},
+  viewerId: string | null = null,
+): ViewPayload {
   const { listingType = "all", itemType = "all" } = filters;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const container = new ContainerBuilder()
@@ -316,7 +372,7 @@ function buildBrowseView(listings, total, page, pageSize, filters = {}, viewerId
 
   // ── 篩選器 ──
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(FILTER_TYPE_ID)
         .setPlaceholder("📋 交易類型篩選")
@@ -331,7 +387,7 @@ function buildBrowseView(listings, total, page, pageSize, filters = {}, viewerId
     )
   );
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(FILTER_ITEM_ID)
         .setPlaceholder("📦 物品類別篩選")
@@ -378,7 +434,7 @@ function buildBrowseView(listings, total, page, pageSize, filters = {}, viewerId
   container.addSeparatorComponents(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Large)
   );
-  const pageRow = new ActionRowBuilder();
+  const pageRow = new ActionRowBuilder<ButtonBuilder>();
   if (totalPages > 1 && page > 0) {
     pageRow.addComponents(
       new ButtonBuilder()
@@ -409,7 +465,7 @@ function buildBrowseView(listings, total, page, pageSize, filters = {}, viewerId
 
 // ─── 公開掛單卡（可隨成交進度即時更新）─────────────────────────────────────────
 // 給頻道其他玩家看目前兜售/收購進度：成交、收滿、下架、到期時就地更新這張卡。
-function buildLiveListingCard(l) {
+export function buildLiveListingCard(l: Listing): ContainerBuilder {
   const active = l.status === "active";
   let statusTag = "";
   if (l.status === "sold") {
@@ -438,7 +494,7 @@ function buildLiveListingCard(l) {
 }
 
 // ─── 我的攤位 ─────────────────────────────────────────────────────────────────
-function buildMyStallView(listings) {
+export function buildMyStallView(listings: Listing[]): ViewPayload {
   const container = new ContainerBuilder()
     .setAccentColor(0x9b59b6)
     .addTextDisplayComponents(
@@ -480,7 +536,7 @@ function buildMyStallView(listings) {
 }
 
 // ─── 我的競標：我目前是最高出價者的競標 listing ─────────────────────────────
-function buildMyBidsView(listings) {
+export function buildMyBidsView(listings: Listing[]): ViewPayload {
   const container = new ContainerBuilder()
     .setAccentColor(0x3498db)
     .addTextDisplayComponents(
@@ -522,7 +578,7 @@ function buildMyBidsView(listings) {
 }
 
 // ─── 二次確認面板（ephemeral）────────────────────────────────────────────────
-function buildConfirmView(listing, action) {
+export function buildConfirmView(listing: Listing, action: ConfirmAction): ConfirmPayload {
   let content = "";
 
   if (action === "buy") {
@@ -533,7 +589,7 @@ function buildConfirmView(listing, action) {
     content =
       `## 確認購買？\n` +
       `**#${listing.listing_id}** ${itemLabel(listing)} ×${listing.qty}${guildLine}\n` +
-      `💰 **${listing.price.toLocaleString()}** ${COIN_EMOJI} 將從你的帳戶扣除（成交後不退）`;
+      `💰 **${(listing.price || 0).toLocaleString()}** ${COIN_EMOJI} 將從你的帳戶扣除（成交後不退）`;
   } else if (action === "accept") {
     content =
       `## 確認接受換礦？\n` +
@@ -544,7 +600,7 @@ function buildConfirmView(listing, action) {
     const payItem = resolveListingPayItem(listing);
     const payStr = payItem
       ? itemAccess.itemLabel(payItem.item_type, payItem.item_key, payItem.qty)
-      : `**${listing.pay_coin.toLocaleString()}** ${COIN_EMOJI}`;
+      : `**${(listing.pay_coin || 0).toLocaleString()}** ${COIN_EMOJI}`;
     content =
       `## 確認賣出？\n` +
       `**#${listing.listing_id}** 你給出 ${itemAccess.itemLabel(wantItem.item_type, wantItem.item_key, listing.qty)}\n` +
@@ -567,7 +623,7 @@ function buildConfirmView(listing, action) {
     .setAccentColor(0xe67e22)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${confirmPrefix}${listing.listing_id}`)
       .setLabel("✅ 確定")
@@ -586,9 +642,9 @@ function buildConfirmView(listing, action) {
 }
 
 // ─── 競標出價 modal ───────────────────────────────────────────────────────────
-const BID_MODAL_PREFIX = "market_bidmodal_";
+export const BID_MODAL_PREFIX = "market_bidmodal_";
 
-function buildBidModal(listingId, listing) {
+export function buildBidModal(listingId: string, listing?: Listing | null): ModalBuilder {
   const modal = new ModalBuilder()
     .setCustomId(`${BID_MODAL_PREFIX}${listingId}`)
     .setTitle(`對 #${listingId} 競標`);
@@ -604,13 +660,13 @@ function buildBidModal(listingId, listing) {
         ? `最低 ${listing.current_bid ? listing.current_bid + 1 : listing.start_price}，一口價 ${listing.buyout_price}`
         : `最低 ${listing?.current_bid ? listing.current_bid + 1 : listing?.start_price || 1}`
     );
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
 // ─── 收購：賣出預覽面板（ephemeral）──────────────────────────────────────
 // preview: { listing, item, have, remaining, sellable }
-function buildBulkFulfillView(preview) {
+export function buildBulkFulfillView(preview: BulkPreview): ConfirmPayload {
   const { listing: l, item, have, remaining, sellable } = preview;
   const unit = l.unit_price || 0;
   const filled = l.filled_qty || 0;
@@ -636,7 +692,7 @@ function buildBulkFulfillView(preview) {
     )
   );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${BULK_CONFIRM_PREFIX}${l.listing_id}`)
       .setLabel(`賣出 ${sellable.toLocaleString()}（+${payout.toLocaleString()}）`)
@@ -660,7 +716,7 @@ function buildBulkFulfillView(preview) {
   };
 }
 
-function buildBulkQtyModal(listingId, sellable) {
+export function buildBulkQtyModal(listingId: string, sellable: number): ModalBuilder {
   const modal = new ModalBuilder()
     .setCustomId(`${BULK_MODAL_PREFIX}${listingId}`)
     .setTitle(`賣給 #${listingId}`);
@@ -672,13 +728,13 @@ function buildBulkQtyModal(listingId, sellable) {
     .setMinLength(1)
     .setMaxLength(9)
     .setPlaceholder(`最多可賣 ${sellable}`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
 // ─── 賣單：買入預覽面板（ephemeral）──────────────────────────────────────
 // preview: { listing, item, unit, remaining, balance, affordable, capRoom, buyable }
-function buildBulkSellBuyView(preview) {
+export function buildBulkSellBuyView(preview: BulkSellPreview): ConfirmPayload {
   const { listing: l, item, unit, remaining, balance, buyable } = preview;
   const filled = l.filled_qty || 0;
   const itemName = itemAccess.itemLabel(item.item_type, item.item_key);
@@ -703,7 +759,7 @@ function buildBulkSellBuyView(preview) {
     )
   );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${BULKSELL_CONFIRM_PREFIX}${l.listing_id}`)
       .setLabel(`買入 ${buyable.toLocaleString()}（−${cost.toLocaleString()}）`)
@@ -727,7 +783,7 @@ function buildBulkSellBuyView(preview) {
   };
 }
 
-function buildBulkSellQtyModal(listingId, buyable) {
+export function buildBulkSellQtyModal(listingId: string, buyable: number): ModalBuilder {
   const modal = new ModalBuilder()
     .setCustomId(`${BULKSELL_MODAL_PREFIX}${listingId}`)
     .setTitle(`向 #${listingId} 購買`);
@@ -739,13 +795,13 @@ function buildBulkSellQtyModal(listingId, buyable) {
     .setMinLength(1)
     .setMaxLength(9)
     .setPlaceholder(`最多可買 ${buyable}`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
 // ─── 物物交換：交出預覽面板（ephemeral）──────────────────────────────────────
 // preview: { listing, give, want, haveWant, remainingWant, sellable, giveForSellable, filledWant }
-function buildSwapFulfillView(preview) {
+export function buildSwapFulfillView(preview: SwapPreview): ConfirmPayload {
   const { listing: l, give, want, haveWant, remainingWant, sellable, giveForSellable, filledWant } = preview;
   const wantName = itemAccess.itemLabel(want.type, want.key);
   const giveName = itemAccess.itemLabel(give.type, give.key);
@@ -769,7 +825,7 @@ function buildSwapFulfillView(preview) {
     )
   );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${SWAP_CONFIRM_PREFIX}${l.listing_id}`)
       .setLabel(`交出 ${sellable.toLocaleString()}（領 ${giveForSellable.toLocaleString()}）`)
@@ -793,7 +849,7 @@ function buildSwapFulfillView(preview) {
   };
 }
 
-function buildSwapQtyModal(listingId, sellable) {
+export function buildSwapQtyModal(listingId: string, sellable: number): ModalBuilder {
   const modal = new ModalBuilder()
     .setCustomId(`${SWAP_MODAL_PREFIX}${listingId}`)
     .setTitle(`賣給 #${listingId}`);
@@ -805,58 +861,6 @@ function buildSwapQtyModal(listingId, sellable) {
     .setMinLength(1)
     .setMaxLength(9)
     .setPlaceholder(`最多可交 ${sellable}`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
-
-module.exports = {
-  buildBrowseView,
-  buildMyStallView,
-  buildMyBidsView,
-  buildConfirmView,
-  buildBidModal,
-  buildBulkFulfillView,
-  buildBulkQtyModal,
-  buildBulkSellBuyView,
-  buildBulkSellQtyModal,
-  buildSwapFulfillView,
-  buildSwapQtyModal,
-  buildLiveListingCard,
-  oreLabel,
-  itemLabel,
-  listingText,
-  FILTER_TYPE_ID,
-  FILTER_ITEM_ID,
-  // customId 前綴常數（handler 共用）
-  BUY_PREFIX,
-  ACCEPT_PREFIX,
-  FULFILL_PREFIX,
-  BID_PREFIX,
-  BULK_SELL_PREFIX,
-  BULK_CONFIRM_PREFIX,
-  BULK_CUSTOM_PREFIX,
-  BULK_MODAL_PREFIX,
-  BULKSELL_BUY_PREFIX,
-  BULKSELL_CONFIRM_PREFIX,
-  BULKSELL_CUSTOM_PREFIX,
-  BULKSELL_MODAL_PREFIX,
-  SWAP_SELL_PREFIX,
-  SWAP_CONFIRM_PREFIX,
-  SWAP_CUSTOM_PREFIX,
-  SWAP_MODAL_PREFIX,
-  RENEW_PREFIX,
-  CANCEL_PREFIX,
-  CONFIRM_BUY,
-  CONFIRM_ACCEPT,
-  CONFIRM_FULFILL,
-  CONFIRM_CANCEL,
-  ABORT_ID,
-  PAGE_PREV,
-  PAGE_NEXT,
-  REFRESH_ID,
-  VIEW_BROWSE_ID,
-  VIEW_MYSTALL_ID,
-  VIEW_MYBIDS_ID,
-  VIEW_BARTER_ID,
-  BID_MODAL_PREFIX,
-};

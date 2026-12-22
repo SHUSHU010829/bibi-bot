@@ -50,6 +50,7 @@ module.exports = async (client, interaction) => {
       if (interaction.user.id !== parsed.ownerId) return notOwner(interaction);
       const pending = listingConfirm.getPending(parsed.token);
       if (!pending) return expired(interaction, true);
+      if (pending.kind === "swap") return; // 物物交換的預覽卡沒有改價鈕
 
       const fields = {
         price: interaction.fields.getTextInputValue("price"),
@@ -122,6 +123,7 @@ module.exports = async (client, interaction) => {
       if (interaction.user.id !== parsed.ownerId) return notOwner(interaction);
       const pending = listingConfirm.getPending(parsed.token);
       if (!pending) return expired(interaction);
+      if (pending.kind === "swap") return; // 物物交換的預覽卡沒有改價鈕
       return interaction.showModal(listingConfirm.buildEditModal(pending)).catch((e) => {
         console.log(`[ERROR] listing edit modal: ${e.message}`.red);
       });
