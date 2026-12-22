@@ -12,6 +12,10 @@
 
 import type { Collection, Db, Document } from "mongodb";
 import type {
+  QuizGameDoc,
+  CountdownDoc,
+  EventFundDonationDoc,
+  HostedEventDoc,
   MiningProfileDoc,
   UserCoinsDoc,
   UserLevelsDoc,
@@ -144,7 +148,7 @@ declare module "discord.js" {
     /** CooldownReminders */
     cooldownRemindersCollection: Collection<Document>;
     /** Countdowns */
-    countdownsCollection: Collection<Document>;
+    countdownsCollection: Collection<CountdownDoc>;
     /** Counters */
     countersCollection: Collection<CounterDoc>;
     /** CrashGames */
@@ -174,7 +178,7 @@ declare module "discord.js" {
     /** EventAnnouncements */
     eventAnnouncementsCollection: Collection<Document>;
     /** EventFundDonations */
-    eventFundDonationsCollection: Collection<Document>;
+    eventFundDonationsCollection: Collection<EventFundDonationDoc>;
     /** FarmPlots */
     farmPlotsCollection: Collection<FarmPlotDoc>;
     /** FishLogs */
@@ -214,7 +218,7 @@ declare module "discord.js" {
     /** HorseRaceGames */
     horseRaceGamesCollection: Collection<HorseRaceGameDoc>;
     /** HostedEvents */
-    hostedEventsCollection: Collection<Document>;
+    hostedEventsCollection: Collection<HostedEventDoc>;
     /** InviteCache */
     inviteCacheCollection: Collection<Document>;
     /** InviteRecords */
@@ -268,7 +272,7 @@ declare module "discord.js" {
     /** QuestSettings */
     questSettingsCollection: Collection<QuestSettings>;
     /** QuizGames */
-    quizGamesCollection: Collection<Document>;
+    quizGamesCollection: Collection<QuizGameDoc>;
     /** Readmoo99Weeks */
     readmoo99WeeksCollection: Collection<Document>;
     /** Recommendations */

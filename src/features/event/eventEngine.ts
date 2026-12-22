@@ -1,7 +1,7 @@
-require("colors");
+import "colors";
 
-const { DateTime } = require("luxon");
-const config = require("../../config");
+import { DateTime } from "luxon";
+import config from "../../config";
 
 // Phase S5 — 限時活動 / 節日系統框架核心
 //
@@ -15,42 +15,171 @@ const config = require("../../config");
 
 const DEFAULT_TZ = "Asia/Taipei";
 
-// 進程內強制覆寫：id -> 'start' | 'end'。重啟即失效，僅供測試 / 臨時調整。
-const forceOverrides = new Map();
+/** config.eventSystem.events[].effects：活動期間注入的掉落與加成 */
+export interface EventEffects {
+  miningLuckBonus?: number;
+  miningQtyBonus?: number;
+  fishingSuccessBonus?: number;
+  fishingRareBonus?: number;
+  extraOre?: EventOreSpec;
+  extraOres?: EventOreSpec[];
+  extraFish?: EventFishSpec;
+  extraFishes?: EventFishSpec[];
+}
 
-function cfg() {
+/** 活動限定礦石的原始設定（normalizeOre 會補滿預設值） */
+export interface EventOreSpec {
+  id: string;
+  name?: string;
+  emoji?: string;
+  rarity?: string;
+  weight?: number;
+  luckFactor?: number;
+  price?: number;
+  minQty?: number;
+  maxQty?: number;
+}
+
+/** 活動限定魚的原始設定；locations 省略或 "all" 表示所有釣點 */
+export interface EventFishSpec {
+  id: string;
+  name?: string;
+  emoji?: string;
+  rarity?: string;
+  price?: number;
+  rareFactor?: number;
+  weight?: number;
+  locations?: string | string[];
+}
+
+/** 基礎礦石與活動限定礦石共用的欄位（限定礦不一定帶齊 weight / minQty）。 */
+export interface OreDefLike {
+  name: string;
+  emoji: string;
+  price: number;
+  rarity?: string;
+  weight?: number;
+  luckFactor?: number;
+  minQty?: number;
+  maxQty?: number;
+  event?: boolean;
+}
+
+export interface EventOreDef {
+  name: string;
+  emoji: string;
+  rarity: string;
+  weight: number;
+  luckFactor: number;
+  price: number;
+  minQty: number;
+  maxQty: number;
+  event: true;
+}
+
+export interface EventFishDef {
+  name: string;
+  emoji: string;
+  rarity: string;
+  price: number;
+  rareFactor: number;
+  weight: number;
+  locations: "all" | string[];
+  event: true;
+}
+
+/** 活動限定任務；period 由 getEventQuests 補成 `evt-<活動 id>` */
+export interface EventQuestDef {
+  id: string;
+  name: string;
+  description: string;
+  reward: number;
+  target: number;
+  condition?: { type: string; ore?: string; fish?: string };
+  /** getEventQuests 補上的欄位之外，活動任務檔還可能帶其他鍵 */
+}
+
+/** type 決定讀哪個欄位：ore→oreKey、backpackItem→itemKey、title→titleId，其餘看 qty */
+export type EventExchangeReward =
+  | { type: "coins" | "cdTicket" | "batchPass"; qty: number }
+  | { type: "ore"; oreKey: string; qty: number }
+  | { type: "backpackItem"; itemKey: string; qty: number }
+  | { type: "title"; titleId: string; qty?: number };
+
+/** 活動兌換所的一筆；id 需全域唯一（兌換 handler 以 id 定位） */
+export interface EventExchangeDef {
+  id: string;
+  name: string;
+  emoji?: string;
+  desc?: string;
+  /** 目前所有兌換項目的成本都是「限定魚 × 數量」 */
+  cost: { fish: string; qty: number };
+  reward: EventExchangeReward;
+  limitPerUser?: number;
+}
+
+export interface EventDef {
+  id: string;
+  name: string;
+  enabled?: boolean;
+  description?: string;
+  startAt?: string;
+  endAt?: string;
+  effects?: EventEffects;
+  quests?: EventQuestDef[];
+  exchange?: EventExchangeDef[];
+  announcementText?: string;
+}
+
+/** getEventQuests / getEventExchanges 回傳的「帶活動資訊」版本 */
+export type EventQuest = EventQuestDef & {
+  period: string;
+  eventId: string;
+  eventName: string;
+};
+export type EventExchange = EventExchangeDef & { eventId: string; eventName: string };
+
+// 進程內強制覆寫：id -> 'start' | 'end'。重啟即失效，僅供測試 / 臨時調整。
+const forceOverrides = new Map<string, "start" | "end">();
+
+export function cfg() {
   return config.eventSystem || {};
 }
 
-function isSystemEnabled() {
+export function isSystemEnabled(): boolean {
   return cfg().enabled !== false;
 }
 
-function timezone() {
+export function timezone(): string {
   return cfg().timezone || DEFAULT_TZ;
 }
 
-function allEvents() {
-  return Array.isArray(cfg().events) ? cfg().events : [];
+export function allEvents(): EventDef[] {
+  // events.json 推出來的 effects / quests / exchange 是「逐筆活動各自的字面量」聯集，
+  // 彼此不相容，所以在這裡收斂成 EventDef[] 一次（計畫書 §10 的 config cast 原則）。
+  return (Array.isArray(cfg().events) ? cfg().events : []) as unknown as EventDef[];
 }
 
 // 解析活動時間字串為 epoch ms。無時區資訊者以設定時區解讀；含 offset 則尊重之。
-function parseTime(str) {
+export function parseTime(str: string | null | undefined): number | null {
   if (!str) return null;
   const dt = DateTime.fromISO(str, { zone: timezone() });
   return dt.isValid ? dt.toMillis() : null;
 }
 
-function eventWindow(event) {
+export function eventWindow(event: EventDef | null | undefined): {
+  startMs: number | null;
+  endMs: number | null;
+} {
   return { startMs: parseTime(event?.startAt), endMs: parseTime(event?.endAt) };
 }
 
-function getForce(id) {
+export function getForce(id: string): "start" | "end" | null {
   return forceOverrides.get(id) || null;
 }
 
 // 活動是否生效中（含 force 覆寫；停用者永不生效）
-function isActive(event, nowMs = Date.now()) {
+export function isActive(event: EventDef | null | undefined, nowMs = Date.now()): boolean {
   if (!event || event.enabled === false) return false;
   const ov = forceOverrides.get(event.id);
   if (ov === "start") return true;
@@ -60,13 +189,16 @@ function isActive(event, nowMs = Date.now()) {
   return nowMs >= startMs && nowMs < endMs;
 }
 
-function getActiveEvents(nowMs = Date.now()) {
+export function getActiveEvents(nowMs = Date.now()): EventDef[] {
   if (!isSystemEnabled()) return [];
   return allEvents().filter((e) => isActive(e, nowMs));
 }
 
 // 即將開始的活動（startMs 在 [now, now+withinMs)），依開始時間排序
-function getUpcomingEvents(nowMs = Date.now(), withinMs = null) {
+export function getUpcomingEvents(
+  nowMs = Date.now(),
+  withinMs: number | null = null,
+): EventDef[] {
   if (!isSystemEnabled()) return [];
   const within =
     withinMs != null
@@ -79,15 +211,15 @@ function getUpcomingEvents(nowMs = Date.now(), withinMs = null) {
       const { startMs } = eventWindow(e);
       return startMs != null && startMs > nowMs && startMs - nowMs <= within;
     })
-    .sort((a, b) => eventWindow(a).startMs - eventWindow(b).startMs);
+    .sort((a, b) => (eventWindow(a).startMs || 0) - (eventWindow(b).startMs || 0));
 }
 
-function getEventById(id) {
+export function getEventById(id: string): EventDef | null {
   return allEvents().find((e) => e.id === id) || null;
 }
 
 // ── 礦石注入 ────────────────────────────────────────────
-function normalizeOre(o) {
+function normalizeOre(o: EventOreSpec): EventOreDef {
   return {
     name: o.name || o.id,
     emoji: o.emoji || "✨",
@@ -102,9 +234,11 @@ function normalizeOre(o) {
 }
 
 // 單一活動的限定礦石清單 [{ key, def }]（支援 effects.extraOre 物件或 extraOres 陣列）
-function eventExtraOres(event) {
+export function eventExtraOres(
+  event: EventDef | null | undefined,
+): Array<{ key: string; def: EventOreDef }> {
   const effects = event?.effects || {};
-  const raw = [];
+  const raw: EventOreSpec[] = [];
   if (effects.extraOre) raw.push(effects.extraOre);
   if (Array.isArray(effects.extraOres)) raw.push(...effects.extraOres);
   return raw
@@ -113,9 +247,12 @@ function eventExtraOres(event) {
 }
 
 // 掉落用的有效礦石表：基礎礦石 + 生效中活動的限定礦石
-function getEffectiveOreDefs(nowMs = Date.now()) {
-  const base = (config.mining && config.mining.ores) || {};
-  const merged = { ...base };
+export function getEffectiveOreDefs(
+  nowMs = Date.now(),
+): Record<string, OreDefLike> {
+  const base = ((config.mining && config.mining.ores) ||
+    {}) as unknown as Record<string, OreDefLike>;
+  const merged: Record<string, OreDefLike> = { ...base };
   for (const e of getActiveEvents(nowMs)) {
     for (const { key, def } of eventExtraOres(e)) merged[key] = def;
   }
@@ -124,7 +261,7 @@ function getEffectiveOreDefs(nowMs = Date.now()) {
 
 // 解析任一礦石 def（顯示 / 計價用）：基礎 → 生效活動 → 任一活動（含已結束，
 // 讓玩家背包裡的限定礦石之後仍查得到名稱與賣價）。
-function resolveOreDef(key, nowMs = Date.now()) {
+export function resolveOreDef(key: string, nowMs = Date.now()) {
   const base = (config.mining && config.mining.ores) || {};
   if (base[key]) return base[key];
   for (const e of getActiveEvents(nowMs)) {
@@ -139,7 +276,7 @@ function resolveOreDef(key, nowMs = Date.now()) {
 // ── 魚類注入（釣魚限時活動）────────────────────────────
 // 與礦石同構，差別在釣魚掉落表是「分釣點」的：限定魚可指定出沒的釣點與掉落權重，
 // 只在生效活動且該釣點才混進魚群。魚定義（名稱/賣價/rareFactor）則跨釣點共用。
-function normalizeFish(f) {
+function normalizeFish(f: EventFishSpec): EventFishDef {
   const locations =
     f.locations == null || f.locations === "all"
       ? "all"
@@ -159,9 +296,11 @@ function normalizeFish(f) {
 }
 
 // 單一活動的限定魚清單 [{ key, def }]（支援 effects.extraFish 物件或 extraFishes 陣列）
-function eventExtraFish(event) {
+export function eventExtraFish(
+  event: EventDef | null | undefined,
+): Array<{ key: string; def: EventFishDef }> {
   const effects = event?.effects || {};
-  const raw = [];
+  const raw: EventFishSpec[] = [];
   if (effects.extraFish) raw.push(effects.extraFish);
   if (Array.isArray(effects.extraFishes)) raw.push(...effects.extraFishes);
   return raw
@@ -169,7 +308,7 @@ function eventExtraFish(event) {
     .map((f) => ({ key: f.id, def: normalizeFish(f) }));
 }
 
-function fishAppearsAt(def, location) {
+function fishAppearsAt(def: EventFishDef, location: string): boolean {
   return (
     def.locations === "all" ||
     (Array.isArray(def.locations) && def.locations.includes(location))
@@ -177,7 +316,10 @@ function fishAppearsAt(def, location) {
 }
 
 // 掉落用的有效魚權重表：某釣點的基礎魚權重 + 生效中活動、且在該釣點出沒的限定魚權重。
-function getEffectiveFishWeights(location, nowMs = Date.now()) {
+export function getEffectiveFishWeights(
+  location: string,
+  nowMs = Date.now(),
+): Record<string, number> {
   const base = { ...((config.fishing?.dropTable || {})[location] || {}) };
   for (const e of getActiveEvents(nowMs)) {
     for (const { key, def } of eventExtraFish(e)) {
@@ -188,7 +330,7 @@ function getEffectiveFishWeights(location, nowMs = Date.now()) {
 }
 
 // 有效魚定義表（顯示 / 計價用）：基礎魚 + 生效中活動限定魚。
-function getEffectiveFishDefs(nowMs = Date.now()) {
+export function getEffectiveFishDefs(nowMs = Date.now()): Record<string, unknown> {
   const base = { ...(config.fishing?.fish || {}) };
   for (const e of getActiveEvents(nowMs)) {
     for (const { key, def } of eventExtraFish(e)) base[key] = def;
@@ -198,7 +340,7 @@ function getEffectiveFishDefs(nowMs = Date.now()) {
 
 // 解析任一魚 def（顯示 / 計價）：基礎 → 生效活動 → 任一活動（含已結束，
 // 讓玩家魚袋裡的限定魚之後仍查得到名稱與賣價）。比照 resolveOreDef。
-function resolveFishDef(key, nowMs = Date.now()) {
+export function resolveFishDef(key: string, nowMs = Date.now()) {
   const base = config.fishing?.fish || {};
   if (base[key]) return base[key];
   for (const e of getActiveEvents(nowMs)) {
@@ -210,14 +352,14 @@ function resolveFishDef(key, nowMs = Date.now()) {
   return null;
 }
 
-function getFishingSuccessBonus(nowMs = Date.now()) {
+export function getFishingSuccessBonus(nowMs = Date.now()): number {
   return getActiveEvents(nowMs).reduce(
     (s, e) => s + (Number(e.effects?.fishingSuccessBonus) || 0),
     0,
   );
 }
 
-function getFishingRareBonus(nowMs = Date.now()) {
+export function getFishingRareBonus(nowMs = Date.now()): number {
   return getActiveEvents(nowMs).reduce(
     (s, e) => s + (Number(e.effects?.fishingRareBonus) || 0),
     0,
@@ -225,14 +367,14 @@ function getFishingRareBonus(nowMs = Date.now()) {
 }
 
 // ── buff 注入 ──────────────────────────────────────────
-function getMiningLuckBonus(nowMs = Date.now()) {
+export function getMiningLuckBonus(nowMs = Date.now()): number {
   return getActiveEvents(nowMs).reduce(
     (s, e) => s + (Number(e.effects?.miningLuckBonus) || 0),
     0,
   );
 }
 
-function getMiningQtyBonus(nowMs = Date.now()) {
+export function getMiningQtyBonus(nowMs = Date.now()): number {
   return getActiveEvents(nowMs).reduce(
     (s, e) => s + (Number(e.effects?.miningQtyBonus) || 0),
     0,
@@ -241,8 +383,8 @@ function getMiningQtyBonus(nowMs = Date.now()) {
 
 // ── 任務注入 ──────────────────────────────────────────
 // 生效中活動的限定任務，period 標成 `evt-<id>`，questService 以此 token 作週期鍵。
-function getEventQuests(nowMs = Date.now()) {
-  const out = [];
+export function getEventQuests(nowMs = Date.now()): EventQuest[] {
+  const out: EventQuest[] = [];
   for (const e of getActiveEvents(nowMs)) {
     for (const q of e.quests || []) {
       out.push({
@@ -256,15 +398,15 @@ function getEventQuests(nowMs = Date.now()) {
   return out;
 }
 
-function getEventQuestById(id, nowMs = Date.now()) {
+export function getEventQuestById(id: string, nowMs = Date.now()): EventQuest | null {
   return getEventQuests(nowMs).find((q) => q.id === id) || null;
 }
 
 // ── 限定魚兌換所 ───────────────────────────────────────
 // 生效中活動的兌換項目（成本＝限定魚、獎勵＝金幣/CD券/通行證/稱號）。
 // 每筆帶上所屬活動資訊，id 需全域唯一（兌換 handler 以 id 定位）。
-function getEventExchanges(nowMs = Date.now()) {
-  const out = [];
+export function getEventExchanges(nowMs = Date.now()): EventExchange[] {
+  const out: EventExchange[] = [];
   for (const e of getActiveEvents(nowMs)) {
     for (const x of e.exchange || []) {
       if (x && x.id) out.push({ ...x, eventId: e.id, eventName: e.name });
@@ -273,17 +415,21 @@ function getEventExchanges(nowMs = Date.now()) {
   return out;
 }
 
-function getEventExchangeById(id, nowMs = Date.now()) {
+export function getEventExchangeById(id: string, nowMs = Date.now()): EventExchange | null {
   return getEventExchanges(nowMs).find((x) => x.id === id) || null;
 }
 
 // 取得某觸發類型（如 'mine_count'）對應的進度 hook，供指令層併入 applyQuestHooks。
 // ctx 可帶 { ore }，活動任務可用 condition.ore 過濾特定礦石。
-function getEventQuestHooksByType(type, ctx = {}, nowMs = Date.now()) {
-  const hooks = [];
+export function getEventQuestHooksByType(
+  type: string,
+  ctx: { ore?: string; fish?: string } = {},
+  nowMs = Date.now(),
+): Array<{ questId: string }> {
+  const hooks: Array<{ questId: string }> = [];
   for (const q of getEventQuests(nowMs)) {
-    const cond = q.condition || {};
-    if (cond.type !== type) continue;
+    const cond = q.condition;
+    if (!cond || cond.type !== type) continue;
     if (cond.ore && ctx.ore && cond.ore !== ctx.ore) continue;
     if (cond.fish && ctx.fish && cond.fish !== ctx.fish) continue;
     hooks.push({ questId: q.id });
@@ -292,24 +438,24 @@ function getEventQuestHooksByType(type, ctx = {}, nowMs = Date.now()) {
 }
 
 // ── 管理員 force 覆寫 ──────────────────────────────────
-function forceStart(id) {
+export function forceStart(id: string): boolean {
   if (!getEventById(id)) return false;
   forceOverrides.set(id, "start");
   return true;
 }
 
-function forceEnd(id) {
+export function forceEnd(id: string): boolean {
   if (!getEventById(id)) return false;
   forceOverrides.set(id, "end");
   return true;
 }
 
-function clearForce(id) {
+export function clearForce(id: string): boolean {
   return forceOverrides.delete(id);
 }
 
 // 活動狀態標籤（給管理 / 公告用）
-function statusOf(event, nowMs = Date.now()) {
+export function statusOf(event: EventDef, nowMs = Date.now()): string {
   if (event.enabled === false) return "disabled";
   const ov = getForce(event.id);
   if (ov === "start") return "active";
@@ -320,37 +466,3 @@ function statusOf(event, nowMs = Date.now()) {
   if (nowMs >= endMs) return "ended";
   return "active";
 }
-
-module.exports = {
-  cfg,
-  isSystemEnabled,
-  timezone,
-  allEvents,
-  parseTime,
-  eventWindow,
-  isActive,
-  getActiveEvents,
-  getUpcomingEvents,
-  getEventById,
-  eventExtraOres,
-  getEffectiveOreDefs,
-  resolveOreDef,
-  eventExtraFish,
-  getEffectiveFishWeights,
-  getEffectiveFishDefs,
-  resolveFishDef,
-  getFishingSuccessBonus,
-  getFishingRareBonus,
-  getMiningLuckBonus,
-  getMiningQtyBonus,
-  getEventQuests,
-  getEventQuestById,
-  getEventQuestHooksByType,
-  getEventExchanges,
-  getEventExchangeById,
-  forceStart,
-  forceEnd,
-  clearForce,
-  getForce,
-  statusOf,
-};

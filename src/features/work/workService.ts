@@ -1,12 +1,12 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { work } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const twitchPerks = require("../mining/twitchPerks");
-const { getFoodWorkBonus, consumeWorkIncomeUse, formatFoodBuffLines } = require("../fishing/cookService");
-const { getOrCreate: getMiningProfile } = require("../mining/miningProfile");
+import "colors";
+import { DateTime } from "luxon";
+import { work } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import grantActivityXp from "../leveling/grantActivityXp";
+import * as twitchPerks from "../mining/twitchPerks";
+import { getFoodWorkBonus, consumeWorkIncomeUse, formatFoodBuffLines } from "../fishing/cookService";
+import { getOrCreate as getMiningProfile } from "../mining/miningProfile";
+import type { MiningProfile } from "../../types/db";
 
 const TZ = "Asia/Taipei";
 
@@ -44,7 +44,7 @@ function resolveWorkLevel(count) {
 }
 
 // 依 key 取工作類型定義；找不到（或未設定）時退回第一種，再退回一個中性預設。
-function resolveWorkType(key) {
+export function resolveWorkType(key) {
   const types = work?.workTypes;
   if (!Array.isArray(types) || types.length === 0) {
     return { key: "default", name: "打工", emoji: "💼", events: [] };
@@ -67,10 +67,10 @@ function rollWorkEvent(type) {
 
 // 打工可用性檢查（冷卻 / 每日上限）。供指令層在顯示選項前先擋、button handler 執行前再擋一次。
 // 回傳成功時附帶 profile 與 claimsToday，讓 doWork 免得重查。
-async function checkAvailability(client, { userId, guildId }) {
-  if (!work?.enabled) return { ok: false, reason: "disabled" };
+export async function checkAvailability(client, { userId, guildId }) {
+  if (!work?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!client.workProfilesCollection || !client.coinTransactionsCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const now = Date.now();
@@ -79,7 +79,7 @@ async function checkAvailability(client, { userId, guildId }) {
     .catch(() => null);
 
   if ((profile?.work_cooldown_at || 0) > now) {
-    return { ok: false, reason: "cooldown", readyAt: profile.work_cooldown_at };
+    return { ok: false as const, reason: "cooldown" as const, readyAt: profile.work_cooldown_at };
   }
 
   const today = DateTime.now().setZone(TZ).toISODate();
@@ -90,20 +90,20 @@ async function checkAvailability(client, { userId, guildId }) {
   if (claimsToday >= maxClaims) {
     const resetAt = DateTime.now().setZone(TZ).plus({ days: 1 }).startOf("day");
     return {
-      ok: false,
-      reason: "daily_limit",
+      ok: false as const,
+      reason: "daily_limit" as const,
       claimsToday,
       maxClaims,
       resetEpoch: Math.floor(resetAt.toSeconds()),
     };
   }
 
-  return { ok: true, profile, claimsToday, maxClaims };
+  return { ok: true as const, profile, claimsToday, maxClaims };
 }
 
 // 執行一次打工。workTypeKey 決定工作類型（穩定 / 拚一波），連帶決定事件表。
 // 每日次數用 CoinTransactions(source=work) 當日筆數判定，免額外計數欄位。
-async function doWork(client, { userId, guildId, member, username, workTypeKey }) {
+export async function doWork(client, { userId, guildId, member, username, workTypeKey }) {
   const avail = await checkAvailability(client, { userId, guildId });
   if (!avail.ok) return avail;
 
@@ -134,7 +134,7 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
 
   // 食物 buff：work_income / all_boost 類型加成
   let foodWorkBonus = 0;
-  let miningProfile = null;
+  let miningProfile: MiningProfile | null = null;
   try {
     miningProfile = await getMiningProfile(client, userId, guildId).catch(() => null);
     if (miningProfile) {
@@ -153,7 +153,7 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
     member,
     meta: { job, workType: workType.key, event: event.key },
   });
-  if (!grant) return { ok: false, reason: "grant_failed" };
+  if (!grant) return { ok: false as const, reason: "grant_failed" as const };
 
   const xpGained = await grantActivityXp(client, "work", {
     userId,
@@ -194,7 +194,7 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
   const guildWorkBonus =
     (("guildWorkMultiplier" in grant ? grant.guildWorkMultiplier : 1) || 1) - 1;
   return {
-    ok: true,
+    ok: true as const,
     job,
     workType,
     event,
@@ -218,5 +218,3 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
     countTotal: newCount,
   };
 }
-
-module.exports = { doWork, checkAvailability, resolveWorkType };

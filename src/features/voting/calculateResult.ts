@@ -1,11 +1,11 @@
 // @ts-check
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-function calculateVoteResult(proposal, template) {
+export function calculateVoteResult(proposal, template) {
   const passCondition = template.passCondition;
   const voteCounts = {};
   let totalScore = 0;
@@ -88,7 +88,12 @@ const REASON_LABELS = {
   cancelled: "被管理員取消",
 };
 
-function createResultContainer(proposal, template, result, opts = {}) {
+export function createResultContainer(
+  proposal,
+  template,
+  result,
+  opts: { reason?: string } = {},
+) {
   const reason = opts.reason || "expired";
   const passed = result.passed;
   const title = proposal.title || proposal.gameName || "提案";
@@ -150,5 +155,3 @@ function createResultContainer(proposal, template, result, opts = {}) {
 
   return container;
 }
-
-module.exports = { calculateVoteResult, createResultContainer };

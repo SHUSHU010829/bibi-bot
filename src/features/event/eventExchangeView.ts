@@ -1,6 +1,5 @@
-require("colors");
-const {
-  ContainerBuilder,
+import "colors";
+import {  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ButtonBuilder,
@@ -9,17 +8,18 @@ const {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   MessageFlags,
-} = require("discord.js");
-const eventExchangeService = require("./eventExchangeService");
-const eventEngine = require("./eventEngine");
+} from "discord.js";
+import * as eventExchangeService from "./eventExchangeService";
+import type { DecoratedExchange } from "./eventExchangeService";
+import * as eventEngine from "./eventEngine";
 
-const EXCHANGE_BTN_PREFIX = "evt_exch_";
-const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
-const FISH_SELECT_PREFIX = "evtxfish_";
-const ALL_FISH = "all";
+export const EXCHANGE_BTN_PREFIX = "evt_exch_";
+export const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
+export const FISH_SELECT_PREFIX = "evtxfish_";
+export const ALL_FISH = "all";
 const MAX_ITEMS = 6; // 元件上限保護：每項 4 元件（文字 + 列 + 2 鈕）+ 標題/下拉/提示約 10，6 項約 34 < 40
 
-function rewardLabel(reward) {
+export function rewardLabel(reward) {
   switch (reward?.type) {
     case "coins":
       return `🪙 ${Number(reward.qty || 0).toLocaleString()} 幣`;
@@ -82,7 +82,7 @@ function itemAllButton(ownerId, x) {
 }
 
 function itemActionRow(ownerId, x) {
-  const row = new ActionRowBuilder().addComponents(itemButton(ownerId, x));
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(itemButton(ownerId, x));
   const allBtn = itemAllButton(ownerId, x);
   if (allBtn) row.addComponents(allBtn);
   return row;
@@ -119,17 +119,23 @@ function fishSelectRow(ownerId, species, selectedFish) {
         .setDefault(selectedFish === s.key),
     ),
   );
-  return new ActionRowBuilder().addComponents(menu);
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
 }
 
 // 組兌換所面板。banner：兌換成功後置頂的一行提示（可省略）。
 // selectedFish：目前選中的魚種（"all" 或魚 key），決定顯示哪些兌換項目。
-function buildExchangeView({
+export function buildExchangeView({
   ownerId,
   active,
   items,
-  banner = /** @type {string | null} */ (null),
+  banner = null,
   selectedFish = ALL_FISH,
+}: {
+  ownerId: string;
+  active: boolean;
+  items: DecoratedExchange[];
+  banner?: string | null;
+  selectedFish?: string;
 }) {
   const container = new ContainerBuilder().setAccentColor(active ? 0xf1c40f : 0x95a5a6);
 
@@ -200,7 +206,7 @@ function buildExchangeView({
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-function parseExchangeButtonId(customId) {
+export function parseExchangeButtonId(customId) {
   const all = customId.startsWith(EXCHANGE_ALL_BTN_PREFIX);
   if (!all && !customId.startsWith(EXCHANGE_BTN_PREFIX)) return null;
   const rest = customId.slice((all ? EXCHANGE_ALL_BTN_PREFIX : EXCHANGE_BTN_PREFIX).length);
@@ -209,20 +215,9 @@ function parseExchangeButtonId(customId) {
   return { ownerId: rest.slice(0, idx), exchangeId: rest.slice(idx + 1), all };
 }
 
-function parseFishSelectId(customId) {
+export function parseFishSelectId(customId) {
   if (!customId.startsWith(FISH_SELECT_PREFIX)) return null;
   const ownerId = customId.slice(FISH_SELECT_PREFIX.length);
   if (!ownerId) return null;
   return { ownerId };
 }
-
-module.exports = {
-  buildExchangeView,
-  parseExchangeButtonId,
-  parseFishSelectId,
-  rewardLabel,
-  EXCHANGE_BTN_PREFIX,
-  EXCHANGE_ALL_BTN_PREFIX,
-  FISH_SELECT_PREFIX,
-  ALL_FISH,
-};

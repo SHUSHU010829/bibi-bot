@@ -29,6 +29,10 @@ const TITLE_CATEGORIES_BY_SOURCE = {
   bulk_sell_payout: ["auction"],
 };
 
+/**
+ * @param {import("discord.js").Client} client
+ * @param {import("../../features/eventBus").BusEvents["coin.delta"]} payload
+ */
 async function onCoinDelta(client, { userId, guildId, source, member, username }) {
   const questId = QUEST_BY_SOURCE[source];
   if (questId) {

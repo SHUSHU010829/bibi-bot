@@ -1,31 +1,98 @@
-require("colors");
-const crypto = require("crypto");
-const { DateTime } = require("luxon");
-const { worldEvents } = require("../../config");
-const worldEventBuffs = require("./worldEventBuffs");
-const serverFlags = require("../serverFlags");
+import "colors";
+import crypto from "crypto";
+import { DateTime } from "luxon";
+import { worldEvents } from "../../config";
+import * as worldEventBuffs from "./worldEventBuffs";
+import * as serverFlags from "../serverFlags";
+import * as gameTitleService from "../gameTitles/gameTitleService";
+import { gameTitles } from "../../config";
+import type { Client } from "discord.js";
+import type { Filter } from "mongodb";
+import type {
+  WorldEventContribution,
+  WorldEventDoc,
+  WorldEventKind,
+  WorldEventRewards,
+  WorldEventState,
+} from "../../types/db";
 
-const isEnabled = () => worldEvents?.enabled !== false;
+/** world_events.json 的一筆活動設定。 */
+export interface WorldEventDefConfig {
+  id: string;
+  kind?: WorldEventKind;
+  label?: string;
+  emoji?: string;
+  color?: number;
+  description?: string;
+  /** 物資 id → 目標量 */
+  requirements?: Record<string, number>;
+  /** 物資 id → 每人每日上限 */
+  dailyLimits?: Record<string, number>;
+  collectWindowHoursOverride?: number;
+  buffDurationHoursOverride?: number;
+  rewards?: WorldEventRewards;
+  /** 達標後要寫進 serverFlags 的永久解鎖旗標 */
+  unlocks?: string[];
+  entryRequirement?: string;
+  completion?: { title?: string; lines?: string[] };
+  trigger?: {
+    kind: string;
+    ore?: string;
+    fish?: string;
+    crop?: string;
+    chancePct?: number;
+  };
+}
+
+/** rollTrigger 的觸發參數，依 kind 給其中一個。 */
+export interface TriggerParams {
+  ore?: string;
+  fish?: string;
+  crop?: string;
+  /** dungeon_clear 專用；目前沒有事件以主題 / 樓層當條件，但呼叫端有帶。 */
+  theme?: string;
+  floor?: number;
+}
+
+/** contributionScores 的一筆：byItem 是各物資的原始量，pct 是加權後的貢獻百分比。 */
+export interface ContributionScore {
+  _id: string;
+  byItem: Record<string, number>;
+  pct: number;
+}
+
+export const isEnabled = () => worldEvents?.enabled !== false;
 const cfg = () => worldEvents || {};
-const eventDef = (id) => (cfg().events || []).find((e) => e.id === id) || null;
-const allEventIds = () => (cfg().events || []).map((e) => e.id);
+// config JSON 推論出來是逐條的 literal union，整張表在這裡 cast 一次。
+const eventDefs = (): WorldEventDefConfig[] =>
+  (cfg().events || []) as unknown as WorldEventDefConfig[];
+export const eventDef = (id: string): WorldEventDefConfig | null =>
+  eventDefs().find((e) => e.id === id) || null;
+export const allEventIds = () => eventDefs().map((e) => e.id);
 
-const collectWindowMs = () => (cfg().donation?.collectWindowHours || 24) * 3600 * 1000;
-const defaultBuffMs = () => (cfg().donation?.buffDurationHours || 24) * 3600 * 1000;
-const cooldownMs = () => (cfg().donation?.cooldownHours || 168) * 3600 * 1000;
-const globalCooldownMs = () => (cfg().donation?.globalCooldownHours || 72) * 3600 * 1000;
+export const collectWindowMs = () => (cfg().donation?.collectWindowHours || 24) * 3600 * 1000;
+export const defaultBuffMs = () => (cfg().donation?.buffDurationHours || 24) * 3600 * 1000;
+export const cooldownMs = () => (cfg().donation?.cooldownHours || 168) * 3600 * 1000;
+export const globalCooldownMs = () => (cfg().donation?.globalCooldownHours || 72) * 3600 * 1000;
 const concurrent = () => cfg().concurrent || 1;
 
 const newEventDbId = () => `we_${crypto.randomBytes(4).toString("hex")}`;
 
-const isMainline = (def) => def?.kind === "mainline";
+export const isMainline = (def: WorldEventDefConfig | null | undefined) => def?.kind === "mainline";
 
 // 逼幣在 requirements 裡的 item id。它不是倉庫物品，扣的是錢包。
-const CURRENCY_ITEM = "coins";
+export const CURRENCY_ITEM = "coins";
 
 // 今天（台北日界）某人對某事件已投入的量。沿用貢獻明細 aggregate，
 // 不另存每日計數欄位——活動結束後明細還要拿來發稱號，本來就得保留。
-async function donatedTodayBy(client, { eventDbId, userId, itemId }) {
+export async function donatedTodayBy(
+  client: Client,
+  {
+    eventDbId,
+    userId,
+    itemId,
+  }: { eventDbId: string; userId: string; itemId: string },
+) {
   if (!client?.worldEventContributionsCollection) return 0;
   const startOfToday = DateTime.now().setZone("Asia/Taipei").startOf("day").toJSDate();
   const [agg] = await client.worldEventContributionsCollection
@@ -47,7 +114,22 @@ async function donatedTodayBy(client, { eventDbId, userId, itemId }) {
 
 // 逼幣捐獻：條件式原子扣款，餘額不足就整筆不動（捐獻按鈕可連點，不能讓餘額變負）。
 // 欄位比照 grantCoins 的寫法（totalCoins / lifetimeSpent / coinsFrom_<source>）。
-async function donateCoins(client, { userId, guildId, event, eventDbId, amount }) {
+async function donateCoins(
+  client: Client,
+  {
+    userId,
+    guildId,
+    event,
+    eventDbId,
+    amount,
+  }: {
+    userId: string;
+    guildId: string;
+    event: WorldEventDoc;
+    eventDbId: string;
+    amount: number;
+  },
+) {
   if (!client?.userCoinsCollection) return { ok: false, reason: "disabled" };
   const SOURCE = "world_event_donate";
 
@@ -74,7 +156,7 @@ async function donateCoins(client, { userId, guildId, event, eventDbId, amount }
       amount: -amount,
       source: SOURCE,
       meta: { event_db_id: eventDbId, event_id: event.event_id },
-      date: DateTime.now().setZone("Asia/Taipei").toISODate(),
+      date: DateTime.now().setZone("Asia/Taipei").toISODate() || "",
       createdAt: new Date(),
     })
     .catch(() => {});
@@ -102,7 +184,7 @@ async function donateCoins(client, { userId, guildId, event, eventDbId, amount }
 }
 
 // 取「目前活躍」事件（state collecting / buffing）
-async function getActiveEvents(client) {
+export async function getActiveEvents(client: Client) {
   if (!client?.worldEventsCollection) return [];
   return await client.worldEventsCollection
     .find({ state: { $in: ["collecting", "buffing"] } })
@@ -111,7 +193,7 @@ async function getActiveEvents(client) {
     .catch(() => []);
 }
 
-async function getCollectingEvent(client) {
+export async function getCollectingEvent(client: Client) {
   if (!client?.worldEventsCollection) return null;
   return await client.worldEventsCollection
     .findOne({ state: "collecting" })
@@ -119,7 +201,7 @@ async function getCollectingEvent(client) {
 }
 
 // 同類事件冷卻：上一筆 ended 的 ended_at + cooldown
-async function isOnCooldown(client, eventId) {
+export async function isOnCooldown(client: Client, eventId: string) {
   if (!client?.worldEventsCollection) return false;
   const last = await client.worldEventsCollection
     .find({ event_id: eventId, state: "ended" })
@@ -128,13 +210,13 @@ async function isOnCooldown(client, eventId) {
     .toArray()
     .catch(() => []);
   if (!last[0]) return false;
-  const since = new Date(last[0].ended_at).getTime();
+  const since = new Date(last[0].ended_at as Date).getTime();
   return Date.now() - since < cooldownMs();
 }
 
 // 全域冷卻：任何事件觸發後 globalCooldown 內，所有事件都不能再開。
 // 主線活動不計入——否則開一次主線就把後續一般事件鎖 72 小時。
-async function isOnGlobalCooldown(client) {
+export async function isOnGlobalCooldown(client: Client) {
   if (!client?.worldEventsCollection) return false;
   const last = await client.worldEventsCollection
     .find({ kind: { $ne: "mainline" } })
@@ -153,7 +235,7 @@ async function isOnGlobalCooldown(client) {
 // 主線活動（kind: "mainline"）走另一條規則：它會跑好幾天甚至幾週，若也吃
 // concurrent / 冷卻，整段期間所有一般世界事件都會被鎖死；反過來它自己也不該
 // 被一般事件的並發數擋住。所以兩邊在計數時互相排除。
-async function tryOpenEvent(client, eventId) {
+export async function tryOpenEvent(client: Client, eventId: string) {
   if (!isEnabled()) return { opened: false, reason: "disabled" };
   if (!client?.worldEventsCollection) return { opened: false, reason: "disabled" };
 
@@ -179,11 +261,11 @@ async function tryOpenEvent(client, eventId) {
     : collectWindowMs();
   const endsAt = new Date(now.getTime() + windowMs);
 
-  const doc = {
+  const doc: WorldEventDoc = {
     event_db_id: newEventDbId(),
     event_id: eventId,
     kind: def.kind || "buff",
-    state: "collecting",
+    state: "collecting" as const,
     started_at: now,
     ends_at: endsAt,
     requirements_remaining: { ...(def.requirements || {}) },
@@ -209,11 +291,15 @@ async function tryOpenEvent(client, eventId) {
 // 觸發掛勾：在挖礦掉落、釣魚成功、收成、地下城通關後被呼叫。
 // kind: "mining_drop" | "fish_catch" | "farm_harvest" | "dungeon_clear"
 // params 視 kind 不同：{ ore } / { fish } / { crop }
-async function rollTrigger(client, kind, params = {}) {
+export async function rollTrigger(
+  client: Client,
+  kind: string,
+  params: TriggerParams = {},
+) {
   if (!isEnabled()) return;
   if (!client?.worldEventsCollection) return;
 
-  for (const def of cfg().events || []) {
+  for (const def of eventDefs()) {
     const t = def.trigger;
     if (!t || t.kind !== kind) continue;
     if (t.ore && t.ore !== params.ore) continue;
@@ -223,7 +309,7 @@ async function rollTrigger(client, kind, params = {}) {
     if (chance <= 0) continue;
     if (Math.random() >= chance) continue;
     // 命中：嘗試開啟。並發 / 冷卻擋掉就靜默跳過。
-    const r = await tryOpenEvent(client, def.id).catch(() => ({ opened: false }));
+    const r = await tryOpenEvent(client, def.id).catch(() => null);
     if (r?.opened) return r.event;
   }
   return null;
@@ -234,7 +320,24 @@ async function rollTrigger(client, kind, params = {}) {
 //   - rare ores（iron / gold / coal）優先扣個人背包，不足則扣公會倉庫
 //   - 魚、菜先扣個人對應袋子，不足扣公會倉庫
 //   - 玩家可指定 from = "personal" | "guild" 強制來源
-async function donate(client, { userId, guildId, eventDbId, itemId, qty, from }) {
+export async function donate(
+  client: Client,
+  {
+    userId,
+    guildId,
+    eventDbId,
+    itemId,
+    qty,
+    from,
+  }: {
+    userId: string;
+    guildId: string;
+    eventDbId: string;
+    itemId: string;
+    qty: number;
+    from?: "personal" | "guild" | null;
+  },
+) {
   if (!isEnabled()) return { ok: false, reason: "disabled" };
   if (!Number.isInteger(qty) || qty <= 0) return { ok: false, reason: "invalid_qty" };
 
@@ -321,7 +424,7 @@ async function donate(client, { userId, guildId, eventDbId, itemId, qty, from })
   }
 
   // 公會來源：扣公會倉庫
-  let guildClubId = null;
+  let guildClubId: string | null = null;
   if (takeFromGuild > 0) {
     const m = await client.guildClubMembersCollection
       .findOne({ userId, guildId })
@@ -352,7 +455,7 @@ async function donate(client, { userId, guildId, eventDbId, itemId, qty, from })
       },
       { returnDocument: "after" }
     );
-    if (!(dec?.value || dec)) {
+    if (!dec) {
       // 回滾個人
       if (takeFromPersonal > 0) {
         await client.miningProfilesCollection.updateOne(
@@ -396,10 +499,30 @@ async function donate(client, { userId, guildId, eventDbId, itemId, qty, from })
 
 // 推進進度 + 寫貢獻明細 + 達標判定。資源已由呼叫端扣好（背包 / 倉庫 / 錢包），
 // 進度更新若輸掉競態就呼叫 rollback() 把資源還回去。
-async function applyProgress(client, {
-  eventDbId, itemId, actualQty, userId, guildId,
-  fromPersonal = 0, fromGuild = 0, fromCoins = 0, rollback,
-}) {
+async function applyProgress(
+  client: Client,
+  {
+    eventDbId,
+    itemId,
+    actualQty,
+    userId,
+    guildId,
+    fromPersonal = 0,
+    fromGuild = 0,
+    fromCoins = 0,
+    rollback,
+  }: {
+    eventDbId: string;
+    itemId: string;
+    actualQty: number;
+    userId: string;
+    guildId: string;
+    fromPersonal?: number;
+    fromGuild?: number;
+    fromCoins?: number;
+    rollback?: () => Promise<unknown> | unknown;
+  },
+) {
   const upd = await client.worldEventsCollection.findOneAndUpdate(
     {
       event_db_id: eventDbId,
@@ -415,7 +538,7 @@ async function applyProgress(client, {
     },
     { returnDocument: "after" }
   );
-  const updDoc = upd?.value || upd;
+  const updDoc = upd;
   if (!updDoc) {
     await rollback?.();
     return { ok: false, reason: "event_progress_race" };
@@ -437,7 +560,7 @@ async function applyProgress(client, {
   const remainingAll = Object.values(updDoc.requirements_remaining || {});
   const completed = remainingAll.every((v) => (v || 0) <= 0);
   let buffStarted = false;
-  let buffEndsAt = null;
+  let buffEndsAt: Date | null = null;
   if (completed && updDoc.state === "collecting") {
     // 主線活動給的是永久解鎖，沒有會過期的 buff —— 直接收成 ended，
     // 否則 24 小時後 settleExpired 會發一則「buff 結束」公告，
@@ -453,7 +576,7 @@ async function applyProgress(client, {
         : { $set: { state: "buffing", buff_started_at: new Date(), ends_at: endsAt, updated_at: new Date() } },
       { returnDocument: "after" }
     );
-    if (transition?.value || transition) {
+    if (transition) {
       buffStarted = true;
       buffEndsAt = endsAt;
       await worldEventBuffs.refreshCache(client).catch(() => {});
@@ -486,23 +609,26 @@ async function applyProgress(client, {
 // 主線活動達標後依貢獻量發稱號。
 // 門檻用「佔總目標的百分比」定義，這樣總目標之後被調整（例如依實際庫存重新定案）
 // 時，門檻會自動等比縮放，不必回頭改 titles.json。
-async function awardContributionTitles(client, event, guildId) {
-  const { gameTitles } = require("../../config");
-  const gameTitleService = require("../gameTitles/gameTitleService");
+export async function awardContributionTitles(
+  client: Client,
+  event: WorldEventDoc,
+  guildId: string,
+) {
   if (!client?.worldEventContributionsCollection) return { granted: 0 };
 
   const rows = await contributionScores(client, event);
   if (!rows.length) return { granted: 0 };
-  const defs = Object.entries(gameTitles?.defs || {}).filter(
-    ([, d]) => d.req?.contributionPct || d.req?.contributionRank,
-  );
+  const defs = Object.entries(
+    (gameTitles?.defs || {}) as unknown as Record<string, gameTitleService.TitleDef>,
+  ).filter(([, d]) => d.req?.contributionPct || d.req?.contributionRank);
 
   let granted = 0;
   for (const [idx, row] of rows.entries()) {
     const pct = row.pct;
     for (const [titleId, def] of defs) {
-      const okPct = def.req.contributionPct && pct >= def.req.contributionPct;
-      const okRank = def.req.contributionRank && idx < def.req.contributionRank;
+      const req = def.req || {};
+      const okPct = req.contributionPct && pct >= req.contributionPct;
+      const okRank = req.contributionRank && idx < req.contributionRank;
       if (!okPct && !okRank) continue;
       const r = await gameTitleService
         .grant(client, { userId: row._id, guildId, titleId, source: "world_event" })
@@ -515,15 +641,18 @@ async function awardContributionTitles(client, event, guildId) {
 
 // 管理員手動收掉一個事件（主線活動沒有 trigger，開跟關都靠指令）。
 // 直接標成 ended，交由 scheduler 的公告流程收尾。
-async function forceEndEvent(client, eventDbId) {
+export async function forceEndEvent(client: Client, eventDbId: string) {
   if (!client?.worldEventsCollection) return { ok: false, reason: "disabled" };
   const now = new Date();
   const upd = await client.worldEventsCollection.findOneAndUpdate(
-    { event_db_id: eventDbId, state: { $in: ["collecting", "buffing"] } },
+    {
+      event_db_id: eventDbId,
+      state: { $in: ["collecting", "buffing"] as WorldEventState[] },
+    },
     { $set: { state: "ended", ended_at: now, updated_at: now } },
     { returnDocument: "after" }
   );
-  const doc = upd?.value || upd;
+  const doc = upd;
   if (!doc) return { ok: false, reason: "not_active" };
   await worldEventBuffs.refreshCache(client).catch(() => {});
   return { ok: true, event: doc };
@@ -536,7 +665,10 @@ async function forceEndEvent(client, eventDbId) {
 // 所以它不在 getActiveEvents 裡 —— scheduler 得另外撈才發得出達標公告。
 // 公告去重靠 WorldEventAnnouncements 的 unique index，所以這裡回傳重複也無妨；
 // 時間窗只是避免每分鐘都掃到很久以前的紀錄。
-async function getRecentlyCompleted(client, { withinDays = 7 } = {}) {
+export async function getRecentlyCompleted(
+  client: Client,
+  { withinDays = 7 }: { withinDays?: number } = {},
+) {
   if (!client?.worldEventsCollection) return [];
   const since = new Date(Date.now() - withinDays * 86400000);
   return await client.worldEventsCollection
@@ -545,7 +677,10 @@ async function getRecentlyCompleted(client, { withinDays = 7 } = {}) {
     .catch(() => []);
 }
 
-async function contributionScores(client, event) {
+export async function contributionScores(
+  client: Client,
+  event: WorldEventDoc,
+): Promise<ContributionScore[]> {
   if (!client?.worldEventContributionsCollection) return [];
   const goals = event.requirements_total || {};
   const items = Object.keys(goals).filter((k) => goals[k] > 0);
@@ -559,7 +694,7 @@ async function contributionScores(client, event) {
     .toArray()
     .catch(() => []);
 
-  const byUser = new Map();
+  const byUser = new Map<string, Omit<ContributionScore, "pct">>();
   for (const r of rows) {
     const u = byUser.get(r._id.user) || { _id: r._id.user, byItem: {} };
     u.byItem[r._id.item] = (u.byItem[r._id.item] || 0) + r.qty;
@@ -573,9 +708,13 @@ async function contributionScores(client, event) {
     .sort((a, b) => b.pct - a.pct);
 }
 
-async function contributionRanking(client, eventDbId, { itemId, limit = 10 } = {}) {
+export async function contributionRanking(
+  client: Client,
+  eventDbId: string,
+  { itemId, limit = 10 }: { itemId?: string | null; limit?: number } = {},
+) {
   if (!client?.worldEventContributionsCollection) return [];
-  const match = { event_db_id: eventDbId };
+  const match: Filter<WorldEventContribution> = { event_db_id: eventDbId };
   if (itemId) match.item_id = itemId;
   return await client.worldEventContributionsCollection
     .aggregate([
@@ -590,16 +729,19 @@ async function contributionRanking(client, eventDbId, { itemId, limit = 10 } = {
 
 // 用於 scheduler：處理過期。collecting 過 ends_at → ended（失敗）。
 //                            buffing 過 ends_at → ended（buff 結束）。
-async function settleExpired(client) {
+export async function settleExpired(client: Client) {
   if (!client?.worldEventsCollection) return { changed: 0 };
   const now = new Date();
   const list = await client.worldEventsCollection
-    .find({ state: { $in: ["collecting", "buffing"] }, ends_at: { $lte: now } })
+    .find({
+      state: { $in: ["collecting", "buffing"] as WorldEventState[] },
+      ends_at: { $lte: now },
+    })
     .toArray()
     .catch(() => []);
 
   let changed = 0;
-  const transitions = [];
+  const transitions: { event: WorldEventDoc; from: "buffing" | "collecting" }[] = [];
   for (const e of list) {
     const wasBuffing = e.state === "buffing";
     const upd = await client.worldEventsCollection.findOneAndUpdate(
@@ -607,7 +749,7 @@ async function settleExpired(client) {
       { $set: { state: "ended", ended_at: now, updated_at: now } },
       { returnDocument: "after" }
     );
-    if (upd?.value || upd) {
+    if (upd) {
       changed++;
       transitions.push({ event: e, from: wasBuffing ? "buffing" : "collecting" });
     }
@@ -615,29 +757,3 @@ async function settleExpired(client) {
   if (changed > 0) await worldEventBuffs.refreshCache(client).catch(() => {});
   return { changed, transitions };
 }
-
-module.exports = {
-  isEnabled,
-  eventDef,
-  allEventIds,
-  collectWindowMs,
-  defaultBuffMs,
-  cooldownMs,
-  globalCooldownMs,
-  getActiveEvents,
-  getCollectingEvent,
-  isOnCooldown,
-  isOnGlobalCooldown,
-  tryOpenEvent,
-  rollTrigger,
-  donate,
-  donatedTodayBy,
-  isMainline,
-  CURRENCY_ITEM,
-  forceEndEvent,
-  contributionRanking,
-  contributionScores,
-  getRecentlyCompleted,
-  awardContributionTitles,
-  settleExpired,
-};

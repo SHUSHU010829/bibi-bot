@@ -1,11 +1,11 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { countdown: cfg } = require("../../config");
-const { daysUntil, isIntervalMode, intervalLabel, hmLabel } = require("./countdownService");
+import { countdown as cfg } from "../../config";
+import { daysUntil, isIntervalMode, intervalLabel, hmLabel } from "./countdownService";
 
 const COLORS = () => cfg?.colors || {};
 
@@ -33,7 +33,7 @@ function scheduleLabel(doc) {
 }
 
 // 期間提醒建立成功的確認卡。
-function buildIntervalRegisteredContainer(doc, plan) {
+export function buildIntervalRegisteredContainer(doc, plan) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().interval ?? 0x9b59b6)
     .addTextDisplayComponents(
@@ -65,7 +65,7 @@ function buildIntervalRegisteredContainer(doc, plan) {
 }
 
 // 期間提醒每次到點的播報卡。
-function buildIntervalAnnouncementContainer(doc, claim) {
+export function buildIntervalAnnouncementContainer(doc, claim) {
   const container = new ContainerBuilder()
     .setAccentColor(
       claim.isLast ? COLORS().arrival ?? 0x57f287 : COLORS().interval ?? 0x9b59b6,
@@ -91,7 +91,7 @@ function buildIntervalAnnouncementContainer(doc, claim) {
 }
 
 // 建立成功後回給管理員的確認卡。
-function buildRegisteredContainer(doc) {
+export function buildRegisteredContainer(doc) {
   const left = daysUntil(doc.targetAt);
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
@@ -120,7 +120,7 @@ function buildRegisteredContainer(doc) {
 }
 
 // 里程碑 / 到期當天的自動播報卡。
-function buildAnnouncementContainer(doc, kind, days) {
+export function buildAnnouncementContainer(doc, kind, days) {
   const isArrival = kind === "arrival";
   const urgent = !isArrival && days <= 3;
   const color = isArrival
@@ -150,7 +150,7 @@ function buildAnnouncementContainer(doc, kind, days) {
 }
 
 // 管理員 /倒數 列表 的卡片。
-function buildListContainer(docs) {
+export function buildListContainer(docs) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
     .addTextDisplayComponents(
@@ -189,11 +189,3 @@ function buildListContainer(docs) {
   );
   return container;
 }
-
-module.exports = {
-  buildRegisteredContainer,
-  buildAnnouncementContainer,
-  buildListContainer,
-  buildIntervalRegisteredContainer,
-  buildIntervalAnnouncementContainer,
-};

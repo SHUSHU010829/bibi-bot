@@ -1,15 +1,15 @@
 // @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { welfareSystem } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
+import "colors";
+import { DateTime } from "luxon";
+import { welfareSystem } from "../../config";
+import grantCoins from "../economy/grantCoins";
 
 const getTz = () => welfareSystem?.resetTimezone || "Asia/Taipei";
 
 const today = () => DateTime.now().setZone(getTz()).toISODate();
 const yesterday = () => DateTime.now().setZone(getTz()).minus({ days: 1 }).toISODate();
 
-const computeAmount = (streak) => {
+export const computeAmount = (streak) => {
   const tiers = welfareSystem?.tiers || [];
   for (const tier of tiers) {
     const min = tier.minStreak ?? 1;
@@ -49,7 +49,7 @@ const getStockHoldings = async (client, userId, guildId) => {
   return { totalShares, symbols };
 };
 
-const getStatus = async (client, userId, guildId) => {
+export const getStatus = async (client, userId, guildId) => {
   const tz = getTz();
   const t = today();
   const claim = await client.welfareClaimsCollection.findOne({ userId, guildId });
@@ -95,7 +95,7 @@ const getStatus = async (client, userId, guildId) => {
   };
 };
 
-const claim = async (client, userId, guildId, member, username) => {
+export const claim = async (client, userId, guildId, member, username) => {
   if (!welfareSystem?.enabled) {
     return { ok: false, reason: "disabled" };
   }
@@ -227,10 +227,4 @@ const claim = async (client, userId, guildId, member, username) => {
     resetEpoch: nextResetEpoch(),
     newBalance: coinResult.doc?.totalCoins,
   };
-};
-
-module.exports = {
-  computeAmount,
-  getStatus,
-  claim,
 };

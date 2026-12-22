@@ -17,7 +17,7 @@ export interface QuestDef {
   morningStartHour?: number;
   morningEndHour?: number;
   spawnChance?: number;
-  condition?: { type: string };
+  condition?: { type: string; ore?: string; fish?: string };
   eventId?: string;
   eventName?: string;
 }

@@ -2,7 +2,8 @@
 // 放在這裡而不是各模組自己 export：applyQuestHooks / notifyQuestClaim / notifyQuestReady
 // 都是 `export =` 單一函式的模組，沒辦法同時 export 型別。
 
-import type { GuildMember, RepliableInteraction, User } from "discord.js";
+import type { APIUser, RepliableInteraction, User } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import type { GrantedItem, RewardItems } from "./questRewards";
 
 /** 一個任務鉤點：type 'meta' 走累計型（addMetaValue），其餘走次數型（incrementProgress）。 */
@@ -17,10 +18,11 @@ export interface QuestHook {
 /** 指令層觸發任務時的呼叫端資訊。 */
 export interface QuestHookCtx {
   interaction?: RepliableInteraction | null;
-  user?: User | null;
+  /** 被動事件來源的 member.user 可能是 APIUser（沒有 send()），DM 前要先確認 */
+  user?: User | APIUser | null;
   userId?: string;
   guildId?: string | null;
-  member?: GuildMember | null;
+  member?: MemberLike;
   username?: string;
 }
 

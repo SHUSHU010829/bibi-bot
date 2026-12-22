@@ -15,7 +15,7 @@ import {
 import * as buildingService from "../guild_club/buildingService";
 import type { BuildingBuffs } from "../guild_club/buildingService";
 import * as swordBreakService from "../dungeon/swordBreakService";
-import bus from "../eventBus";
+import * as bus from "../eventBus";
 import type { FarmPlotDoc, FarmRaid, MiningProfile, MiningProfileDoc } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 
@@ -53,7 +53,7 @@ interface FertSkip {
 /** 單塊地收成的結果，一鍵收成的 results[] 與單塊收成的回傳共用 */
 interface HarvestOneResult {
   ok: true;
-  crop: string | null;
+  crop: string;
   cropDef: CropDef;
   coins: number;
   baseCoins: number;
@@ -628,7 +628,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
     deleteIndexes.push(live.plotIndex);
     results.push({
       ok: true,
-      crop: live.crop,
+      crop: cropKey,
       cropDef: crop,
       coins,
       baseCoins,

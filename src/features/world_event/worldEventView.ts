@@ -1,5 +1,4 @@
-const {
-  ContainerBuilder,
+import {  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
@@ -7,13 +6,19 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { formatBuff } = require("../buff/buffLabels");
-const { itemLabel, itemEmoji } = require("./worldEventItems");
-const { worldEvents } = require("../../config");
+import { formatBuff } from "../buff/buffLabels";
+import { itemLabel, itemEmoji } from "./worldEventItems";
+import { worldEvents } from "../../config";
+import type { WorldEventDoc } from "../../types/db";
+import type { WorldEventDefConfig } from "./worldEventService";
 
-const eventDef = (id) => (worldEvents?.events || []).find((e) => e.id === id) || null;
+// config JSON 推論出來是逐條的 literal union，整張表在這裡 cast 一次。
+const eventDef = (id: string): WorldEventDefConfig | null =>
+  ((worldEvents?.events || []) as unknown as WorldEventDefConfig[]).find(
+    (e) => e.id === id,
+  ) || null;
 
 const COLOR_OPEN = 0xf1c40f;
 const COLOR_BUFF = 0x2ecc71;
@@ -22,14 +27,20 @@ const COLOR_ERROR = 0xe74c3c;
 const COLOR_INFO = 0x3498db;
 
 // 主線活動要跑好幾天，只印 "3200 / 10000" 很難一眼看出進度，補一條視覺條。
-function progressBar(filled, total, width = 12) {
+function progressBar(filled: number, total: number, width = 12) {
   if (!total || total <= 0) return "";
   const ratio = Math.max(0, Math.min(1, filled / total));
   const on = Math.round(ratio * width);
   return `${"█".repeat(on)}${"░".repeat(width - on)} ${Math.floor(ratio * 100)}%`;
 }
 
-function buildHomePanel({ viewerId, events }) {
+export function buildHomePanel({
+  viewerId,
+  events,
+}: {
+  viewerId: string;
+  events: WorldEventDoc[];
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -71,7 +82,7 @@ function buildHomePanel({ viewerId, events }) {
     );
     if (e.state === "collecting") {
       c.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`we_donate|${viewerId}|${e.event_db_id}`)
             .setLabel(`捐獻物資`)
@@ -85,7 +96,13 @@ function buildHomePanel({ viewerId, events }) {
   return c;
 }
 
-function buildDonatePicker({ viewerId, event }) {
+export function buildDonatePicker({
+  viewerId,
+  event,
+}: {
+  viewerId: string;
+  event: WorldEventDoc;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -109,7 +126,7 @@ function buildDonatePicker({ viewerId, event }) {
     return c;
   }
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`we_pick|${viewerId}|${event.event_db_id}`)
         .setPlaceholder("選一個要捐的物資")
@@ -119,7 +136,7 @@ function buildDonatePicker({ viewerId, event }) {
   return c;
 }
 
-function buildQtyPicker({
+export function buildQtyPicker({
   viewerId,
   event,
   itemId,
@@ -127,8 +144,16 @@ function buildQtyPicker({
   maxGuild,
   dailyLimit = 0,
   usedToday = 0,
+}: {
+  viewerId: string;
+  event: WorldEventDoc;
+  itemId: string;
+  maxPersonal: number;
+  maxGuild: number;
+  dailyLimit?: number;
+  usedToday?: number;
 }) {
-  const n = (v) => (v || 0).toLocaleString();
+  const n = (v: number) => (v || 0).toLocaleString();
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   const remain = (event.requirements_remaining || {})[itemId] || 0;
   const roomToday = dailyLimit > 0 ? Math.max(0, dailyLimit - usedToday) : Infinity;
@@ -165,7 +190,7 @@ function buildQtyPicker({
   const choices = [...steps, Math.min(steps[2] * 2, totalAvail), totalAvail]
     .filter((v, i, arr) => v > 0 && v <= totalAvail && arr.indexOf(v) === i)
     .slice(0, 5);
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   for (const q of choices) {
     row.addComponents(
       new ButtonBuilder()
@@ -185,12 +210,30 @@ function buildQtyPicker({
   return c;
 }
 
-function buildDonateSuccess({ event, deposited, fromPersonal, fromGuild, itemId, completed, buffEndsAt }) {
-  const c = new ContainerBuilder().setAccentColor(completed ? COLOR_BUFF : COLOR_OPEN);
-  const sourceLines = [];
+export function buildDonateSuccess({
+  event,
+  deposited,
+  fromPersonal,
+  fromGuild,
+  itemId,
+  completed,
+  buffEndsAt,
+}: {
+  event: WorldEventDoc;
+  deposited: number;
+  fromPersonal: number;
+  fromGuild: number;
+  itemId: string;
+  completed?: boolean;
+  buffEndsAt?: Date | null;
+}) {
+  const c = new ContainerBuilder().setAccentColor(
+    completed ? COLOR_BUFF : COLOR_OPEN,
+  );
+  const sourceLines: string[] = [];
   if (fromPersonal > 0) sourceLines.push(`個人背包 -${fromPersonal}`);
   if (fromGuild > 0) sourceLines.push(`公會倉庫 -${fromGuild}`);
-  const n = (v) => (v || 0).toLocaleString();
+  const n = (v: number) => (v || 0).toLocaleString();
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `# ✅ 已捐 ${itemEmoji(itemId)} ${itemLabel(itemId)} ×${n(deposited)}\n${sourceLines.join("・")}`
@@ -233,7 +276,15 @@ function buildDonateSuccess({ event, deposited, fromPersonal, fromGuild, itemId,
   return c;
 }
 
-function buildSimpleError({ title, body, hint }) {
+export function buildSimpleError({
+  title,
+  body,
+  hint,
+}: {
+  title: string;
+  body: string;
+  hint?: string | null;
+}) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERROR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -243,11 +294,3 @@ function buildSimpleError({ title, body, hint }) {
     c.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
   return c;
 }
-
-module.exports = {
-  buildHomePanel,
-  buildDonatePicker,
-  buildQtyPicker,
-  buildDonateSuccess,
-  buildSimpleError,
-};

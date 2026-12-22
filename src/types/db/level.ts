@@ -40,6 +40,8 @@ export interface UserLevels {
   customCardNumber?: string;
   gameTitles?: string[];
   gameTitleMeta?: GameTitleMeta[];
+  /** 舊 AuctionListings 遷移過來的成交基數，只在拍賣商人稱號的進度上相加。 */
+  legacy_auction_sold_count?: number;
 
   createdAt?: Date;
   updatedAt?: Date;
