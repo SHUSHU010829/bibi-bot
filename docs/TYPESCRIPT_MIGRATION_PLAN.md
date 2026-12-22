@@ -849,16 +849,16 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 3 第四批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 4 第一批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **80** / 794 | 80 / 794 | 500 / 794 | 794 / 794 |
+| `.ts` 檔案數 / 總數 | **232** / 809 | 80 / 794 | 500 / 794 | 794 / 794 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **414**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **757**（233 檔） | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **9** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 有 `// @ts-check` 的 `.js` | **354**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **735** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **63** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 有宣告回傳 union 的 service | **36** | 30 ✅ | — | — |
-| 單元測試檔案數 | **4**（29 個 test case） | 6 | 10 | — |
+| 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
@@ -1391,6 +1391,109 @@ export 形狀逐一比對：#847 只多了刻意從 service / view 抽到 `itemA
 「會影響玩家財產的業務邏輯」清單裡。
 
 下一步：Phase 4（view 層）。
+
+---
+
+### Phase 4 第一批：賭場系統（已完成）
+
+**PR**：#850 → #851 → #852 → #853 → #854 → #855 → #856，七個 PR 把 `features/casino`
+70 檔 12,213 行全部轉完。拆批的軸是「遊戲種類」而不是「檔案數」：每個 PR 都是一組
+可以在 Discord 上獨立實測的指令，出事時回滾範圍剛好等於一款遊戲。
+
+| PR | 範圍 | 檔數 |
+|---|---|---:|
+| #850 | 共用工具（`gameLabels` / `replay` / `notifyAbandon` / `casinoEmbed`）+ 21 點 / 百家樂 / 賭場德州 + `poker/deck` `poker/hand` | 13 |
+| #851 | 德州撲克 `engine` / `service` / `renderer` | 3 |
+| #852 | 骰寶 / 輪盤 / 拉霸 / 幸運轉盤 / 魚蝦蟹 / 射龍門 / 彈珠台 | 16 |
+| #853 | 踩地雷 / 爬塔 / HI-LO / 刮刮樂 / 尋寶 / 火箭 | 13 |
+| #854 | 賓果 / 賓果大廳 / 賽馬 / 紅包 / 俄羅斯輪盤 | 13 |
+| #855 | 大樂透的號碼 / 開獎 / 包牌 / 排程 / 派彩 / 票券 | 6 |
+| #856 | 大樂透的開獎流程 / 公告 / 里程碑 / 期中提醒 / 訂閱 | 6 |
+
+**Phase 1 收尾**：新增 `src/types/db/casino.ts`，這一批一口氣把 22 個賭場 collection
+從 `Collection<Document>` 收斂成實際的 document 型別（有 document interface 的
+collection 從 9 個變成 63 個）。
+
+**牌局 doc 的通用寫法**：一律是「引擎 state ＋ Discord 綁定欄位」組出來
+（`CasinoGameBase & XxxState & { status / result 多一支清理用的值 }`），不另抄一份引擎
+欄位——抄的那一份一定會跟引擎漂移。多人遊戲（紅包 / 俄羅斯輪盤 / 賓果大廳 / 賽馬）
+沒有單一 `userId`，不吃 `CasinoGameBase`，主辦是 `hostUserId`。
+
+**這一批學到的**：
+
+- **對聯集做 `Omit` 會把判別子弄不見**。`CasinoHoldemGameDoc` 一開始寫成
+  `Omit<聯集, "status">`，聯集當場塌成共通欄位，`result === "fold"` 也就窄不掉
+  `playerScore` / `dealerScore`。要寫成「逐支加上 status」的聯集。
+- **「同進同出」的欄位要寫成聯集**（延續股市那批的結論，火箭這邊是第二個實例）：
+  `CrashState` 的 `result` 與 `cashoutAt` 只有收手才同時存在，寫成
+  `{ status: "playing"; result: null; cashoutAt: null } | { status: "settled"; result: "cashout"; cashoutAt: number } | …`，
+  `settleHeadline` 的收手分支才拿得到 `number`，不必補一個會改掉語意的 `?? 0`。
+- **同一個時間欄位在記憶體與 DB 裡型別不同時，收斂成一支轉換函式**。火箭的
+  `startedAt` / `bustAt` 開局當下是 epoch ms、存進 DB 之後是 `Date`，原本散在三個地方
+  各自 `instanceof Date` 判一次，收斂成引擎的 `msOf()` 三邊共用。
+- **`Number.isInteger(x)` 不是 type guard**：`x` 是 `unknown` / `number | undefined` 時，
+  過了這個判斷 TS 仍然不讓你拿去做算術，要先 `typeof x === "number" &&`。
+  賓果的 `ballsDrawn` 與樂透的 `drawHour` 都踩到。
+- **doc 型別是聯集時 `$set` 會吃不下**：驅動的 `$set` 要求整包落在聯集的其中一支，
+  但「`result` 與 `cashoutAt` 同進同出」這個相關性只有執行期成立。把整包 `$set` 用
+  `as MatchKeysAndValues<T>` 轉型並在註解寫明相關性，不要為了過型別去改 doc 型別。
+- **算圖腳本要自己 `process.exit(0)`**：繪圖的 worker thread 會一直撐著 event loop，
+  驗證腳本印完結果不會自己結束，看起來像「算圖卡住」。這一批有兩次背景工作被當成
+  當掉而殺掉，加上 `process.exit(0)` 之後每支都 2 秒內跑完。
+- **容器裡算圖會被 proxy 擋掉 emoji CDN**（`cdn.jsdelivr.net` HTTP 403），但產出仍然
+  是合法的 PNG / GIF，不影響「算得出來」這件事的驗證。
+
+**附帶修正**（每一條都是轉檔時 tsc 指出來、或比對名稱表時發現的）：
+
+1. **`notifyAbandon` 的中文名稱表只列了 12 款遊戲**（#850）。拉霸 / 彈珠台 / 賓果等
+   沒列到的會把英文 key 直接印在清理 DM 裡。照 CLAUDE.md #9 改成共用
+   `gameShortLabel()`，連帶三款文案修正（二十一點 → 21點、猜大小 → HiLo、
+   德州撲克 → 賭場德州，最後那個原本標錯，那是賭場德州撲克不是德州撲克）。
+2. **`refreshTableMessage` 沒擋 `messageId` 為 null**（#851）。開桌是「先建 doc 再回填
+   messageId」，中途被 refresh 就會 `messages.fetch(null)`——那不是「找不到訊息」而是
+   **回傳整個 Collection**（truthy），接著 `msg.edit` 丟 TypeError 被吞成一行 log。
+3. **射龍門開局的重抽迴圈第一圈就 break 會留下未賦值的柱牌**（#852）。實際走不到
+   （2 副牌、上限 50 次重抽），但型別上擋不住，改成「第一組柱先抽再進迴圈」。
+4. **包牌吃不下全形逗號**（#855，玩家會遇到的）。`validateNumbers` 與
+   `validateWheelingNumbers` 各抄了一份分隔符表，包牌那份把全形「，」誤寫成第二個
+   半形逗號，於是用全形逗號貼號碼時整串被當成一個 token，玩家看到
+   「包牌需要選超過 6 個號碼(目前 1 個)」。兩份收斂成一份 `TOKEN_SEPARATORS`
+   ——**這是第四批出現「同一張表複製多份、其中一份漏更新」的 bug**。
+5. **派彩收回漏寫 `date` 欄位**（#856）。`reversePayouts` 寫 `payout_reversal` 交易
+   紀錄時沒有 `date`，而每日金流的聚合是以 `date` 分群的，這筆收回不會被算進當天金流。
+6. **對「號碼無法還原」的期重發公告會整則發不出去**（#856）。`/lotteryadmin re-announce`
+   可以直接對就地結算但號碼反推失敗的期重發，此時 `winningNumbers` 是 `null`，
+   公告內文的 `.join()` 當場丟例外。改成印「未能還原」。
+7. **三段死碼**（#851）：撲克 renderer 判 `status === "abandoned"`（撲克從來不寫這個值）、
+   `buildActionButtons` 算完 `isMyTurn` 之後 `void isMyTurn`、
+   `applyPlayerAction` / `autoActOnTimeout` 恆為真的 `beforeStatus !== "settled"`。
+8. **清掉 17 處 `res?.value || res`**（§11 第 10 條），其中 #854 的 6 處與 #856 的 7 處
+   都在 atomic claim 的路徑上（紅包關閉、輪盤開始 / 退款、賽馬開始 / 取消 / 放棄、
+   大廳開獎、里程碑播報、期中提醒、開獎鎖期）。
+9. **`bingoHall/service` 讀了一個不存在的 config 鍵**（`cfg().buyOptions`，#854），
+   而且 `buildBuyMessage` 根本沒用它，兩端一起拿掉。
+10. **訂閱扣款的 `nextDrawId: newStatus === "active" ? null : null`**（#856）兩邊都是
+    `null`，化簡成 `null`。
+
+**順帶修掉的測試不穩定**（#852 的 CI 紅燈）：`stock/triggerService.test.ts` 的
+「停損用該部位所屬 guild 的報價」那題會在台北時間 21:00 之後必定失敗——`runScan` 第一關是
+`isMarketOpen()`，它讀系統時鐘，收盤後整筆跳過、`scanned` 變 0。測試要驗的是報價表的 key
+不是交易時段，所以改成在測試期間把 `stockSystem` 的時段放成全天（`esModuleInterop` 的
+`__importStar` 會複製 exports 物件，所以沒辦法從測試這端 patch `tradeService`，
+只能改共用的 config 物件）。
+
+**驗收結果**：七個 PR 每一個都跑完整的 `npm run build`（含 clean）、`npm run test:dist`
+33/33、`node dist/scripts/smoke.js` 5/5、`madge --circular` 維持基準線 2 條。
+**export 形狀逐一比對**：70 個模組裡只有兩處差異，都是刻意的（#853 新增的共用 `msOf`、
+#850 的 `gameShortLabel`）；#852 的比對當場抓到 `crash/engine` 的 `GROWTH_RATE_PER_SEC`
+與 `MAX_DURATION_MS` 在改寫 `module.exports` 時漏了 `export`。
+**行為快照**：#851 2,289 行、#852 3,263 行、#853 550 行、#854 332 行、#855 253 行、
+#856 88 組，除了上面列的刻意修正之外全部零差異。
+**算圖與 worker**：轉換後的 `dist/` 逐支驗過 21 點 / 賭場德州 / 德州撲克 / 射龍門 /
+彈珠台（含 GIF）/ 拉霸 GIF / 骰寶 / 幸運轉盤 GIF / 倍率轉盤 GIF / 輪盤 GIF / 魚蝦蟹 /
+爬塔 / HI-LO / 刮刮樂 / 火箭 / 賓果大廳 / 賽馬（含 GIF）/ 大樂透共 18 支，全部產出正常。
+
+下一步：Phase 4 第二批（`shop` + `bank` + `profile`）。
 
 ---
 
