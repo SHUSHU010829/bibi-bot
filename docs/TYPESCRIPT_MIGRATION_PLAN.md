@@ -849,17 +849,21 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 4 第三批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 4 完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **311** / 818 | 80 / 794 | 500 / 794 | 794 / 794 |
+| `.ts` 檔案數 / 總數 | **425** / 835 | 80 / 794 | 500 / 794 | 835 / 835 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **304**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **732** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **79** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
-| 有宣告回傳 union 的 service | **44** | 30 ✅ | — | — |
+| 有 `// @ts-check` 的 `.js` | **251**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **724** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **102** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
+| 有宣告回傳 union 的 service | **50+** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
-| `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
+| `madge --circular` 循環數 | **1**（盤點時 4） | 2 ✅ | 2 | 0 |
+
+`src/features/` 已經 100% 是 TypeScript（0 個 `.js`）。剩下的 410 個 `.js`
+全部落在 Phase 5 的範圍：`events` 193、`commands` 111、`utils` 75、`httpServer` 17、
+`config` 3，以及 `index.js` / `tool` / `services` / `handlers` / `scripts` 共 11 檔。
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
@@ -1652,8 +1656,55 @@ collection 從 71 個變成 79 個。
 版型，比對 `ContainerBuilder.toJSON()` 全文）、`quests` 2,566 行 / 93 組零差異、
 `leveling` 1,387 行只有上面第 2 條那一行 `<@undefined>` → `<@U9>` 的差異。
 
-下一步：Phase 4 第四批（`farm` + `food` + `event` + `world_event` + `workshop` + `barter`
-等其餘功能，並解掉 `barterService` ↔ `barterView` 循環）。
+### Phase 4 第四批：其餘所有 `features/` 功能（已完成）
+
+`features/` 底下剩下的 97 個 `.js`（19,587 行）一次清完，分四個 PR：
+
+| PR | 範圍 | 檔數 |
+| --- | --- | --- |
+| #865 | `farm` / `barter` / `market` / `workshop` / `theme` 等 | 20 |
+| #866 | `event` / `world_event` / `gameTitles` / `eventBus` / `countdown` / `work` / `quiz` / `voting` / `welfare` / `gameRoom` | 22 |
+| #867 | `food` / `reminder` / `reminders` / `settings` / `share` | 19 |
+| #868 | `kobo99` / `invite` / `donation` / `twitch` / `freeGames` / `threads` / `recommendation` / `rssWeeklyThreads` / `ticket` | 42 |
+
+**解掉 `barterService` ↔ `barterView` 循環**（#865）：手續費計算抽成
+`features/barter/barterFees.ts`，兩邊都只 import 它。全專案循環依賴因此
+從基準線的 2 條降到 1 條（只剩 `bossAnnouncer > bossBoard > bossView > bossSummon`）。
+
+**`eventBus` 的 payload 契約從註解變成型別**（#866）：`BusEvents` 介面表 +
+泛型 `on<K>` / `emit<K>`，新增事件時少給欄位會直接編不過（對應 §11 的第 7 條）。
+
+**順手修掉的既有 bug**：
+1. `/稱號` 的 autocomplete 與 `/成就` 在稱號 id 沒有對應 config 定義時丟 `TypeError`（#866）。
+2. `cooldownReminderService` 把 `notifyPrefs` 當成 default import 用，但那個模組沒有
+   default export —— 轉檔時才顯形（#867）。
+3. `/提醒 調整設定` 的按鈕在查不到參加者時丟 `TypeError`（#867）。
+4. `worldEventService` 的函式內 lazy `require` 兩處（§11 第 11 條），改成頂層 import（#866）。
+5. mongodb v5 的 `.value` 殘留 12 處（#866）。
+6. `kobo99/parser` 的 `cheerio` 在轉檔時被寫成 default import，`cheerio` 沒有 default
+   export，會在執行期丟 `Cannot read properties of undefined (reading 'load')`——
+   **這個是行為快照抓到的，型別檢查與單元測試都沒擋下來**（#868）。
+
+**新增的 document interface**：`HostedEventDoc`、`CountdownDoc`、`QuizGameDoc`、`FoodDoc`、
+`ReminderDoc`、`ReminderJobDoc`、`NotifySettingsDoc`、`CooldownReminderDoc`、
+`UserSettingsDoc`、`Kobo99WeekDoc`、`InviteRecordDoc`、`InviteCacheDoc`、
+`TwitchLiveStateDoc`、`FreeGamePushedDoc`、`RecommendationDoc` 等。
+有型別的 collection 從 79 個增加到 102 個，`Collection<Document>` 只剩 24 個
+（都在 Phase 5 才會碰到的 `.js` 模組裡）。
+
+**驗收結果**：四個 PR 各自跑完整的 `npm run build`（含 clean）、`npm run test:dist`
+33/33、`npm run smoke:dist` 5/5、`madge --circular`（2 → 1）。
+**export 形狀逐一比對**：四批共 103 個模組全部一致。第四批抓到一筆真的漏掉的
+export（`grantSkuPerks.SKU_ITEM_FIELD`），其餘差異只有
+`module.exports = async (…) => {}` 轉具名函式後 `fn.name` 從空字串變成函式名。
+**行為快照**：第二批 5,652 行 / 285 組、第三批 4,346 行、第四批 2,043 行 / 282 組，
+正規化掉隨機 id 與真實時鐘後與 master 全量建置零差異。
+
+**Phase 4 到此全部完成**：`src/features/` 底下已經沒有 `.js`（425 個 `.ts`）。
+下一步：Phase 5（`commands` 111 檔 28,101 行、`events` 193 檔 33,914 行、
+`utils` 75 檔 11,112 行、`httpServer` 17 檔 2,644 行、`config` 3 檔，
+加上 `index.js` / `tool` / `services` / `handlers` / `scripts` 共 11 檔，
+全專案合計 410 個 `.js`、77,299 行）。
 
 ---
 
