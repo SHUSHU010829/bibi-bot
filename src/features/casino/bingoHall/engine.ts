@@ -1,4 +1,3 @@
-// @ts-check
 // 賓果大廳結算（純函式）。複用單人賓果引擎的卡片/連線判定。
 //
 // 彩金採「彩池分配」(parimutuel)，償付永遠 ≤ 彩池，無破產風險：
@@ -10,11 +9,57 @@
 //   連線滿 12 條（24 格全中）= 全餐 BINGO，是頭彩的最高展示形式。
 // 房水(rake)是唯一的莊家優勢；每場幾乎都把 net 發完，長期 RTP = 1 − rake。
 
-const { buildMarks, countLines } = require("../bingo/engine");
+import { buildMarks, countLines } from "../bingo/engine";
+import type { BingoHallPrize } from "../../../types/db/casino";
 
-const FULL_HOUSE_LINES = 12; // 5 列 + 5 行 + 2 對角 = 全餐
+export const FULL_HOUSE_LINES = 12; // 5 列 + 5 行 + 2 對角 = 全餐
 
-function settleRound({ cards, drawnBalls, pool, jackpotPoolIn, rakePct, jackpotShare }) {
+/** 結算吃的卡片最小形狀（實際傳進來的是 BingoHallCardDoc） */
+interface SettleCard {
+  cardId: string;
+  userId: string;
+  username: string;
+  card: number[][];
+}
+
+export interface BingoHallCardResult {
+  cardId: string;
+  userId: string;
+  username: string;
+  lines: number;
+  isFullHouse: boolean;
+  prize: BingoHallPrize;
+  payout: number;
+}
+
+export interface BingoHallSettlement {
+  results: BingoHallCardResult[];
+  rake: number;
+  linesPrizePool: number;
+  linesPaid: number;
+  jackpotContribution: number;
+  jackpotPaid: number;
+  /** 滾到下一場的頭彩 */
+  jackpotPoolOut: number;
+  jackpotWinners: number;
+  lineWinners: number;
+}
+
+export function settleRound({
+  cards,
+  drawnBalls,
+  pool,
+  jackpotPoolIn,
+  rakePct,
+  jackpotShare,
+}: {
+  cards: SettleCard[];
+  drawnBalls: number[];
+  pool: number;
+  jackpotPoolIn: number;
+  rakePct: number;
+  jackpotShare: number;
+}): BingoHallSettlement {
   const drawnSet = new Set(drawnBalls);
   const evaluated = cards.map((c) => {
     const marks = buildMarks(c.card, drawnSet);
@@ -37,7 +82,7 @@ function settleRound({ cards, drawnBalls, pool, jackpotPoolIn, rakePct, jackpotS
   // 連線獎：所有 ≥1 線者依連線數比例分配
   const lineCards = evaluated.filter((c) => c.lines >= 1);
   const totalLines = lineCards.reduce((s, c) => s + c.lines, 0);
-  const assignment = new Map();
+  const assignment = new Map<string, { prize: BingoHallPrize; payout: number; lines?: number }>();
   let linesPaid = 0;
   if (totalLines > 0) {
     for (const c of lineCards) {
@@ -88,5 +133,3 @@ function settleRound({ cards, drawnBalls, pool, jackpotPoolIn, rakePct, jackpotS
     lineWinners: lineCards.length,
   };
 }
-
-module.exports = { settleRound, FULL_HOUSE_LINES };

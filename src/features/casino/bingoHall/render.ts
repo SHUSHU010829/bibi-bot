@@ -1,7 +1,7 @@
 // 賓果大廳訊息組裝（純組裝）。改為頻道按鈕驅動：開場貼購買訊息(按鈕選張數)，
 // 開獎貼中獎資訊，免指令。
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -12,16 +12,29 @@ const {
   MessageFlags,
   SeparatorBuilder,
   TextDisplayBuilder,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+  type MessageCreateOptions,
+} from "discord.js";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import type {
+  BingoHallCardDoc,
+  BingoHallPrize,
+  BingoHallRoundDoc,
+} from "../../../types/db/casino";
+import type {
+  BingoHallCardResult,
+  BingoHallSettlement,
+} from "./engine";
 
 const HEADERS = ["B", "I", "N", "G", "O"];
 
 // 把 5×5 卡片畫成文字格。drawnSet 有給就標記中球（【】），FREE 中央顯示 ⭐。
-function renderCardText(card, drawnSet = null) {
+export function renderCardText(
+  card: number[][],
+  drawnSet: Set<number> | null = null
+): string {
   const lines = [`\`${HEADERS.join("  ")}\``];
   for (let r = 0; r < 5; r++) {
-    const cells = [];
+    const cells: string[] = [];
     for (let c = 0; c < 5; c++) {
       const v = card[r][c];
       if (v === 0) {
@@ -37,12 +50,15 @@ function renderCardText(card, drawnSet = null) {
   return lines.join("\n");
 }
 
-function countdownTag(scheduledAt) {
+function countdownTag(scheduledAt: Date): string {
   return `<t:${Math.floor(new Date(scheduledAt).getTime() / 1000)}:R>`;
 }
 
 // 開場購買訊息（公開、Embed + 單一買卡按鈕，點了跳輸入框填張數）。
-function buildBuyMessage(round, { ticketPrice } = {}) {
+export function buildBuyMessage(
+  round: BingoHallRoundDoc,
+  { ticketPrice }: { ticketPrice?: number } = {}
+) {
   const embed = new EmbedBuilder()
     .setColor(0xd4a437)
     .setTitle(`🎱 賓果大廳 第 ${round.roundNumber} 場 開賣中！`)
@@ -64,7 +80,7 @@ function buildBuyMessage(round, { ticketPrice } = {}) {
     )
     .setFooter({ text: "時間到自動開球 · 免指令" });
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`bh_buy_${round.roundId}`)
       .setLabel("買卡")
@@ -75,7 +91,7 @@ function buildBuyMessage(round, { ticketPrice } = {}) {
 }
 
 // 開球後把舊購買訊息收掉（移除按鈕）。
-function buildClosedMessage(round) {
+export function buildClosedMessage(round: BingoHallRoundDoc) {
   const embed = new EmbedBuilder()
     .setColor(0x95a5a6)
     .setTitle(`🎱 賓果大廳 第 ${round.roundNumber} 場 已截止開球`)
@@ -84,7 +100,19 @@ function buildClosedMessage(round) {
 }
 
 // 玩家買卡後的 ephemeral 回覆。
-function buildBuyReply({ round, cards, cost, balance, totalCardsThisRound }) {
+export function buildBuyReply({
+  round,
+  cards,
+  cost,
+  balance,
+  totalCardsThisRound,
+}: {
+  round: BingoHallRoundDoc;
+  cards: BingoHallCardDoc[];
+  cost: number;
+  balance: number;
+  totalCardsThisRound: number;
+}): string {
   const preview = cards.length === 1 ? `\n${renderCardText(cards[0].card)}` : "";
   return (
     `🎟️ 已買 **${cards.length}** 張卡（第 ${round.roundNumber} 場）\n` +
@@ -93,7 +121,15 @@ function buildBuyReply({ round, cards, cost, balance, totalCardsThisRound }) {
   );
 }
 
-function buildAnnounce({ round, settle, drawnBalls }) {
+export function buildAnnounce({
+  round,
+  settle,
+  drawnBalls,
+}: {
+  round: BingoHallRoundDoc;
+  settle: BingoHallSettlement;
+  drawnBalls: number[];
+}) {
   const drawnStr = drawnBalls
     .slice()
     .sort((a, b) => a - b)
@@ -145,7 +181,10 @@ function buildAnnounce({ round, settle, drawnBalls }) {
   };
 }
 
-function prizeMeta(prize, lines) {
+function prizeMeta(
+  prize: BingoHallPrize,
+  lines: number
+): { label: string; accent: number; isJackpot: boolean; isFullHouse: boolean } {
   if (prize === "jackpot") {
     if (lines >= 12) {
       return { label: "🌈 全餐 BINGO", accent: 0xd4a437, isJackpot: true, isFullHouse: true };
@@ -155,7 +194,17 @@ function prizeMeta(prize, lines) {
   return { label: "🎯 連線獎", accent: 0x3d6f6a, isJackpot: false, isFullHouse: false };
 }
 
-function buildWinnerDm({ round, result, fileName, channelId }) {
+export function buildWinnerDm({
+  round,
+  result,
+  fileName,
+  channelId,
+}: {
+  round: BingoHallRoundDoc;
+  result: BingoHallCardResult;
+  fileName: string | null;
+  channelId?: string;
+}): MessageCreateOptions {
   const meta = prizeMeta(result.prize, result.lines);
 
   const container = new ContainerBuilder().setAccentColor(meta.accent);
@@ -204,12 +253,3 @@ function buildWinnerDm({ round, result, fileName, channelId }) {
     allowedMentions: { parse: [] },
   };
 }
-
-module.exports = {
-  renderCardText,
-  buildBuyMessage,
-  buildClosedMessage,
-  buildBuyReply,
-  buildAnnounce,
-  buildWinnerDm,
-};

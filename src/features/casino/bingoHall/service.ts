@@ -1,30 +1,43 @@
 // 賓果大廳場次生命週期：開場 → 賣卡 → 固定時間自動開球結算 → 公告 + 中獎 DM → 開下一場。
 // 無需有人開房；排程每分鐘掃到 scheduledAt 到期的場次就開獎。
 
-require("colors");
-const crypto = require("crypto");
-const { AttachmentBuilder } = require("discord.js");
+import "colors";
+import crypto from "crypto";
+import {
+  AttachmentBuilder,
+  type Client,
+  type GuildMember,
+  type SendableChannels,
+} from "discord.js";
+import type { AnyBulkWriteOperation, WithId } from "mongodb";
 
-const { casino } = require("../../../config");
-const grantCoins = require("../../economy/grantCoins");
-const { buildCard } = require("../bingo/engine");
-const { settleRound } = require("./engine");
-const {
+import { casino } from "../../../config";
+import { buildCard } from "../bingo/engine";
+import { settleRound, type BingoHallSettlement } from "./engine";
+import type {
+  BingoHallCardDoc,
+  BingoHallRoundDoc,
+} from "../../../types/db/casino";
+import {
   buildAnnounce,
   buildBuyMessage,
   buildClosedMessage,
   buildWinnerDm,
-} = require("./render");
-const generateBingoHallCard = require("../../../utils/generateBingoHallCard");
+} from "./render";
+import grantCoins = require("../../economy/grantCoins");
+import generateBingoHallCard = require("../../../utils/generateBingoHallCard");
+
+type RoundDoc = BingoHallRoundDoc & { _id?: unknown };
+type CardDoc = WithId<BingoHallCardDoc>;
 
 function cfg() {
   return casino?.bingoHall || {};
 }
 
-function sampleBalls(n) {
-  const pool = [];
+export function sampleBalls(n: number): number[] {
+  const pool: number[] = [];
   for (let v = 1; v <= 75; v++) pool.push(v);
-  const out = [];
+  const out: number[] = [];
   for (let i = 0; i < n && pool.length > 0; i++) {
     const r = crypto.randomInt(pool.length);
     out.push(pool[r]);
@@ -33,27 +46,25 @@ function sampleBalls(n) {
   return out;
 }
 
-async function getOpenRound(client) {
+export async function getOpenRound(client: Client): Promise<WithId<BingoHallRoundDoc> | null> {
   if (!client.bingoHallRoundsCollection) return null;
   return client.bingoHallRoundsCollection.findOne({ status: "open" });
 }
 
-async function getChannel(client) {
+async function getChannel(client: Client): Promise<SendableChannels | null> {
   const id = cfg().announceChannelId;
   if (!id) return null;
   const ch = await client.channels.fetch(id).catch(() => null);
-  return ch?.isTextBased?.() ? ch : null;
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel，另存一個型別
+  return ch?.isTextBased() ? (ch as SendableChannels) : null;
 }
 
 // 在公告頻道貼出該場的購買訊息（含買卡按鈕），並把 messageId 記回場次。
-async function postBuyMessage(client, round) {
+async function postBuyMessage(client: Client, round: RoundDoc): Promise<void> {
   const ch = await getChannel(client);
   if (!ch) return;
-  const payload = buildBuyMessage(round, {
-    ticketPrice: cfg().ticketPrice ?? 50,
-    buyOptions: cfg().buyOptions,
-  });
-  const msg = await ch.send(payload).catch((e) => {
+  const payload = buildBuyMessage(round, { ticketPrice: cfg().ticketPrice ?? 50 });
+  const msg = await ch.send(payload).catch((e: unknown) => {
     console.log(`[BINGOHALL] 貼購買訊息失敗: ${e}`.yellow);
     return null;
   });
@@ -68,7 +79,7 @@ async function postBuyMessage(client, round) {
 }
 
 // 開球後把舊購買訊息的按鈕收掉。
-async function closeBuyMessage(client, round) {
+async function closeBuyMessage(client: Client, round: RoundDoc): Promise<void> {
   if (!round.messageId) return;
   const ch = await getChannel(client);
   if (!ch) return;
@@ -76,7 +87,7 @@ async function closeBuyMessage(client, round) {
   if (msg) await msg.edit(buildClosedMessage(round)).catch(() => {});
 }
 
-async function ensureOpenRound(client) {
+export async function ensureOpenRound(client: Client): Promise<RoundDoc | null> {
   if (!client.bingoHallRoundsCollection) return null;
   const c = cfg();
   if (c.enabled === false) return null;
@@ -97,7 +108,7 @@ async function ensureOpenRound(client) {
   const intervalMs = (c.drawIntervalMinutes ?? 360) * 60 * 1000;
   const now = new Date();
 
-  const doc = {
+  const doc: BingoHallRoundDoc = {
     roundId: crypto.randomUUID(),
     roundNumber,
     status: "open",
@@ -114,12 +125,28 @@ async function ensureOpenRound(client) {
     await postBuyMessage(client, doc);
     return doc;
   } catch (e) {
-    if (e.code === 11000) return getOpenRound(client); // 已有 open 場
+    // 11000 = unique index 撞到，代表別條路徑已經開好這一場了
+    if ((e as { code?: number }).code === 11000) return getOpenRound(client);
     throw e;
   }
 }
 
-async function buyCards(client, { userId, guildId, username, count, member }) {
+export async function buyCards(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    count,
+    member,
+  }: {
+    userId: string;
+    guildId: string;
+    username: string;
+    count: number;
+    member?: GuildMember | null;
+  }
+) {
   const c = cfg();
   const round = await ensureOpenRound(client);
   if (!round) return { ok: false, reason: "closed" };
@@ -152,7 +179,7 @@ async function buyCards(client, { userId, guildId, username, count, member }) {
   if (!bet) return { ok: false, reason: "debit" };
 
   const now = new Date();
-  const cards = Array.from({ length: count }, () => ({
+  const cards: BingoHallCardDoc[] = Array.from({ length: count }, () => ({
     cardId: crypto.randomUUID(),
     roundId: round.roundId,
     userId,
@@ -173,7 +200,7 @@ async function buyCards(client, { userId, guildId, username, count, member }) {
     { $inc: { pool: cost, totalCards: count }, $set: { updatedAt: now } },
     { returnDocument: "after" }
   );
-  const roundAfter = updated?.value || updated || round;
+  const roundAfter = updated || round;
   const balanceAfter = bet.doc?.totalCoins ?? balance - cost;
 
   return {
@@ -186,19 +213,31 @@ async function buyCards(client, { userId, guildId, username, count, member }) {
   };
 }
 
-async function announce(client, round, settle, drawnBalls) {
+async function announce(
+  client: Client,
+  round: RoundDoc,
+  settle: BingoHallSettlement,
+  drawnBalls: number[]
+): Promise<void> {
   const channelId = cfg().announceChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return;
+  const fetched = await client.channels.fetch(channelId).catch(() => null);
+  if (!fetched?.isTextBased()) return;
+  const channel = fetched as SendableChannels;
   const payload = buildAnnounce({ round, settle, drawnBalls });
-  await channel.send(payload).catch((e) =>
+  await channel.send(payload).catch((e: unknown) =>
     console.log(`[BINGOHALL] announce fail: ${e}`.yellow)
   );
 }
 
 // 對每張中獎卡 DM 一張 Components v2 兌獎面板（含兌獎圖）；算圖失敗退回純面板。
-async function dmWinners(client, round, settle, drawnBalls, cardsById) {
+async function dmWinners(
+  client: Client,
+  round: RoundDoc,
+  settle: BingoHallSettlement,
+  drawnBalls: number[],
+  cardsById: Map<string, CardDoc>
+): Promise<void> {
   const channelId = cfg().announceChannelId || round.channelId;
   for (const r of settle.results) {
     if (!(r.payout > 0)) continue;
@@ -207,8 +246,8 @@ async function dmWinners(client, round, settle, drawnBalls, cardsById) {
     const user = await client.users.fetch(r.userId).catch(() => null);
     if (!user) continue;
 
-    let files = [];
-    let fileName = null;
+    let files: AttachmentBuilder[] = [];
+    let fileName: string | null = null;
     try {
       const buf = await generateBingoHallCard({
         card: cardDoc.card,
@@ -222,7 +261,9 @@ async function dmWinners(client, round, settle, drawnBalls, cardsById) {
       fileName = `bingo-${r.cardId}.png`;
       files = [new AttachmentBuilder(buf, { name: fileName })];
     } catch (e) {
-      console.log(`[BINGOHALL] 兌獎圖算圖失敗 ${r.cardId}: ${e.message}`.yellow);
+      console.log(
+        `[BINGOHALL] 兌獎圖算圖失敗 ${r.cardId}: ${(e as Error).message}`.yellow
+      );
     }
 
     const payload = buildWinnerDm({ round, result: r, fileName, channelId });
@@ -230,7 +271,7 @@ async function dmWinners(client, round, settle, drawnBalls, cardsById) {
   }
 }
 
-async function settleAndAnnounce(client, round) {
+export async function settleAndAnnounce(client: Client, round: RoundDoc): Promise<void> {
   const c = cfg();
   const ballsDrawn = c.ballsDrawn ?? 30;
   const drawnBalls = sampleBalls(ballsDrawn);
@@ -269,7 +310,7 @@ async function settleAndAnnounce(client, round) {
   });
 
   const cardsById = new Map(cards.map((c2) => [c2.cardId, c2]));
-  const ops = [];
+  const ops: AnyBulkWriteOperation<BingoHallCardDoc>[] = [];
   for (const r of settle.results) {
     ops.push({
       updateOne: {
@@ -285,10 +326,11 @@ async function settleAndAnnounce(client, round) {
       },
     });
     if (r.payout > 0) {
-      const cd = cardsById.get(r.cardId);
+      // results 是由 cards 算出來的，cardId 一定在表裡
+      const cd = cardsById.get(r.cardId) as CardDoc;
       await grantCoins(client, {
         userId: r.userId,
-        guildId: cd?.guildId,
+        guildId: cd.guildId,
         username: r.username,
         amount: r.payout,
         source: "payout",
@@ -332,7 +374,7 @@ async function settleAndAnnounce(client, round) {
   await dmWinners(client, round, settle, drawnBalls, cardsById);
 }
 
-async function runDueDraws(client) {
+export async function runDueDraws(client: Client): Promise<void> {
   if (!client.bingoHallRoundsCollection) return;
   const now = new Date();
   const locked = await client.bingoHallRoundsCollection.findOneAndUpdate(
@@ -340,7 +382,7 @@ async function runDueDraws(client) {
     { $set: { status: "drawing", updatedAt: new Date() } },
     { returnDocument: "after" }
   );
-  const round = locked?.value || locked;
+  const round = locked;
   if (!round) {
     await ensureOpenRound(client);
     return;
@@ -349,12 +391,3 @@ async function runDueDraws(client) {
   await ensureOpenRound(client);
   return runDueDraws(client); // 處理可能堆積的多場
 }
-
-module.exports = {
-  getOpenRound,
-  ensureOpenRound,
-  buyCards,
-  runDueDraws,
-  settleAndAnnounce,
-  sampleBalls,
-};

@@ -1,20 +1,24 @@
-// @ts-check
 // 俄羅斯輪盤訊息渲染（Embed 呈現，公開、熱鬧導向）。
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const { MODES } = require("./engine");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import { MODES, type RouletteModeKey } from "./engine";
+import type { RussianRouletteGameDoc } from "../../../types/db/casino";
 
-function modeLabel(mode) {
+/** render 吃的是 mongo doc */
+type RrDoc = RussianRouletteGameDoc & { _id?: ObjectId };
+
+function modeLabel(mode: RouletteModeKey): string {
   return MODES[mode]?.label || MODES.standard.label;
 }
 
-function buildWaitingPayload(state) {
+export function buildWaitingPayload(state: RrDoc) {
   const expiresEpoch = Math.floor(new Date(state.expiresAt).getTime() / 1000);
   const pot = state.players.reduce((s, p) => s + p.ante, 0);
   const playerLines = state.players
@@ -41,7 +45,7 @@ function buildWaitingPayload(state) {
     .setFooter({ text: "至少 2 人才能開轉 · 時間到自動開轉（不足 2 人退款）" });
 
   const joinFull = state.players.length >= state.maxPlayers;
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`rr_join_${state.gameId}`)
       .setLabel(joinFull ? "已滿桌" : `加入（押 ${state.ante.toLocaleString()}）`)
@@ -63,7 +67,7 @@ function buildWaitingPayload(state) {
 }
 
 // 戲劇化的扣板機序列：每位玩家依序扣板機，中彈者「砰」、生還者「喀（空膛）」。
-function triggerSequence(state) {
+function triggerSequence(state: RrDoc): string {
   const loserSet = new Set(state.loserIds || []);
   return state.players
     .map((p) => {
@@ -75,7 +79,7 @@ function triggerSequence(state) {
     .join("\n");
 }
 
-function buildFinishedPayload(state) {
+export function buildFinishedPayload(state: RrDoc) {
   const loserIds = state.loserIds || [];
   const winners = state.payouts || [];
   const loserLine = loserIds.length
@@ -108,7 +112,10 @@ function buildFinishedPayload(state) {
   return { content: ping, embeds: [embed], components: [] };
 }
 
-function buildCancelledPayload(state, { reason = "cancelled" } = {}) {
+export function buildCancelledPayload(
+  state: RrDoc,
+  { reason = "cancelled" }: { reason?: string } = {}
+) {
   const head =
     reason === "not_enough"
       ? "人數不足 2 人，這桌取消了，賭注已全數退回。"
@@ -123,9 +130,3 @@ function buildCancelledPayload(state, { reason = "cancelled" } = {}) {
     });
   return { content: "", embeds: [embed], components: [] };
 }
-
-module.exports = {
-  buildWaitingPayload,
-  buildFinishedPayload,
-  buildCancelledPayload,
-};

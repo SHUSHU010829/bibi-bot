@@ -1,4 +1,3 @@
-// @ts-check
 // 搶紅包金額拆分（純函數，不接觸 DB / Discord）。
 //
 // 兩種手氣模式：
@@ -10,15 +9,19 @@
 // 兩種模式都先「預先算好」整個 shares 陣列，再於搶的時候依序發放，
 // 確保併發下每包金額是固定的、不會因為搶的順序而被重算。
 
-function randInt(min, max, rng = Math.random) {
+function randInt(min: number, max: number, rng: () => number = Math.random): number {
   return Math.floor(rng() * (max - min + 1)) + min;
 }
 
 // 均分：餘數 r 包各 +1，再洗牌讓 +1 落點隨機。
-function splitEven(total, count, rng = Math.random) {
+export function splitEven(
+  total: number,
+  count: number,
+  rng: () => number = Math.random
+): number[] {
   const base = Math.floor(total / count);
   const remainder = total - base * count;
-  const shares = [];
+  const shares: number[] = [];
   for (let i = 0; i < count; i += 1) {
     shares.push(base + (i < remainder ? 1 : 0));
   }
@@ -31,8 +34,12 @@ function splitEven(total, count, rng = Math.random) {
 
 // 二倍均值法（下限放到 0）：第 k 包（還剩 n 人、剩 m 元）→ random in [0, floor(2m/n)]，
 // 最後一包拿光剩餘。允許單包是 0 元，讓傻瓜紅包（全 0）不會被「出現 0 元」直接識破。
-function splitLucky(total, count, rng = Math.random) {
-  const shares = [];
+export function splitLucky(
+  total: number,
+  count: number,
+  rng: () => number = Math.random
+): number[] {
+  const shares: number[] = [];
   let remaining = total;
   for (let i = 0; i < count; i += 1) {
     const peopleLeft = count - i;
@@ -48,9 +55,12 @@ function splitLucky(total, count, rng = Math.random) {
   return shares;
 }
 
-function buildShares(total, count, mode = "lucky", rng = Math.random) {
+export function buildShares(
+  total: number,
+  count: number,
+  mode: "lucky" | "even" = "lucky",
+  rng: () => number = Math.random
+): number[] {
   if (mode === "even") return splitEven(total, count, rng);
   return splitLucky(total, count, rng);
 }
-
-module.exports = { buildShares, splitEven, splitLucky };

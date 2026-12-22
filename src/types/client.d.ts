@@ -65,6 +65,11 @@ import type {
   ScratchGameDoc,
   KenoGameDoc,
   CrashGameDoc,
+  RedPacketGameDoc,
+  RussianRouletteGameDoc,
+  BingoHallRoundDoc,
+  BingoHallCardDoc,
+  HorseRaceGameDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -82,9 +87,9 @@ declare module "discord.js" {
     /** BarterListings */
     barterListingsCollection: Collection<Document>;
     /** BingoHallCards */
-    bingoHallCardsCollection: Collection<Document>;
+    bingoHallCardsCollection: Collection<BingoHallCardDoc>;
     /** BingoHallRounds */
-    bingoHallRoundsCollection: Collection<Document>;
+    bingoHallRoundsCollection: Collection<BingoHallRoundDoc>;
     /** BlackjackGames */
     blackjackGamesCollection: Collection<BlackjackGameDoc>;
     /** BossDamageLogs */
@@ -180,7 +185,7 @@ declare module "discord.js" {
     /** HiloGames */
     hiloGamesCollection: Collection<HiloGameDoc>;
     /** HorseRaceGames */
-    horseRaceGamesCollection: Collection<Document>;
+    horseRaceGamesCollection: Collection<HorseRaceGameDoc>;
     /** HostedEvents */
     hostedEventsCollection: Collection<Document>;
     /** InviteCache */
@@ -242,7 +247,7 @@ declare module "discord.js" {
     /** Recommendations */
     recommendationsCollection: Collection<Document>;
     /** RedPacketGames */
-    redPacketGamesCollection: Collection<Document>;
+    redPacketGamesCollection: Collection<RedPacketGameDoc>;
     /** ReminderJobs */
     reminderJobsCollection: Collection<Document>;
     /** Reminders */
@@ -254,7 +259,7 @@ declare module "discord.js" {
     /** RssWeeklyPosts */
     rssWeeklyPostsCollection: Collection<Document>;
     /** RussianRouletteGames */
-    russianRouletteGamesCollection: Collection<Document>;
+    russianRouletteGamesCollection: Collection<RussianRouletteGameDoc>;
     /** SavingsAccounts */
     savingsAccountsCollection: Collection<Document>;
     /** ScratchGames */

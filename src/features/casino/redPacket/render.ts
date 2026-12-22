@@ -1,35 +1,49 @@
-// @ts-check
 // 搶紅包訊息渲染（純組裝，不接觸 DB）。
 // 用一般訊息 content + 一排按鈕（搶紅包是公開、熱鬧導向，故不走 ephemeral）。
 //
 // 傻瓜紅包（kind === "prank"）的開包訊息與一般紅包外觀完全一樣 —— 看顯示金額/包數，
 // 不洩漏實情；要等到 buildClosedPayload 才會揭曉「🤡 X 人被騙了」。
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import type {
+  RedPacketGameDoc,
+  RedPacketGrabber,
+} from "../../../types/db/casino";
 
-const MODE_LABEL = { lucky: "拚手氣", even: "均分" };
+/** render 吃的是 mongo doc */
+type RpDoc = RedPacketGameDoc & { _id?: ObjectId };
 
-function displayAmountOf(state) {
+export const MODE_LABEL: Record<string, string> = { lucky: "拚手氣", even: "均分" };
+
+function displayAmountOf(state: RpDoc): number {
   return state.displayAmount ?? state.totalAmount;
 }
-function displayCountOf(state) {
+function displayCountOf(state: RpDoc): number {
   return state.displayCount ?? state.totalCount;
 }
 
 // 用純文字名字，不用 <@id> 提及，避免在頻道 @ 到人（既不 ping 也不顯示藍色膠囊）。
-function hostName(state) {
+function hostName(state: RpDoc): string {
   return state.hostUsername || "神秘發包人";
 }
-function grabberName(g) {
+function grabberName(g: RedPacketGrabber): string {
   return g.username || "神秘玩家";
 }
 
-function grabberLines(state, { revealAmounts = false, highlightBest = false, prankReveal = false } = {}) {
+function grabberLines(
+  state: RpDoc,
+  {
+    revealAmounts = false,
+    highlightBest = false,
+    prankReveal = false,
+  }: { revealAmounts?: boolean; highlightBest?: boolean; prankReveal?: boolean } = {}
+): string {
   if (!state.grabbers?.length) {
     return prankReveal ? "_沒人上當，發包人尷尬了 😶_" : "_還沒有人搶～_";
   }
@@ -49,7 +63,7 @@ function grabberLines(state, { revealAmounts = false, highlightBest = false, pra
     .join("\n");
 }
 
-function buildOpenPayload(state) {
+export function buildOpenPayload(state: RpDoc) {
   const grabbedCount = state.grabbers?.length || 0;
   const expiresEpoch = Math.floor(new Date(state.expiresAt).getTime() / 1000);
   const titleLine = state.title ? `> 💬 ${state.title}\n` : "";
@@ -63,7 +77,7 @@ function buildOpenPayload(state) {
     `${grabberLines(state)}\n\n` +
     `-# 手快有，手慢無！<t:${expiresEpoch}:R> 截止，未搶完自動退回發包人`;
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`rp_grab_${state.gameId}`)
       .setLabel("搶紅包")
@@ -73,7 +87,7 @@ function buildOpenPayload(state) {
   return { content, components: [row], allowedMentions: { parse: [] } };
 }
 
-function buildClosedPayload(state, { refunded = 0 } = {}) {
+export function buildClosedPayload(state: RpDoc, { refunded = 0 }: { refunded?: number } = {}) {
   const titleLine = state.title ? `> 💬 ${state.title}\n` : "";
 
   if (state.kind === "prank") {
@@ -96,7 +110,7 @@ function buildClosedPayload(state, { refunded = 0 } = {}) {
   const showCount = displayCountOf(state);
   const grabbedAmount = (state.grabbers || []).reduce((s, g) => s + g.amount, 0);
   const closedReason =
-    state.grabbers?.length >= state.totalCount
+    (state.grabbers?.length || 0) >= state.totalCount
       ? "🧧 紅包搶光啦！"
       : "🧧 紅包時間到～";
   const refundLine =
@@ -113,5 +127,3 @@ function buildClosedPayload(state, { refunded = 0 } = {}) {
 
   return { content, components: [], allowedMentions: { parse: [] } };
 }
-
-module.exports = { buildOpenPayload, buildClosedPayload, MODE_LABEL };
