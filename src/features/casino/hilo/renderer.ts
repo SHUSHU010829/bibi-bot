@@ -1,31 +1,37 @@
 // HI-LO Discord 訊息 payload 渲染。
 // 開局與每次按鈕互動共用同一份。
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
 
-const { calcOdds, valueOf } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generateHiloCard = require("../../../utils/generateHiloCard");
+import { calcOdds, valueOf } from "./engine";
+import type { Card } from "../blackjack/deck";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { HiloGameDoc } from "../../../types/db/casino";
+import generateHiloCard = require("../../../utils/generateHiloCard");
 
-const SUIT_EMOJI = { S: "♠", H: "♥", D: "♦", C: "♣" };
-const RANK_LABEL = {
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type HlDoc = HiloGameDoc & { _id?: ObjectId };
+
+const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function formatCard(card) {
+export function formatCard(card: Card | null | undefined): string {
   if (!card) return "??";
   return `${RANK_LABEL[card[0]]}${SUIT_EMOJI[card[1]]}`;
 }
 
-function buildButtons(state) {
+export function buildButtons(state: HlDoc): ActionRowBuilder<ButtonBuilder> {
   const gameId = state.gameId;
   const playing = state.status === "playing";
   const odds = playing
@@ -49,7 +55,7 @@ function buildButtons(state) {
     ? `收手 +${cashOutAmount.toLocaleString()}`
     : "收手";
 
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`hl_hi_${gameId}`)
       .setLabel(hiLabel)
@@ -77,7 +83,7 @@ function buildButtons(state) {
   );
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: HlDoc): string {
   switch (state.result) {
     case "cashout":
       return `${MONEY_EMOJI} **收手成功！** 拿走 ${state.payout.toLocaleString()} credits（×${state.accMultiplier.toFixed(2)}）`;
@@ -90,7 +96,10 @@ function settleHeadline(state) {
   }
 }
 
-function renderText(state, { username, balance } = {}) {
+export function renderText(
+  state: HlDoc,
+  { username, balance }: { username?: string; balance?: number } = {}
+): string {
   const last = state.history[state.history.length - 1];
   const isPlaying = state.status === "playing";
   const handle = username ? `@${username}` : "";
@@ -118,7 +127,7 @@ function renderText(state, { username, balance } = {}) {
 
   if (isPlaying && odds) {
     const m = odds.multipliers;
-    const fmt = (x) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
+    const fmt = (x: number) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
     lines.push(
       `下一張：HI ${fmt(m.hi)} ・ LO ${fmt(m.lo)} ・ SAME ${fmt(m.same)}`
     );
@@ -140,7 +149,7 @@ function renderText(state, { username, balance } = {}) {
 }
 
 // 結算時的輸贏判定：回傳顏色用的 outcome 與淨輸贏 net。
-function settleOutcome(state) {
+function settleOutcome(state: HlDoc): { outcome: CasinoOutcome; net: number | undefined } {
   if (state.status === "playing") return { outcome: "neutral", net: undefined };
   switch (state.result) {
     case "lose":
@@ -154,7 +163,7 @@ function settleOutcome(state) {
 }
 
 // 圖片渲染失敗時，把牌況寫進 embed 內文的備援文字行。
-function gameStatusLines(state) {
+function gameStatusLines(state: HlDoc): string[] {
   const last = state.history[state.history.length - 1];
   const isPlaying = state.status === "playing";
   const odds = isPlaying
@@ -172,13 +181,26 @@ function gameStatusLines(state) {
   lines.push(`連勝：${state.wins} ・ 累積倍率：×${state.accMultiplier.toFixed(2)}`);
   if (isPlaying && odds) {
     const m = odds.multipliers;
-    const fmt = (x) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
+    const fmt = (x: number) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
     lines.push(`下一張：HI ${fmt(m.hi)} ・ LO ${fmt(m.lo)} ・ SAME ${fmt(m.same)}`);
   }
   return lines;
 }
 
-async function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  state: HlDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const components =
     state.status === "playing"
       ? [buildButtons(state)]
@@ -189,9 +211,9 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
   const isPlaying = state.status === "playing";
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateHiloCard({
       username,
@@ -201,7 +223,9 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
     imageName = `hilo-${state.gameId}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(`[WARN] hilo card render failed, falling back to text: ${e.message}`);
+    console.log(
+      `[WARN] hilo card render failed, falling back to text: ${(e as Error).message}`
+    );
     fallbackLines = gameStatusLines(state); // 沒有圖時改用文字呈現牌況
   }
 
@@ -222,11 +246,3 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
 
   return { content: "", embeds: [embed], components, files };
 }
-
-module.exports = {
-  renderMessage,
-  renderText,
-  buildButtons,
-  settleHeadline,
-  formatCard,
-};

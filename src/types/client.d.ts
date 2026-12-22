@@ -59,6 +59,12 @@ import type {
   PokerGameDoc,
   JackpotPoolDoc,
   DragonGateGameDoc,
+  MinesGameDoc,
+  TowerGameDoc,
+  HiloGameDoc,
+  ScratchGameDoc,
+  KenoGameDoc,
+  CrashGameDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -110,7 +116,7 @@ declare module "discord.js" {
     /** Counters */
     countersCollection: Collection<CounterDoc>;
     /** CrashGames */
-    crashGamesCollection: Collection<Document>;
+    crashGamesCollection: Collection<CrashGameDoc>;
     /** CreditFlags */
     creditFlagsCollection: Collection<Document>;
     /** CreditProfiles */
@@ -172,7 +178,7 @@ declare module "discord.js" {
     /** GuildsClub */
     guildsClubCollection: Collection<GuildClub>;
     /** HiloGames */
-    hiloGamesCollection: Collection<Document>;
+    hiloGamesCollection: Collection<HiloGameDoc>;
     /** HorseRaceGames */
     horseRaceGamesCollection: Collection<Document>;
     /** HostedEvents */
@@ -184,7 +190,7 @@ declare module "discord.js" {
     /** JackpotPool */
     jackpotPoolCollection: Collection<JackpotPoolDoc>;
     /** KenoGames */
-    kenoGamesCollection: Collection<Document>;
+    kenoGamesCollection: Collection<KenoGameDoc>;
     /** Kobo99Weeks */
     kobo99WeeksCollection: Collection<Document>;
     /** LevelRoles */
@@ -212,7 +218,7 @@ declare module "discord.js" {
     /** MineLogs */
     mineLogsCollection: Collection<MineLog>;
     /** MinesGames */
-    minesGamesCollection: Collection<Document>;
+    minesGamesCollection: Collection<MinesGameDoc>;
     /** MiningProfiles */
     miningProfilesCollection: Collection<MiningProfileDoc>;
     /** NotifySettings */
@@ -252,7 +258,7 @@ declare module "discord.js" {
     /** SavingsAccounts */
     savingsAccountsCollection: Collection<Document>;
     /** ScratchGames */
-    scratchGamesCollection: Collection<Document>;
+    scratchGamesCollection: Collection<ScratchGameDoc>;
     /** ServerFlags */
     serverFlagsCollection: Collection<Document>;
     /** ShopRoleCache */
@@ -290,7 +296,7 @@ declare module "discord.js" {
     /** TheftProfiles */
     theftProfilesCollection: Collection<TheftProfileDoc>;
     /** TowerGames */
-    towerGamesCollection: Collection<Document>;
+    towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */
     twitchLiveStateCollection: Collection<Document>;
     /** TwitchScoreFlushes */

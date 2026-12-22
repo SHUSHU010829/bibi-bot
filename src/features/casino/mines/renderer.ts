@@ -4,19 +4,30 @@
 //   未翻 ⬛（可按）  安全 💎（已翻）  地雷 💣  踩爆 💥
 // 最後一排放收手按鈕。
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
 
-const { nextMultiplier } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
+import { nextMultiplier } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { MinesGameDoc } from "../../../types/db/casino";
+
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type MnDoc = MinesGameDoc & { _id?: ObjectId };
+
+interface TileFace {
+  emoji: string;
+  style: ButtonStyle;
+  disabled: boolean;
+}
 
 // 某一格在當前 state 下該顯示的圖示與按鈕樣式。
-function tileFace(state, tile) {
+function tileFace(state: MnDoc, tile: number): TileFace {
   const settled = state.status !== "playing";
   const revealed = state.revealed.includes(tile);
   const mine = state.mineSet.includes(tile);
@@ -32,10 +43,10 @@ function tileFace(state, tile) {
   return { emoji: "⬛", style: ButtonStyle.Secondary, disabled: false };
 }
 
-function buildBoardRows(state) {
-  const rows = [];
+export function buildBoardRows(state: MnDoc): ActionRowBuilder<ButtonBuilder>[] {
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   for (let r = 0; r < state.rows; r += 1) {
-    const row = new ActionRowBuilder();
+    const row = new ActionRowBuilder<ButtonBuilder>();
     for (let c = 0; c < state.cols; c += 1) {
       const tile = r * state.cols + c;
       const face = tileFace(state, tile);
@@ -52,7 +63,7 @@ function buildBoardRows(state) {
   return rows;
 }
 
-function buildCashRow(state) {
+function buildCashRow(state: MnDoc): ActionRowBuilder<ButtonBuilder> {
   const canCashOut = state.revealed.length > 0;
   const amount = canCashOut
     ? Math.floor(state.bet * state.multiplier + 1e-9)
@@ -60,7 +71,7 @@ function buildCashRow(state) {
   const label = canCashOut
     ? `收手 +${amount.toLocaleString()}（×${state.multiplier.toFixed(2)}）`
     : "收手（至少翻 1 格）";
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`mn_cash_${state.gameId}`)
       .setLabel(label)
@@ -70,7 +81,7 @@ function buildCashRow(state) {
   );
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: MnDoc): string {
   switch (state.result) {
     case "win":
       return `💎 **全部掃雷成功！** 拿走 ${state.payout.toLocaleString()} credits（×${state.multiplier.toFixed(2)}）`;
@@ -83,7 +94,7 @@ function settleHeadline(state) {
   }
 }
 
-function settleOutcome(state) {
+function settleOutcome(state: MnDoc): { outcome: CasinoOutcome; net: number | undefined } {
   if (state.status === "playing") return { outcome: "neutral", net: undefined };
   switch (state.result) {
     case "lose":
@@ -96,7 +107,20 @@ function settleOutcome(state) {
   }
 }
 
-async function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  state: MnDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const isPlaying = state.status === "playing";
   const { outcome, net } = settleOutcome(state);
 
@@ -137,9 +161,3 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
 
   return { content: "", embeds: [embed], components, files: [] };
 }
-
-module.exports = {
-  renderMessage,
-  settleHeadline,
-  buildBoardRows,
-};

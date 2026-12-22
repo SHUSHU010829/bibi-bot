@@ -1,4 +1,3 @@
-// @ts-check
 // HI-LO 核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -16,37 +15,63 @@
 //   再扣 houseEdge 的房費 → 顯示 2 位小數。
 //   payout = floor(bet × Π(roundMultipliers))
 //
-// State：
-//   {
-//     bet, status: "playing"|"settled",
-//     deck: string[],            // 剩下還沒翻的牌
-//     baseCard: string,          // 當前底牌
-//     history: [{baseCard, guess, drawn, correct, multiplier}],
-//     accMultiplier: number,     // 當前累積倍率
-//     wins: number,              // 連勝次數（= history.filter(correct).length）
-//     houseEdge: number,
-//     maxRounds: number,
-//     result: "win"|"lose"|"cashout"|null,
-//     payout: number,            // 最終派彩（含本金）；輸 = 0
-//   }
+import { freshShuffledDeck, drawOne, rankOf, type Card } from "../blackjack/deck";
 
-const { freshShuffledDeck, drawOne, rankOf } = require("../blackjack/deck");
+/** 玩家的三種猜法 */
+export type HiloGuess = "hi" | "lo" | "same";
 
-const RANK_VALUE = {
+export type HiloResult = "win" | "lose" | "cashout";
+
+/** 一把的紀錄；drawn 為 null = 該選項沒倍率、直接判輸，沒有真的翻牌 */
+export interface HiloRound {
+  baseCard: Card;
+  guess: HiloGuess;
+  drawn: Card | null;
+  correct: boolean;
+  multiplier: number;
+}
+
+export interface HiloState {
+  bet: number;
+  status: "playing" | "settled";
+  /** 剩下還沒翻的牌 */
+  deck: Card[];
+  /** 當前底牌 */
+  baseCard: Card;
+  history: HiloRound[];
+  /** 當前累積倍率 */
+  accMultiplier: number;
+  /** 連勝次數（= history.filter(correct).length） */
+  wins: number;
+  houseEdge: number;
+  maxRounds: number;
+  result: HiloResult | null;
+  /** 最終派彩（含本金）；輸 = 0 */
+  payout: number;
+}
+
+export const RANK_VALUE: Record<string, number> = {
   A: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9,
   T: 10, J: 11, Q: 12, K: 13,
 };
 
-const DEFAULT_HOUSE_EDGE = 0.05;
-const DEFAULT_MAX_ROUNDS = 10;
+export const DEFAULT_HOUSE_EDGE = 0.05;
+export const DEFAULT_MAX_ROUNDS = 10;
 
-function valueOf(card) {
+export function valueOf(card: Card): number {
   return RANK_VALUE[rankOf(card)];
 }
 
 // 計算下一張牌相對於 baseCard 的三種猜法倍率。
 // deck 是剩餘可抽的牌堆（不含 baseCard）。
-function calcOdds(baseCard, deck, houseEdge = DEFAULT_HOUSE_EDGE) {
+export function calcOdds(
+  baseCard: Card,
+  deck: Card[],
+  houseEdge = DEFAULT_HOUSE_EDGE
+): {
+  counts: { hi: number; lo: number; same: number; total: number };
+  multipliers: Record<HiloGuess, number>;
+} {
   const baseVal = valueOf(baseCard);
   let hi = 0;
   let lo = 0;
@@ -60,7 +85,7 @@ function calcOdds(baseCard, deck, houseEdge = DEFAULT_HOUSE_EDGE) {
   const total = deck.length;
   const edge = Math.max(0, Math.min(0.5, houseEdge));
 
-  function mulFor(count) {
+  function mulFor(count: number): number {
     if (count <= 0 || total <= 0) return 0;
     const fair = total / count;
     const m = fair * (1 - edge);
@@ -79,13 +104,17 @@ function calcOdds(baseCard, deck, houseEdge = DEFAULT_HOUSE_EDGE) {
   };
 }
 
-function startGame({
+export function startGame({
   bet,
   houseEdge = DEFAULT_HOUSE_EDGE,
   maxRounds = DEFAULT_MAX_ROUNDS,
-}) {
+}: {
+  bet: number;
+  houseEdge?: number;
+  maxRounds?: number;
+}): HiloState {
   let deck = freshShuffledDeck(1);
-  let baseCard;
+  let baseCard: Card;
   ({ card: baseCard, deck } = drawOne(deck));
   return {
     bet,
@@ -102,7 +131,7 @@ function startGame({
   };
 }
 
-function isCorrect(guess, baseCard, drawn) {
+function isCorrect(guess: HiloGuess, baseCard: Card, drawn: Card): boolean {
   const a = valueOf(baseCard);
   const b = valueOf(drawn);
   if (guess === "hi") return b > a;
@@ -112,7 +141,7 @@ function isCorrect(guess, baseCard, drawn) {
 }
 
 // 玩家猜一把
-function guess(state, choice) {
+export function guess(state: HiloState, choice: HiloGuess): HiloState {
   if (state.status !== "playing") return state;
   if (!["hi", "lo", "same"].includes(choice)) return state;
 
@@ -141,7 +170,7 @@ function guess(state, choice) {
 
   const { card: drawn, deck } = drawOne(state.deck);
   const correct = isCorrect(choice, state.baseCard, drawn);
-  const entry = {
+  const entry: HiloRound = {
     baseCard: state.baseCard,
     guess: choice,
     drawn,
@@ -182,7 +211,7 @@ function guess(state, choice) {
 }
 
 // 玩家收手
-function cashOut(state) {
+export function cashOut(state: HiloState): HiloState {
   if (state.status !== "playing") return state;
   if (state.wins <= 0) return state; // 沒贏過不能收
   const payout = floorPayout(state.bet, state.accMultiplier);
@@ -191,11 +220,15 @@ function cashOut(state) {
 
 // bet × multiplier 容易踩浮點誤差（例如 100 × 2.01 = 200.9999…）
 // 加 1e-9 epsilon 後 floor，避免少派 1 credit。
-function floorPayout(bet, multiplier) {
+function floorPayout(bet: number, multiplier: number): number {
   return Math.floor(bet * multiplier + 1e-9);
 }
 
-function finalize(state, result, payout) {
+function finalize(
+  state: HiloState,
+  result: HiloResult,
+  payout: number
+): HiloState {
   return {
     ...state,
     status: "settled",
@@ -204,17 +237,7 @@ function finalize(state, result, payout) {
   };
 }
 
-function round2(n) {
+function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-module.exports = {
-  startGame,
-  guess,
-  cashOut,
-  calcOdds,
-  valueOf,
-  RANK_VALUE,
-  DEFAULT_HOUSE_EDGE,
-  DEFAULT_MAX_ROUNDS,
-};

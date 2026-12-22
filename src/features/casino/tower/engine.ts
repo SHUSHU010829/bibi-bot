@@ -1,4 +1,3 @@
-// @ts-check
 // 爬塔（Tower / Dragon Tower）核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -24,47 +23,77 @@
 // Provably-fair 風格：開局時就把每層的陷阱位置抽好存進 state.traps，
 // 玩家每格選擇都是對既定佈局的揭曉，後端不會「事後移動陷阱」。
 //
-// State：
-//   {
-//     bet, status: "playing"|"settled",
-//     difficulty, tilesPerFloor, trapsPerFloor, maxFloors,
-//     traps: number[][],        // traps[floor] = 該層陷阱所在的格子 index 陣列
-//     currentFloor: number,     // 0-based，下一個要挑戰的層（= 已清層數）
-//     picks: number[],          // picks[floor] = 玩家在該層選的格子 index
-//     hitTile: number|null,     // 失敗時踩到的格子 index
-//     floorMultiplier: number,  // 每層固定倍率
-//     accMultiplier: number,    // 當前累積倍率
-//     houseEdge: number,
-//     result: "cashout"|"lose"|"win"|null,
-//     payout: number,           // 最終派彩（含本金）；輸 = 0
-//   }
+/** 結算結果；cashout = 主動收手，win = 爬到頂封頂 */
+export type TowerResult = "cashout" | "lose" | "win";
 
-const DEFAULT_HOUSE_EDGE = 0.05;
-const DEFAULT_MAX_FLOORS = 9;
+export type TowerDifficultyKey = "easy" | "medium" | "hard" | "hell";
+
+export interface TowerState {
+  bet: number;
+  status: "playing" | "settled";
+  difficulty: TowerDifficultyKey;
+  tilesPerFloor: number;
+  trapsPerFloor: number;
+  maxFloors: number;
+  /** traps[floor] = 該層陷阱所在的格子 index（開局就抽好，provably-fair） */
+  traps: number[][];
+  /** 0-based，下一個要挑戰的層（= 已清層數） */
+  currentFloor: number;
+  /** picks[floor] = 玩家在該層選的格子 index */
+  picks: number[];
+  /** 失敗時踩到的格子 index */
+  hitTile: number | null;
+  /** 每層固定倍率 */
+  floorMultiplier: number;
+  /** 當前累積倍率 */
+  accMultiplier: number;
+  houseEdge: number;
+  result: TowerResult | null;
+  /** 最終派彩（含本金）；輸 = 0 */
+  payout: number;
+}
+
+export const DEFAULT_HOUSE_EDGE = 0.05;
+export const DEFAULT_MAX_FLOORS = 9;
 
 // 難度設定：tiles = 每層格數，traps = 每層陷阱數。
-const DIFFICULTIES = {
+export interface TowerDifficulty {
+  key: TowerDifficultyKey;
+  label: string;
+  /** 每層格數 */
+  tiles: number;
+  /** 每層陷阱數 */
+  traps: number;
+}
+
+export const DIFFICULTIES: Record<TowerDifficultyKey, TowerDifficulty> = {
   easy: { key: "easy", label: "簡單", tiles: 4, traps: 1 },
   medium: { key: "medium", label: "普通", tiles: 3, traps: 1 },
   hard: { key: "hard", label: "困難", tiles: 2, traps: 1 },
   hell: { key: "hell", label: "地獄", tiles: 3, traps: 2 },
 };
 
-const DEFAULT_DIFFICULTY = "medium";
+export const DEFAULT_DIFFICULTY = "medium";
 
-function round2(n) {
+export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-function floor2(n) {
+export function floor2(n: number): number {
   return Math.floor(n * 100) / 100;
 }
 
-function resolveDifficulty(key) {
-  return DIFFICULTIES[key] || DIFFICULTIES[DEFAULT_DIFFICULTY];
+export function resolveDifficulty(key?: string): TowerDifficulty {
+  return (
+    DIFFICULTIES[key as TowerDifficultyKey] || DIFFICULTIES[DEFAULT_DIFFICULTY]
+  );
 }
 
 // 每層固定倍率：以「安全機率倒數」為公平賠率，再扣房費。
-function floorMultiplierFor(tiles, traps, houseEdge = DEFAULT_HOUSE_EDGE) {
+export function floorMultiplierFor(
+  tiles: number,
+  traps: number,
+  houseEdge = DEFAULT_HOUSE_EDGE
+): number {
   const safe = tiles - traps;
   if (safe <= 0) return 0;
   const edge = Math.max(0, Math.min(0.5, houseEdge));
@@ -73,8 +102,12 @@ function floorMultiplierFor(tiles, traps, houseEdge = DEFAULT_HOUSE_EDGE) {
 }
 
 // 在 [0, tiles) 中隨機挑 traps 個不重複位置當陷阱。
-function pickTraps(tiles, traps, rng = Math.random) {
-  const pool = [];
+function pickTraps(
+  tiles: number,
+  traps: number,
+  rng: () => number = Math.random
+): number[] {
+  const pool: number[] = [];
   for (let i = 0; i < tiles; i += 1) pool.push(i);
   // Fisher-Yates 取前 traps 個
   for (let i = pool.length - 1; i > 0; i -= 1) {
@@ -84,15 +117,21 @@ function pickTraps(tiles, traps, rng = Math.random) {
   return pool.slice(0, traps).sort((a, b) => a - b);
 }
 
-function startGame({
+export function startGame({
   bet,
   difficulty = DEFAULT_DIFFICULTY,
   houseEdge = DEFAULT_HOUSE_EDGE,
   maxFloors = DEFAULT_MAX_FLOORS,
   rng = Math.random,
-}) {
+}: {
+  bet: number;
+  difficulty?: string;
+  houseEdge?: number;
+  maxFloors?: number;
+  rng?: () => number;
+}): TowerState {
   const diff = resolveDifficulty(difficulty);
-  const traps = [];
+  const traps: number[][] = [];
   for (let f = 0; f < maxFloors; f += 1) {
     traps.push(pickTraps(diff.tiles, diff.traps, rng));
   }
@@ -115,13 +154,17 @@ function startGame({
   };
 }
 
-function isTrap(state, floor, tile) {
+export function isTrap(
+  state: TowerState,
+  floor: number,
+  tile: number
+): boolean {
   const row = state.traps[floor] || [];
   return row.includes(tile);
 }
 
 // 玩家在當前層選一格。
-function pick(state, tile) {
+export function pick(state: TowerState, tile: number): TowerState {
   if (state.status !== "playing") return state;
   if (!Number.isInteger(tile) || tile < 0 || tile >= state.tilesPerFloor) {
     return state;
@@ -156,18 +199,22 @@ function pick(state, tile) {
 }
 
 // 玩家收手。
-function cashOut(state) {
+export function cashOut(state: TowerState): TowerState {
   if (state.status !== "playing") return state;
   if (state.currentFloor <= 0) return state; // 沒爬過任何一層不能收
   return finalize(state, "cashout", floorPayout(state.bet, state.accMultiplier));
 }
 
 // bet × multiplier 容易踩浮點誤差，加 1e-9 epsilon 後 floor。
-function floorPayout(bet, multiplier) {
+function floorPayout(bet: number, multiplier: number): number {
   return Math.floor(bet * multiplier + 1e-9);
 }
 
-function finalize(state, result, payout) {
+function finalize(
+  state: TowerState,
+  result: TowerResult,
+  payout: number
+): TowerState {
   return {
     ...state,
     status: "settled",
@@ -176,17 +223,3 @@ function finalize(state, result, payout) {
   };
 }
 
-module.exports = {
-  startGame,
-  pick,
-  cashOut,
-  isTrap,
-  floorMultiplierFor,
-  resolveDifficulty,
-  round2,
-  floor2,
-  DIFFICULTIES,
-  DEFAULT_DIFFICULTY,
-  DEFAULT_HOUSE_EDGE,
-  DEFAULT_MAX_FLOORS,
-};

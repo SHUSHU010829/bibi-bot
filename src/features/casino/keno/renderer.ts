@@ -1,19 +1,24 @@
 // 尋寶（簡易版 Keno）訊息與按鈕渲染。
 // 開局 + 每次按鈕互動共用。
 
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const { DEFAULT_PAYTABLE } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
+import { DEFAULT_PAYTABLE } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { KenoGameDoc } from "../../../types/db/casino";
+
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type KnDoc = KenoGameDoc & { _id?: ObjectId };
 
 const TILES_PER_ROW = 5;
 
-function tileButton(state, tile) {
+function tileButton(state: KnDoc, tile: number): ButtonBuilder {
   const gameId = state.gameId;
   const settled = state.status === "settled";
   const isPick = state.picks.includes(tile);
@@ -42,10 +47,10 @@ function tileButton(state, tile) {
   return btn;
 }
 
-function buildBoardRows(state) {
-  const rows = [];
+function buildBoardRows(state: KnDoc): ActionRowBuilder<ButtonBuilder>[] {
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   for (let r = 0; r < state.boardSize / TILES_PER_ROW; r++) {
-    const row = new ActionRowBuilder();
+    const row = new ActionRowBuilder<ButtonBuilder>();
     for (let c = 0; c < TILES_PER_ROW; c++) {
       const tile = r * TILES_PER_ROW + c + 1;
       row.addComponents(tileButton(state, tile));
@@ -55,13 +60,13 @@ function buildBoardRows(state) {
   return rows;
 }
 
-function buildControlRow(state) {
+function buildControlRow(state: KnDoc): ActionRowBuilder<ButtonBuilder> {
   const gameId = state.gameId;
   const settled = state.status !== "selecting";
   const hasPicks = state.picks.length > 0;
   const fullPicks = state.picks.length >= state.pickCount;
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`k_q_${gameId}`)
       .setEmoji("🎲")
@@ -90,9 +95,9 @@ function buildControlRow(state) {
   return row;
 }
 
-function buildPaytableLine(paytable) {
+function buildPaytableLine(paytable: number[]): string {
   // 顯示 2~5 命中（0/1 命中都是 0x，省略）
-  const parts = [];
+  const parts: string[] = [];
   for (let h = 2; h < paytable.length; h++) {
     parts.push(`${h}中 \`×${paytable[h]}\``);
   }
@@ -102,7 +107,16 @@ function buildPaytableLine(paytable) {
 // 由 state 組出 embed 所需的 outcome / headline / lines / footer。
 // outcome：選號中 → neutral（僅下注）；開獎 → 中獎 win、槓龜 lose；取消 → neutral。
 // net：payout 已含本金，故淨輸贏 = payout - bet（沒中 payout=0 → -bet）。
-function buildHeader(state) {
+interface KenoHeader {
+  outcome: CasinoOutcome;
+  headline: string;
+  lines: string[];
+  footer: string | undefined;
+  net: number | undefined;
+  settled: boolean;
+}
+
+function buildHeader(state: KnDoc): KenoHeader {
   const paytable = state.paytable || DEFAULT_PAYTABLE;
 
   if (state.status === "selecting") {
@@ -150,7 +164,20 @@ function buildHeader(state) {
   };
 }
 
-function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export function renderMessage(
+  state: KnDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const lastRow =
     state.status === "settled" && state.userId
       ? buildReplayRow("keno", state.userId, { name: username })
@@ -173,5 +200,3 @@ function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
 
   return { content: "", embeds: [embed], components: rows };
 }
-
-module.exports = { renderMessage };

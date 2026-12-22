@@ -13,6 +13,12 @@ import type {
   CasinoHoldemSettled,
 } from "../../features/casino/casinoHoldem/engine";
 import type { DragonGateState } from "../../features/casino/dragonGate/engine";
+import type { MinesState } from "../../features/casino/mines/engine";
+import type { TowerState } from "../../features/casino/tower/engine";
+import type { HiloState } from "../../features/casino/hilo/engine";
+import type { ScratchState } from "../../features/casino/scratch/engine";
+import type { KenoState } from "../../features/casino/keno/engine";
+import type { CrashDocState } from "../../features/casino/crash/engine";
 
 /** 牌局 doc 共有的 Discord / 生命週期綁定欄位 */
 export interface CasinoGameBase {
@@ -196,4 +202,67 @@ export type DragonGateGameDoc = CasinoGameBase &
     status: DragonGateState["status"] | "abandoned";
     /** cron 退款時會寫入 abandoned_* 之類的標記 */
     result: DragonGateState["result"] | string;
+  };
+
+
+/**
+ * 閒置清理把還在進行中的局標掉時寫入的 result。
+ * 爬到一半的（已翻過格 / 爬過層 / 連勝過）照當前倍率結算退款，一格都沒動的全額退。
+ */
+type AbandonResult = "abandoned_cashout" | "abandoned_refund";
+
+/** MinesGames（踩地雷）。 */
+export type MinesGameDoc = CasinoGameBase &
+  Omit<MinesState, "status" | "result"> & {
+    status: MinesState["status"] | "abandoned";
+    result: MinesState["result"] | AbandonResult;
+  };
+
+/** TowerGames（爬塔）。 */
+export type TowerGameDoc = CasinoGameBase &
+  Omit<TowerState, "status" | "result"> & {
+    status: TowerState["status"] | "abandoned";
+    result: TowerState["result"] | AbandonResult;
+  };
+
+/** HiloGames（HI-LO 猜大小）。 */
+export type HiloGameDoc = CasinoGameBase &
+  Omit<HiloState, "status" | "result"> & {
+    status: HiloState["status"] | "abandoned";
+    result: HiloState["result"] | AbandonResult;
+  };
+
+/**
+ * ScratchGames（刮刮樂）。
+ *
+ * 沒有 abandoned：閒置清理直接幫玩家刮完（status 仍是 settled、result 照輸贏寫），
+ * 所以 status / result 跟引擎完全一致。
+ * themeKey / themeName / themeEmoji 是指令層挑款式時寫上去的，不在引擎 state 裡。
+ */
+export type ScratchGameDoc = CasinoGameBase &
+  ScratchState & {
+    themeKey: string;
+    themeName: string | null;
+    themeEmoji: string | null;
+  };
+
+/** KenoGames（尋寶）。選號階段過期 → 全額退款。 */
+export type KenoGameDoc = CasinoGameBase &
+  Omit<KenoState, "status" | "result"> & {
+    status: KenoState["status"] | "abandoned";
+    result: KenoState["result"] | "abandoned_refund";
+  };
+
+/**
+ * CrashGames（火箭）。
+ *
+ * 時間欄位在 DB 一律是 Date（引擎用 epoch ms，插入前轉過），所以用引擎的
+ * `CrashDocState`（同一組欄位、時間收窄成 Date），讀取端仍走引擎的 `msOf()`。
+ * `recovered` 是重啟補結算（crashCleanupScheduler）留下的標記。
+ */
+export type CrashGameDoc = CasinoGameBase &
+  CrashDocState & {
+    channelId: string;
+    messageId?: string;
+    recovered?: boolean;
   };
