@@ -11,21 +11,27 @@ import {
   StringSelectMenuOptionBuilder,
 } from "discord.js";
 
-import { guildForge, guildBuildings, guildWarehouse } from "../../config";
+import { guildForge, guildBuildings } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
 import * as guildClubService from "./guildClubService";
 import * as forgeService from "./forgeService";
 import * as buildingService from "./buildingService";
 import * as banquetService from "./banquetService";
 import { formatBuff } from "../buff/buffLabels";
+import { itemEmojiOf, itemName } from "./warehouse/warehouseSettings";
+import type { GuildClub, GuildClubBanquet } from "../../types/db";
+import type { InventoryEntry } from "./warehouse/warehouseService";
+import type { ForgeRecipe } from "./forgeService";
+import type { BanquetBuff, MenuDef } from "./banquetService";
 
 const COLOR_GOLD = 0xf1c40f;
 const COLOR_ERROR = 0xe74c3c;
 const COLOR_SUCCESS = 0x2ecc71;
 const COLOR_INFO = 0x3498db;
 
-const itemLabel = (id) => guildWarehouse?.items?.[id]?.name || id;
-const itemEmoji = (id) => guildWarehouse?.items?.[id]?.emoji || "📦";
+// 名稱表走 warehouseSettings，這裡只決定 emoji 的 fallback（CLAUDE.md UX #9）。
+const itemLabel = (id: string) => itemName(id);
+const itemEmoji = (id: string) => itemEmojiOf(id, "📦");
 
 const formatCost = (cost: Record<string, number> | null | undefined) => {
   const out: string[] = [];
@@ -41,7 +47,17 @@ const formatBuffList = (
 ) => (buffs || []).map((b) => formatBuff(b.type, b.value)).join("・");
 
 // ───────────────────── 熔爐主面板 ─────────────────────
-function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
+function buildForgePanel({
+  viewerId,
+  club,
+  warehouseRows,
+  isManager,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  warehouseRows?: InventoryEntry[] | null;
+  isManager?: boolean;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   const forgeLv = guildClubService.forgeLevelOf(club);
   const refineryLv = guildClubService.refineryLevelOf(club);
@@ -102,13 +118,13 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
   }
 
   // 列配方 + Select 選製造
-  const recipeKeys = Object.keys(forgeCfg.recipes);
-  const wh = {};
+  const recipeKeys = forgeService.allRecipeKeys();
+  const wh: Record<string, number> = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
   const options: StringSelectMenuOptionBuilder[] = [];
   for (const key of recipeKeys) {
-    const recipe = forgeCfg.recipes[key];
+    const recipe = forgeService.recipeDef(key)!;
     const locked = forgeLv < (recipe.requiresForgeLevel || 1);
     const inputs = forgeService.getEffectiveInputs(key, refineryLv)!;
     const inputText = Object.entries(inputs)
@@ -190,8 +206,7 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
     if (nextRefMats && Object.keys(nextRefMats).length > 0) {
       const line = Object.entries(nextRefMats)
         .map(([id, qty]) => {
-          const meta = guildWarehouse?.items?.[id];
-          return `${meta?.emoji || ""} ${meta?.name || id} ×${qty}`.trim();
+          return `${itemEmojiOf(id)} ${itemName(id)} ×${qty}`.trim();
         })
         .join("・");
       c.addTextDisplayComponents(
@@ -209,9 +224,19 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
 }
 
 // ───────────────────── 製造數量選擇 ─────────────────────
-function buildForgeQtyPanel({ viewerId, club, recipeKey, maxQty }) {
+function buildForgeQtyPanel({
+  viewerId,
+  club,
+  recipeKey,
+  maxQty,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  recipeKey: string;
+  maxQty: number;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
-  const recipe = guildForge.forge.recipes[recipeKey];
+  const recipe = forgeService.recipeDef(recipeKey)!;
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `# ${itemEmoji(recipeKey)} 製造 ${recipe.label}\n以公會倉庫的素材生產，產出物入公會倉庫。`
@@ -245,7 +270,17 @@ function buildForgeQtyPanel({ viewerId, club, recipeKey, maxQty }) {
 }
 
 // ───────────────────── 建築面板 ─────────────────────
-function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
+function buildBuildingsPanel({
+  viewerId,
+  club,
+  warehouseRows,
+  isManager,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  warehouseRows?: InventoryEntry[] | null;
+  isManager?: boolean;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   const bl = guildClubService.buildingsOf(club);
   const minUnlock = Math.min(
@@ -269,14 +304,14 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
     return c;
   }
 
-  const wh = {};
+  const wh: Record<string, number> = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
   const upgradeRows: Array<{ kind: string; buttonLabel: string; emoji: string }> = [];
   for (const kind of buildingService.allKinds()) {
     const def = buildingService.kindDef(kind)!;
     const unlockNeed = buildingService.unlockClubLevelOf(kind);
-    const lv = bl[kind] || 0;
+    const lv = bl[kind as keyof typeof bl] || 0;
 
     const lines = [`${def.emoji} **${def.label}**　Lv.${lv}/${def.maxLevel}`];
 
@@ -399,7 +434,19 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
   return c;
 }
 
-function buildBuildingConfirmPanel({ viewerId, club, kind, next, cost }) {
+function buildBuildingConfirmPanel({
+  viewerId,
+  club,
+  kind,
+  next,
+  cost,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  kind: string;
+  next: number;
+  cost?: Record<string, number> | null;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   const def = buildingService.kindDef(kind)!;
   c.addTextDisplayComponents(
@@ -425,7 +472,15 @@ function buildBuildingConfirmPanel({ viewerId, club, kind, next, cost }) {
 }
 
 // ───────────────────── 公會宴會 ─────────────────────
-function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
+function buildBanquetMenuPanel({
+  viewerId,
+  club,
+  warehouseRows,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  warehouseRows?: InventoryEntry[] | null;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -435,7 +490,7 @@ function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
   );
   c.addSeparatorComponents(new SeparatorBuilder());
 
-  const wh = {};
+  const wh: Record<string, number> = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
   // menuEntries 從 config 的 menus 展開，normalizeMenu 只有輸入 undefined 才回 null
@@ -489,7 +544,18 @@ function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
   return c;
 }
 
-function buildBanquetConfirmPanel({ viewerId, club, menuId, menu, warehouseRows }) {
+function buildBanquetConfirmPanel({
+  viewerId,
+  club,
+  menuId,
+  menu,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  menuId: string;
+  menu: MenuDef;
+  warehouseRows?: InventoryEntry[] | null;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   const matList: string[] = [];
   for (const [itemId, need] of Object.entries(menu.materials || {})) {
@@ -524,7 +590,15 @@ function buildBanquetConfirmPanel({ viewerId, club, menuId, menu, warehouseRows 
   return c;
 }
 
-function buildBanquetSuccessPanel({ club, menu, banquet }) {
+function buildBanquetSuccessPanel({
+  club,
+  menu,
+  banquet,
+}: {
+  club: GuildClub;
+  menu: MenuDef;
+  banquet: GuildClubBanquet;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_SUCCESS);
   const durMin = Math.floor((menu.durationMs || 0) / 60000);
   c.addTextDisplayComponents(
@@ -559,7 +633,20 @@ function buildSimpleError({ title, body, hint }: { title: string; body: string; 
   return c;
 }
 
-function buildForgeSuccess({ club, recipe, qty, outputQty, inputsUsed, discountPct }) {
+function buildForgeSuccess({
+  club,
+  recipe,
+  outputQty,
+  inputsUsed,
+  discountPct,
+}: {
+  club: GuildClub;
+  recipe: ForgeRecipe;
+  qty: number;
+  outputQty: number;
+  inputsUsed: Record<string, number>;
+  discountPct: number;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_SUCCESS);
   const inputText = Object.entries(inputsUsed)
     .map(([k, v]) => `${itemEmoji(k)} ${itemLabel(k)} ×${v}`)
@@ -589,7 +676,17 @@ function buildForgeSuccess({ club, recipe, qty, outputQty, inputsUsed, discountP
   return c;
 }
 
-function buildBuildingUpgradeSuccess({ club, kind, fromLevel, toLevel }) {
+function buildBuildingUpgradeSuccess({
+  club,
+  kind,
+  fromLevel,
+  toLevel,
+}: {
+  club: GuildClub;
+  kind: string;
+  fromLevel: number;
+  toLevel: number;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_SUCCESS);
   const def = buildingService.kindDef(kind)!;
   const row = buildingService.levelRow(kind, toLevel);
@@ -615,7 +712,17 @@ function buildBuildingUpgradeSuccess({ club, kind, fromLevel, toLevel }) {
   return c;
 }
 
-function buildForgeUpgradeSuccess({ club, target, fromLevel, toLevel }) {
+function buildForgeUpgradeSuccess({
+  club,
+  target,
+  fromLevel,
+  toLevel,
+}: {
+  club: GuildClub;
+  target: "forge" | "refinery";
+  fromLevel: number;
+  toLevel: number;
+}) {
   const c = new ContainerBuilder().setAccentColor(COLOR_SUCCESS);
   const label = target === "refinery" ? "精煉站" : "熔爐";
   c.addTextDisplayComponents(

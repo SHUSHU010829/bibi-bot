@@ -16,12 +16,19 @@ import * as bossSkills from "./bossSkills";
 import * as bossBars from "./bossBars";
 import * as bossPlayerEvents from "./bossPlayerEvents";
 import * as bossItems from "./bossItems";
+import type { BossItemDef } from "./bossItems";
 import * as bossSpawnWindow from "./bossSpawnWindow";
 import * as dungeonService from "../mining/dungeonService";
 import { materialLabel } from "../mining/craftMaterials";
-import type { BossEventDoc } from "../../types/db";
+import type { BossEventDoc, MiningProfileDoc } from "../../types/db";
 import type { StaminaTier } from "../mining/dungeonService";
-import type { BossSettlement } from "./bossTypes";
+import type {
+  BossPayout,
+  BossSettlement,
+  ParticipationTier,
+} from "./bossTypes";
+import * as bossPlayerStats from "./bossPlayerStats";
+import type { RankingRow } from "./bossPlayerStats";
 
 type AttackResult = Awaited<ReturnType<typeof bossEngine.applyAttack>>;
 /** 成功的那一刀；失敗支由指令層先攔下來，不會走到 view。 */
@@ -30,6 +37,12 @@ type ItemUseResult = Awaited<ReturnType<typeof bossItems.useItem>>;
 type AmmoState = Awaited<ReturnType<typeof bossEngine.sealingAmmoState>>;
 type ItemInventory = Awaited<ReturnType<typeof bossItems.inventory>>;
 type SummonProgress = Awaited<ReturnType<typeof import("./bossSummon").progress>>;
+type BuffInfo = AttackHit["buffInfo"];
+type ScaledHp = Awaited<ReturnType<typeof bossEngine.computeScaledHp>>;
+type Forecast = Awaited<ReturnType<typeof bossPlayerStats.forecast>>;
+type RecentFight = Awaited<
+  ReturnType<typeof bossPlayerStats.recentFights>
+>["fights"][number];
 
 // 「召喚場什麼時候會出現」的統一說法：出沒時段與預告都從 config 讀，各處共用一份，
 // 免得改了時段之後某個角落還印著舊時間。
@@ -68,7 +81,8 @@ function rageLine(stacks: number | undefined, counterRate: number | undefined): 
 
 export function phaseLabel(phase: string | undefined): string {
   // config 沒有對應標籤時就原樣回 phase（實際的 boss doc 一定帶 phase）。
-  return ((phase ? boss?.phases?.[phase]?.label : null) || phase) as string;
+  const phases = boss?.phases as Record<string, { label?: string } | undefined>;
+  return ((phase ? phases?.[phase]?.label : null) || phase) as string;
 }
 
 // 場上生效中的魔王技能。攻擊結果 / 戰況 / 看板共用同一份文字。
@@ -191,7 +205,7 @@ function bossItemsButton(userId: string, inv: NonNullable<ItemInventory>): Butto
 }
 
 // 打造指引：材料取自合成配方（唯一真實來源），與工坊顯示的不會分岔。
-function bossItemCraftHint(def) {
+function bossItemCraftHint(def: BossItemDef) {
   const recipe = bossItems.recipeOf(def.key);
   const mats = Object.entries(recipe?.materials || {})
     .map(([mat, qty]) => materialLabel(mat, qty))
@@ -200,7 +214,7 @@ function bossItemCraftHint(def) {
 }
 
 // 討伐道具的使用說明只寫一份：合成成功訊息（指令 / 工坊）、背包、戰況都指向這裡。
-export function bossItemUsageHint(key) {
+export function bossItemUsageHint(key: string) {
   const def = bossItems.itemDef(key);
   if (!def) return "魔王在場時到 `/魔王 道具` 丟出去";
   const effect = bossItems.effectLabel(def);
@@ -235,7 +249,7 @@ function staminaPotionButton(userId: string): ButtonBuilder {
 }
 
 // 攻擊結果附帶的「目前戰力加成」區塊：攻擊力 + 食物 buff + 公會世界王加成 + Combo。
-function buffBlockContent(buffInfo, displayName) {
+function buffBlockContent(buffInfo: BuffInfo | null | undefined, displayName: string) {
   if (!buffInfo) return null;
   const lines = [
     `⚔️ 攻擊力 **${buffInfo.atk}**${buffInfo.luckBonus > 0 ? `　🍀 幸運 +${Math.round(buffInfo.luckBonus * 100)}%` : ""}`,
@@ -273,9 +287,9 @@ function participationProgressLine(myDamage: number): string | null {
 
 // 這一刀觸發的隨機事件（戰吼 / 隕石 / 錢袋…）：文字由 config 模板即時套用，
 // 玩家名字與實際數值在這裡才填，engine 只負責算。
-function playerEventLine(result, displayName) {
+function playerEventLine(result: AttackHit | null | undefined, displayName: string) {
   const pe = result?.playerEvent;
-  if (!pe?.def) return null;
+  if (!result || !pe?.def) return null;
   return bossPlayerEvents.describe(pe.def, {
     displayName,
     damage: result.damage,
@@ -284,7 +298,11 @@ function playerEventLine(result, displayName) {
   });
 }
 
-function addPlayerEventBlock(container, result, displayName) {
+function addPlayerEventBlock(
+  container: ContainerBuilder,
+  result: AttackHit | null | undefined,
+  displayName: string,
+) {
   const line = playerEventLine(result, displayName);
   if (!line) return;
   container
@@ -293,7 +311,11 @@ function addPlayerEventBlock(container, result, displayName) {
 }
 
 // 玩家自己身上還生效的事件效果（只有自己吃得到，跟魔王狀態分開列）。
-function addPlayerFxLines(container, labels, displayName) {
+function addPlayerFxLines(
+  container: ContainerBuilder,
+  labels: string[] | null | undefined,
+  displayName: string,
+) {
   if (!labels?.length) return;
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`**✨ ${displayName} 的狀態**\n${labels.join("\n")}`),
@@ -305,7 +327,11 @@ function addParticipationLine(container: ContainerBuilder, myDamage: number) {
   if (line) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(line));
 }
 
-function addBuffBlock(container, buffInfo, displayName) {
+function addBuffBlock(
+  container: ContainerBuilder,
+  buffInfo: BuffInfo | null | undefined,
+  displayName: string,
+) {
   const content = buffBlockContent(buffInfo, displayName);
   if (!content) return;
   container
@@ -562,11 +588,31 @@ export function buildComboResultContainer({ userId, displayName, hits, stopReaso
   return { container, killed, phaseChange, comboTriggered };
 }
 
-export function buildInfoContainer({ userId, displayName, boss: b, ranking, totalDamage, comboActive, guild, ammo, items }) {
+export function buildInfoContainer({
+  userId,
+  displayName,
+  boss: b,
+  ranking,
+  totalDamage,
+  comboActive,
+  guild,
+  ammo,
+  items,
+}: {
+  userId: string;
+  displayName: string;
+  boss: BossEventDoc;
+  ranking: RankingRow[];
+  totalDamage: number;
+  comboActive?: boolean;
+  guild?: Guild | null;
+  ammo?: AmmoState | null;
+  items?: ItemInventory | null;
+}) {
   const phase = b.phase || "normal";
   // ends_at 為 null＝無時限場（招喚場 durationMinutes 設 0 時），待到被擊殺為止。
   const noLimit = b.ends_at == null;
-  const remainMs = noLimit ? 0 : Math.max(0, b.ends_at - Date.now());
+  const remainMs = noLimit ? 0 : Math.max(0, (b.ends_at as number) - Date.now());
   const remainMin = Math.floor(remainMs / 60000);
   const remainSec = Math.floor((remainMs % 60000) / 1000);
   const container = new ContainerBuilder().setAccentColor(phaseColor(phase));
@@ -644,14 +690,28 @@ const POTION_TIERS: { tier: StaminaTier; emoji: string }[] = [
   { tier: "large", emoji: "🍶" },
 ];
 
-export function buildStaminaPotionPickerContainer({ userId, displayName, profile, stamina, staminaMax: max }) {
+export function buildStaminaPotionPickerContainer({
+  userId,
+  displayName,
+  profile,
+  stamina,
+  staminaMax: max,
+}: {
+  userId: string;
+  displayName: string;
+  profile?: MiningProfileDoc | null;
+  stamina: number;
+  staminaMax: number;
+}) {
   const owned = POTION_TIERS.map((t) => {
     const meta = dungeonService.STAMINA_POTION_TIERS[t.tier];
     const restore = dungeonService.staminaPotionRestore(t.tier);
+    // 體力藥水的庫存欄位名由 config 決定（stamina_potion_small…），動態取用。
+    const counts = (profile || {}) as Record<string, number | undefined>;
     return {
       ...t,
       name: meta.name,
-      count: profile?.[meta.field] || 0,
+      count: counts[meta.field] || 0,
       restoreText: restore >= 9999 ? "補滿體力" : `恢復 ${restore} 點體力`,
     };
   });
@@ -935,17 +995,17 @@ export function buildErrorContainer({ title, body, hint }: { title: string; body
 
 // 參加獎摘要：本場有人拿到的檔位壓成一行（檔位 ×人數），檔位內容只寫最高檔那一份。
 // 每檔各列一行等於把出場公告的表格再貼一次，戰報的重點是「誰打了多少」，不是獎勵表。
-function participationSummary(payouts) {
-  const byTier = new Map();
+function participationSummary(payouts: BossPayout[]) {
+  const byTier = new Map<number, { tier: ParticipationTier; count: number }>();
   for (const p of payouts) {
     if (!p.participation) continue;
     const key = p.participation.minDamage ?? 0;
     if (!byTier.has(key)) byTier.set(key, { tier: p.participation, count: 0 });
-    byTier.get(key).count += 1;
+    byTier.get(key)!.count += 1;
   }
   const rows = [...byTier.values()].sort((a, b) => (b.tier.minDamage ?? 0) - (a.tier.minDamage ?? 0));
   if (!rows.length) return null;
-  const top = rows[0].tier;
+  const top = rows[0]!.tier;
   const gains = [`${(top.coins || 0).toLocaleString()} ${COIN_EMOJI}`, `${top.xp || 0} 經驗`];
   if (top.rare > 0) gains.push(`✨ ×${top.rare}`);
   if (top.diamond > 0) gains.push(`💎 ×${top.diamond}`);
@@ -981,7 +1041,11 @@ function honorLines({ guild, payouts, killed, killerUserId, killerBonus, killerR
 // Top 5 每行只留「傷害 → 分得多少 + 稀有掉落 + 公會」。
 // 擊殺紅利每個人都一樣，掛在每一行只是同一句話抄五遍，改成獨立一行講一次。
 // 分段血條場的「分得多少」＝各條血打爆時即時入帳的總和（已經在玩家手上了）。
-function topReportLines(payouts, rewarded, guild) {
+function topReportLines(
+  payouts: BossPayout[],
+  rewarded: boolean,
+  guild?: Guild | null,
+) {
   return payouts.slice(0, 5).map((p, i) => {
     const who = `**#${i + 1}** ${nameOf(guild, p.userId)}　${p.damage.toLocaleString()} 傷害`;
     if (!rewarded) return who;
@@ -995,7 +1059,7 @@ function topReportLines(payouts, rewarded, guild) {
   });
 }
 
-function gradeLine(settlement) {
+function gradeLine(settlement: BossSettlement) {
   const g = settlement.grade;
   if (!g) return null;
   const progress = settlement.barMode
@@ -1103,7 +1167,8 @@ export function buildSettlementContainer(settlement: BossSettlement & { guild?: 
 }
 
 function sourceLabel(source: string | undefined): string {
-  return (source ? boss?.sourceLabels?.[source] : null) || boss?.sourceLabels?.manual || "魔王戰";
+  const labels = boss?.sourceLabels as Record<string, string | undefined>;
+  return (source ? labels?.[source] : null) || labels?.manual || "魔王戰";
 }
 
 function fightResultMark(r: { killed?: boolean; bars_total?: number | null; bars_broken?: number | null }): string {
@@ -1149,14 +1214,14 @@ export function buildPlayerStatsContainer({ displayName, summary }: { displayNam
 }
 
 // 難度比例為什麼變：上一場打死時還剩多少戰力 / 逃走 → 這次調了多少，以及距離上限還有多遠。
-function scopeLabel(fc) {
+function scopeLabel(fc: NonNullable<Forecast>) {
   if (fc.scope === "same_day") return `同類型・只看${fc.dayType === "weekend" ? "週末" : "平日"}場`;
   if (fc.scope === "same") return "同類型・平日週末混看";
   return "混合所有類型";
 }
 
-function difficultyLine(adj) {
-  const pct = (v) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
+function difficultyLine(adj: NonNullable<NonNullable<ScaledHp>["adjust"]>) {
+  const pct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
   const targetPct = Math.round((adj.lastTarget ?? boss?.adaptiveHp?.targetEffortRatio ?? 0.85) * 100);
   let why;
   if (adj.lastStatus == null) why = "還沒有同類型的上一場";
@@ -1185,19 +1250,33 @@ function difficultyLine(adj) {
 }
 
 // /bossstats：下一場怎麼估出來的 + 近期場次。管理員用，ephemeral。
-export function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights }) {
+export function buildBossStatsReportContainer({
+  guild,
+  source,
+  scaled,
+  forecast,
+  fights,
+}: {
+  guild?: Guild | null;
+  source?: string;
+  scaled?: ScaledHp | null;
+  forecast?: Forecast | null;
+  fights?: RecentFight[] | null;
+}) {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_AMMO)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# 📈 魔王血量報表 — ${sourceLabel(source)}`))
     .addSeparatorComponents(new SeparatorBuilder());
 
-  const sc = scaled?.scaling || {};
-  const modeText = {
+  const sc = (scaled?.scaling || {}) as { mode?: string; hp_ratio?: number };
+  const modeText: Record<string, string> = {
     player_forecast: "個人戰績預估",
     adaptive: "全場每刀平均（個人戰績還不夠）",
-  }[sc.mode] || "舊公式（人數 × 戰力，戰績還不夠）";
+  };
+  const modeLabel =
+    (sc.mode ? modeText[sc.mode] : null) || "舊公式（人數 × 戰力，戰績還不夠）";
   const head = [
-    `下一場血量：**${(scaled?.finalHp || 0).toLocaleString()}**（${modeText}）`,
+    `下一場血量：**${(scaled?.finalHp || 0).toLocaleString()}**（${modeLabel}）`,
   ];
   if (forecast) {
     head.push(

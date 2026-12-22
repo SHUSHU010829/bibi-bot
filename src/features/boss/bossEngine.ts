@@ -74,8 +74,17 @@ export function phaseOf(currentHp: number, maxHp: number, barsTotal = 1): BossPh
   return "normal";
 }
 
-export function phaseDef(name: string) {
-  return cfg().phases?.[name] || cfg().phases?.normal || {};
+/** config 的 boss.phases 一筆 */
+interface PhaseDef {
+  hpThreshold?: number;
+  barRatio?: number;
+  damageMult?: number;
+  counterRate?: number;
+  label?: string;
+}
+
+export function phaseDef(name: string): PhaseDef {
+  return (cfg().phases as Record<string, PhaseDef | undefined>)?.[name] || cfg().phases?.normal || {};
 }
 
 function comboCfg() {
@@ -868,14 +877,14 @@ export async function applyAttack(client: Client, { userId, guildId, username, m
 
   // BOSS 血量扣除 + 階段更新
   // 原子扣血：只在 boss 仍存活時生效，避免兩人同時讀到舊血量、各自算出「最後一擊」。
-  const incFields = { current_hp: -damage, hits_taken: 1 };
+  const incFields: Record<string, number> = { current_hp: -damage, hits_taken: 1 };
   if (damage > 0) {
     incFields[`damage_by_user.${userId}`] = damage;
     if (bossBars.enabledFor(bossDoc)) incFields[`bar_damage.${bossBars.barIndexForHit(bossDoc)}.${userId}`] = damage;
   }
   // 「再來一刀」事件：這刀不計入本場次數，也不吃攻擊庫存。
   const attackCount = isCounter || refundAttack ? used : used + 1;
-  const setFields = {
+  const setFields: Record<string, unknown> = {
     "combo.count": comboCount,
     "combo.last_user": comboLastUser,
     "combo.last_ts": comboLastTs,
@@ -1119,7 +1128,7 @@ export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): 
     ? rwd.topRareRewardTiers
     : new Array(rwd.topRareRewards ?? 3).fill(1);
   const diamondTiers = Array.isArray(rwd.topRankDiamondTiers) ? rwd.topRankDiamondTiers : [];
-  const scaled = (n) => Math.floor((n || 0) * clearRatio);
+  const scaled = (n: number) => Math.floor((n || 0) * clearRatio);
 
   const payouts: BossPayout[] = ranking.map((r, idx) => {
     const share = !barMode && killed && totalDamage > 0 ? Math.floor(r.damage / totalDamage * totalPool) : 0;

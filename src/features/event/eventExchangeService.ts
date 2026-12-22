@@ -34,13 +34,13 @@ interface ActorCtx {
 // 兌換次數記在 miningProfiles.event_exchange_counts.<exchangeId>，扣魚與計次原子完成。
 
 export function titleName(titleId: string): string {
-  const def = gameTitles?.defs?.[titleId];
+  const def = (gameTitles?.defs as Record<string, { name?: string; emoji?: string } | undefined>)?.[titleId];
   return def ? `${def.emoji || "🏅"} ${def.name}` : titleId;
 }
 
 // 背包道具獎勵的中文標籤（單一來源：farming 施肥材料表）。新增可兌換背包道具時補這裡。
 export function backpackItemDef(itemKey: string): { name: string; emoji: string } {
-  const fert = farming?.fertilizers?.[itemKey];
+  const fert = (farming?.fertilizers as Record<string, { name: string; emoji?: string } | undefined>)?.[itemKey];
   if (fert) return { name: fert.name, emoji: fert.emoji || "🎁" };
   return { name: itemKey, emoji: "🎁" };
 }
@@ -81,7 +81,7 @@ export async function listExchanges(
   const exchanges = eventEngine.getEventExchanges();
   if (exchanges.length === 0) return { active: false, items: [] };
   const profile = await getOrCreate(client, userId, guildId);
-  const bag = profile.fish_bag || {};
+  const bag = (profile.fish_bag || {}) as Record<string, number>;
   const counts = profile.event_exchange_counts || {};
   return { active: true, items: exchanges.map((x) => decorate(x, bag, counts)) };
 }
@@ -133,8 +133,8 @@ async function grantReward(
       { userId, guildId },
       { $inc: { [`backpack.${rw.oreKey}`]: rw.qty }, $set: { updatedAt: new Date() } },
     );
-    const def = eventEngine.resolveOreDef(rw.oreKey) || {};
-    return { text: `${def.emoji || "⛏️"} ${def.name || rw.oreKey} ×${rw.qty}` };
+    const def = eventEngine.resolveOreDef(rw.oreKey);
+    return { text: `${def?.emoji || "⛏️"} ${def?.name || rw.oreKey} ×${rw.qty}` };
   }
   if (rw.type === "backpackItem") {
     await client.miningProfilesCollection.updateOne(
@@ -202,7 +202,7 @@ export async function redeem(
   if (!x) return { ok: false, reason: "not_found" };
 
   const profile = await getOrCreate(client, userId, guildId);
-  const bag = profile.fish_bag || {};
+  const bag = (profile.fish_bag || {}) as Record<string, number>;
   const counts = profile.event_exchange_counts || {};
   const fishDef = eventEngine.resolveFishDef(x.cost.fish);
   const owned = bag[x.cost.fish] || 0;

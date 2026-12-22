@@ -84,6 +84,37 @@ interface CatalogDef {
   price?: number;
 }
 
+/** stockSystem.pool 的一筆（這裡只讀用得到的欄位） */
+interface StockPoolDef {
+  symbol: string;
+  name?: string;
+  emoji?: string;
+  initialPrice?: number;
+  dividendPerShare?: number;
+  type?: string;
+}
+/** 持股聚合的一筆（_id 是股票代號） */
+interface HoldingRow {
+  _id?: string;
+  heldShares?: number;
+  investedCost?: number;
+  holders?: number;
+}
+/** 同一支股票的買 / 賣 / 配息聚合結果彙整（欄位依 side 而異） */
+interface TxAggregate {
+  traders: Set<string>;
+  txCount: number;
+  buyShares?: number;
+  buyValue?: number;
+  buyFee?: number;
+  sellShares?: number;
+  sellValue?: number;
+  sellFee?: number;
+  realizedPnl?: number;
+  dividendPaid?: number;
+  dividendCount?: number;
+}
+
 function oreDef(key: string): CatalogDef {
   return (mining?.ores as Record<string, CatalogDef> | undefined)?.[key] || {};
 }
@@ -633,7 +664,7 @@ export async function aggregateFishCirculation(
   fish.sort((a, b) => b.count - a.count);
 
   const locations = byLoc.map((r) => {
-    const def = fishing?.locations?.[r._id] || {};
+    const def = (fishing?.locations as Record<string, CatalogDef> | undefined)?.[r._id] || {};
     return {
       location: r._id,
       name: def.name || r._id,
@@ -800,7 +831,7 @@ export async function aggregateStockMarket(
   }
   const { from, to } = dateRangeAsTs(fromIso, toIso);
   const days = Math.max(1, Math.round((to.getTime() - from.getTime()) / 86400000));
-  const poolBySymbol = {};
+  const poolBySymbol: Record<string, StockPoolDef> = {};
   for (const s of stockSystem?.pool || []) poolBySymbol[s.symbol] = s;
 
   const [markets, holdingsBySymbol, uniqueHolders, txRows] = await Promise.all([
@@ -849,10 +880,10 @@ export async function aggregateStockMarket(
       .toArray(),
   ]);
 
-  const holdMap = {};
+  const holdMap: Record<string, HoldingRow> = {};
   for (const h of holdingsBySymbol) holdMap[h._id] = h;
 
-  const txMap = {};
+  const txMap: Record<string, TxAggregate> = {};
   for (const r of txRows) {
     const sym = r._id.symbol;
     if (!txMap[sym]) txMap[sym] = { traders: new Set(), txCount: 0 };
@@ -883,9 +914,9 @@ export async function aggregateStockMarket(
   const stocks = [...symbols].map((sym) => {
     // find() 找不到時回 undefined，直接用 ?. 取代原本的 `|| {}` 防禦寫法。
     const m = markets.find((x) => x.symbol === sym);
-    const def = poolBySymbol[sym] || {};
-    const hold = holdMap[sym] || {};
-    const tx = txMap[sym] || {};
+    const def = poolBySymbol[sym] || ({} as StockPoolDef);
+    const hold = holdMap[sym] || ({} as HoldingRow);
+    const tx = txMap[sym] || ({} as TxAggregate);
     const currentPrice = m?.currentPrice ?? def.initialPrice ?? 0;
     const heldShares = hold.heldShares || 0;
     const investedCost = hold.investedCost || 0;
@@ -1152,7 +1183,7 @@ export async function aggregateWealthMetrics(client: Client, guildId: string) {
   const gini = total > 0 ? (2 * weighted) / (n * total) - (n + 1) / n : 0;
 
   const top = wallets.slice().reverse();
-  const sumTop = (k) => top.slice(0, k).reduce((s, v) => s + v, 0);
+  const sumTop = (k: number) => top.slice(0, k).reduce((s, v) => s + v, 0);
   const top1Count = Math.max(1, Math.ceil(n * 0.01));
   const top10Count = Math.max(1, Math.ceil(n * 0.10));
   const top50Count = Math.max(1, Math.ceil(n * 0.50));

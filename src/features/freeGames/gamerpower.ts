@@ -4,7 +4,7 @@ import { DateTime } from "luxon";
 export const DEFAULT_BASE_URL = "https://www.gamerpower.com/api/giveaways";
 
 // GamerPower 的 platform 參數值
-const PLATFORM_QUERY = {
+const PLATFORM_QUERY: Record<string, string> = {
   epic: "epic-games-store",
   steam: "steam",
 };
@@ -98,6 +98,10 @@ export const fetchFreeGamesList = async ({
   platform,
   apiUrl,
   fetcher = axios.get,
+}: {
+  platform: string;
+  apiUrl?: string;
+  fetcher?: typeof axios.get;
 }) => {
   const platformParam = PLATFORM_QUERY[platform];
   if (!platformParam) {

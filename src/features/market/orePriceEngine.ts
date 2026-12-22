@@ -33,8 +33,8 @@ function marketCfg() {
   return (mining && mining.oreMarket) || {};
 }
 
-function oreDefs() {
-  return (mining && mining.ores) || {};
+function oreDefs(): Record<string, { price?: number } | undefined> {
+  return ((mining && mining.ores) || {}) as unknown as Record<string, { price?: number }>;
 }
 
 // 穩定字串雜湊（djb2 變體），讓每種礦石有獨立 seed 偏移，
@@ -84,7 +84,7 @@ export function computePrices(dateStr: string): { prices: PriceMap; factors: Pri
   const prices: PriceMap = {};
   const factors: PriceMap = {};
   for (const [key, def] of Object.entries(oreDefs())) {
-    const base = def.price || 0;
+    const base = def?.price || 0;
     const factor = factorFor(dateStr, key);
     // 最低保底 1 幣，避免基礎價極低時被四捨五入成 0
     prices[key] = Math.max(1, Math.round(base * factor));
@@ -270,12 +270,12 @@ export async function getFishPriceHistory(
 // 與礦石／魚類使用同一套 seeded random 機制，key 前綴 "crop_" 隔離。
 // 作物價存於同一份 OreMarketPrices document 的 cropPrices / cropFactors 欄位。
 
-function cropDefs() {
-  return (farming && farming.crops) || {};
+function cropDefs(): Record<string, { payout?: number[] } | undefined> {
+  return ((farming && farming.crops) || {}) as unknown as Record<string, { payout?: number[] }>;
 }
 
 export function cropBasePrice(key: string): number {
-  const explicit = farming?.sellPrices?.[key];
+  const explicit = (farming?.sellPrices as Record<string, number | undefined>)?.[key];
   if (typeof explicit === "number") return explicit;
   const def = cropDefs()[key];
   if (!def) return 0;

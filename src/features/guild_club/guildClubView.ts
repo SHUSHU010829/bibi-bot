@@ -12,13 +12,28 @@ import {
   UserSelectMenuBuilder,
 } from "discord.js";
 
-import { guildClub, guildWarehouse, guildBuildings } from "../../config";
+import type { Guild } from "discord.js";
+
+import { guildClub, guildBuildings } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import * as buildingService from "./buildingService";
 import * as buffLabels from "../buff/buffLabels";
+import { itemDef } from "./warehouse/warehouseSettings";
+import type {
+  GuildClub,
+  GuildClubApplication,
+  GuildClubMember,
+  GuildClubRole,
+} from "../../types/db";
+import type { LevelUp } from "./guildClubService";
+import type { QuestItem } from "./guildClubQuest";
+import type {
+  InventoryEntry,
+  WarehouseSummary,
+} from "./warehouse/warehouseService";
 
-function nameOf(guild, userId) {
+function nameOf(guild: Guild | null | undefined, userId: string) {
   return plainifyUserMentions(guild, `<@${userId}>`);
 }
 import {
@@ -30,7 +45,7 @@ import {
 } from "./guildClubService";
 
 // 公會建築帶來的共享 buff（礦坑 / 訓練場…）轉成中文行；走 buffLabels 統一名稱表。
-function buildingBuffLines(club) {
+function buildingBuffLines(club: GuildClub) {
   if (!guildBuildings?.enabled) return [];
   const buffs = buildingService.buildingsBuffs(club);
   return Object.entries(buffs).map(
@@ -39,23 +54,25 @@ function buildingBuffLines(club) {
 }
 
 // 各建築目前等級單行：⛏️ 礦坑 Lv.2/3　🏋️ 訓練場 Lv.1/3　📦 倉庫擴建 Lv.0/5
-function buildingLevelsText(club) {
+function buildingLevelsText(club: GuildClub) {
   const lv = buildingsOf(club);
   return buildingService
     .allKinds()
     .map((kind) => {
       const def = buildingService.kindDef(kind)!;
-      return `${def.emoji} ${def.label} Lv.${lv[kind] || 0}/${def.maxLevel}`;
+      const level = lv[kind as keyof typeof lv] || 0;
+      return `${def.emoji} ${def.label} Lv.${level}/${def.maxLevel}`;
     })
     .join("　");
 }
 
 // 公會倉庫可用材料（建材 / 鋼錠等合成材料優先），全部用中文名 + emoji。
-function materialsText(inventory) {
+function materialsText(inventory: InventoryEntry[] | null | undefined) {
   const rows = (inventory || []).filter((r) => (r.available_qty || 0) > 0);
   if (rows.length === 0) return null;
-  const craftedFirst = (id) =>
-    guildWarehouse?.items?.[id]?.craftedOnly ? 0 : 1;
+  // 物品定義一律走 warehouseSettings.itemDef，不要在這裡再查一次 config
+  //（CLAUDE.md UX #9：名稱表只能有一份）。
+  const craftedFirst = (id: string) => (itemDef(id)?.craftedOnly ? 0 : 1);
   rows.sort(
     (a, b) =>
       craftedFirst(a.item_id) - craftedFirst(b.item_id) ||
@@ -63,7 +80,7 @@ function materialsText(inventory) {
   );
   return rows
     .map((r) => {
-      const def = guildWarehouse?.items?.[r.item_id];
+      const def = itemDef(r.item_id);
       const name = def?.name || r.item_id;
       const emoji = def?.emoji ? `${def.emoji} ` : "";
       return `${emoji}${name} ×${r.available_qty}`;
@@ -94,6 +111,17 @@ function buildInfoContainer({
   warehouseInventory,
   pendingApplicationCount,
   guild,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  members: GuildClubMember[];
+  isMember: boolean;
+  isLeader?: boolean;
+  viewerRole?: GuildClubRole | null;
+  warehouseSummary?: WarehouseSummary | null;
+  warehouseInventory?: InventoryEntry[] | null;
+  pendingApplicationCount: number;
+  guild: Guild | null | undefined;
 }) {
   const def = levelDef(club.level);
   const next = nextLevelDef(club.level);
@@ -231,9 +259,10 @@ function buildInfoContainer({
       new TextDisplayBuilder().setContent(`**成員**\n-# 尚無成員`)
     );
   } else {
-    const contributionOf = (m) =>
+    const contributionOf = (m: GuildClubMember) =>
       (m.total_donated || 0) + (m.warehouse_donated_value || 0);
-    const roleWeight = (r) => (r === "leader" ? 0 : r === "vice_leader" ? 1 : 2);
+    const roleWeight = (r: GuildClubRole) =>
+      r === "leader" ? 0 : r === "vice_leader" ? 1 : 2;
     const sorted = [...members].sort((a, b) => {
       const wa = roleWeight(a.role);
       const wb = roleWeight(b.role);
@@ -382,7 +411,15 @@ function collectLockedBuffs(currentLevel: number) {
   return out;
 }
 
-function buildCreateSuccessContainer({ userId, club, cost }) {
+function buildCreateSuccessContainer({
+  userId,
+  club,
+  cost,
+}: {
+  userId: string;
+  club: GuildClub;
+  cost: number;
+}) {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
     .addTextDisplayComponents(
@@ -420,6 +457,13 @@ function buildDisbandConfirmContainer({
   eligibleCount,
   ineligibleCount,
   payoutPerMember,
+}: {
+  leaderId: string;
+  club: GuildClub;
+  members: GuildClubMember[];
+  eligibleCount?: number;
+  ineligibleCount?: number;
+  payoutPerMember: number;
 }) {
   const elig = eligibleCount ?? members.length;
   const inelig = ineligibleCount ?? 0;
@@ -481,6 +525,13 @@ function buildDisbandSuccessContainer({
   ineligibleCount,
   payoutPerMember,
   lockedForfeit,
+}: {
+  club: GuildClub;
+  memberCount: number;
+  eligibleCount?: number;
+  ineligibleCount?: number;
+  payoutPerMember: number;
+  lockedForfeit?: number;
 }) {
   const elig = eligibleCount ?? memberCount;
   const inelig = ineligibleCount ?? 0;
@@ -515,7 +566,17 @@ function buildDisbandSuccessContainer({
   return container;
 }
 
-function buildInvitationContainer({ inviterId, inviteeId, club, invitationId }) {
+function buildInvitationContainer({
+  inviterId,
+  inviteeId,
+  club,
+  invitationId,
+}: {
+  inviterId: string;
+  inviteeId: string;
+  club: GuildClub;
+  invitationId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_GOLD)
     .addTextDisplayComponents(
@@ -545,7 +606,15 @@ function buildInvitationContainer({ inviterId, inviteeId, club, invitationId }) 
     );
 }
 
-function buildJoinAnnouncementContainer({ userId, club, via }) {
+function buildJoinAnnouncementContainer({
+  userId,
+  club,
+  via,
+}: {
+  userId: string;
+  club: GuildClub;
+  via?: "invite" | "application";
+}) {
   const tag = via === "invite" ? "（接受邀請）" : via === "application" ? "（申請通過）" : "";
   return new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -556,7 +625,7 @@ function buildJoinAnnouncementContainer({ userId, club, via }) {
     );
 }
 
-function buildApplicationSentContainer({ club }) {
+function buildApplicationSentContainer({ club }: { club: GuildClub }) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
     .addTextDisplayComponents(
@@ -575,7 +644,15 @@ function buildApplicationSentContainer({ club }) {
     );
 }
 
-function buildApplicationListContainer({ leaderId, club, applications }) {
+function buildApplicationListContainer({
+  leaderId,
+  club,
+  applications,
+}: {
+  leaderId: string;
+  club: GuildClub;
+  applications: GuildClubApplication[];
+}) {
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -630,6 +707,12 @@ function buildDonateSuccessContainer({
   donated,
   totalDonated,
   levelUp,
+}: {
+  userId: string;
+  club: GuildClub;
+  donated: number;
+  totalDonated: number;
+  levelUp?: LevelUp | null;
 }) {
   const def = levelDef(club.level);
   const next = nextLevelDef(club.level);
@@ -681,7 +764,17 @@ function buildDonateSuccessContainer({
   return container;
 }
 
-function buildLevelUpAnnouncementContainer({ club, fromLevel, toLevel, crossedThresholds }) {
+function buildLevelUpAnnouncementContainer({
+  club,
+  fromLevel,
+  toLevel,
+  crossedThresholds,
+}: {
+  club: GuildClub;
+  fromLevel: number;
+  toLevel: number;
+  crossedThresholds: number;
+}) {
   const def = levelDef(toLevel);
   const oldDef = levelDef(fromLevel);
   const newBuffs = (def.buffs || []).filter(
@@ -717,7 +810,13 @@ function buildLevelUpAnnouncementContainer({ club, fromLevel, toLevel, crossedTh
   return container;
 }
 
-function buildLeaveSuccessContainer({ club, rejoinReadyAt }) {
+function buildLeaveSuccessContainer({
+  club,
+  rejoinReadyAt,
+}: {
+  club: GuildClub;
+  rejoinReadyAt?: number | null;
+}) {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_WARN)
     .addTextDisplayComponents(
@@ -745,7 +844,15 @@ function buildLeaveSuccessContainer({ club, rejoinReadyAt }) {
   return container;
 }
 
-function buildKickSuccessContainer({ club, targetId, leaderId }) {
+function buildKickSuccessContainer({
+  club,
+  targetId,
+  leaderId,
+}: {
+  club: GuildClub;
+  targetId: string;
+  leaderId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_WARN)
     .addTextDisplayComponents(
@@ -755,7 +862,15 @@ function buildKickSuccessContainer({ club, targetId, leaderId }) {
     );
 }
 
-function buildTransferSuccessContainer({ club, oldLeaderId, newLeaderId }) {
+function buildTransferSuccessContainer({
+  club,
+  oldLeaderId,
+  newLeaderId,
+}: {
+  club: GuildClub;
+  oldLeaderId: string;
+  newLeaderId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_GOLD)
     .addTextDisplayComponents(
@@ -765,7 +880,19 @@ function buildTransferSuccessContainer({ club, oldLeaderId, newLeaderId }) {
     );
 }
 
-function buildQuestListContainer({ viewerId, club, period, items, isLeader }) {
+function buildQuestListContainer({
+  viewerId,
+  club,
+  period,
+  items,
+  isLeader,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  period: string;
+  items: QuestItem[];
+  isLeader?: boolean;
+}) {
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -823,7 +950,19 @@ function buildQuestListContainer({ viewerId, club, period, items, isLeader }) {
   return container;
 }
 
-function buildQuestClaimSuccessContainer({ club, claimed, totalReward, levelUp, leaderId }) {
+function buildQuestClaimSuccessContainer({
+  club,
+  claimed,
+  totalReward,
+  levelUp,
+  leaderId,
+}: {
+  club: GuildClub;
+  claimed: QuestItem[];
+  totalReward: number;
+  levelUp?: LevelUp | null;
+  leaderId?: string;
+}) {
   const lockHours = guildClub?.antiLaundering?.questRewardLockHours || 0;
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -878,7 +1017,15 @@ function buildQuestClaimSuccessContainer({ club, claimed, totalReward, levelUp, 
   return container;
 }
 
-function buildLeaderboardContainer({ viewerId, clubs, viewerClubId }) {
+function buildLeaderboardContainer({
+  viewerId,
+  clubs,
+  viewerClubId,
+}: {
+  viewerId: string;
+  clubs: Array<GuildClub & { member_count: number }>;
+  viewerClubId?: string | null;
+}) {
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -915,7 +1062,17 @@ function buildLeaderboardContainer({ viewerId, clubs, viewerClubId }) {
   return container;
 }
 
-function buildQuestRewardAnnouncementContainer({ club, claimed, totalReward, leaderId }) {
+function buildQuestRewardAnnouncementContainer({
+  club,
+  claimed,
+  totalReward,
+  leaderId,
+}: {
+  club: Pick<GuildClub, "name">;
+  claimed: Array<Pick<QuestItem, "name">>;
+  totalReward: number;
+  leaderId?: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_GOLD)
     .addTextDisplayComponents(
@@ -931,7 +1088,7 @@ function buildQuestRewardAnnouncementContainer({ club, claimed, totalReward, lea
     );
 }
 
-function formatElapsed(date) {
+function formatElapsed(date: Date | null | undefined) {
   if (!date) return "";
   const ms = Date.now() - date.getTime();
   const min = Math.floor(ms / 60000);
@@ -942,7 +1099,13 @@ function formatElapsed(date) {
   return `${Math.floor(hr / 24)} 天`;
 }
 
-function buildEditDescriptionModal({ userId, club }) {
+function buildEditDescriptionModal({
+  userId,
+  club,
+}: {
+  userId: string;
+  club: GuildClub;
+}) {
   const modal = new ModalBuilder()
     .setCustomId(`${EDIT_DESC_MODAL_PREFIX}${userId}`)
     .setTitle(`編輯「${club.name}」簡介 / 會規`.slice(0, 45));
@@ -960,7 +1123,15 @@ function buildEditDescriptionModal({ userId, club }) {
   return modal;
 }
 
-function buildDescriptionUpdatedContainer({ club, cleared, role }) {
+function buildDescriptionUpdatedContainer({
+  club,
+  cleared,
+  role,
+}: {
+  club: GuildClub;
+  cleared: boolean;
+  role?: GuildClubRole;
+}) {
   const editorTitle = role === "vice_leader" ? "副會長" : "會長";
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -991,7 +1162,15 @@ function buildDescriptionUpdatedContainer({ club, cleared, role }) {
   return container;
 }
 
-function buildPromoteViceSuccessContainer({ club, leaderId, targetId }) {
+function buildPromoteViceSuccessContainer({
+  club,
+  leaderId,
+  targetId,
+}: {
+  club: GuildClub;
+  leaderId: string;
+  targetId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_GOLD)
     .addTextDisplayComponents(
@@ -1007,7 +1186,15 @@ function buildPromoteViceSuccessContainer({ club, leaderId, targetId }) {
     );
 }
 
-function buildDemoteViceSuccessContainer({ club, leaderId, targetId }) {
+function buildDemoteViceSuccessContainer({
+  club,
+  leaderId,
+  targetId,
+}: {
+  club: GuildClub;
+  leaderId: string;
+  targetId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_WARN)
     .addTextDisplayComponents(
@@ -1017,20 +1204,30 @@ function buildDemoteViceSuccessContainer({ club, leaderId, targetId }) {
     );
 }
 
-function buildManagePanelContainer({ viewerId, mode, club }) {
-  const titles = {
+type ManageMode = "kick" | "transfer" | "promote_vice" | "demote_vice";
+
+function buildManagePanelContainer({
+  viewerId,
+  mode,
+  club,
+}: {
+  viewerId: string;
+  mode: ManageMode;
+  club: GuildClub;
+}) {
+  const titles: Record<ManageMode, string> = {
     kick: "👢 選擇要踢出的成員",
     transfer: "👑 選擇要轉讓會長的對象",
     promote_vice: "🛡️ 選擇要指派為副會長的成員",
     demote_vice: "🪶 選擇要撤銷副會長的成員",
   };
-  const placeholders = {
+  const placeholders: Record<ManageMode, string> = {
     kick: "選擇成員（會踢出公會）",
     transfer: "選擇成員（成為新會長）",
     promote_vice: "選擇成員（指派為副會長）",
     demote_vice: "選擇副會長",
   };
-  const hints = {
+  const hints: Record<ManageMode, string> = {
     kick: "被踢出者進入入會冷卻，期間不能加入新公會。",
     transfer: "下一步會有確認，轉讓後你會降為一般成員，不可逆。",
     promote_vice: "副會長擁有與會長相同權限（除解散 / 轉讓 / 副會長管理外）。",
@@ -1061,7 +1258,15 @@ function buildManagePanelContainer({ viewerId, mode, club }) {
   return container;
 }
 
-function buildTransferConfirmContainer({ viewerId, club, targetId }) {
+function buildTransferConfirmContainer({
+  viewerId,
+  club,
+  targetId,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  targetId: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(COLOR_WARN)
     .addTextDisplayComponents(
@@ -1098,13 +1303,19 @@ function buildContributionRankContainer({
   members,
   weeklyTop,
   guild,
+}: {
+  viewerId: string;
+  club: GuildClub;
+  members: GuildClubMember[] | null | undefined;
+  weeklyTop?: Array<{ userId: string; weeklyContribution?: number }> | null;
+  guild: Guild | null | undefined;
 }) {
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`# 📊 「${club.name}」貢獻排行`)
   );
 
-  const contributionOf = (m) =>
+  const contributionOf = (m: GuildClubMember) =>
     (m.total_donated || 0) + (m.warehouse_donated_value || 0);
   const sorted = [...(members || [])]
     .sort((a, b) => contributionOf(b) - contributionOf(a))

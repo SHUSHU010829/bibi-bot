@@ -55,7 +55,10 @@ export function buildChoiceMessage(
       )
     );
 
-  const styleByKey = { steady: ButtonStyle.Primary, risky: ButtonStyle.Danger };
+  const styleByKey: Record<string, ButtonStyle> = {
+    steady: ButtonStyle.Primary,
+    risky: ButtonStyle.Danger,
+  };
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...types.map((t) =>
       new ButtonBuilder()

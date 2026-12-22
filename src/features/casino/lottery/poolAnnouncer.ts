@@ -1,6 +1,7 @@
 // M7 里程碑播報:事件觸發,彩池跨閾值時即時播報。
 
 import "colors";
+import { poolMilestones } from "./lotteryConfig";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -35,7 +36,7 @@ const ANNOUNCE_CFG: Record<string, { jackpotRate: number | null; buyHint: string
 const ACCENT_TIERS = [0x3d6f6a, 0xd94c2a, 0xc9302c, 0xd4a437];
 
 function pickAccentColor(lotteryType: string, milestone: number): number {
-  const list = casino?.lottery?.poolMilestones?.[lotteryType] || [];
+  const list = poolMilestones(lotteryType);
   const idx = list.indexOf(milestone);
   if (idx < 0 || list.length <= 1) return ACCENT_TIERS[0];
   const position = idx / (list.length - 1);
@@ -83,7 +84,7 @@ export async function checkAndAnnouncePoolMilestones(
   const draw = await client.lotteryDrawsCollection.findOne({ _id: drawObjectId });
   if (!draw || draw.status !== "open") return;
 
-  const milestones = casino?.lottery?.poolMilestones?.[draw.lotteryType] || [];
+  const milestones = poolMilestones(draw.lotteryType);
   if (milestones.length === 0) return;
 
   const announced = new Set(draw.announcedMilestones || []);

@@ -8,7 +8,7 @@ const TWITTER_RE =
 const INSTAGRAM_RE =
   /https?:\/\/(?:(?:www|m)\.)?(?:instagram|ddinstagram|kkinstagram)\.com\/(?:[\w.]+\/)?(p|reels?|tv)\/([\w-]+)/i;
 
-function parseTwitter(input) {
+function parseTwitter(input: string) {
   const match = input.match(TWITTER_RE);
   if (!match) return null;
   const [, username, id] = match;
@@ -21,7 +21,7 @@ function parseTwitter(input) {
   };
 }
 
-function parseInstagram(input) {
+function parseInstagram(input: string) {
   const match = input.match(INSTAGRAM_RE);
   if (!match) return null;
   const raw = match[1].toLowerCase();
@@ -36,6 +36,6 @@ function parseInstagram(input) {
 }
 
 // 回傳 { platform, url, previewUrl, ... }，認不得回 null
-export function parseSocialLink(input) {
+export function parseSocialLink(input: string) {
   return parseTwitter(input || "") || parseInstagram(input || "");
 }

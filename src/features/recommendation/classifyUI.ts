@@ -75,7 +75,7 @@ export function buildClassifyContainer(doc: RecommendationDoc) {
     );
 }
 
-export function buildConfirmedContainer(doc) {
+export function buildConfirmedContainer(doc: RecommendationDoc) {
   return new ContainerBuilder()
     .setAccentColor(0x57f287)
     .addTextDisplayComponents(

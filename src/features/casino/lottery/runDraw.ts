@@ -4,6 +4,7 @@
 // - runDraw: 執行開獎(鎖期 → 抽號 → 比對 → 派彩 → 滾池 → 開新期)
 
 import "colors";
+import { poolMilestones, typeConfig } from "./lotteryConfig";
 import type { Client } from "discord.js";
 import { DateTime } from "luxon";
 import pLimit from "p-limit";
@@ -90,9 +91,7 @@ function getLotteryConfig() {
   return casino?.lottery || {};
 }
 
-function getTypeConfig(lotteryType: string) {
-  return getLotteryConfig().types?.[lotteryType] || {};
-}
+const getTypeConfig = typeConfig;
 
 function formatDrawIdDate(scheduledAt: Date): string {
   return DateTime.fromJSDate(scheduledAt).setZone(TZ).toFormat("yyyyMMdd");
@@ -172,7 +171,7 @@ export async function ensureNextDraw(
   const scheduledReminders = generateReminderSchedule(drawTime.toJSDate());
 
   // 已被滾池跨過的里程碑直接視為已播報，避免新一期重播相同金額。
-  const milestones = casino?.lottery?.poolMilestones?.[lotteryType] || [];
+  const milestones = poolMilestones(lotteryType);
   const announcedMilestones = milestones.filter((m) => initialPool >= m);
 
   const doc: LotteryDrawDoc = {
@@ -392,11 +391,11 @@ export async function runDraw(
   const consecutiveCfg = typeCfg.consecutiveBonus || {};
   const winSet = new Set(winningNumbers);
   const bonusBall =
-    bonusBallCfg.enabled && bonusBallCfg.prize > 0
+    bonusBallCfg.enabled && (bonusBallCfg.prize ?? 0) > 0
       ? generateBonusBall(lotteryType, winningNumbers)
       : null;
   const consecMinRun = consecutiveCfg.minRun ?? 3;
-  const consecutiveEnabled = !!(consecutiveCfg.enabled && consecutiveCfg.prize > 0);
+  const consecutiveEnabled = !!(consecutiveCfg.enabled && (consecutiveCfg.prize ?? 0) > 0);
 
   // 單次掃描把「命中數・第二區・側獎」標注回票券物件本身。
   // （分成多個平行 array 再用 .find() 互查會變 O(N²)，3 萬張票就會卡住整個 bot。）
@@ -410,11 +409,11 @@ export async function runDraw(
     let bonusAmount = 0;
     const bonusFlags: LotteryBonusFlags = { bonusBall: false, consecutive: false };
     if (bonusBall != null && t.numbers.includes(bonusBall)) {
-      bonusAmount += bonusBallCfg.prize;
+      bonusAmount += bonusBallCfg.prize as number;
       bonusFlags.bonusBall = true;
     }
     if (consecutiveEnabled && hasConsecutiveRun(matchedNumbers, consecMinRun)) {
-      bonusAmount += consecutiveCfg.prize;
+      bonusAmount += consecutiveCfg.prize as number;
       bonusFlags.consecutive = true;
     }
     t.bonusPayout = bonusAmount;

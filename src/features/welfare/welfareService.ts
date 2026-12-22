@@ -3,13 +3,15 @@ import { DateTime } from "luxon";
 import { welfareSystem } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import { errCode } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 
 const getTz = () => welfareSystem?.resetTimezone || "Asia/Taipei";
 
 const today = () => DateTime.now().setZone(getTz()).toISODate();
 const yesterday = () => DateTime.now().setZone(getTz()).minus({ days: 1 }).toISODate();
 
-export const computeAmount = (streak) => {
+export const computeAmount = (streak: number) => {
   const tiers = welfareSystem?.tiers || [];
   for (const tier of tiers) {
     const min = tier.minStreak ?? 1;
@@ -27,7 +29,7 @@ const nextResetEpoch = () => {
   );
 };
 
-const getActiveDepositTotal = async (client, userId, guildId) => {
+const getActiveDepositTotal = async (client: Client, userId: string, guildId: string) => {
   if (!client.coinDepositsCollection) return 0;
   const agg = await client.coinDepositsCollection
     .aggregate([
@@ -38,7 +40,7 @@ const getActiveDepositTotal = async (client, userId, guildId) => {
   return agg[0]?.total || 0;
 };
 
-const getStockHoldings = async (client, userId, guildId) => {
+const getStockHoldings = async (client: Client, userId: string, guildId: string) => {
   if (!client.userPortfolioCollection) return { totalShares: 0, symbols: [] };
   const docs = await client.userPortfolioCollection
     .find({ userId, guildId, shares: { $gt: 0 } })
@@ -49,7 +51,7 @@ const getStockHoldings = async (client, userId, guildId) => {
   return { totalShares, symbols };
 };
 
-export const getStatus = async (client, userId, guildId) => {
+export const getStatus = async (client: Client, userId: string, guildId: string) => {
   const tz = getTz();
   const t = today();
   const claim = await client.welfareClaimsCollection.findOne({ userId, guildId });
@@ -95,7 +97,13 @@ export const getStatus = async (client, userId, guildId) => {
   };
 };
 
-export const claim = async (client, userId, guildId, member, username) => {
+export const claim = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  member: MemberLike,
+  username: string,
+) => {
   if (!welfareSystem?.enabled) {
     return { ok: false, reason: "disabled" };
   }

@@ -12,15 +12,17 @@ import {
 import grantCoins from "../economy/grantCoins";
 import { computeRefundFee } from "../economy/refundFee";
 import { hostedEvents as hostedEventsConfig } from "../../config";
-import type { Guild } from "discord.js";
-import type { MatchKeysAndValues } from "mongodb";
-import type { QuizAnswer, QuizGameDoc } from "../../types/db";
+import type { Client, Guild, TextChannel, User } from "discord.js";
+import type { MatchKeysAndValues, WithId } from "mongodb";
+import type { QuizAnswer, QuizGameDoc, QuizKind, QuizMode, QuizOption } from "../../types/db";
 
 /** mongodb 的 MatchKeysAndValues 是 Readonly，這裡要先累積再 $set。 */
 type MutableSet<T> = {
   -readonly [K in keyof MatchKeysAndValues<T>]: MatchKeysAndValues<T>[K];
 };
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { MemberLike } from "../../utils/memberRoles";
 
 export const QUIZ_CHANNEL_ID =
   hostedEventsConfig?.publishChannelId || "1174352640210124877";
@@ -29,7 +31,7 @@ export const MAX_MINUTES = 1440;
 export const MAX_QUESTION_LEN = 250;
 export const MAX_OPTION_LEN = 100;
 export const OPTION_KEYS = ["A", "B", "C", "D"];
-export const OPTION_EMOJIS = { A: "🇦", B: "🇧", C: "🇨", D: "🇩" };
+export const OPTION_EMOJIS: Record<string, string> = { A: "🇦", B: "🇧", C: "🇨", D: "🇩" };
 
 export const KIND_QUIZ = "quiz";
 export const KIND_PREDICTION = "prediction";
@@ -64,12 +66,12 @@ export function modeLabel(quizDoc: QuizGameDoc) {
   return isSolo(quizDoc) ? "搶答獨佔" : "平分獎金";
 }
 
-function newQuizId(hostId, kind) {
+function newQuizId(hostId: string, kind: QuizKind) {
   const prefix = kind === KIND_PREDICTION ? "pd" : "qz";
   return `${prefix}-${Date.now().toString(36)}-${hostId.slice(-5)}`;
 }
 
-function formatEndsAt(endsAt) {
+function formatEndsAt(endsAt: Date | string) {
   const ts = Math.floor(new Date(endsAt).getTime() / 1000);
   return `<t:${ts}:R>（<t:${ts}:T>）`;
 }
@@ -78,7 +80,7 @@ function kindLabel(quizDoc: QuizGameDoc) {
   return isPrediction(quizDoc) ? "預測" : "問答";
 }
 
-function tsEpoch(d) {
+function tsEpoch(d?: Date | string | null) {
   return Math.floor((d ? new Date(d).getTime() : Date.now()) / 1000);
 }
 
@@ -223,7 +225,7 @@ export function buildSettledContainer(
       : Math.max(unpaid - refundFee, 0);
   const correctOpt = options.find((o) => o.key === correctKey);
 
-  const tally = {};
+  const tally: Record<string, number> = {};
   for (const k of OPTION_KEYS) tally[k] = 0;
   for (const ans of Object.values(answers)) {
     if (tally[ans.key] !== undefined) tally[ans.key] += 1;
@@ -236,7 +238,7 @@ export function buildSettledContainer(
     .join("\n");
 
   const solo = isSolo(quizDoc);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
   const winnersField = winners.length
     ? winners
         .map((w) =>
@@ -420,6 +422,16 @@ export function buildActionRow(quizDoc: QuizGameDoc) {
   return [];
 }
 
+interface CreateQuizInput {
+  question: string;
+  options: QuizOption[];
+  correctKey: string | null;
+  prizePool: number;
+  minutes?: number | null;
+  kind?: QuizKind | null;
+  mode?: QuizMode | null;
+}
+
 function validateInputs({
   question,
   options,
@@ -428,7 +440,7 @@ function validateInputs({
   minutes,
   kind,
   mode,
-}) {
+}: CreateQuizInput) {
   if (!question || question.length > MAX_QUESTION_LEN) {
     throw new Error(`題目長度需為 1 ~ ${MAX_QUESTION_LEN} 字。`);
   }
@@ -471,7 +483,7 @@ function validateInputs({
   }
 }
 
-export async function createQuiz(client, opts) {
+export async function createQuiz(client: Client, opts: CreateQuizInput & { guild: Guild; host: User; member?: MemberLike }) {
   const {
     guild,
     host,
@@ -536,7 +548,7 @@ export async function createQuiz(client, opts) {
   const debit = await grantCoins(client, {
     userId: host.id,
     guildId: guild.id,
-    username: member?.displayName || host.username,
+    username: displayNameOf(member, host.username),
     avatarHash: host.avatar,
     amount: -prizePool,
     source: "event_host_lock",
@@ -555,7 +567,7 @@ export async function createQuiz(client, opts) {
     channelId: channel.id,
     messageId: null,
     hostId: host.id,
-    hostName: member?.displayName || host.username,
+    hostName: displayNameOf(member, host.username),
     question,
     options,
     correctKey: kind === KIND_PREDICTION ? null : correctKey,
@@ -597,11 +609,12 @@ export async function createQuiz(client, opts) {
   }
 }
 
-export async function refreshQuizMessage(client, quizDoc) {
-  const channel = await client.channels
+export async function refreshQuizMessage(client: Client, quizDoc: WithId<QuizGameDoc>) {
+  const channel = (await client.channels
     .fetch(quizDoc.channelId)
-    .catch(() => null);
+    .catch(() => null)) as TextChannel | null;
   if (!channel) return null;
+  if (!quizDoc.messageId) return null;
   const msg = await channel.messages.fetch(quizDoc.messageId).catch(() => null);
   if (!msg) return null;
 
@@ -633,7 +646,13 @@ export async function refreshQuizMessage(client, quizDoc) {
   return msg;
 }
 
-export async function setAnswer(client, quizDoc, userId, key, displayName) {
+export async function setAnswer(
+  client: Client,
+  quizDoc: WithId<QuizGameDoc>,
+  userId: string,
+  key: string,
+  displayName: string,
+) {
   if (quizDoc.status !== "ACTIVE") {
     return { action: "closed", doc: quizDoc };
   }
@@ -662,7 +681,7 @@ export async function setAnswer(client, quizDoc, userId, key, displayName) {
   return { action: "ok", doc };
 }
 
-async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
+async function trySettleSoloWinner(client: Client, quizDoc: WithId<QuizGameDoc>, winnerUserId: string) {
   const settledAt = new Date();
   const winners = [{ userId: winnerUserId, prize: quizDoc.prizePool }];
   const setFields: MutableSet<QuizGameDoc> = {
@@ -716,7 +735,7 @@ async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
   return doc;
 }
 
-export async function lockQuiz(client, quizDoc, reason = "manual") {
+export async function lockQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, reason = "manual") {
   if (quizDoc.status !== "ACTIVE") {
     throw new Error("已不在作答中。");
   }
@@ -755,7 +774,7 @@ export async function lockQuiz(client, quizDoc, reason = "manual") {
   return doc;
 }
 
-export async function settleQuiz(client, quizDoc, reason = "manual") {
+export async function settleQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, reason = "manual") {
   // quiz 類型可從 ACTIVE 直接結算；prediction 必須先 LOCKED 並具備 correctKey
   if (quizDoc.status === "CANCELLED" || quizDoc.status === "SETTLED") {
     throw new Error("已不在可結算的狀態。");
@@ -928,9 +947,9 @@ export async function settleQuiz(client, quizDoc, reason = "manual") {
 }
 
 export async function setCorrectAnswerAndSettle(
-  client,
-  quizDoc,
-  correctKey,
+  client: Client,
+  quizDoc: WithId<QuizGameDoc>,
+  correctKey: string,
   reason = "manual",
 ) {
   if (!isPrediction(quizDoc)) {
@@ -956,7 +975,7 @@ export async function setCorrectAnswerAndSettle(
   return settleQuiz(client, doc, reason);
 }
 
-export async function cancelQuiz(client, quizDoc, actor) {
+export async function cancelQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, actor: { id: string }) {
   const { fee, net, rate } = computeRefundFee(quizDoc.prizePool);
 
   const updated = await client.quizGamesCollection.findOneAndUpdate(

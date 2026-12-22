@@ -79,5 +79,5 @@ export const fetchAppDetailsBatch = async (
   return results;
 };
 
-export const buildStoreUrl = (appid) =>
+export const buildStoreUrl = (appid: number) =>
   `https://store.steampowered.com/app/${appid}/?cc=tw`;

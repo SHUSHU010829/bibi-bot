@@ -10,6 +10,7 @@ import type {
 import type { WithId } from "mongodb";
 import type { MemberLike } from "../../utils/memberRoles";
 import type {
+  EventFundDonationDoc,
   EventItemPoolEntry,
   HostedEventDoc,
   HostedEventFunding,
@@ -46,7 +47,7 @@ const DEFAULT_ITEM_CATEGORIES = [
   "fertilizer",
   "material",
 ];
-const CATEGORY_LABELS = {
+const CATEGORY_LABELS: Record<string, string> = {
   ore: "礦石",
   crop: "作物",
   fish: "魚",
@@ -430,7 +431,11 @@ export async function reject(
   return { ok: true as const, doc: updated };
 }
 
-async function recordDonation(client, eventDoc, entry) {
+async function recordDonation(
+  client: Client,
+  eventDoc: HostedEventDoc,
+  entry: Omit<EventFundDonationDoc, "_id" | "eventId" | "guildId" | "createdAt" | "refundedAt">,
+) {
   const isNewDonor =
     (await client.eventFundDonationsCollection.countDocuments({
       eventId: eventDoc.eventId,

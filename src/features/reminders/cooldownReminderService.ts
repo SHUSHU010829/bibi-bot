@@ -16,8 +16,31 @@ import {
 
 import { casino, commandChannels, normalChannelId } from "../../config";
 import * as notifyPrefs from "./notifyPrefs";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import type { CooldownReminderDoc } from "../../types/db";
 
 const CUSTOM_ID_PREFIX = "cdnotify";
+
+/** TYPE_META 的 key；同時是 customId 的中段與 DB 的 type 欄位 */
+export type ReminderType =
+  | "work"
+  | "mining"
+  | "fish"
+  | "crash"
+  | "dungeon"
+  | "farm";
+
+interface ReminderTypeMeta {
+  label: string;
+  emoji: string;
+  command: string;
+  channelKey: string;
+  /** 活動有專屬頻道時直接指定，優先於 channelKey */
+  channelId?: string;
+  notifyText?: string;
+  triggerWord?: string;
+}
 
 // 各活動的呈現與 DM 文案。type 同時用於 customId 與 DB 欄位。
 // notifyText：若有指定，scanAndNotify 會用它取代預設「冷卻結束囉」的文案；
@@ -26,7 +49,7 @@ const CUSTOM_ID_PREFIX = "cdnotify";
 // 未指定時預設為「冷卻結束」。
 // channelKey：對應 server.json commandChannels 的分類，DM 用來附上前往該頻道的連結。
 // channelId：直接指定連結頻道，優先於 channelKey（用於活動有專屬頻道的情況）。
-export const TYPE_META = {
+export const TYPE_META: Record<ReminderType, ReminderTypeMeta> = {
   work: { label: "打工", emoji: "💼", command: "/打工", channelKey: "mining" },
   mining: { label: "挖礦", emoji: "⛏️", command: "/挖礦", channelKey: "mining" },
   fish: { label: "釣魚", emoji: "🎣", command: "/釣魚", channelKey: "fishing" },
@@ -56,25 +79,37 @@ export const TYPE_META = {
 };
 
 // 依活動分類取出該頻道的 Discord 深連結，找不到時退回一般頻道。
-function channelLink(guildId, meta) {
+function channelLink(guildId: string, meta: ReminderTypeMeta) {
   const channelId =
     meta.channelId ||
-    (commandChannels && commandChannels[meta.channelKey]?.[0]) ||
+    (commandChannels &&
+      (commandChannels as Record<string, string[] | undefined>)[
+        meta.channelKey
+      ]?.[0]) ||
     normalChannelId;
   if (!channelId) return null;
   return `https://discord.com/channels/${guildId}/${channelId}`;
 }
 
-function coll(client) {
+interface ReminderKey {
+  userId: string;
+  guildId: string;
+  type: ReminderType;
+}
+
+function coll(client: Client) {
   return client.cooldownRemindersCollection || null;
 }
 
-export function buildCustomId(type, ownerId) {
+export function buildCustomId(type: ReminderType, ownerId: string) {
   return `${CUSTOM_ID_PREFIX}_${type}_${ownerId}`;
 }
 
 // 解析 cdnotify_<type>_<ownerId>。ownerId 為純數字 Discord ID，不含底線。
-export function parseCustomId(customId) {
+export const isReminderType = (v: string): v is ReminderType =>
+  Object.prototype.hasOwnProperty.call(TYPE_META, v);
+
+export function parseCustomId(customId: string) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -82,12 +117,20 @@ export function parseCustomId(customId) {
   if (idx < 0) return null;
   const type = rest.slice(0, idx);
   const ownerId = rest.slice(idx + 1);
-  if (!TYPE_META[type] || !ownerId) return null;
+  if (!isReminderType(type) || !ownerId) return null;
   return { type, ownerId };
 }
 
 // 產生通知開關按鈕。enabled 決定外觀（開＝綠燈鈴鐺，關＝灰色靜音）。
-export function buildButtonRow({ type, ownerId, enabled }) {
+export function buildButtonRow({
+  type,
+  ownerId,
+  enabled,
+}: {
+  type: ReminderType;
+  ownerId: string;
+  enabled?: boolean;
+}) {
   const button = new ButtonBuilder()
     .setCustomId(buildCustomId(type, ownerId))
     .setLabel(enabled ? "到點通知：開" : "到點通知：關")
@@ -96,7 +139,10 @@ export function buildButtonRow({ type, ownerId, enabled }) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(button);
 }
 
-export async function getState(client, { userId, guildId, type }) {
+export async function getState(
+  client: Client,
+  { userId, guildId, type }: ReminderKey,
+) {
   const c = coll(client);
   if (!c) return null;
   return c.findOne({ userId, guildId, type }).catch(() => null);
@@ -104,7 +150,7 @@ export async function getState(client, { userId, guildId, type }) {
 
 // 透過 guild 反查 member，才能把 Twitch 訂閱的體力上限加乘算進 staminaMax。
 // cache 沒有就 fetch；任何失敗都回 null（當作沒有加乘，不報錯）。
-async function fetchGuildMember(client, guildId, userId) {
+async function fetchGuildMember(client: Client, guildId: string, userId: string) {
   try {
     const guild = client.guilds?.cache?.get(guildId);
     if (!guild) return null;
@@ -118,7 +164,10 @@ async function fetchGuildMember(client, guildId, userId) {
 }
 
 // 讀取目前冷卻結束時間（epoch ms）。沒有資料或已結束回 0。
-export async function currentCooldownAt(client, { userId, guildId, type }) {
+export async function currentCooldownAt(
+  client: Client,
+  { userId, guildId, type }: ReminderKey,
+) {
   if (type === "work") {
     const p = await client.workProfilesCollection
       ?.findOne({ userId, guildId })
@@ -164,7 +213,10 @@ export async function currentCooldownAt(client, { userId, guildId, type }) {
 
 // 切換開/關。開啟時記錄本次冷卻結束時間並重置 notified；若冷卻已結束則直接標記
 // notified（無需提醒）。回傳新的 enabled 狀態。
-export async function toggle(client, { userId, guildId, type, readyAt }) {
+export async function toggle(
+  client: Client,
+  { userId, guildId, type, readyAt }: ReminderKey & { readyAt?: number },
+) {
   const c = coll(client);
   if (!c) return { ok: false };
 
@@ -206,7 +258,10 @@ export async function toggle(client, { userId, guildId, type, readyAt }) {
 // 套用同樣的保留邏輯會吃掉下一輪通知——cron 把舊 pending claim 成 notified=true 後
 // readyAt 還停在舊值，新的下次冷卻就永遠不會被掃到（玩家會「沒通知到」）。所以這些
 // 類型一律直接覆蓋成最新冷卻；舊的「冷卻結束」DM 對剛動作完的玩家本來就沒意義。
-export async function refreshIfEnabled(client, { userId, guildId, type, readyAt }) {
+export async function refreshIfEnabled(
+  client: Client,
+  { userId, guildId, type, readyAt }: ReminderKey & { readyAt?: number },
+) {
   const c = coll(client);
   if (!c) return;
   const now = Date.now();
@@ -243,7 +298,10 @@ export async function refreshIfEnabled(client, { userId, guildId, type, readyAt 
 // 存下的 readyAt 只是動作當下的快照。若快照存下後上限被拉高，實際還沒補滿——送 DM 前
 // 即時重算一次，還沒滿就把 readyAt 順延到真正的補滿時間並把 notified 退回 false，
 // 讓 cron 之後正確時間再觸發，不要在尚未補滿時就通知。回傳 true 代表「還沒滿、已順延」。
-async function rescheduleDungeonIfNotFull(client, r) {
+async function rescheduleDungeonIfNotFull(
+  client: Client,
+  r: WithId<CooldownReminderDoc>,
+) {
   const c = coll(client);
   if (!c) return false;
   const dungeonService = require("../mining/dungeonService");
@@ -270,7 +328,10 @@ async function rescheduleDungeonIfNotFull(client, r) {
 // scanAndNotify 在發完 DM 後呼叫，把 reminder 推進到「下一塊未來才會成熟」的 ready_at。
 // 沒有下一塊則保持 notified=true（讓 reminder 靜下來，直到玩家下次動作觸發 refresh）。
 // 目前只有 farm 是「同一個訂閱可能要連續觸發多次 DM」的型別，其它型別不需要推進。
-async function advanceAfterNotify(client, { userId, guildId, type }) {
+async function advanceAfterNotify(
+  client: Client,
+  { userId, guildId, type }: ReminderKey,
+) {
   if (type !== "farm") return;
   const c = coll(client);
   if (!c) return;
@@ -297,7 +358,7 @@ async function advanceAfterNotify(client, { userId, guildId, type }) {
 }
 
 // 掃描所有到點且尚未通知的訂閱，DM 提醒。先原子標記 notified 再 DM，避免重複洗版。
-export async function scanAndNotify(client) {
+export async function scanAndNotify(client: Client) {
   const c = coll(client);
   if (!c) return;
 
@@ -328,7 +389,7 @@ export async function scanAndNotify(client) {
     // 不管 DM 是否真的送出（主開關關、user fetch 失敗、DM 被擋…），claim 過後一定要
     // 推進 farm reminder 到下一塊，否則後面成熟的地塊也會被一起卡住。
     try {
-      const meta = TYPE_META[r.type];
+      const meta = isReminderType(r.type) ? TYPE_META[r.type] : null;
       if (!meta) continue;
 
       const masterOn = await notifyPrefs.isMasterEnabled(
@@ -365,11 +426,13 @@ export async function scanAndNotify(client) {
       }
       await user.send({ embeds: [embed], components }).catch(() => {});
     } finally {
-      await advanceAfterNotify(client, {
-        userId: r.userId,
-        guildId: r.guildId,
-        type: r.type,
-      });
+      if (isReminderType(r.type)) {
+        await advanceAfterNotify(client, {
+          userId: r.userId,
+          guildId: r.guildId,
+          type: r.type,
+        });
+      }
     }
   }
 }

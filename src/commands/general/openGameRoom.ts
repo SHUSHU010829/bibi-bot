@@ -52,7 +52,7 @@ const command: BibiCommand = {
     await interaction.deferReply();
 
     try {
-      const visibility = interaction.options.getString("類型") || "public";
+      const visibility = (interaction.options.getString("類型") || "public") as "public" | "private";
       const result = await createRoom(client, interaction, visibility);
 
       if (result.error === "not_text_channel") {

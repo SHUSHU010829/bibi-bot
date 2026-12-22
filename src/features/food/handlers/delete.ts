@@ -1,6 +1,6 @@
 import "colors";
 import type { Filter } from "mongodb";
-import type { FoodDoc } from "../../../types/db";
+import type { FoodCategory, FoodDoc } from "../../../types/db";
 import { MessageFlags } from "discord.js";
 
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
@@ -9,8 +9,9 @@ import { CATEGORY_LABEL } from "../../../constants/foodCategories";
 import { resolveChoice } from "../../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../../utils/choiceErrorContainer";
 import { foodNameChoices, FOOD_NAME_STRIP } from "../foodNameChoices";
+import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function autocomplete(client, interaction) {
+export async function autocomplete(client: Client, interaction: AutocompleteInteraction) {
   const focused = interaction.options.getFocused(true);
   if (focused.name === "飲料店") {
     return autocompleteBeverageStore(client, interaction);
@@ -21,9 +22,9 @@ export async function autocomplete(client, interaction) {
   return interaction.respond([]).catch(() => {});
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
-  const category = options.getString("類別");
+  const category = options.getString("類別") as FoodCategory | null;
   const beverageStore = options.getString("飲料店")?.trim() || null;
 
   const collection = client.collection;

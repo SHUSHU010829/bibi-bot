@@ -8,11 +8,12 @@ import {
 } from "discord.js";
 
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
   const beverageStore = options.getString("飲料店")?.trim();
-  const menuText = options.getString("菜單");
+  const menuText = options.getString("菜單", true);
   const shouldOverwrite = options.getBoolean("覆蓋現有") || false;
 
   const collection = client.collection;
@@ -45,7 +46,7 @@ export async function run(client, interaction) {
 
     if (shouldOverwrite) {
       const deleteResult = await collection.deleteMany({
-        category: "beverage",
+        category: "beverage" as const,
         beverageStore: beverageStore,
       });
       console.log(
@@ -57,7 +58,7 @@ export async function run(client, interaction) {
       .find(
         {
           name: { $in: items },
-          category: "beverage",
+          category: "beverage" as const,
           beverageStore: beverageStore,
         },
         { projection: { name: 1 } }
@@ -70,7 +71,7 @@ export async function run(client, interaction) {
       .filter((name) => !existingNames.has(name))
       .map((name) => ({
         name,
-        category: "beverage",
+        category: "beverage" as const,
         beverageStore: beverageStore,
         drawCount: 0,
       }));
@@ -92,7 +93,7 @@ export async function run(client, interaction) {
         addedCount = bulkError.result?.insertedCount ?? 0;
         const failedNames = (bulkError.writeErrors || [])
           .map((e) => e.err?.op?.name)
-          .filter(Boolean);
+          .filter((name): name is string => Boolean(name));
         skippedItems.push(...failedNames);
       }
     }

@@ -1,6 +1,6 @@
 import "colors";
-import type { Filter } from "mongodb";
-import type { FoodDoc } from "../../../types/db";
+import type { Filter, WithId } from "mongodb";
+import type { FoodCategory, FoodDoc } from "../../../types/db";
 
 import {
   ContainerBuilder,
@@ -11,10 +11,11 @@ import {
 } from "discord.js";
 
 import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
-  const category = interaction.options.getString("類別");
+  const category = interaction.options.getString("類別") as FoodCategory | null;
   const limit = interaction.options.getInteger("數量") || 10;
 
   await interaction.deferReply();
@@ -43,7 +44,7 @@ export async function run(client, interaction) {
     );
     const medals = ["🥇", "🥈", "🥉"];
 
-    const renderRow = (food, index) => {
+    const renderRow = (food: WithId<FoodDoc>, index: number) => {
       const rank = index + 1;
       const medal = medals[index] || `**${rank}.**`;
       const drawCount = food.drawCount || 0;

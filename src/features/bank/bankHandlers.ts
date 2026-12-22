@@ -546,7 +546,7 @@ async function buildLoan(client: Client, ctx: BankCtx) {
   return container;
 }
 
-const BUILDERS = {
+const BUILDERS: Record<string, (client: Client, ctx: BankCtx) => Promise<ContainerBuilder>> = {
   overview: buildOverview,
   transfer: buildTransfer,
   credit: buildCredit,

@@ -12,14 +12,21 @@ import {  ContainerBuilder,
 import * as eventExchangeService from "./eventExchangeService";
 import type { DecoratedExchange } from "./eventExchangeService";
 import * as eventEngine from "./eventEngine";
+import type { EventExchangeReward } from "./eventEngine";
 
 export const EXCHANGE_BTN_PREFIX = "evt_exch_";
 export const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
 export const FISH_SELECT_PREFIX = "evtxfish_";
 export const ALL_FISH = "all";
+interface FishSpecies {
+  key: string;
+  name: string;
+  emoji: string;
+}
+
 const MAX_ITEMS = 6; // 元件上限保護：每項 4 元件（文字 + 列 + 2 鈕）+ 標題/下拉/提示約 10，6 項約 34 < 40
 
-export function rewardLabel(reward) {
+export function rewardLabel(reward?: EventExchangeReward | null) {
   switch (reward?.type) {
     case "coins":
       return `🪙 ${Number(reward.qty || 0).toLocaleString()} 幣`;
@@ -30,8 +37,8 @@ export function rewardLabel(reward) {
     case "title":
       return `🏅 稱號「${eventExchangeService.titleName(reward.titleId)}」`;
     case "ore": {
-      const def = eventEngine.resolveOreDef(reward.oreKey) || {};
-      return `${def.emoji || "⛏️"} ${def.name || reward.oreKey} ×${reward.qty}`;
+      const def = eventEngine.resolveOreDef(reward.oreKey);
+      return `${def?.emoji || "⛏️"} ${def?.name || reward.oreKey} ×${reward.qty}`;
     }
     case "backpackItem": {
       const def = eventExchangeService.backpackItemDef(reward.itemKey);
@@ -42,9 +49,9 @@ export function rewardLabel(reward) {
   }
 }
 
-function itemLine(x) {
-  const fishDef = x.costFishDef || {};
-  const fishName = `${fishDef.emoji || "🐟"} ${fishDef.name || x.cost.fish}`;
+function itemLine(x: DecoratedExchange) {
+  const fishDef = x.costFishDef;
+  const fishName = `${fishDef?.emoji || "🐟"} ${fishDef?.name || x.cost.fish}`;
   const limitText =
     x.limit > 0 ? `每人上限 ${x.limit}・已兌換 ${x.used}` : "無兌換次數限制";
   const ownedText =
@@ -59,7 +66,7 @@ function itemLine(x) {
   );
 }
 
-function itemButton(ownerId, x) {
+function itemButton(ownerId: string, x: DecoratedExchange) {
   const btn = new ButtonBuilder().setCustomId(`${EXCHANGE_BTN_PREFIX}${ownerId}_${x.id}`);
   if (x.soldOut) {
     return btn.setLabel("已達上限").setStyle(ButtonStyle.Secondary).setDisabled(true);
@@ -72,7 +79,7 @@ function itemButton(ownerId, x) {
 }
 
 // 可換 2 份以上才給「全部換」，稱號只能換一份不給。
-function itemAllButton(ownerId, x) {
+function itemAllButton(ownerId: string, x: DecoratedExchange) {
   if (x.maxTimes < 2 || x.reward?.type === "title") return null;
   return new ButtonBuilder()
     .setCustomId(`${EXCHANGE_ALL_BTN_PREFIX}${ownerId}_${x.id}`)
@@ -81,7 +88,7 @@ function itemAllButton(ownerId, x) {
     .setStyle(ButtonStyle.Primary);
 }
 
-function itemActionRow(ownerId, x) {
+function itemActionRow(ownerId: string, x: DecoratedExchange) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(itemButton(ownerId, x));
   const allBtn = itemAllButton(ownerId, x);
   if (allBtn) row.addComponents(allBtn);
@@ -89,19 +96,19 @@ function itemActionRow(ownerId, x) {
 }
 
 // 從兌換項目中抓出「不同的成本魚種」，供下拉選單切換顯示。
-function fishSpecies(items) {
-  const seen = new Map();
+function fishSpecies(items: DecoratedExchange[]): FishSpecies[] {
+  const seen = new Map<string, FishSpecies>();
   for (const x of items) {
     const key = x.cost.fish;
     if (!seen.has(key)) {
-      const def = x.costFishDef || {};
-      seen.set(key, { key, name: def.name || key, emoji: def.emoji || "🐟" });
+      const def = x.costFishDef;
+      seen.set(key, { key, name: def?.name || key, emoji: def?.emoji || "🐟" });
     }
   }
   return [...seen.values()];
 }
 
-function fishSelectRow(ownerId, species, selectedFish) {
+function fishSelectRow(ownerId: string, species: FishSpecies[], selectedFish: string) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${FISH_SELECT_PREFIX}${ownerId}`)
     .setPlaceholder("依魚種篩選兌換項目");
@@ -206,7 +213,7 @@ export function buildExchangeView({
   return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
-export function parseExchangeButtonId(customId) {
+export function parseExchangeButtonId(customId: string) {
   const all = customId.startsWith(EXCHANGE_ALL_BTN_PREFIX);
   if (!all && !customId.startsWith(EXCHANGE_BTN_PREFIX)) return null;
   const rest = customId.slice((all ? EXCHANGE_ALL_BTN_PREFIX : EXCHANGE_BTN_PREFIX).length);
@@ -215,7 +222,7 @@ export function parseExchangeButtonId(customId) {
   return { ownerId: rest.slice(0, idx), exchangeId: rest.slice(idx + 1), all };
 }
 
-export function parseFishSelectId(customId) {
+export function parseFishSelectId(customId: string) {
   if (!customId.startsWith(FISH_SELECT_PREFIX)) return null;
   const ownerId = customId.slice(FISH_SELECT_PREFIX.length);
   if (!ownerId) return null;

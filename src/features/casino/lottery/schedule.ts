@@ -2,6 +2,7 @@
 // 玩法可在 casino.json 用 drawWeekdays (1=Mon..7=Sun, luxon 慣例) + drawHour 設定。
 
 import { DateTime } from "luxon";
+import { typeConfig } from "./lotteryConfig";
 
 import { casino } from "../../../config";
 
@@ -12,8 +13,7 @@ const DEFAULT_HOUR = 21;
 export function getTypeSchedule(
   lotteryType: string
 ): { weekdays: number[]; hour: number } {
-  const t: { drawWeekdays?: number[]; drawHour?: number } =
-    casino?.lottery?.types?.[lotteryType] || {};
+  const t = typeConfig(lotteryType);
   const weekdays = Array.isArray(t.drawWeekdays) && t.drawWeekdays.length
     ? [...t.drawWeekdays]
     : [...DEFAULT_WEEKDAYS];

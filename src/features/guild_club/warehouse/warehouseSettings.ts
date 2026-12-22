@@ -6,8 +6,8 @@ import type {
 
 /** config/guild_warehouse.json 的 items[] */
 export interface WarehouseItemDef {
-  /** 這個物品收在玩家的哪個袋子 */
-  kind: "backpack" | "fish_bag" | "veggie_bag";
+  /** 這個物品收在玩家的哪個袋子；guild_only 是熔爐產物，不會進玩家身上 */
+  kind: "backpack" | "fish_bag" | "veggie_bag" | "guild_only";
   name: string;
   emoji: string;
   perTakeMaxDefault: number;
@@ -61,6 +61,14 @@ export const itemDef = (itemId: string): WarehouseItemDef | null =>
   itemsCfg()[itemId] || null;
 
 export const allItemIds = (): string[] => Object.keys(itemsCfg());
+
+// 倉庫物品的中文名 / emoji 只有這一份（CLAUDE.md UX #9）。emoji 的 fallback 各視圖
+// 不同（公會面板用 📦、宴會面板留空），所以當參數傳進來。
+export const itemName = (itemId: string): string =>
+  itemDef(itemId)?.name || itemId;
+
+export const itemEmojiOf = (itemId: string, fallback = ""): string =>
+  itemDef(itemId)?.emoji || fallback;
 
 export const capacityFor = (
   itemId: string,

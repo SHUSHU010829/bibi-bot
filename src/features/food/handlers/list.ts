@@ -13,7 +13,8 @@ import {
 } from "discord.js";
 
 import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
-import type { FoodDoc } from "../../../types/db";
+import type { FoodCategory, FoodDoc } from "../../../types/db";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const PAGE_TEXT_LIMIT = 3500;
 const ITEMS_PER_PAGE = 50;
@@ -190,9 +191,9 @@ function buildPageContainer({
   return container;
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
-  const category = interaction.options.getString("類別");
+  const category = interaction.options.getString("類別") as FoodCategory | null;
 
   await interaction.deferReply();
 

@@ -1,14 +1,15 @@
 import "colors";
 import type { Filter } from "mongodb";
-import type { FoodDoc } from "../../../types/db";
+import type { FoodCategory, FoodDoc } from "../../../types/db";
 
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
 import { CATEGORY_LABEL } from "../../../constants/foodCategories";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
   const foodListStr = options.getString("食物清單") || "";
-  const category = options.getString("類別");
+  const category = options.getString("類別", true) as FoodCategory;
   const beverageStore = options.getString("飲料店")?.trim() || null;
 
   const collection = client.collection;
@@ -67,7 +68,7 @@ export async function run(client, interaction) {
         addedCount = bulkError.result?.insertedCount ?? 0;
         const failedNames = (bulkError.writeErrors || [])
           .map((e) => e.err?.op?.name)
-          .filter(Boolean);
+          .filter((name): name is string => Boolean(name));
         skippedItems.push(...failedNames);
       }
     }

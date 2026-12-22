@@ -61,11 +61,11 @@ const command: BibiCommand = {
             flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
           });
         }
-        targetThreadId = interaction.channelId;
+        targetThreadId = interaction.channelId as string;
       } else {
         const room = await findOpenRoomByOwner(
           client,
-          interaction.guildId,
+          interaction.guildId as string,
           interaction.user.id
         );
         if (!room) {
@@ -80,7 +80,7 @@ const command: BibiCommand = {
             flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
           });
         }
-        targetThreadId = room.threadId;
+        targetThreadId = room.threadId as string;
       }
 
       // 先回覆再封存，避免討論串鎖住後訊息發不出去

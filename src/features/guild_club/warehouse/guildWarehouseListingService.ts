@@ -95,7 +95,7 @@ export interface GuildSellListing {
   settled_at: Date | null;
 }
 
-type CreateListingResult =
+export type CreateListingResult =
   | {
       ok: true;
       listing: GuildSellListing;

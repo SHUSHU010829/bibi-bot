@@ -3,6 +3,7 @@ import type { Client } from "discord.js";
 import type { Filter, WithId } from "mongodb";
 import { guildBanquet, guildWarehouse } from "../../config";
 import * as guildClubService from "./guildClubService";
+import { itemEmojiOf, itemName } from "./warehouse/warehouseSettings";
 import { fields } from "../../types/mongo";
 import type {
   GuildClub,
@@ -70,11 +71,9 @@ export const requiredFarmKitchenLevel = (): number =>
 export const cooldownMs = (): number => (cfg().cooldownHours || 24) * 3600 * 1000;
 
 // 中文物品名（從倉庫設定取，保證一份名稱表）
-export const itemLabel = (itemId: string): string =>
-  guildWarehouse?.items?.[itemId]?.name || itemId;
+export const itemLabel = (itemId: string): string => itemName(itemId);
 
-export const itemEmoji = (itemId: string): string =>
-  guildWarehouse?.items?.[itemId]?.emoji || "";
+export const itemEmoji = (itemId: string): string => itemEmojiOf(itemId);
 
 export function isActiveBanquet(
   banquet: GuildClubBanquet | null | undefined,

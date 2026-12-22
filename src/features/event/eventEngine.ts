@@ -40,6 +40,19 @@ export interface EventOreSpec {
   maxQty?: number;
 }
 
+/** 基礎魚與活動限定魚共用的欄位（限定魚不一定帶齊 weight / rareFactor）。 */
+export interface FishDefLike {
+  name: string;
+  emoji: string;
+  rarity: string;
+  price?: number;
+  rareFactor?: number;
+  weight?: number;
+  /** 活動限定魚才有 */
+  event?: boolean;
+  locations?: string | string[];
+}
+
 /** 活動限定魚的原始設定；locations 省略或 "all" 表示所有釣點 */
 export interface EventFishSpec {
   id: string;
@@ -262,7 +275,8 @@ export function getEffectiveOreDefs(
 // 解析任一礦石 def（顯示 / 計價用）：基礎 → 生效活動 → 任一活動（含已結束，
 // 讓玩家背包裡的限定礦石之後仍查得到名稱與賣價）。
 export function resolveOreDef(key: string, nowMs = Date.now()) {
-  const base = (config.mining && config.mining.ores) || {};
+  const base = ((config.mining && config.mining.ores) ||
+    {}) as unknown as Record<string, OreDefLike | undefined>;
   if (base[key]) return base[key];
   for (const e of getActiveEvents(nowMs)) {
     for (const { key: k, def } of eventExtraOres(e)) if (k === key) return def;
@@ -320,7 +334,11 @@ export function getEffectiveFishWeights(
   location: string,
   nowMs = Date.now(),
 ): Record<string, number> {
-  const base = { ...((config.fishing?.dropTable || {})[location] || {}) };
+  const base: Record<string, number> = {
+    ...((config.fishing?.dropTable as Record<string, Record<string, number> | undefined>)?.[
+      location
+    ] || {}),
+  };
   for (const e of getActiveEvents(nowMs)) {
     for (const { key, def } of eventExtraFish(e)) {
       if (fishAppearsAt(def, location)) base[key] = def.weight;
@@ -330,8 +348,10 @@ export function getEffectiveFishWeights(
 }
 
 // 有效魚定義表（顯示 / 計價用）：基礎魚 + 生效中活動限定魚。
-export function getEffectiveFishDefs(nowMs = Date.now()): Record<string, unknown> {
-  const base = { ...(config.fishing?.fish || {}) };
+export function getEffectiveFishDefs(nowMs = Date.now()): Record<string, FishDefLike> {
+  const base = {
+    ...((config.fishing?.fish || {}) as unknown as Record<string, FishDefLike>),
+  };
   for (const e of getActiveEvents(nowMs)) {
     for (const { key, def } of eventExtraFish(e)) base[key] = def;
   }
@@ -340,8 +360,8 @@ export function getEffectiveFishDefs(nowMs = Date.now()): Record<string, unknown
 
 // 解析任一魚 def（顯示 / 計價）：基礎 → 生效活動 → 任一活動（含已結束，
 // 讓玩家魚袋裡的限定魚之後仍查得到名稱與賣價）。比照 resolveOreDef。
-export function resolveFishDef(key: string, nowMs = Date.now()) {
-  const base = config.fishing?.fish || {};
+export function resolveFishDef(key: string, nowMs = Date.now()): FishDefLike | null {
+  const base = (config.fishing?.fish || {}) as unknown as Record<string, FishDefLike | undefined>;
   if (base[key]) return base[key];
   for (const e of getActiveEvents(nowMs)) {
     for (const { key: k, def } of eventExtraFish(e)) if (k === key) return def;

@@ -288,7 +288,7 @@ const command: BibiCommand = {
       const nextReadyAt = await farmService.getNextReadyAt(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,

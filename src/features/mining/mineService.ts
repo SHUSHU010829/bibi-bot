@@ -1,7 +1,7 @@
 import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
-import { mining, craft } from "../../config";
+import { mining, craft, fishing } from "../../config";
 import {
   getOrCreate,
   backpackCapacity,
@@ -29,7 +29,11 @@ import {
 } from "./equipDurability";
 import type { EquipSlot } from "./equipDurability";
 import { bestRepairTool } from "./repairTools";
+import type { RepairToolDef } from "./repairTools";
 import * as bus from "../eventBus";
+
+// 魚類定義表只留這一份（原本兩支修復函式各自 require config 取一次）
+const fishDefs = (fishing?.fish || {}) as unknown as Record<string, unknown>;
 import type { MiningProfile, MiningProfileDoc, MineLog } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { MatchKeysAndValues } from "mongodb";
@@ -997,13 +1001,13 @@ export async function useRepairTool(
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false as const, reason: "disabled" as const };
   }
-  const def = (craft?.repairTools || {})[tier];
+  const def = (craft?.repairTools as Record<string, RepairToolDef | undefined>)?.[tier];
   if (!def) return { ok: false as const, reason: "no_tool_def" as const };
   const spec = REPAIR_TOOL_TARGETS[target];
   if (!spec) return { ok: false as const, reason: "no_target" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
-  const owned = (profile.repair_tools || {})[tier] || 0;
+  const owned = ((profile.repair_tools || {}) as Record<string, number>)[tier] || 0;
   if (owned <= 0) return { ok: false as const, reason: "no_tool" as const, tier };
   if (!repairToolTargetEquipped(profile, target)) {
     return { ok: false as const, reason: spec.reason, target };
@@ -1017,11 +1021,11 @@ export async function useRepairTool(
   const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
   const curBonus = bonusOf(profile, target);
   const curBaseWithBonus = baseWithBonus(profile, target);
-  if (maxDelta < 0 && curBaseWithBonus + maxDelta < MIN_BASE_WITH_BONUS) {
+  if (maxDelta < 0 && (curBaseWithBonus ?? 0) + maxDelta < MIN_BASE_WITH_BONUS) {
     return {
       ok: false as const, reason: "max_too_low" as const, target,
       maxDurability: effectiveMaxOf(profile, target, pct),
-      after: effectiveMaxOf(profile, target, pct) + maxDelta,
+      after: (effectiveMaxOf(profile, target, pct) ?? 0) + maxDelta,
     };
   }
 
@@ -1056,7 +1060,7 @@ export async function useRepairTool(
     targetEmoji: spec.emoji,
     durabilityAfter: newDura,
     maxAfter: fillMax,
-    baseMaxAfter: profile[spec.maxField] + newBonus,
+    baseMaxAfter: (profile[spec.maxField] ?? 0) + newBonus,
     bonusAfter: newBonus,
     toolsLeft: owned - 1,
     def,
@@ -1111,7 +1115,7 @@ export async function repairPickaxeWithMaterials(
   }
 
   // 原子更新：扣材料 + 補滿耐久
-  const inc = {};
+  const inc: Record<string, number> = {};
   for (const [mat, need] of Object.entries(cost)) {
     inc[`backpack.${mat}`] = -need;
   }
@@ -1180,7 +1184,7 @@ export async function repairWeaponWithMaterials(
     return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
-  const inc = {};
+  const inc: Record<string, number> = {};
   for (const [mat, need] of Object.entries(cost)) {
     inc[`backpack.${mat}`] = -need;
   }
@@ -1224,7 +1228,6 @@ export async function getRodRepairPreview(
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false as const, reason: "disabled" as const };
   }
-  const { fishing } = require("../../config");
   const profile = await getOrCreate(client, userId, guildId);
   if (!profile.fishing_rod || profile.fishing_rod === "bamboo") {
     return { ok: false as const, reason: "no_rod" as const };
@@ -1237,10 +1240,9 @@ export async function getRodRepairPreview(
     .catch((): BuildingBuffs => ({}));
   const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0)!;
 
-  const bp = profile.backpack || {};
-  const fb = profile.fish_bag || {};
-  const fishDefs = fishing?.fish || {};
-  const isFish = (mat) => !!fishDefs[mat];
+  const bp = (profile.backpack || {}) as Record<string, number>;
+  const fb = (profile.fish_bag || {}) as Record<string, number>;
+  const isFish = (mat: string) => !!fishDefs[mat];
   const items: { mat: string; need: number; have: number; isFish: boolean }[] = [];
   let affordable = true;
   for (const [mat, need] of Object.entries(cost)) {
@@ -1260,7 +1262,6 @@ export async function repairRodWithMaterials(
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false as const, reason: "disabled" as const };
   }
-  const { fishing } = require("../../config");
 
   const profile = await getOrCreate(client, userId, guildId);
 
@@ -1288,10 +1289,9 @@ export async function repairRodWithMaterials(
     guildBuffs.equipment_repair_discount_pct || 0
   )!;
 
-  const bp = profile.backpack || {};
-  const fb = profile.fish_bag || {};
-  const fishDefs = fishing?.fish || {};
-  const isFish = (mat) => !!fishDefs[mat];
+  const bp = (profile.backpack || {}) as Record<string, number>;
+  const fb = (profile.fish_bag || {}) as Record<string, number>;
+  const isFish = (mat: string) => !!fishDefs[mat];
 
   const missing: { mat: string; need: number; have: number; isFish?: boolean }[] = [];
   for (const [mat, need] of Object.entries(cost)) {
@@ -1302,7 +1302,7 @@ export async function repairRodWithMaterials(
     return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
-  const inc = {};
+  const inc: Record<string, number> = {};
   for (const [mat, need] of Object.entries(cost)) {
     if (isFish(mat)) {
       inc[`fish_bag.${mat}`] = -need;
@@ -1400,7 +1400,7 @@ export async function repairShieldWithMaterials(
     return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
-  const inc = {};
+  const inc: Record<string, number> = {};
   for (const [mat, need] of Object.entries(cost)) inc[`backpack.${mat}`] = -need;
 
   await client.miningProfilesCollection.updateOne(

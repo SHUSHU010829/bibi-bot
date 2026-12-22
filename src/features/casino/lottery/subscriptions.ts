@@ -1,6 +1,7 @@
 // 訂閱買票:每期前 30 分鐘逐期扣款。
 
 import "colors";
+import { typeConfig } from "./lotteryConfig";
 import type { Client } from "discord.js";
 import type { Filter, WithId } from "mongodb";
 
@@ -11,9 +12,7 @@ import { getCurrentOpenDraw } from "./runDraw";
 import { checkAndAnnouncePoolMilestones } from "./poolAnnouncer";
 import { addTickets } from "./ticketStore";
 
-function getTypeConfig(lotteryType: string) {
-  return casino?.lottery?.types?.[lotteryType] || {};
-}
+const getTypeConfig = typeConfig;
 
 function getSubConfig() {
   return casino?.lottery?.subscription || {};
