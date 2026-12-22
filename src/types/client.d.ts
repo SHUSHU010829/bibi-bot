@@ -48,6 +48,7 @@ import type {
   BossDamageLogDoc,
   BossPlayerStatDoc,
   BossSummonStateDoc,
+  CounterDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -96,7 +97,7 @@ declare module "discord.js" {
     /** Countdowns */
     countdownsCollection: Collection<Document>;
     /** Counters */
-    countersCollection: Collection<Document>;
+    countersCollection: Collection<CounterDoc>;
     /** CrashGames */
     crashGamesCollection: Collection<Document>;
     /** CreditFlags */

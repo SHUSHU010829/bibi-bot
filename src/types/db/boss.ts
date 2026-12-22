@@ -48,6 +48,26 @@ export interface BossScaling {
 }
 
 /** BossEvents：一場魔王戰一筆。TTL 30 天（錨在 started_at）。 */
+/** 戰鬥中隨機滾出來的寶箱。claimed_by 填 "__expired__" 代表沒人搶到就過期了。 */
+export interface BossTreasure {
+  id: string;
+  tier: string;
+  is_mimic: boolean;
+  spawned_at: number;
+  expires_at: number;
+  claimed_by: string | null;
+  message_id: string | null;
+  claimed_at?: number;
+  /** 搶到的人選擇賭一把時的押注狀態 */
+  pending_gamble?: {
+    userId: string;
+    username?: string;
+    coins: number;
+    deadline: number;
+    resolved: boolean;
+  } | null;
+}
+
 export interface BossEventDoc {
   boss_id: string;
   guild_id: string;
@@ -100,6 +120,8 @@ export interface BossEventDoc {
   item_uses?: Record<string, Record<string, number>>;
   /** 本場已投入封魔彈藥的人（單場限用 1 個，用「欄位不存在」當原子條件） */
   ammo_users?: Record<string, boolean>;
+  /** 場上正在出現的寶箱（搶到 / 過期都是改寫 claimed_by，同時只會有一個） */
+  active_treasure?: BossTreasure | null;
 
   /** 被打死的時刻（只有 status = defeated 才有） */
   killed_at?: number;

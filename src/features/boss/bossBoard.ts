@@ -1,8 +1,8 @@
 // 頻道置頂「魔王即時戰況看板」：bot 維護一則置頂訊息，攻擊 / 階段 / 寶箱狀態一變就原地重繪。
 // 在洗頻道的環境也能靠釘選一鍵找到最新血量、排行與正在出現的寶箱。
 // 倒數用 <t:…:R> 由客戶端自動更新；重繪節流成最多每 MIN_INTERVAL_MS 一次並保證尾更新，避免編輯限流。
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -10,33 +10,37 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { boss } = require("../../config");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const bossEngine = require("./bossEngine");
-const bossSkills = require("./bossSkills");
-const { phaseColor, phaseLabel, hpBlock } = require("./bossView");
+} from "discord.js";
+import type { ButtonBuilder as ButtonBuilderType, Client, Guild, SendableChannels } from "discord.js";
+import { boss } from "../../config";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import * as bossEngine from "./bossEngine";
+import * as bossSkills from "./bossSkills";
+import { phaseColor, phaseLabel, hpBlock } from "./bossView";
 
 const MIN_INTERVAL_MS = 3000;
-const lastAt = new Map();
-const timers = new Map();
+const lastAt = new Map<string, number>();
+const timers = new Map<string, NodeJS.Timeout>();
 
-function boardKey(guildId) {
+function boardKey(guildId: string): string {
   return `bossBoard:${guildId}`;
 }
 
-function nameOf(guild, userId) {
+function nameOf(guild: Guild | null | undefined, userId: string): string {
   return plainifyUserMentions(guild, `<@${userId}>`);
 }
 
-async function resolveChannel(client) {
+// isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
+async function resolveChannel(client: Client): Promise<SendableChannels | null> {
   const id = boss?.announceChannelId;
   if (!id) return null;
   const ch = await client.channels.fetch(id).catch(() => null);
-  return ch?.isTextBased?.() ? ch : null;
+  return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
 }
 
-function render(info, guild) {
+type BossInfo = Extract<Awaited<ReturnType<typeof bossEngine.getBossInfo>>, { ok: true }>;
+
+function render(info: BossInfo, guild: Guild | null | undefined): ContainerBuilder {
   const b = info.boss;
   const phase = b.phase || "normal";
   const container = new ContainerBuilder()
@@ -46,7 +50,7 @@ function render(info, guild) {
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`**血量**\n${hpBar(b.current_hp, b.max_hp)}`),
+      new TextDisplayBuilder().setContent(`**血量**\n${hpBlock(b)}`),
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -104,7 +108,7 @@ function render(info, guild) {
   container
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilderType>().addComponents(
         new ButtonBuilder()
           .setCustomId("boss_board_attack")
           .setLabel("攻擊一刀")
@@ -123,23 +127,23 @@ function render(info, guild) {
   return container;
 }
 
-async function doRefresh(client, guildId) {
+async function doRefresh(client: Client, guildId: string) {
   try {
     if (!client.countersCollection) return;
     const info = await bossEngine.getBossInfo(client, guildId);
     if (!info.ok) return; // 沒有進行中的 BOSS
     const ch = await resolveChannel(client);
     if (!ch) return;
-    const guild = client.guilds.cache.get(guildId) || ch.guild;
+    const guild = client.guilds.cache.get(guildId) || ("guild" in ch ? ch.guild : null);
     const payload = {
       components: [render(info, guild)],
-      flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { parse: [] },
+      flags: MessageFlags.IsComponentsV2 as const,
+      allowedMentions: { parse: [] as const },
     };
 
     const rec = await client.countersCollection.findOne({ _id: boardKey(guildId) }).catch(() => null);
     if (rec?.messageId) {
-      const msg = await ch.messages.fetch(rec.messageId).catch(() => null);
+      const msg = await ch.messages.fetch(String(rec.messageId)).catch(() => null);
       if (msg) {
         await msg.edit(payload).catch(() => {});
         return;
@@ -155,13 +159,13 @@ async function doRefresh(client, guildId) {
       ).catch(() => {});
     }
   } catch (e) {
-    console.log(`[BOSS] board refresh failed: ${e.message}`.red);
+    console.log(`[BOSS] board refresh failed: ${(e as Error).message}`.red);
   }
 }
 
 // 節流重繪：熱戰時每刀都想更新，但編輯太密會被限流。
 // force=true 立即重繪（階段變化 / 寶箱 / 召喚）；否則最多每 MIN_INTERVAL_MS 一次並排一次尾更新。
-function scheduleRefresh(client, guildId, force = false) {
+export function scheduleRefresh(client: Client, guildId: string | null | undefined, force = false) {
   if (!guildId) return;
   const now = Date.now();
   const last = lastAt.get(guildId) || 0;
@@ -183,7 +187,7 @@ function scheduleRefresh(client, guildId, force = false) {
 }
 
 // 戰鬥結束（結算 / 中止）：刪掉置頂看板並清紀錄，避免留下過期的置頂。
-async function finalize(client, guildId) {
+export async function finalize(client: Client, guildId: string) {
   try {
     const timer = timers.get(guildId);
     if (timer) {
@@ -195,7 +199,7 @@ async function finalize(client, guildId) {
     const rec = await client.countersCollection.findOne({ _id: boardKey(guildId) }).catch(() => null);
     if (rec?.messageId) {
       const ch = await resolveChannel(client);
-      const msg = ch ? await ch.messages.fetch(rec.messageId).catch(() => null) : null;
+      const msg = ch ? await ch.messages.fetch(String(rec.messageId)).catch(() => null) : null;
       if (msg) {
         await msg.unpin().catch(() => {});
         await msg.delete().catch(() => {});
@@ -203,8 +207,7 @@ async function finalize(client, guildId) {
     }
     await client.countersCollection.deleteOne({ _id: boardKey(guildId) }).catch(() => {});
   } catch (e) {
-    console.log(`[BOSS] board finalize failed: ${e.message}`.red);
+    console.log(`[BOSS] board finalize failed: ${(e as Error).message}`.red);
   }
 }
 
-module.exports = { scheduleRefresh, finalize };
