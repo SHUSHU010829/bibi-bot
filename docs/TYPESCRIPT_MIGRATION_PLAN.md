@@ -113,7 +113,9 @@ client.stockMarketCollection       79 次
 
 **對遷移的意義**：可以安全地**由下而上**轉換（utils → features → views → commands/handlers），每一層轉完都能獨立驗收。
 
-### 2.6 循環依賴只有 4 條
+### 2.6 循環依賴：盤點時 4 條，現在剩 2 條
+
+盤點當時：
 
 ```
 1) features/boss/bossBars.js        > features/boss/bossSkills.js
@@ -122,7 +124,24 @@ client.stockMarketCollection       79 次
 4) features/barter/barterService.js > features/barter/barterView.js
 ```
 
-以 347 個 feature 檔的規模來說這極低。TS 本身能處理循環 `require`（型別層不受影響），但第 2、3 條牽涉到 `grantCoins`（被 100 個檔案 import，全專案第二熱），轉換時型別推導會比較難看，建議在轉 `features/economy` 之前先用「把 quest hook 改成 eventBus 訂閱」的方式解掉。
+**第 2、3 條已於 #827 解掉**（見 §10），現在 `madge --circular src` 只剩第 1、4 條。
+
+以 347 個 feature 檔的規模來說這極低。TS 本身能處理循環 `require`（型別層不受影響），但第 2、3 條牽涉到 `grantCoins`（被 103 個檔案 import，全專案第二熱），轉換時型別推導會比較難看，所以在轉 `features/economy` 之前先用「把 quest hook 改成 eventBus 訂閱」的方式解掉了。
+
+剩下的兩條**都是同一個形狀**，而且跟 #827 解掉的那兩條一樣：一邊頂層 `require`，另一邊
+用延遲 `require` 繞過去。
+
+- `bossBars` 頂層 require `bossSkills`（取 `skillDef`），`bossSkills` 則在函式裡
+  `return require("./bossBars")`，檔案裡還留著註解明說「避免 ... 的循環」。兩支都是
+  純邏輯模組（`bossBars` 檔頭寫明「本模組不碰 Discord」），轉 Phase 3 的 boss 模組時
+  一併處理。
+- `barterService` 在函式裡 require `barterView` 的 `buildSoldDmMessage`，`barterView`
+  則頂層 require `barterService` 的 `computeFee` / `cfg` —— 這條是 service 去抓 view
+  的訊息組裝函式造成的，等 Phase 4 轉 view 層時把方向擺正（view 依賴 service，
+  不要反向）。
+
+兩條都不急，但**「函式內 lazy require 同一個 feature 的另一支」這個寫法本身就是循環的
+訊號**，轉檔時看到就該查一下 madge。
 
 ### 2.7 零測試 / 零 lint / 零 typecheck ← 最大風險
 
@@ -138,7 +157,7 @@ client.stockMarketCollection       79 次
 
 **Phase 1 後補充**：第 1 點（CI typecheck gate）已完成，另外補了 `npm run smoke`
 （`src/scripts/smoke.js`）—— 不連 Discord / MongoDB，驗原生模組、config JSON、
-88 支指令與 191 支 handler 的載入與 export 形狀、HTTP 路由與 503 行為。tsc 看不到
+88 支指令與 192 支 handler 的載入與 export 形狀、HTTP 路由與 503 行為。tsc 看不到
 這些（它不執行 `require`），所以這道關卡和型別檢查是互補的：**tsc 擋型別退步，
 smoke 擋「載不起來」**。第 2 點的單元測試仍未動。
 
@@ -152,7 +171,8 @@ smoke 擋「載不起來」**。第 2 點的單元測試仍未動。
 | 目錄命名疑似重複 | `features/level` vs `features/leveling`、`features/reminder` vs `features/reminders`、`features/market` vs `features/marketplace` | 各自內容不同（例：`reminder` 是倒數提醒、`reminders` 是冷卻通知設定），但命名會誤導。Phase 7 統一改名 |
 | `src/utils/cardRenderer.js` 硬寫 Worker 檔名 | `new Worker(path.join(__dirname, "cardRenderWorker.js"))` | 轉 `.ts` 後路徑仍指向編譯後的 `.js`，**只有在編譯到 dist 的方案下才正確**（又一個支持 §4.1 的理由） |
 | `src/config/survey/index.js` 動態 require JSON | `require(path.join(templatesDir, file))` | tsc **不會**把這些 JSON 複製到 dist，必須加 copy 步驟（§7.1） |
-| `findOneAndUpdate` 的 `res.value \|\| res` 死碼 | `.value \|\| res` 20 處、`.value \|\| locked` 19 處、`.value \|\| upd` 18 處、`.value \|\| updated` 16 處、`.value \|\| result` 8 處（marketplaceService 單檔 14 處） | **Phase 1 由 tsc 抓出來的真實發現**。mongodb v6 的 `findOneAndUpdate` 預設回傳 `WithId<T> \| null`（文件本身），沒有 v5 的 `{ value }` 包裝，所以 `.value` 永遠是 undefined、`\|\| x` 那半邊永遠成立。行為目前是對的，但只要有文件真的存在名為 `value` 的欄位就會拿到錯東西。各模組轉換時順手清掉（已清 `miningProfile.js`） |
+| `findOneAndUpdate` 的 `res.value \|\| res` 死碼 | **135 處 / 61 檔**（marketplaceService 單檔 14 處；`.value \|\| upd` 41、`.value \|\| res` 28、`.value \|\| locked` 19、`.value \|\| updated` 17、`.value \|\| result` 6） | **Phase 1 由 tsc 抓出來的真實發現**。mongodb v6 的 `findOneAndUpdate` 預設回傳 `WithId<T> \| null`（文件本身），沒有 v5 的 `{ value }` 包裝，所以 `.value` 永遠是 undefined、`\|\| x` 那半邊永遠成立。**兩種下場**：`upsert` + `returnDocument: "after"` 時 `res` 必不為 null，行為正確；但**沒有 upsert 時 `res` 會是 null，`res.value` 直接丟 TypeError**（economy 轉換時實際踩到，見 §10 第二批）。各模組轉換時順手清掉（`miningProfile.js` 與 `features/economy/` 已清） |
+| 原始 NUL 位元組當字串分隔符 | `features/casino/lottery/runDraw.js` 2 處（已於 #830 修正） | `${userId}\0${guildId}` 當 map key 的想法是對的，但寫成真正的 NUL 位元組而不是 `\0` 跳脫，`file(1)` 會把檔案判成 `data`、`grep` 當它是 binary 而**預設不顯示內容**（`git diff` 同樣印 `Binary files differ`）。改成跳脫字元，執行期完全等價。轉檔前可先跑 `grep -rlP '\x00' src` 確認沒有新增 |
 
 ---
 
@@ -417,9 +437,9 @@ async function h() {}; export = h;     →  typeof = function                   
 建議順序（依賴少 → 多、錯誤少 → 多）：
 
 ```
-1. features/buff/*          （buffResolver 是全專案加成的單一入口，型別化收益最大）
-2. features/economy/*       （grantCoins 被 100 檔依賴；先解掉 §2.6 的循環依賴）
-3. features/mining/*        （miningProfile / equipDurability / craftMaterials）
+1. features/buff/*          ✅ 第一批（#826）
+2. features/economy/*       ✅ 第二批（#827 解循環 + #829 轉 15 檔）
+3. features/mining/*        ← 下一個（miningProfile / equipDurability / craftMaterials）
 4. features/fishing/*
 5. features/guild_club/*
 6. features/stock/*
@@ -593,7 +613,8 @@ export interface BibiCommand {
 
 ```ts
 export interface BusEvents {
-  "coin.delta":      { userId: string; guildId: string; delta: number; source: string; meta?: unknown };
+  "coin.delta":      { userId: string; guildId: string; delta: number; source: string; meta?: unknown;
+                       member?: MemberLike; username?: string };
   "item.gained":     { userId: string; guildId: string; itemType: string; itemId: string; qty: number; source: string };
   "mine.done":       { userId: string; guildId: string; ore: string; qty: number; mineCountTotal: number };
   "boss.attacked":   { userId: string; guildId: string; bossId: string; damage: number; isCounter: boolean; phaseAfter: number };
@@ -605,6 +626,10 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
 ```
 
 之後 `emit("mine.done", { ... })` 少帶欄位、打錯事件名都會在編譯期爆掉。這正是 CLAUDE.md 想用註解維持的契約，改由編譯器執行。
+
+`coin.delta` 的 `member` / `username` 是 #827 加的：quest 與稱號 hook 從 `grantCoins`
+內部搬到 `events/ready/coinQuestListener.js` 之後，訂閱者要靠它們發完成通知。這也是
+目前唯一有實際訂閱者的事件 —— 真要型別化，從它開刀收益最直接。
 
 ### 6.4 config 型別
 
@@ -813,20 +838,27 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-計數方式（在 repo 根目錄跑，才不會跟 `dist/` 混在一起）：
-`find src -name '*.ts' | wc -l`、`grep -rn '|| {}' src --include=*.js --include=*.ts | wc -l`、
-`grep -rln '@ts-check' src --include=*.js | wc -l`。
+計數方式（在 repo 根目錄跑，才不會跟 `dist/` 混在一起）。表格與文末那行指令**算的是同一件事**，
+`|| {}` 一律數「出現次數」而不是「行數」（同一行寫兩次要算兩次）：
 
-| 指標 | 現況（Phase 3 第二批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+```bash
+echo "ts=$(find src -name '*.ts' | wc -l)" \
+     "js=$(find src -name '*.js' | wc -l)" \
+     "tscheck=$(grep -rln '@ts-check' src --include=*.js | wc -l)" \
+     "guard=$(grep -rho '|| {}' src | wc -l)"
+```
+
+| 指標 | 現況（Phase 3 第二批收尾，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **53** / 791 | 60 / 791 | 500 / 791 | 791 / 791 |
+| `.ts` 檔案數 / 總數 | **53** / 791（含 1 個 `.d.ts`、3 個 `.test.ts`） | 60 / 791 | 500 / 791 | 791 / 791 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
 | 有 `// @ts-check` 的 `.js` | **424**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **723** | < 700 | < 200 | 0 |
+| `\|\| {}` 防禦寫法 | **767**（730 行） | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **6** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 有宣告回傳 union 的 service | **18** | 25 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
+| `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
@@ -908,7 +940,38 @@ test case 轉紅，還原後全綠。
 
 `src/features/buff/` 的 `buffResolver` / `buffLabels` / `roleCdPerks` 轉成 `.ts`。
 
-### Phase 3 第二批：`src/features/economy/` 15 檔（已完成）
+### Phase 3 第二批前置：解掉 `grantCoins` 的循環依賴（已完成，#827）
+
+§2.6 第 2、3 條那兩個循環都卡在 `grantCoins`：`questService` 與
+`questAssignmentService` 都在**頂層** `require` 它，所以只有 `grantCoins` 這一側能
+延後載入 —— 它靠的是在函式內 lazy require 再包 try/catch：
+
+```js
+try {
+  const questService = require("../quests/questService");
+  ...
+} catch (e) {
+  // questService 還沒載入或還沒實作就靜默
+}
+```
+
+那個 `try/catch` 不是在處理任務邏輯的錯誤，是在處理「模組還沒載好」的載入順序問題。
+帶著這個形狀轉型別只會把問題原封不動複製進 `.ts`，所以先解掉再轉。
+
+**改法**：照 `events/ready/bossSummonListener.js` 的既有做法，新增
+`events/ready/coinQuestListener.js` 訂閱 `coin.delta`，把賭桌任務、股市任務、
+遊戲區稱號三個 hook 搬過去，`grantCoins` 從此只負責錢（淨少 70 行）。
+`coin.delta` 的 payload 補上 `member` / `username`（見 §6.3）。
+
+**兩點刻意的行為差異**：任務完成寫入與通知從「`grantCoins` 內 `await`」變成
+「emit 後非阻塞」（查過全專案沒有呼叫端在 `grantCoins` 之後讀任務狀態）；原本
+hook 內失敗是 `catch (e) {}` 完全靜默，現在由 eventBus 接住並印 log。
+
+**可複製的模式**：feature A 的函式裡出現「lazy require feature B + try/catch 吞載入
+錯誤」時，幾乎都是循環依賴的症狀，解法是把 B 的那段改成 A 既有事件的訂閱者，
+而不是把 require 搬來搬去。
+
+### Phase 3 第二批：`src/features/economy/` 15 檔（已完成，#829）
 
 金幣系統的整個 feature 目錄轉成 `.ts`（3,890 行）。重點：
 
@@ -940,13 +1003,14 @@ test case 轉紅，還原後全綠。
 `aggregateStockMarket` 裡 `markets.find() || {}` 那一處，因為它擋住型別窄化）。
 清防禦寫法是行為變更，依單軸原則不混進轉型別的 PR。
 
-下一步：Phase 3 第三批（挑下一個 feature 目錄）。
+**第二批的教訓（流程面，不是技術面）**：這一批有兩個 session 同時在做，#828 與 #829
+轉了同一批檔案，#829 先合併、範圍更大（15 檔 vs 6 檔），#828 整個關掉。兩邊獨立找到
+同樣的兩個缺陷（`flushUserBuffer` 的 TypeError、`toISODate()` 的 null），也獨立做出
+同樣的 `export =` 判斷 —— 結論是這份計畫書的指引夠明確，但**開工前要先確認沒有別的
+session 在同一段上**。
 
-一行指令量測：
-
-```bash
-echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) guard=$(grep -rho '|| {}' src | wc -l)"
-```
+下一步：Phase 3 第三批 `features/mining/*`（`miningProfile` 的兩層型別邊界已在
+Phase 1 標好，`equipDurability` 是 §2.7 點名該補單元測試的純函式模組之一）。
 
 ---
 
@@ -963,4 +1027,6 @@ echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) gu
 7. **新增 eventBus 事件時，同步更新 `BusEvents` 型別表**（取代目前寫在註解裡的 payload 契約）。
 8. **改 DB 欄位時，`defaultProfile()`（或等價的 schema 來源）與 `src/types/db/` 的 interface 要一起改**；tsc 會雙向擋，但別為了讓它過就把欄位改成 optional。
 9. **寫入用 `fields<T>()` 包起來**（`$set` / `$setOnInsert` / `$inc` 的欄位名才會被檢查）；`Collection<T>` 本身抓不到欄位名打錯。
-10. **`findOneAndUpdate` 不要再寫 `res.value || res`**：mongodb v6 直接回傳文件，`.value` 是 v5 殘留的死碼。
+10. **`findOneAndUpdate` 不要再寫 `res.value || res`**：mongodb v6 直接回傳文件，`.value` 是 v5 殘留的死碼。沒有 `upsert` 時它會回 `null`，`res.value` 是會真的丟 TypeError 的（§2.8）。
+11. **不要用「函式內 lazy require」繞過循環依賴**。那個寫法通常還會配一個吞掉載入錯誤的 `try/catch`，把「模組還沒載好」偽裝成業務錯誤。正解是把被繞的那一側改成既有事件的訂閱者（`events/ready/*Listener.js` + eventBus），模式見 §10 的 #827。
+12. **原始碼裡不要寫原始控制位元組**，要用跳脫字元（`\0`、`\x1b`）。寫成原始位元組會讓 `grep` 與 `git diff` 把整個檔案當 binary 而預設不顯示內容，之後在那個檔裡搜任何東西都會落空（§2.8）。
