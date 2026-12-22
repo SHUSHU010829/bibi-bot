@@ -849,22 +849,49 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 5 第二批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 5 第三批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **613** / 836 | 80 / 794 | 500 / 794 | 835 / 835 |
+| `.ts` 檔案數 / 總數 | **806** / 836 | 80 / 794 | 500 / 794 | 835 / 835 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **137**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **688** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **102** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
+| 有 `// @ts-check` 的 `.js` | **20**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **708** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **107** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
 | 有宣告回傳 union 的 service | **50+** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **0**（盤點時 4） | 2 ✅ | 2 | 0 |
 
-`src/features/`、`src/utils/` 與 `src/commands/` 都已經 100% 是 TypeScript（0 個 `.js`）。
-剩下的 223 個 `.js` 全部落在 Phase 5 的範圍：`events` 193、`httpServer` 17、
-`scripts` 4、`tool` 3、`services` 2、`config` 2（刻意保留，見 Phase 5 第一批）、
-`handlers` 1、`index.js` 1。
+`src/features/`、`src/utils/`、`src/commands/` 與 `src/events/` 都已經 100% 是
+TypeScript（0 個 `.js`）。剩下的 30 個 `.js` 全部落在 Phase 5 最後一批：
+`httpServer` 17、`scripts` 4、`tool` 3、`services` 2、`config` 2（刻意保留，
+見 Phase 5 第一批）、`handlers` 1、`index.js` 1。
+
+Phase 5 第三批（`src/events/` 193 檔 33,914 行）已完成，分四個 PR：
+#876 `interactionCreate` 前 39 支、#877 `interactionCreate` 其餘 50 支、
+#878 `ready` 80 支（含 13 支把手動觸發 API 掛在函式上的排程器，一律
+`export = Object.assign(fn, { … })`）、#879 其餘 24 支（messageCreate 7、
+voiceStateUpdate 3、validations 2、threadDelete 2、guildMemberRemove 2、
+guildMemberAdd 2、threadUpdate / messageReactionAdd / inviteDelete /
+inviteCreate / guildMemberUpdate / guildCreate 各 1）＋本節紀錄。
+
+這一批每個 PR 都跑同一套驗證：`tsc --noEmit` 0 錯、完整 `npm run build`、
+`npm run test:dist`、`npm run smoke:dist`、`madge --circular`（src 與 dist），
+再加上兩道只有這批才做得到的比對——**193 個事件模組的 export 形狀逐一對照
+master**（`typeof` 與掛在函式上的 enumerable 屬性都印出來，零差異）與
+**編譯產物正規化 diff**（把 tsc 的 `__importStar` 樣板、`require` 行、
+`mod_1.` 前綴與函式名正規化掉之後逐檔人工看剩下幾行）。後者抓到的
+真實問題見下方。
+
+第三批順手修好 / 釐清的：高級陷阱合成的「達上限丟棄」提示讀
+`craft.advancedTrap.blocksPerCraft`，但該欄位只存在於 `tiers.<階>` 底下，
+一直退回寫死的 4（改由 `craftService` 回傳實際值）；keno 的 `parseCustomId`
+補上判別聯集；商店購買後的裝備按鈕判斷區分 `insertOne` 結果與
+`findOneAndUpdate` 文件兩種形狀；市集買入的手續費私訊改判 `fee` 欄位。
+另有四處「config 裡根本沒有這個 key、實際一直走寫死預設值」的讀取
+（`boss.saturdaySpawn.name` / `.emoji`、`stockSystem.tickHeartbeatEvery`、
+`mining.weeklyRank` 與 `stockSystem.leaderboard` 的 `catchup*`、`worldEvents`
+的頂層 `announceChannelId` fallback）——**行為全部保留**，只改成選填型別
+加註解寫明現況，避免之後有人以為改 config 會生效。
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。

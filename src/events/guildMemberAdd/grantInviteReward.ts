@@ -1,16 +1,16 @@
-// @ts-check
-require("colors");
-const { inviteSystem } = require("../../config");
-const { findUsedInvite } = require("../../features/invite/inviteCache");
-const grantInviteReward = require("../../features/invite/grantInviteReward");
-const sendWelcomeNotice = require("../../features/invite/sendWelcome");
+import "colors";
+import type { User } from "discord.js";
+import { inviteSystem } from "../../config";
+import { findUsedInvite } from "../../features/invite/inviteCache";
+import grantInviteRewardService = require("../../features/invite/grantInviteReward");
+import sendWelcomeNotice = require("../../features/invite/sendWelcome");
 
-module.exports = async (client, member) => {
+async function grantInviteReward(client, member) {
   if (!member?.guild) return;
   if (member.user?.bot) return;
 
-  let inviter = null;
-  let result = null;
+  let inviter: User | null = null;
+  let result: Awaited<ReturnType<typeof grantInviteRewardService>> | null = null;
 
   if (inviteSystem?.enabled) {
     const minAgeDays = Math.max(0, Number(inviteSystem.minInviteeAccountAgeDays || 0));
@@ -42,7 +42,7 @@ module.exports = async (client, member) => {
         }
         if (fetchedInviter) {
           inviter = fetchedInviter;
-          result = await grantInviteReward(client, {
+          result = await grantInviteRewardService(client, {
             guild: member.guild,
             inviter,
             invitee: member.user,
@@ -65,4 +65,6 @@ module.exports = async (client, member) => {
   }).catch((e) =>
     console.log(`[INVITE] welcome notice error: ${e.message}`.red)
   );
-};
+}
+
+export = grantInviteReward;

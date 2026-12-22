@@ -1,7 +1,6 @@
-// @ts-check
-const { MessageFlags } = require("discord.js");
+import { MessageFlags } from "discord.js";
 
-const { maskHiddenSegments } = require("../../utils/hiddenLinks");
+import { maskHiddenSegments } from "../../utils/hiddenLinks";
 
 // ============================================================
 // 社群連結修正 — Instagram / X(Twitter)
@@ -36,7 +35,7 @@ const REWRITES = [
 
 // 收集訊息中所有可修正的連結，依出現順序回傳修正後的網址
 function collectFixedLinks(content) {
-  const found = [];
+  const found: { index: number; url: string }[] = [];
   for (const { pattern, build } of REWRITES) {
     pattern.lastIndex = 0;
     let match;
@@ -47,7 +46,7 @@ function collectFixedLinks(content) {
   found.sort((a, b) => a.index - b.index);
 
   const seen = new Set();
-  const links = [];
+  const links: string[] = [];
   for (const { url } of found) {
     if (seen.has(url)) continue;
     seen.add(url);
@@ -56,7 +55,7 @@ function collectFixedLinks(content) {
   return links;
 }
 
-module.exports = async (client, message) => {
+async function socialLinkHandler(client, message) {
   if (message.author.bot) return;
 
   const links = collectFixedLinks(maskHiddenSegments(message.content));
@@ -73,4 +72,6 @@ module.exports = async (client, message) => {
   } catch (error) {
     console.log(`[ERROR] Social link handler 發生錯誤：\n${error}`);
   }
-};
+}
+
+export = socialLinkHandler;

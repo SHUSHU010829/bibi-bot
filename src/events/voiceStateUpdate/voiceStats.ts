@@ -1,10 +1,10 @@
-require("colors");
-const { DateTime } = require("luxon");
+import "colors";
+import { DateTime } from "luxon";
 
 // 儲存用戶進入語音頻道的時間
 const voiceJoinTimes = new Map();
 
-module.exports = async (client, oldState, newState) => {
+async function voiceStats(client, oldState, newState) {
   try {
     const voiceStatsCollection = client.voiceStatsCollection;
 
@@ -43,7 +43,7 @@ module.exports = async (client, oldState, newState) => {
       if (joinData && joinData.channelId === oldState.channelId) {
         const leftAt = new Date();
         const joinedAt = joinData.joinedAt;
-        const durationMs = leftAt - joinedAt;
+        const durationMs = leftAt.getTime() - joinedAt.getTime();
         const durationMinutes = Math.floor(durationMs / 1000 / 60);
 
         // 只記錄超過 1 分鐘的語音時長
@@ -85,4 +85,6 @@ module.exports = async (client, oldState, newState) => {
   } catch (error) {
     console.log(`[ERROR] Voice stats tracking error:\n${error}`.red);
   }
-};
+}
+
+export = voiceStats;

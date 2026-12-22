@@ -1,9 +1,8 @@
-// @ts-check
-require("colors");
-const { levelSystem } = require("../../config");
-const voiceSessionStore = require("../../utils/voiceSessionStore");
+import "colors";
+import { levelSystem } from "../../config";
+import * as voiceSessionStore from "../../utils/voiceSessionStore";
 
-module.exports = async (client, oldState, newState) => {
+async function voiceXp(client, oldState, newState) {
   try {
     if (!levelSystem?.enabled) return;
     if (!client.voiceXpSessions) client.voiceXpSessions = new Map();
@@ -34,4 +33,6 @@ module.exports = async (client, oldState, newState) => {
   } catch (error) {
     console.log(`[ERROR] voiceXp state update:\n${error}`.red);
   }
-};
+}
+
+export = voiceXp;

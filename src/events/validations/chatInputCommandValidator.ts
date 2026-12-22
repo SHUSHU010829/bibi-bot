@@ -1,12 +1,11 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const {
-  ContainerBuilder,
+import {
+ContainerBuilder,
   TextDisplayBuilder,
   PermissionFlagsBits,
-  MessageFlags,
-} = require("discord.js");
+  MessageFlags
+} from "discord.js";
 
 function parseColor(value) {
   if (typeof value === "number") return value;
@@ -21,22 +20,22 @@ function errorContainer(text) {
     .setAccentColor(parseColor(mConfig.embedColorError))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
-const {
-  developersId,
+import {
+developersId,
   serverId,
   commandChannels,
   commandChannelsHidden,
-  gameRoom,
-} = require("../../config");
-const mConfig = require("../../messageConfig.json");
-const getLocalCommands = require("../../utils/getLocalCommands");
-const { consume } = require("../../utils/rateLimiter");
-const {
-  allowedChannelsFor,
-  isAdminCommand,
-} = require("../../utils/commandChannelGuard");
-const { isGameRoom } = require("../../features/gameRoom/service");
-const { recordUsage } = require("../../utils/commandUsageTracker");
+  gameRoom
+} from "../../config";
+import mConfig = require("../../messageConfig.json");
+import getLocalCommands = require("../../utils/getLocalCommands");
+import { consume } from "../../utils/rateLimiter";
+import {
+allowedChannelsFor,
+  isAdminCommand
+} from "../../utils/commandChannelGuard";
+import { isGameRoom } from "../../features/gameRoom/service";
+import { recordUsage } from "../../utils/commandUsageTracker";
 
 // 賭場類指令冷卻較短，避免打斷遊戲節奏
 const CASINO_COMMANDS = new Set(["賭場"]);
@@ -63,7 +62,7 @@ async function safeReply(interaction, payload) {
   }
 }
 
-module.exports = async (client, interaction) => {
+async function chatInputCommandValidator(client, interaction) {
   if (!interaction.isChatInputCommand()) return;
   const localCommands = getLocalCommands();
 
@@ -206,4 +205,6 @@ module.exports = async (client, interaction) => {
       content: "🔧 指令執行時發生錯誤，請稍後再試或呼叫舒舒！",
     });
   }
-};
+}
+
+export = chatInputCommandValidator;

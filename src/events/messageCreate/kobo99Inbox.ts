@@ -1,8 +1,8 @@
-require("colors");
+import "colors";
 
-const config = require("../../config");
-const store = require("../../features/kobo99/store");
-const { parseInboxMessage } = require("../../features/kobo99/inbox");
+import config = require("../../config");
+import * as store from "../../features/kobo99/store";
+import { parseInboxMessage } from "../../features/kobo99/inbox";
 
 // ============================================================
 // 每日 99 書單收件頻道（Kobo / Readmoo）
@@ -17,7 +17,7 @@ const allowedAuthors = () =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-module.exports = async (client, message) => {
+async function kobo99Inbox(client, message) {
   const channelId = process.env.KOBO99_INBOX_CHANNEL_ID;
   if (!channelId || message.channelId !== channelId) return;
   if (message.author?.id === client.user?.id) return;
@@ -37,7 +37,7 @@ module.exports = async (client, message) => {
     });
     if (found === 0) return; // 不是書單訊息，安靜略過
 
-    const saved = [];
+    const saved: string[] = [];
     let missingStore = 0;
     for (const { source, cycle, books } of groups) {
       const collection = client[source.collectionProp];
@@ -60,7 +60,7 @@ module.exports = async (client, message) => {
 
     const accepted = groups.reduce((n, g) => n + g.books.length, 0) - missingStore;
     const dropped = rawCount - unknownSource - accepted - missingStore;
-    const notes = [];
+    const notes: string[] = [];
     if (dropped) notes.push(`略過 ${dropped} 本（日期或書名不對）`);
     if (unknownSource) notes.push(`略過 ${unknownSource} 本（source 不是 Kobo 或 Readmoo）`);
 
@@ -78,4 +78,6 @@ module.exports = async (client, message) => {
     console.log(`[ERROR] Kobo99 收件頻道處理失敗：${err.stack || err.message}`.red);
     await message.react("❌").catch(() => {});
   }
-};
+}
+
+export = kobo99Inbox;

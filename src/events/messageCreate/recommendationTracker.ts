@@ -1,22 +1,21 @@
-require("colors");
+import "colors";
 
-const config = require("../../config");
-const {
-  extractMapUrls,
+import config = require("../../config");
+import {
+extractMapUrls,
   looksLikeRecommendation,
-  stripUrls,
-} = require("../../utils/recommendationParser");
-const {
-  analyzeRecommendation,
-} = require("../../services/recommendationClassifier");
-const { fetchMapMetaForUrls } = require("../../services/mapMetaFetcher");
-const { MessageFlags } = require("discord.js");
-const {
-  buildClassifyComponents,
-  buildClassifyContainer,
-} = require("../../features/recommendation/classifyUI");
+  stripUrls
+} from "../../utils/recommendationParser";
+import { analyzeRecommendation } from "../../services/recommendationClassifier";
+import { fetchMapMetaForUrls } from "../../services/mapMetaFetcher";
+import { MessageFlags } from "discord.js";
+import type { ActionRowBuilder, MessageActionRowComponentBuilder } from "discord.js";
+import {
+buildClassifyComponents,
+  buildClassifyContainer
+} from "../../features/recommendation/classifyUI";
 
-module.exports = async (client, message) => {
+async function recommendationTracker(client, message) {
   if (message.author?.bot) return;
   if (!message.guild) return;
 
@@ -37,7 +36,7 @@ module.exports = async (client, message) => {
     const mapMetas = await fetchMapMetaForUrls(mapUrls);
     const analysis = await analyzeRecommendation(content, { mapMetas });
 
-    const attachments = Array.from(message.attachments?.values?.() || [])
+    const attachments = Array.from<{ url: string }>(message.attachments?.values?.() || [])
       .map((a) => a.url)
       .filter(Boolean);
 
@@ -81,7 +80,8 @@ module.exports = async (client, message) => {
     try {
       const container = buildClassifyContainer(doc);
       for (const row of buildClassifyComponents(message.id, doc.type)) {
-        container.addActionRowComponents(row);
+        // 選單列與按鈕列的泛型不同，addActionRowComponents 吃不下這個聯集
+        container.addActionRowComponents(row as ActionRowBuilder<MessageActionRowComponentBuilder>);
       }
       const prompt = await message.reply({
         components: [container],
@@ -101,4 +101,6 @@ module.exports = async (client, message) => {
   } catch (error) {
     console.log(`[ERROR] 推薦追蹤失敗：\n${error}`.red);
   }
-};
+}
+
+export = recommendationTracker;

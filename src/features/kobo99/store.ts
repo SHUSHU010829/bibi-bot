@@ -12,6 +12,9 @@ export interface Cycle {
   end: DateTime;
 }
 
+/** mergeBooks 的 url 可省略：沒給就沿用資料庫既有的（收信箱那條路徑沒有來源網址） */
+export type MergeBooksInput = Omit<SaveWeekInput, "url"> & { url?: string | null };
+
 export interface SaveWeekInput {
   cycle: Cycle;
   url: string | null;
@@ -55,7 +58,7 @@ export const saveWeek = async (
 // 把新收到的書併進這期：同一天同書名的覆蓋，其餘保留（書單可能分好幾則訊息送來）
 export const mergeBooks = async (
   collection: Weeks,
-  { cycle, url, books, keepDays }: SaveWeekInput,
+  { cycle, url, books, keepDays }: MergeBooksInput,
 ) => {
   const existing = await getWeek(collection, cycle.id);
   const key = (b: Kobo99Book) => `${b.date}|${b.title}`;

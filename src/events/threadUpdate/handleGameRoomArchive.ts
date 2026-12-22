@@ -1,11 +1,10 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const { isGameRoom, closeRoom } = require("../../features/gameRoom/service");
+import { isGameRoom, closeRoom } from "../../features/gameRoom/service";
 
 // 24 小時自動封存（或有人手動封存）→ 視同關房。
 // closeRoom 自己觸發的封存不會進到這裡：cache 在封存前就已移除。
-module.exports = async (client, oldThread, newThread) => {
+async function handleGameRoomArchive(client, oldThread, newThread) {
   try {
     if (!newThread?.id || !isGameRoom(newThread.id)) return;
     if (oldThread.archived || !newThread.archived) return;
@@ -14,4 +13,6 @@ module.exports = async (client, oldThread, newThread) => {
   } catch (err) {
     console.log(`[ERROR] handleGameRoomArchive:\n${err}\n${err.stack}`.red);
   }
-};
+}
+
+export = handleGameRoomArchive;

@@ -1,4 +1,3 @@
-// @ts-check
 // 撲克牌桌的 thread 被刪 → 立刻結算退錢，不等 cron。
 //
 // 為什麼這樣寫：
@@ -9,11 +8,11 @@
 //     裡面的 thread.archive 會因為 thread 沒了而 silent no-op，
 //     退錢與狀態更新都仍正確完成。
 
-require("colors");
+import "colors";
 
-const { closeTable } = require("../../features/casino/poker/service");
+import { closeTable } from "../../features/casino/poker/service";
 
-module.exports = async (client, thread) => {
+async function handlePokerTableDeletion(client, thread) {
   try {
     if (!client.pokerGamesCollection) return;
     if (!thread?.id) return;
@@ -31,4 +30,6 @@ module.exports = async (client, thread) => {
   } catch (err) {
     console.log(`[ERROR] handlePokerThreadDelete:\n${err}\n${err.stack}`.red);
   }
-};
+}
+
+export = handlePokerTableDeletion;
