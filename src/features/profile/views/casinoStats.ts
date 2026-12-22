@@ -1,17 +1,29 @@
 // @ts-check
 // 個人賭場統計：總下注、總派彩、RTP、各遊戲分項
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const { DateTime } = require("luxon");
-const { gameLabel } = require("../../casino/gameLabels");
+} from "discord.js";
+import type { Client } from "discord.js";
 
-function getDateFilter(period) {
+import { MONEY_EMOJI } from "../../../constants/coin";
+import { DateTime } from "luxon";
+import { gameLabel } from "../../casino/gameLabels";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+
+type Period = "today" | "week" | "month" | "all";
+
+/** 一個遊戲（或紅包）在這個期間的累計。 */
+interface GameTally {
+  wagered: number;
+  payout: number;
+  betCount: number;
+}
+
+function getDateFilter(period: Period) {
   const now = DateTime.now().setZone("Asia/Taipei");
   switch (period) {
     case "today":
@@ -26,7 +38,7 @@ function getDateFilter(period) {
   }
 }
 
-function describePeriod(period) {
+function describePeriod(period: Period): string {
   switch (period) {
     case "today":
       return "今天";
@@ -40,7 +52,10 @@ function describePeriod(period) {
   }
 }
 
-async function buildCasinoStatsView(client, { target, member, guildId, period }) {
+async function buildCasinoStatsView(
+  client: Client,
+  { target, member, guildId, period }: ProfileViewArgs & { period?: Period },
+): Promise<ProfileView> {
   if (!client.coinTransactionsCollection) {
     return { content: "🔧 金幣系統尚未啟動。" };
   }
@@ -75,7 +90,7 @@ async function buildCasinoStatsView(client, { target, member, guildId, period })
     };
   }
 
-  const perGame = {};
+  const perGame: Record<string, GameTally> = {};
   // 紅包屬社交送禮，單獨顯示、不計入賭場統計總計與各遊戲分項
   const redPacket = { wagered: 0, payout: 0, betCount: 0 };
   let totalWagered = 0;
@@ -179,4 +194,4 @@ async function buildCasinoStatsView(client, { target, member, guildId, period })
   };
 }
 
-module.exports = { buildCasinoStatsView };
+export { buildCasinoStatsView };

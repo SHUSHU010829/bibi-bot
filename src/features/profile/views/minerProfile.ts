@@ -1,28 +1,31 @@
 // @ts-check
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   SectionBuilder,
   ThumbnailBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining } = require("../../../config");
-const {
+import type { Client } from "discord.js";
+
+import { mining } from "../../../config";
+import {
   getOrCreate,
   backpackCapacity,
   backpackUsed,
-} = require("../../mining/miningProfile");
-const gameTitleService = require("../../gameTitles/gameTitleService");
-const { COIN_EMOJI } = require("../../../constants/coin");
+} from "../../mining/miningProfile";
+import * as gameTitleService from "../../gameTitles/gameTitleService";
+import { COIN_EMOJI } from "../../../constants/coin";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
 
-function pickaxeLabel(key) {
+function pickaxeLabel(key: string): string {
   const def = mining?.pickaxes?.[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 
-function oreLine(lifetime) {
+function oreLine(lifetime: Record<string, number> | undefined): string {
   const ores = mining?.ores || {};
   return Object.entries(ores)
     .map(
@@ -32,7 +35,10 @@ function oreLine(lifetime) {
     .join("\n");
 }
 
-async function buildMinerProfileView(client, { target, member, guildId }) {
+async function buildMinerProfileView(
+  client: Client,
+  { target, member, guildId }: ProfileViewArgs,
+): Promise<ProfileView> {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { content: "🔧 挖礦系統尚未啟動！" };
   }
@@ -109,4 +115,4 @@ async function buildMinerProfileView(client, { target, member, guildId }) {
   };
 }
 
-module.exports = { buildMinerProfileView };
+export { buildMinerProfileView };

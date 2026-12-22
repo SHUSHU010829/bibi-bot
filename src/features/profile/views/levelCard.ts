@@ -1,23 +1,29 @@
 // @ts-check
-require("colors");
-const {
+import "colors";
+import {
   AttachmentBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { getLevelProgress } = require("../../../utils/levelMath");
-const { getTier } = require("../../../utils/levelTier");
-const generateProfileCard = require("../../../utils/generateProfileCard");
-const { BADGES } = require("../../leveling/badgeDefinitions");
-const { resolveAccent } = require("../../../utils/cardThemes");
-const { getTwitchSubBonus } = require("../../../utils/twitchSubBonus");
-const { getTheme } = require("../../shop/catalog");
+import type { Client } from "discord.js";
 
-async function buildLevelCardView(client, { target, member, guildId }) {
+import { getLevelProgress } from "../../../utils/levelMath";
+import { getTier } from "../../../utils/levelTier";
+import generateProfileCard from "../../../utils/generateProfileCard";
+import { BADGES } from "../../leveling/badgeDefinitions";
+import { resolveAccent } from "../../../utils/cardThemes";
+import { getTwitchSubBonus } from "../../../utils/twitchSubBonus";
+import { getTheme } from "../../shop/catalog";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+
+async function buildLevelCardView(
+  client: Client,
+  { target, member, guildId }: ProfileViewArgs,
+): Promise<ProfileView> {
   if (!client.userLevelsCollection) {
     return { content: "🔧 等級系統尚未啟動，請聯絡舒舒！" };
   }
@@ -65,14 +71,14 @@ async function buildLevelCardView(client, { target, member, guildId }) {
 
   const cardAccent = resolveAccent(doc.cardAccent, tier.color);
 
-  let styleId = null;
+  let styleId: string | null = null;
   if (doc.walletTheme) {
     const themeMeta = getTheme(doc.walletTheme);
     styleId = themeMeta?.styleId || doc.walletTheme;
   }
 
-  let attachment = null;
-  let fileName = null;
+  let attachment: AttachmentBuilder | null = null;
+  let fileName: string | null = null;
   try {
     const buf = await generateProfileCard({
       username: displayName,
@@ -156,4 +162,4 @@ async function buildLevelCardView(client, { target, member, guildId }) {
   };
 }
 
-module.exports = { buildLevelCardView };
+export { buildLevelCardView };
