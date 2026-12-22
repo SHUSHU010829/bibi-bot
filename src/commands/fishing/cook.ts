@@ -1,15 +1,16 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { fishing } = require("../../config");
-const cookService = require("../../features/fishing/cookService");
-const cookView = require("../../features/fishing/cookView");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import { fishing } from "../../config";
+import cookService = require("../../features/fishing/cookService");
+import cookView = require("../../features/fishing/cookView");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function recipeChoices() {
   return Object.entries(fishing?.recipes || {}).map(([key, def]) => ({
@@ -18,7 +19,7 @@ function recipeChoices() {
   }));
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["fishing", "farm"],
   data: new SlashCommandBuilder()
     .setName("烹飪")
@@ -59,11 +60,12 @@ module.exports = {
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const view = await cookView.buildWorkshopView(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           displayName:
-            interaction.member?.displayName ||
-            interaction.user.displayName ||
-            interaction.user.username,
+            displayNameOf(
+            interaction.member,
+            interaction.user.displayName || interaction.user.username,
+          ),
         });
         return interaction.editReply(view);
       }
@@ -79,7 +81,7 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       const result = await cookService.cook(client, {
         userId,
@@ -113,3 +115,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

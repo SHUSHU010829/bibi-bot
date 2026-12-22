@@ -200,15 +200,15 @@ export async function createDuel(
   { guildId, channelId, challengerId, challengerName, opponentId, opponentName, bet, member }: CreateDuelArgs,
 ): Promise<CreateDuelResult> {
   const c = cfg();
-  if (!dungeon.enabled || !c.enabled) return { ok: false, reason: "disabled" };
+  if (!dungeon.enabled || !c.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!client.duelGamesCollection || !client.userCoinsCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const minBet = c.minBet ?? 10;
   const maxBet = c.maxBet ?? 5000;
   if (!Number.isFinite(bet) || bet < minBet || bet > maxBet) {
-    return { ok: false, reason: "bad_bet", minBet, maxBet };
+    return { ok: false as const, reason: "bad_bet" as const, minBet, maxBet };
   }
 
   const existing = await client.duelGamesCollection.findOne({
@@ -216,7 +216,7 @@ export async function createDuel(
     challenger_id: challengerId,
     status: "pending",
   });
-  if (existing) return { ok: false, reason: "already_pending" };
+  if (existing) return { ok: false as const, reason: "already_pending" as const };
 
   // 每日場次上限（以挑戰者當日已完成的發起場數計）
   const dailyLimit = c.dailyLimit ?? 0;
@@ -231,7 +231,7 @@ export async function createDuel(
       })
       .catch(() => 0);
     if (todayCount >= dailyLimit) {
-      return { ok: false, reason: "daily_limit", dailyLimit, todayCount };
+      return { ok: false as const, reason: "daily_limit" as const, dailyLimit, todayCount };
     }
   }
 
@@ -255,12 +255,12 @@ export async function createDuel(
       .catch(() => null);
     if (recent?.completed_at) {
       const readyAt = new Date(recent.completed_at).getTime() + pairCdMs;
-      return { ok: false, reason: "pair_cooldown", readyAt };
+      return { ok: false as const, reason: "pair_cooldown" as const, readyAt };
     }
   }
 
   const balance = await getBalance(client, challengerId, guildId);
-  if (balance < bet) return { ok: false, reason: "insufficient", balance };
+  if (balance < bet) return { ok: false as const, reason: "insufficient" as const, balance };
 
   const duelId = crypto.randomUUID();
 
@@ -273,7 +273,7 @@ export async function createDuel(
     member,
     meta: { duelId, role: "challenger" },
   });
-  if (!debit) return { ok: false, reason: "grant_failed" };
+  if (!debit) return { ok: false as const, reason: "grant_failed" as const };
 
   const now = Date.now();
   const expiresAt = now + (c.acceptWindowMs ?? 120000);
@@ -291,7 +291,7 @@ export async function createDuel(
     expires_at: new Date(expiresAt),
   });
 
-  return { ok: true, duelId, bet, expiresAt };
+  return { ok: true as const, duelId, bet, expiresAt };
 }
 
 export type AcceptDuelResult =
@@ -325,18 +325,18 @@ export async function acceptDuel(
     member,
   }: { duelId: string; opponentId: string; opponentName: string; member?: MemberLike },
 ): Promise<AcceptDuelResult> {
-  if (!client.duelGamesCollection) return { ok: false, reason: "disabled" };
+  if (!client.duelGamesCollection) return { ok: false as const, reason: "disabled" as const };
   const c = cfg();
 
   const duel = await client.duelGamesCollection.findOne({ duel_id: duelId });
-  if (!duel || duel.status !== "pending") return { ok: false, reason: "not_found" };
+  if (!duel || duel.status !== "pending") return { ok: false as const, reason: "not_found" as const };
   if (Date.now() > new Date(duel.expires_at).getTime()) {
-    return { ok: false, reason: "expired" };
+    return { ok: false as const, reason: "expired" as const };
   }
-  if (opponentId !== duel.opponent_id) return { ok: false, reason: "not_opponent" };
+  if (opponentId !== duel.opponent_id) return { ok: false as const, reason: "not_opponent" as const };
 
   const balance = await getBalance(client, opponentId, duel.guild_id);
-  if (balance < duel.bet) return { ok: false, reason: "insufficient", balance };
+  if (balance < duel.bet) return { ok: false as const, reason: "insufficient" as const, balance };
 
   // 扣對手賭注
   const debit = await grantCoins(client, {
@@ -348,7 +348,7 @@ export async function acceptDuel(
     member,
     meta: { duelId, role: "opponent" },
   });
-  if (!debit) return { ok: false, reason: "grant_failed" };
+  if (!debit) return { ok: false as const, reason: "grant_failed" as const };
 
   // 鎖定對局，避免重複接受
   const locked = await client.duelGamesCollection.findOneAndUpdate(
@@ -365,9 +365,9 @@ export async function acceptDuel(
       amount: duel.bet,
       source: "duel_refund",
       member,
-      meta: { duelId, reason: "race" },
+      meta: { duelId, reason: "race" as const },
     }).catch(() => {});
-    return { ok: false, reason: "race" };
+    return { ok: false as const, reason: "race" as const };
   }
 
   // 判定勝負：多回合對戰模擬（攻擊力 / 防禦 / 爆擊率 + 隨機事件），詳見 simulateBattle。
@@ -434,7 +434,7 @@ export async function acceptDuel(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     duel,
     winnerId,
     loserId,
@@ -493,12 +493,12 @@ export async function declineDuel(
   client: Client,
   { duelId, byUserId }: { duelId: string; byUserId: string },
 ): Promise<DeclineDuelResult> {
-  if (!client.duelGamesCollection) return { ok: false, reason: "disabled" };
+  if (!client.duelGamesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const duel = await client.duelGamesCollection.findOne({ duel_id: duelId });
-  if (!duel || duel.status !== "pending") return { ok: false, reason: "not_found" };
+  if (!duel || duel.status !== "pending") return { ok: false as const, reason: "not_found" as const };
   if (byUserId !== duel.opponent_id && byUserId !== duel.challenger_id) {
-    return { ok: false, reason: "not_participant" };
+    return { ok: false as const, reason: "not_participant" as const };
   }
 
   const locked = await client.duelGamesCollection.findOneAndUpdate(
@@ -506,7 +506,7 @@ export async function declineDuel(
     { $set: { status: "declined", declined_by: byUserId, updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!locked) return { ok: false, reason: "race" };
+  if (!locked) return { ok: false as const, reason: "race" as const };
 
   await grantCoins(client, {
     userId: duel.challenger_id,
@@ -514,10 +514,10 @@ export async function declineDuel(
     username: duel.challenger_name,
     amount: duel.bet,
     source: "duel_refund",
-    meta: { duelId, reason: "declined" },
+    meta: { duelId, reason: "declined" as const },
   }).catch(() => {});
 
-  return { ok: true, duel, byUserId };
+  return { ok: true as const, duel, byUserId };
 }
 
 // 逾時清理（cron 用）：退回挑戰者賭注。
@@ -535,7 +535,7 @@ export async function expireDuel(client: Client, duel: DuelGame): Promise<boolea
     username: duel.challenger_name,
     amount: duel.bet,
     source: "duel_refund",
-    meta: { duelId: duel.duel_id, reason: "expired" },
+    meta: { duelId: duel.duel_id, reason: "expired" as const },
   }).catch(() => {});
   return true;
 }

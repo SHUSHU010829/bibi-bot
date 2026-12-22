@@ -9,7 +9,7 @@ import {
   StringSelectMenuBuilder,
   MessageFlags,
 } from "discord.js";
-import type { InteractionReplyOptions } from "discord.js";
+import type { InteractionEditReplyOptions } from "discord.js";
 
 import { fishing } from "../../config";
 import * as foodBag from "./foodBag";
@@ -61,7 +61,7 @@ export function buildOverwriteConfirmView({
   preview: FoodBuffPreview;
   okCustomId: string;
   qty?: number;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const recipe = preview.recipe;
   const newDesc = buffShortDesc(preview.type, preview.value);
   const existingLines = existingBuffs.map((b) => {
@@ -125,7 +125,7 @@ export function buildQtyChooserView({
   recipeId: string;
   recipe: CookRecipe;
   items: FreshFoodItem[];
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const oldest = items[0];
   const buffDef = oldest.useCoal && (recipe.coalFuel || 0) > 0 && recipe.coalBuff
     ? recipe.coalBuff
@@ -184,7 +184,7 @@ export function buildUseSuccessView({
 }: {
   userId: string;
   result: Extract<UseFoodResult, { ok: true }>;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const { preview, newBuff, overwritten, accumulated, qty = 1 } = result;
   const recipe = preview.recipe;
   const freshPct = Math.round(preview.freshness * 100);
@@ -233,7 +233,7 @@ export function buildBagView({
   userId: string;
   profile: MiningProfile;
   sweepInfo?: { removed: number } | null;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const recipes = recipeTable();
   const fresh = foodBag.listFresh(profile);
   const groups = foodBag.groupByRecipe(fresh);
@@ -339,7 +339,7 @@ export function buildBagView({
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-export function buildCanceledView(): InteractionReplyOptions {
+export function buildCanceledView(): InteractionEditReplyOptions {
   const container = new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(
@@ -349,7 +349,7 @@ export function buildCanceledView(): InteractionReplyOptions {
 }
 
 // reason 省略 = 未知失敗（handleFoodBagButton 的 catch-all 就是這樣呼叫），走最後的通用訊息。
-export function buildErrorView(reason?: string): InteractionReplyOptions {
+export function buildErrorView(reason?: string): InteractionEditReplyOptions {
   const text =
     reason === "spoiled" ? "這份食物已經腐壞，無法食用（下次打開倉庫會被清成堆肥）。"
     : reason === "not_found" ? "這份食物已經不在你的倉庫了。"

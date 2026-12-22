@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -12,21 +12,23 @@ const {
   TextInputStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, fishing, farming } = require("../../config");
-const { getOrCreate } = require("../../features/mining/miningProfile");
-const orePriceEngine = require("../../features/market/orePriceEngine");
-const eventEngine = require("../../features/event/eventEngine");
-const grantCoins = require("../../features/economy/grantCoins");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const {
+import { mining, fishing, farming } from "../../config";
+import { getOrCreate } from "../../features/mining/miningProfile";
+import orePriceEngine = require("../../features/market/orePriceEngine");
+import eventEngine = require("../../features/event/eventEngine");
+import grantCoins = require("../../features/economy/grantCoins");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import {
   getSellableItem,
   sellableChoices,
   SELL_MODAL_OPEN_PREFIX,
   SELL_MODAL_QTY_PREFIX,
-} = require("../../features/shop/sellableItems");
-const { COIN_EMOJI } = require("../../constants/coin");
+} from "../../features/shop/sellableItems";
+import { COIN_EMOJI } from "../../constants/coin";
+import type { Choice } from "../../utils/choiceInput";
+import type { BibiCommand } from "../../types/command";
 
 const SELL_CONFIRM_PREFIX = "sellc_ok_";
 const SELL_CANCEL_PREFIX = "sellc_no_";
@@ -34,7 +36,7 @@ const SELL_CANCEL_PREFIX = "sellc_no_";
 const TYPE_UNIT = { ore: "顆", fish: "條", veggie: "個", item: "個" };
 
 function sellChoices() {
-  const choices = [];
+  const choices: Choice[] = [];
   for (const [key, def] of Object.entries(mining?.ores || {})) {
     if (!def.price) continue;
     choices.push({ name: `${def.name}（礦石）`, value: `ore:${key}` });
@@ -55,7 +57,7 @@ function trendLabel(price, base) {
   return pct > 0 ? ` ▲+${pct}%` : pct < 0 ? ` ▼${pct}%` : " ▬";
 }
 
-function errorContainer(title, detail, hint) {
+function errorContainer(title, detail, hint?: string) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -72,17 +74,17 @@ function errorContainer(title, detail, hint) {
 async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg }) {
   if (itemType === "ore") {
     if (!mining?.enabled) {
-      return { ok: false, error: errorContainer("🔧 挖礦系統尚未啟動", null, "請稍後再試或聯絡管理員") };
+      return { ok: false as const, error: errorContainer("🔧 挖礦系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
     const def = eventEngine.resolveOreDef(itemKey) || mining.ores[itemKey];
     if (!def) {
-      return { ok: false, error: errorContainer("❌ 找不到這種礦石", `key=${itemKey}`, "請從選單重新選擇") };
+      return { ok: false as const, error: errorContainer("❌ 找不到這種礦石", `key=${itemKey}`, "請從選單重新選擇") };
     }
     const profile = await getOrCreate(client, userId, guildId);
     const have = (profile.backpack || {})[itemKey] || 0;
     if (have <= 0) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `📭 背包裡沒有 ${def.name}`,
           `目前持有：**0** ${TYPE_UNIT.ore}`,
@@ -92,7 +94,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     if (qtyArg && qtyArg > have) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `❌ 數量不足`,
           `想賣：**${qtyArg}** ${TYPE_UNIT.ore}\n持有：**${have}** ${TYPE_UNIT.ore} ${def.name}`,
@@ -104,7 +106,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     const market = await orePriceEngine.getDailyPrices(client);
     const price = typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price;
     return {
-      ok: true,
+      ok: true as const,
       def, qty, have, price,
       total: price * qty,
       trend: trendLabel(price, def.price),
@@ -115,17 +117,17 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
 
   if (itemType === "fish") {
     if (!fishing?.enabled) {
-      return { ok: false, error: errorContainer("🔧 釣魚系統尚未啟動", null, "請稍後再試或聯絡管理員") };
+      return { ok: false as const, error: errorContainer("🔧 釣魚系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
     const def = eventEngine.resolveFishDef(itemKey) || fishing.fish?.[itemKey];
     if (!def) {
-      return { ok: false, error: errorContainer("❌ 找不到這種魚", `key=${itemKey}`, "請從選單重新選擇") };
+      return { ok: false as const, error: errorContainer("❌ 找不到這種魚", `key=${itemKey}`, "請從選單重新選擇") };
     }
     const profile = await getOrCreate(client, userId, guildId);
     const have = (profile.fish_bag || {})[itemKey] || 0;
     if (have <= 0) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `📭 魚袋裡沒有 ${def.name}`,
           `目前持有：**0** ${TYPE_UNIT.fish}`,
@@ -135,7 +137,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     if (qtyArg && qtyArg > have) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `❌ 數量不足`,
           `想賣：**${qtyArg}** ${TYPE_UNIT.fish}\n持有：**${have}** ${TYPE_UNIT.fish} ${def.name}`,
@@ -147,7 +149,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     const market = await orePriceEngine.getDailyFishPrices(client);
     const price = typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price;
     return {
-      ok: true,
+      ok: true as const,
       def, qty, have, price,
       total: price * qty,
       trend: trendLabel(price, def.price),
@@ -158,17 +160,17 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
 
   if (itemType === "veggie") {
     if (!farming?.enabled) {
-      return { ok: false, error: errorContainer("🔧 農場系統尚未啟動", null, "請稍後再試或聯絡管理員") };
+      return { ok: false as const, error: errorContainer("🔧 農場系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
     const def = farming.crops?.[itemKey];
     if (!def) {
-      return { ok: false, error: errorContainer("❌ 找不到這種農產品", `key=${itemKey}`, "請從選單重新選擇") };
+      return { ok: false as const, error: errorContainer("❌ 找不到這種農產品", `key=${itemKey}`, "請從選單重新選擇") };
     }
     const profile = await getOrCreate(client, userId, guildId);
     const have = (profile.veggie_bag || {})[itemKey] || 0;
     if (have <= 0) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `📭 菜籃裡沒有 ${def.name}`,
           `目前持有：**0** ${TYPE_UNIT.veggie}`,
@@ -178,7 +180,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     if (qtyArg && qtyArg > have) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `❌ 數量不足`,
           `想賣：**${qtyArg}** ${TYPE_UNIT.veggie}\n持有：**${have}** ${TYPE_UNIT.veggie} ${def.name}`,
@@ -191,7 +193,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     const base = orePriceEngine.cropBasePrice(itemKey);
     const price = typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : base;
     return {
-      ok: true,
+      ok: true as const,
       def, qty, have, price,
       total: price * qty,
       trend: trendLabel(price, base),
@@ -203,13 +205,13 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
   if (itemType === "item") {
     const s = getSellableItem(itemKey);
     if (!s) {
-      return { ok: false, error: errorContainer("❌ 這個道具不能賣給系統", `key=${itemKey}`, "請從選單重新選擇可賣的道具") };
+      return { ok: false as const, error: errorContainer("❌ 這個道具不能賣給系統", `key=${itemKey}`, "請從選單重新選擇可賣的道具") };
     }
     const profile = await getOrCreate(client, userId, guildId);
     const have = profile[s.field] || 0;
     if (have <= 0) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `📭 背包裡沒有 ${s.name}`,
           `目前持有：**0** ${s.unit}`,
@@ -219,7 +221,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     if (qtyArg && qtyArg > have) {
       return {
-        ok: false,
+        ok: false as const,
         error: errorContainer(
           `❌ 數量不足`,
           `想賣：**${qtyArg}** ${s.unit}\n持有：**${have}** ${s.unit} ${s.name}`,
@@ -229,7 +231,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     const qty = qtyArg ? Math.min(qtyArg, have) : have;
     return {
-      ok: true,
+      ok: true as const,
       def: { name: s.name, emoji: s.emoji },
       qty, have,
       price: s.sellPrice,
@@ -241,7 +243,7 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     };
   }
 
-  return { ok: false, error: errorContainer("❌ 未知物品類型", `itemType=${itemType}`, "請從選單重新選擇") };
+  return { ok: false as const, error: errorContainer("❌ 未知物品類型", `itemType=${itemType}`, "請從選單重新選擇") };
 }
 
 function buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg }) {
@@ -272,7 +274,7 @@ function buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${SELL_CONFIRM_PREFIX}${userId}_${itemType}_${qtyToken}_${itemKey}`)
           .setLabel(`確認賣給系統 ×${qty}（+${total.toLocaleString()}）`)
@@ -281,7 +283,7 @@ function buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg }) {
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${SELL_CANCEL_PREFIX}${userId}`)
           .setLabel("取消")
@@ -325,7 +327,7 @@ function buildSellQtyModal({ ownerId, itemType, itemKey, preview }) {
     .setMaxLength(9)
     .setValue(String(have))
     .setPlaceholder(`輸入 1～${have}，或輸入 all 賣全部`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
@@ -500,10 +502,6 @@ async function finalizeFishSell(client, interaction, { userId, guildId, itemKey,
     );
 
   await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
-
-  applyQuestHooks(client, {
-    userId, guildId, type: "fish_sell_coins", value: total,
-  }).catch(() => {});
 }
 
 async function finalizeVeggieSell(client, interaction, { userId, guildId, itemKey, preview }) {
@@ -543,7 +541,7 @@ async function finalizeVeggieSell(client, interaction, { userId, guildId, itemKe
   await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["mining", "fishing", "marketplace", "farm"],
   data: new SlashCommandBuilder()
     .setName("賣出")
@@ -564,13 +562,6 @@ module.exports = {
         .setMinValue(1)
     ),
 
-  SELL_CONFIRM_PREFIX,
-  SELL_CANCEL_PREFIX,
-  SELL_MODAL_OPEN_PREFIX,
-  SELL_MODAL_QTY_PREFIX,
-  executeSell,
-  openSellQtyModal,
-  handleSellModalSubmit,
 
   run: async (client, interaction) => {
     await interaction.deferReply();
@@ -584,8 +575,8 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const itemArg = interaction.options.getString("物品");
+      const guildId = interaction.guildId as string;
+      const itemArg = interaction.options.getString("物品", true);
       const qtyArg = interaction.options.getInteger("數量");
 
       const [itemType, itemKey] = itemArg.split(":");
@@ -603,3 +594,13 @@ module.exports = {
     }
   },
 };
+
+export = Object.assign(command, {
+  SELL_CONFIRM_PREFIX,
+  SELL_CANCEL_PREFIX,
+  SELL_MODAL_OPEN_PREFIX,
+  SELL_MODAL_QTY_PREFIX,
+  executeSell,
+  openSellQtyModal,
+  handleSellModalSubmit,
+});

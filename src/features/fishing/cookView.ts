@@ -10,7 +10,7 @@ import {
   StringSelectMenuOptionBuilder,
   MessageFlags,
 } from "discord.js";
-import type { Client, InteractionReplyOptions } from "discord.js";
+import type { Client, InteractionEditReplyOptions } from "discord.js";
 
 import { fishing } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
@@ -176,7 +176,7 @@ export async function buildWorkshopView(
     displayName,
     category = "mine",
   }: { userId: string; guildId: string; displayName: string; category?: string },
-): Promise<InteractionReplyOptions> {
+): Promise<InteractionEditReplyOptions> {
   if (!COOK_CAT_IDS.includes(category)) category = "mine";
   const profile = await getOrCreate(client, userId, guildId);
 
@@ -235,7 +235,7 @@ export function buildConfirmView({
   mode: string;
   /** "all" 或份數字串 */
   qtySpec: string;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const hasCoal = (recipe.coalFuel || 0) > 0;
   const useCoal = mode === "c" && hasCoal;
   const max = cookService.maxCookable(profile, recipe, { useCoal });
@@ -332,7 +332,7 @@ export function buildErrorView({
 }: {
   recipe: CookRecipe;
   result: Extract<CookResult, { ok: false }>;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   if (result.reason === "insufficient_fish" || result.reason === "insufficient_veggies") {
     const missing: { key: string; need: number; have: number }[] =
       result.reason === "insufficient_fish"
@@ -394,7 +394,7 @@ export function buildSuccessView({
   recipe: CookRecipe;
   result: Extract<CookResult, { ok: true }>;
   userId: string;
-}): InteractionReplyOptions {
+}): InteractionEditReplyOptions {
   const { isCoalEnhanced, coalUsed, buffDef, instance, qty = 1 } = result;
   const accentColor = isCoalEnhanced ? 0xff6b35 : 0x2ecc71;
   const effectLabel = buffDef?.label || describeBuff(buffDef);

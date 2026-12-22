@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,15 +9,25 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { farming } = require("../../config");
-const farmService = require("../../features/farm/farmService");
-const reminder = require("../../features/reminders/cooldownReminderService");
+import { farming } from "../../config";
+import farmService = require("../../features/farm/farmService");
+import reminder = require("../../features/reminders/cooldownReminderService");
+import type { BibiCommand } from "../../types/command";
+
+/** config 的 fertilizers 逐條推成各自的 literal 形狀，這裡攤平成一種讀法 */
+interface FertilizerDef {
+  emoji: string;
+  name: string;
+  growReductionPct?: number;
+  yieldBonusPct?: number;
+}
 
 function fertChoices() {
-  return Object.entries(farming?.fertilizers || {}).map(([key, def]) => {
-    const effect = [];
+  const defs = (farming?.fertilizers || {}) as Record<string, FertilizerDef>;
+  return Object.entries(defs).map(([key, def]) => {
+    const effect: string[] = [];
     if (def.growReductionPct) effect.push(`-${Math.round(def.growReductionPct * 100)}%`);
     if (def.yieldBonusPct) effect.push(`+${Math.round(def.yieldBonusPct * 100)}%收成`);
     return {
@@ -27,7 +37,7 @@ function fertChoices() {
   });
 }
 
-function errorContainer(title, body, hint) {
+function errorContainer(title, body, hint?: string) {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -36,7 +46,7 @@ function errorContainer(title, body, hint) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("施肥")
     .setDescription("給作物施肥，加速成熟或提升收成 💧")
@@ -70,14 +80,14 @@ module.exports = {
   run: async (client, interaction) => {
     await interaction.deferReply();
     try {
-      const fertilizerKey = interaction.options.getString("肥料");
+      const fertilizerKey = interaction.options.getString("肥料", true);
       const plotIndex = (interaction.options.getInteger("地塊") || 1) - 1;
       const count = interaction.options.getInteger("次數") || 1;
       const fertDef = farming.fertilizers?.[fertilizerKey] || {};
 
       const result = await farmService.fertilize(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         plotIndex, fertilizerKey, count,
       });
 
@@ -93,7 +103,7 @@ module.exports = {
               new TextDisplayBuilder().setContent(`地塊 ${plotIndex + 1} 沒有作物可施肥。`),
             )
             .addActionRowComponents(
-              new ActionRowBuilder().addComponents(
+              new ActionRowBuilder<ButtonBuilder>().addComponents(
                 new ButtonBuilder()
                   .setCustomId(`farm_view_${interaction.user.id}`)
                   .setLabel("去農場")
@@ -203,7 +213,7 @@ module.exports = {
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAt,
       }).catch(() => {});
@@ -213,3 +223,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

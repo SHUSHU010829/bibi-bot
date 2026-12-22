@@ -124,18 +124,18 @@ export async function activateBatchPass(
   client: Client,
   { userId, guildId }: { userId: string; guildId: string }
 ): Promise<ActivateBatchPassResult> {
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
   if ((profile.batch_pass_expires_at || 0) > now) {
     return {
-      ok: false,
-      reason: "already_active",
+      ok: false as const,
+      reason: "already_active" as const,
       expiresAt: profile.batch_pass_expires_at as number,
     };
   }
   if ((profile.batch_pass_count || 0) < 1) {
-    return { ok: false, reason: "no_pass" };
+    return { ok: false as const, reason: "no_pass" as const };
   }
   const durationMs = mining?.batch?.passDurationMs || 3600000;
   const expiresAt = now + durationMs;
@@ -148,11 +148,11 @@ export async function activateBatchPass(
     },
     { $inc: { batch_pass_count: -1 }, $set: { batch_pass_expires_at: expiresAt, updatedAt: new Date() } },
   );
-  if (res.modifiedCount === 0) return { ok: false, reason: "retry" };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "retry" as const };
   const after = await client.miningProfilesCollection
     .findOne({ userId, guildId }, { projection: { batch_pass_count: 1 } })
     .catch(() => null);
-  return { ok: true, expiresAt, passesLeft: after?.batch_pass_count || 0 };
+  return { ok: true as const, expiresAt, passesLeft: after?.batch_pass_count || 0 };
 }
 
 // 執行一次挖礦。回傳結果物件交由指令層呈現（含彩虹石公告與耐久 DM 所需資料）。
@@ -179,8 +179,8 @@ export async function mine(
     batchCtx?: MineBatchCtx | null;
   }
 ) {
-  if (!mining?.enabled) return { ok: false as const, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" };
+  if (!mining?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
@@ -197,7 +197,7 @@ export async function mine(
     const cdUsed = backpackUsed(profile);
     return {
       ok: false as const,
-      reason: "cooldown",
+      reason: "cooldown" as const,
       remainingMs: profile.mine_cooldown_at - now,
       readyAt: profile.mine_cooldown_at,
       cdTickets: profile.cd_ticket_count || 0,
@@ -219,7 +219,7 @@ export async function mine(
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (used >= cap && !allowOverflow) {
-    return { ok: false as const, reason: "backpack_full", used, cap };
+    return { ok: false as const, reason: "backpack_full" as const, used, cap };
   }
 
   // 額度真正扣在這裡：背包滿等前置檢查都過了才扣，避免白白吃掉一次。
@@ -485,10 +485,10 @@ export async function mineBatch(
   }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const bcfg = mining?.batch || {};
-  if (!bcfg.enabled) return { ok: false, reason: "disabled" };
+  if (!bcfg.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
@@ -501,8 +501,8 @@ export async function mineBatch(
     const lvl = userLevel?.level ?? 0;
     if (lvl < unlockLevel) {
       return {
-        ok: false,
-        reason: "level_locked",
+        ok: false as const,
+        reason: "level_locked" as const,
         required: unlockLevel,
         current: lvl,
         passCount: profile.batch_pass_count || 0,
@@ -519,7 +519,7 @@ export async function mineBatch(
   const initiallyOnCooldown = (profile.mine_cooldown_at || 0) > now;
 
   const agg: MineBatchAgg = {
-    ok: true,
+    ok: true as const,
     requested,
     maxCount,
     performed: 0,
@@ -717,14 +717,14 @@ export async function mineBatch(
   if (agg.performed === 0) {
     if (agg.stoppedLowDurability) {
       return {
-        ok: false,
-        reason: "low_durability",
+        ok: false as const,
+        reason: "low_durability" as const,
         pickaxe: agg.lowDurabilityPickaxe,
         repairTool: agg.repairTool,
       };
     }
     return {
-      ok: false,
+      ok: false as const,
       reason: initiallyOnCooldown ? "cooldown_no_ticket" : "nothing",
       readyAt: profile.mine_cooldown_at,
       free: freeActions.resolve("mine", profile, member),
@@ -741,17 +741,17 @@ export async function useCdTicket(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
 
   if ((profile.cd_ticket_count || 0) <= 0) {
-    return { ok: false, reason: "no_ticket" };
+    return { ok: false as const, reason: "no_ticket" as const };
   }
   if ((profile.mine_cooldown_at || 0) <= now) {
-    return { ok: false, reason: "not_in_cooldown" };
+    return { ok: false as const, reason: "not_in_cooldown" as const };
   }
 
   // 每日使用上限（依 Asia/Taipei 跨日重置）
@@ -760,7 +760,7 @@ export async function useCdTicket(
   const usedToday =
     profile.cd_ticket_used_date === today ? profile.cd_ticket_used_count || 0 : 0;
   if (dailyLimit > 0 && usedToday >= dailyLimit) {
-    return { ok: false, reason: "daily_limit", limit: dailyLimit };
+    return { ok: false as const, reason: "daily_limit" as const, limit: dailyLimit };
   }
 
   const reductionMs = mining?.cdTicketReductionMs || 0;
@@ -796,11 +796,11 @@ export async function useCdTicket(
 
   // 並發情況下沒改到任何文件：可能券剛被用掉或冷卻已結束，請重試
   if (res.modifiedCount === 0) {
-    return { ok: false, reason: "retry" };
+    return { ok: false as const, reason: "retry" as const };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     clearedToReady,
     newCooldownAt,
     ticketsLeft: (profile.cd_ticket_count || 0) - 1,
@@ -914,19 +914,19 @@ async function useInferiorWhetstoneOn(
   { userId, guildId, target }: { userId: string; guildId: string; target: EquipSlot }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const spec = EQUIP_SLOTS[target];
-  if (!spec) return { ok: false, reason: "no_target" };
+  if (!spec) return { ok: false as const, reason: "no_target" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
-  if ((profile.whetstone_inferior_count || 0) <= 0) return { ok: false, reason: "no_whetstone" };
-  if (!slotEquipped(profile, target)) return { ok: false, reason: spec.reason };
+  if ((profile.whetstone_inferior_count || 0) <= 0) return { ok: false as const, reason: "no_whetstone" as const };
+  if (!slotEquipped(profile, target)) return { ok: false as const, reason: spec.reason };
 
   // slotEquipped 已確認裝備存在，baseWithBonus 不會回 null
   const curBaseWithBonus = baseWithBonus(profile, target) as number;
   if (curBaseWithBonus < WHETSTONE_MIN_BASE) {
-    return { ok: false, reason: "max_too_low", maxDurability: curBaseWithBonus, target };
+    return { ok: false as const, reason: "max_too_low" as const, maxDurability: curBaseWithBonus, target };
   }
 
   const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
@@ -951,10 +951,10 @@ async function useInferiorWhetstoneOn(
       $inc: { whetstone_inferior_count: -1 },
     },
   );
-  if (res.modifiedCount === 0) return { ok: false, reason: "retry" };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "retry" as const };
 
   return {
-    ok: true,
+    ok: true as const,
     target,
     durabilityAfter: effMaxAfter,
     maxAfter: effMaxAfter,
@@ -995,18 +995,18 @@ export async function useRepairTool(
   }: { userId: string; guildId: string; tier: string; target?: EquipSlot }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const def = (craft?.repairTools || {})[tier];
-  if (!def) return { ok: false, reason: "no_tool_def" };
+  if (!def) return { ok: false as const, reason: "no_tool_def" as const };
   const spec = REPAIR_TOOL_TARGETS[target];
-  if (!spec) return { ok: false, reason: "no_target" };
+  if (!spec) return { ok: false as const, reason: "no_target" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const owned = (profile.repair_tools || {})[tier] || 0;
-  if (owned <= 0) return { ok: false, reason: "no_tool", tier };
+  if (owned <= 0) return { ok: false as const, reason: "no_tool" as const, tier };
   if (!repairToolTargetEquipped(profile, target)) {
-    return { ok: false, reason: spec.reason, target };
+    return { ok: false as const, reason: spec.reason, target };
   }
 
   // maxDelta 一律累加到 bonus 欄位，不動 maxField（maxField 永遠是該裝備 config 的原始上限）。
@@ -1019,7 +1019,7 @@ export async function useRepairTool(
   const curBaseWithBonus = baseWithBonus(profile, target);
   if (maxDelta < 0 && curBaseWithBonus + maxDelta < MIN_BASE_WITH_BONUS) {
     return {
-      ok: false, reason: "max_too_low", target,
+      ok: false as const, reason: "max_too_low" as const, target,
       maxDurability: effectiveMaxOf(profile, target, pct),
       after: effectiveMaxOf(profile, target, pct) + maxDelta,
     };
@@ -1046,10 +1046,10 @@ export async function useRepairTool(
       $inc: { [`repair_tools.${tier}`]: -1 },
     },
   );
-  if (res.modifiedCount === 0) return { ok: false, reason: "retry" };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "retry" as const };
 
   return {
-    ok: true,
+    ok: true as const,
     tier,
     target,
     targetLabel: spec.label,
@@ -1070,16 +1070,16 @@ export async function repairPickaxeWithMaterials(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
 
   if (!profile.pickaxe || profile.pickaxe === "wood") {
-    return { ok: false, reason: "no_pickaxe" };
+    return { ok: false as const, reason: "no_pickaxe" as const };
   }
   if (typeof profile.pickaxe_max_durability !== "number") {
-    return { ok: false, reason: "no_pickaxe" };
+    return { ok: false as const, reason: "no_pickaxe" as const };
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
@@ -1089,11 +1089,11 @@ export async function repairPickaxeWithMaterials(
     typeof profile.pickaxe_durability === "number" &&
     profile.pickaxe_durability >= effMax
   ) {
-    return { ok: false, reason: "already_full", durability: profile.pickaxe_durability };
+    return { ok: false as const, reason: "already_full" as const, durability: profile.pickaxe_durability };
   }
 
   const baseCost = getPickaxeRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe" };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const };
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
@@ -1107,7 +1107,7 @@ export async function repairPickaxeWithMaterials(
     if (have < need) missing.push({ mat, need, have });
   }
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, cost };
+    return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
   // 原子更新：扣材料 + 補滿耐久
@@ -1128,7 +1128,7 @@ export async function repairPickaxeWithMaterials(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     cost,
     durabilityAfter: effMax,
     maxDurability: effMax,
@@ -1141,16 +1141,16 @@ export async function repairWeaponWithMaterials(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
 
   if (!profile.weapon || profile.weapon === "fist") {
-    return { ok: false, reason: "no_weapon" };
+    return { ok: false as const, reason: "no_weapon" as const };
   }
   if (typeof profile.weapon_max_durability !== "number") {
-    return { ok: false, reason: "no_weapon" };
+    return { ok: false as const, reason: "no_weapon" as const };
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
@@ -1160,11 +1160,11 @@ export async function repairWeaponWithMaterials(
     typeof profile.weapon_durability === "number" &&
     profile.weapon_durability >= effMax
   ) {
-    return { ok: false, reason: "already_full", durability: profile.weapon_durability };
+    return { ok: false as const, reason: "already_full" as const, durability: profile.weapon_durability };
   }
 
   const baseCost = getWeaponRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe" };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const };
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
@@ -1177,7 +1177,7 @@ export async function repairWeaponWithMaterials(
     if (have < need) missing.push({ mat, need, have });
   }
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, cost };
+    return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
   const inc = {};
@@ -1197,7 +1197,7 @@ export async function repairWeaponWithMaterials(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     cost,
     durabilityAfter: effMax,
     maxDurability: effMax,
@@ -1222,16 +1222,16 @@ export async function getRodRepairPreview(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const { fishing } = require("../../config");
   const profile = await getOrCreate(client, userId, guildId);
   if (!profile.fishing_rod || profile.fishing_rod === "bamboo") {
-    return { ok: false, reason: "no_rod" };
+    return { ok: false as const, reason: "no_rod" as const };
   }
   const tool = repairToolOptionFor(profile, "rod");
   const baseCost = getRodRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe", tool };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const, tool };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
     .catch((): BuildingBuffs => ({}));
@@ -1248,7 +1248,7 @@ export async function getRodRepairPreview(
     if (have < need) affordable = false;
     items.push({ mat, need, have, isFish: isFish(mat) });
   }
-  return { ok: true, cost, items, affordable, tool };
+  return { ok: true as const, cost, items, affordable, tool };
 }
 
 // 釣竿材料修復：補滿耐久至 rod_max_durability，無懲罰。
@@ -1258,17 +1258,17 @@ export async function repairRodWithMaterials(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const { fishing } = require("../../config");
 
   const profile = await getOrCreate(client, userId, guildId);
 
   if (!profile.fishing_rod || profile.fishing_rod === "bamboo") {
-    return { ok: false, reason: "no_rod" };
+    return { ok: false as const, reason: "no_rod" as const };
   }
   if (typeof profile.rod_max_durability !== "number") {
-    return { ok: false, reason: "no_rod" };
+    return { ok: false as const, reason: "no_rod" as const };
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
@@ -1278,11 +1278,11 @@ export async function repairRodWithMaterials(
     typeof profile.rod_durability === "number" &&
     profile.rod_durability >= effMax
   ) {
-    return { ok: false, reason: "already_full", durability: profile.rod_durability };
+    return { ok: false as const, reason: "already_full" as const, durability: profile.rod_durability };
   }
 
   const baseCost = getRodRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe" };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const };
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
@@ -1299,7 +1299,7 @@ export async function repairRodWithMaterials(
     if (have < need) missing.push({ mat, need, have });
   }
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, cost };
+    return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
   const inc = {};
@@ -1323,7 +1323,7 @@ export async function repairRodWithMaterials(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     cost,
     durabilityAfter: effMax,
     maxDurability: effMax,
@@ -1335,12 +1335,12 @@ export async function getShieldRepairPreview(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const profile = await getOrCreate(client, userId, guildId);
-  if (!profile.shield) return { ok: false, reason: "no_shield" };
+  if (!profile.shield) return { ok: false as const, reason: "no_shield" as const };
   const baseCost = getShieldRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe" };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
     .catch((): BuildingBuffs => ({}));
@@ -1354,7 +1354,7 @@ export async function getShieldRepairPreview(
     if (have < need) affordable = false;
     items.push({ mat, need, have, isFish: false });
   }
-  return { ok: true, cost, items, affordable };
+  return { ok: true as const, cost, items, affordable };
 }
 
 // 盾牌材料修復：補滿耐久至 shield_max_durability，無懲罰。
@@ -1364,14 +1364,14 @@ export async function repairShieldWithMaterials(
   { userId, guildId }: { userId: string; guildId: string }
 ) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
 
-  if (!profile.shield) return { ok: false, reason: "no_shield" };
+  if (!profile.shield) return { ok: false as const, reason: "no_shield" as const };
   if (typeof profile.shield_max_durability !== "number") {
-    return { ok: false, reason: "no_shield" };
+    return { ok: false as const, reason: "no_shield" as const };
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
@@ -1381,11 +1381,11 @@ export async function repairShieldWithMaterials(
     typeof profile.shield_durability === "number" &&
     profile.shield_durability >= effMax
   ) {
-    return { ok: false, reason: "already_full", durability: profile.shield_durability };
+    return { ok: false as const, reason: "already_full" as const, durability: profile.shield_durability };
   }
 
   const baseCost = getShieldRepairCost(profile);
-  if (!baseCost) return { ok: false, reason: "no_recipe" };
+  if (!baseCost) return { ok: false as const, reason: "no_recipe" as const };
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
@@ -1397,7 +1397,7 @@ export async function repairShieldWithMaterials(
     if ((bp[mat] || 0) < need) missing.push({ mat, need, have: bp[mat] || 0 });
   }
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, cost };
+    return { ok: false as const, reason: "insufficient" as const, missing, cost };
   }
 
   const inc = {};
@@ -1415,7 +1415,7 @@ export async function repairShieldWithMaterials(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     cost,
     durabilityAfter: effMax,
     maxDurability: effMax,

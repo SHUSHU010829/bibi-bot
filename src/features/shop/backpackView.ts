@@ -34,6 +34,7 @@ import * as bossItems from "../boss/bossItems";
 import type { MiningProfile, UserInventoryDoc } from "../../types/db";
 import type { WithId } from "mongodb";
 import type { StaminaTier } from "../mining/dungeonService";
+import type { MemberLike } from "../../utils/memberRoles";
 import type { ShopItemType } from "./catalog";
 
 // （resolveFishDef 含已結束活動，讓限定魚活動後仍顯示得出名稱、賣得掉）。
@@ -355,7 +356,7 @@ async function buildDashboard(
   }: {
     userId: string;
     guildId: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
     totalCoins: number;
     profile: MiningProfile | null;
   },
@@ -532,7 +533,7 @@ async function buildBackpackView(
   }: {
     userId: string;
     guildId: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
     displayName: string;
     category?: string;
   },

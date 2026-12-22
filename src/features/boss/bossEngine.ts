@@ -653,7 +653,7 @@ export async function spawnBoss(client: Client, { guildId, name, emoji, hp, dura
 
 export async function getBossInfo(client: Client, guildId: string) {
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false as const, reason: "no_active" };
+  if (!bossDoc) return { ok: false as const, reason: "no_active" as const };
   const logs = await client.bossDamageLogsCollection
     .find({ boss_id: bossDoc.boss_id, is_counter: false })
     .toArray();
@@ -675,13 +675,13 @@ export async function getBossInfo(client: Client, guildId: string) {
 }
 
 export async function applyAttack(client: Client, { userId, guildId, username, member }: { userId: string; guildId: string; username?: string; member?: GuildMember | null }) {
-  if (!cfg().enabled) return { ok: false as const, reason: "disabled" };
+  if (!cfg().enabled) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false as const, reason: "no_active" };
+  if (!bossDoc) return { ok: false as const, reason: "no_active" as const };
   const now = Date.now();
   // ends_at 為 null＝無時限場，待到被擊殺為止；只有設了到期時間的場才會過期。
-  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" };
+  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const club = await getMemberClub(client, userId, guildId);
@@ -901,7 +901,7 @@ export async function applyAttack(client: Client, { userId, guildId, username, m
   );
   const afterDoc = resultDoc(afterRes);
   // 期間 boss 已被別人結束（擊殺 / 到期）→ 這刀不算數
-  if (!afterDoc) return { ok: false as const, reason: "expired" };
+  if (!afterDoc) return { ok: false as const, reason: "expired" as const };
 
   // 首刀：第一個造成傷害（非被反擊）的人，原子搶下 first_striker（只有第一人成功）。
   let firstStrike = false;
@@ -1379,11 +1379,11 @@ export async function sealingAmmoState(client: Client, { userId, guildId }: { us
 // 單場限用 1 個 —— 用 ammo_users.<userId> 不存在當條件，兩邊都原子。
 export async function useSealingAmmo(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
   const acfg = cfg().sealingAmmo || {};
-  if (!acfg.enabled) return { ok: false as const, reason: "disabled" };
+  if (!acfg.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false as const, reason: "no_boss" };
-  if ((bossDoc.ammo_users || {})[userId]) return { ok: false as const, reason: "already_used" };
+  if (!bossDoc) return { ok: false as const, reason: "no_boss" as const };
+  if ((bossDoc.ammo_users || {})[userId]) return { ok: false as const, reason: "already_used" as const };
 
   const dec = await client.miningProfilesCollection.findOneAndUpdate(
     { userId, guildId, sealing_ammo_count: { $gte: 1 } },
@@ -1391,7 +1391,7 @@ export async function useSealingAmmo(client: Client, { userId, guildId }: { user
     { returnDocument: "after" },
   );
   const decDoc = resultDoc(dec);
-  if (!decDoc) return { ok: false as const, reason: "no_ammo" };
+  if (!decDoc) return { ok: false as const, reason: "no_ammo" as const };
 
   // 投彈前先把「本場已花掉的攻擊庫存」落成實數（只補沒有欄位的舊場次）：
   // 少了這一步，投彈當下的額度會用 used - baseLimit 回推，彈藥的 +N 會被自己抵消掉。
@@ -1418,7 +1418,7 @@ export async function useSealingAmmo(client: Client, { userId, guildId }: { user
     await client.miningProfilesCollection
       .updateOne({ userId, guildId }, { $inc: { sealing_ammo_count: 1 } })
       .catch(() => {});
-    return { ok: false as const, reason: "already_used" };
+    return { ok: false as const, reason: "already_used" as const };
   }
 
   return {
@@ -1434,12 +1434,12 @@ export async function useSealingAmmo(client: Client, { userId, guildId }: { user
 // 冷卻與魔王減傷，也不累積怒氣；但算進個人傷害與排行（獎勵照傷害佔比分）。
 // 單場使用次數存在 boss doc 的 item_uses.<userId>.<key>，條件式原子更新＝兩個請求同時進來只有一個會過。
 export async function applyItemDamage(client: Client, { userId, guildId, username, itemKey, damage, perBossUses, playerEventKey, debuffKey }: { userId: string; guildId: string; username?: string; itemKey: string; damage: number; perBossUses: number; playerEventKey?: string | null; debuffKey?: string | null }) {
-  if (!cfg().enabled) return { ok: false as const, reason: "disabled" };
+  if (!cfg().enabled) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false as const, reason: "no_boss" };
+  if (!bossDoc) return { ok: false as const, reason: "no_boss" as const };
   const now = Date.now();
-  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" };
+  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" as const };
 
   const usedField = `item_uses.${userId}.${itemKey}`;
   const used = ((bossDoc.item_uses || {})[userId] || {})[itemKey] || 0;

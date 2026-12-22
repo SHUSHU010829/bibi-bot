@@ -12,7 +12,9 @@ const { consume } = require("../../utils/rateLimiter");
 const { deferReplySafe } = require("../../utils/safeAck");
 const logger = require("../../utils/logger");
 const { trackError, trackSuccess } = require("../../utils/errorTracker");
-const { parseMineAgainId, executeMine } = require("../../commands/mining/mine");
+// 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
+const mineCommand = require("../../commands/mining/mine");
+const { parseMineAgainId, executeMine } = mineCommand;
 
 async function replyEphemeral(interaction, content) {
   try {

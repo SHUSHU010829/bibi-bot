@@ -1,18 +1,19 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { dungeon } = require("../../config");
-const duelService = require("../../features/mining/duelService");
-const { COIN_EMOJI } = require("../../constants/coin");
+import { dungeon } from "../../config";
+import duelService = require("../../features/mining/duelService");
+import { COIN_EMOJI } from "../../constants/coin";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("決鬥紀錄")
     .setDescription("查看你的決鬥戰績與最近 10 場結果 ⚔️")
@@ -32,7 +33,7 @@ module.exports = {
 
       const target = interaction.options.getUser("對象") || interaction.user;
       const { recent, wins, losses, total } = await duelService.getHistory(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: target.id,
         limit: 10,
       });
@@ -87,3 +88,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

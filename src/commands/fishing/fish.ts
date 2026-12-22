@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -14,17 +14,20 @@ const {
   TextInputStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { fishing, commandChannels, normalChannelId } = require("../../config");
-const fishService = require("../../features/fishing/fishService");
-const mineService = require("../../features/mining/mineService");
-const { materialLabel } = require("../../features/mining/craftMaterials");
-const { toolEffectText } = require("../../features/mining/repairTools");
-const { bagStatusLine } = require("../../features/mining/bagStatus");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const eventEngine = require("../../features/event/eventEngine");
-const reminder = require("../../features/reminders/cooldownReminderService");
+import { fishing, commandChannels, normalChannelId } from "../../config";
+import fishService = require("../../features/fishing/fishService");
+import mineService = require("../../features/mining/mineService");
+import { materialLabel } from "../../features/mining/craftMaterials";
+import { toolEffectText } from "../../features/mining/repairTools";
+import { bagStatusLine } from "../../features/mining/bagStatus";
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import eventEngine = require("../../features/event/eventEngine");
+import reminder = require("../../features/reminders/cooldownReminderService");
+import type { QuestHook } from "../../features/quests/types";
+import type { FreeActionState } from "../../features/mining/freeActions";
+import type { BibiCommand } from "../../types/command";
 
 // 冷卻中的 /釣魚 訊息上「🎫 使用 CD 縮短券」按鈕。
 // customId 格式：fish_cd_use_ticket_<ownerId>_<location>
@@ -177,7 +180,7 @@ function parseFishBatchToolRepairId(customId) {
 
 // 兩顆修理按鈕併在同一個 ActionRow：低耐久畫面已經很滿，能省一排就省一排。
 function fishBatchRepairRow(ownerId, location, tool) {
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${FISH_BATCH_REPAIR_PREFIX}${ownerId}_${location || "stream"}`)
       .setLabel("用材料修理釣竿")
@@ -247,7 +250,7 @@ function buildBatchCountModal({ ownerId, location, maxCount }) {
     .setMaxLength(3)
     .setValue(String(maxCount))
     .setPlaceholder(`輸入 1～${maxCount}（每竿依冷卻扣券，一張少 30 分，券不夠會自動停）`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
@@ -274,7 +277,7 @@ function buildBatchLockedView(required, current, passCount = 0) {
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(passHint))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setLabel("前往購買連續通行證")
           .setEmoji("🎟️")
@@ -284,7 +287,7 @@ function buildBatchLockedView(required, current, passCount = 0) {
     );
 }
 
-function buildBatchNoTicketView(free = null) {
+function buildBatchNoTicketView(free: FreeActionState | null = null) {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(
@@ -296,10 +299,11 @@ function buildBatchNoTicketView(free = null) {
         "連續釣魚會照冷卻時間扣 **CD 縮短券**（一張少 30 分，冷卻越長扣越多），你目前的券不足以連續釣魚。",
       ),
     );
-  if ((free?.limit || 0) > 0) {
+  const freeLimit = free?.limit || 0;
+  if (freeLimit > 0) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# ⚡ 訂閱免冷卻釣魚今日也用完了（${free.limit}/${free.limit}），台灣時間 00:00 重置`,
+        `-# ⚡ 訂閱免冷卻釣魚今日也用完了（${freeLimit}/${freeLimit}），台灣時間 00:00 重置`,
       ),
     );
   }
@@ -324,7 +328,7 @@ function rodLabel(key) {
 
 // 釣竿耐久警告文案的單一來源（單竿 / 連續釣魚 / 冷卻畫面共用）。
 // 健康時回 null，由呼叫端印自己的中性行。
-function rodDurabilityWarnLine(rodKey, durability, maxDurability) {
+function rodDurabilityWarnLine(rodKey, durability, maxDurability?: number) {
   const warn = fishing?.durabilityWarn || {};
   const label = rodLabel(rodKey);
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
@@ -421,7 +425,7 @@ function buildCooldownView({
   }));
   if (locOptions.length > 1) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${FISH_LOC_CHANGE_PREFIX}${ownerId}`)
           .setPlaceholder("切換下一竿地點…")
@@ -490,7 +494,7 @@ function buildCooldownView({
       ),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         fishAgainButton(ownerId, location),
         new ButtonBuilder()
           .setCustomId(`fish_bag_${ownerId}`)
@@ -529,7 +533,7 @@ async function dmRodLowDurability(interaction, rodKey, durabilityAfter, level) {
   const channelId = commandChannels?.mining?.[0] || normalChannelId;
   if (interaction.guildId && channelId) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setStyle(ButtonStyle.Link)
           .setLabel("前往頻道使用 /合成")
@@ -547,7 +551,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
   try {
     const result = await fishService.fish(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       location,
       member: interaction.member,
       username: interaction.user.username,
@@ -560,7 +564,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       if (result.reason === "cooldown") {
         const notifyState = await reminder.getState(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           type: "fish",
         });
         const container = buildCooldownView({
@@ -716,7 +720,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       });
 
       failContainer.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           fishAgainButton(interaction.user.id, location),
           fishBatchButton(interaction.user.id, location),
         ),
@@ -729,7 +733,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "fish",
         readyAt: result.newCooldownAt,
       }).catch(() => {});
@@ -738,7 +742,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 
     // ── 釣到非魚的東西（垃圾 / 寶物）──
     if (result.nonFish) {
-      const item = result.catchItem || {};
+      const item = result.catchItem;
       const isTreasure = item.category === "treasure";
       const lootEpoch = Math.floor(result.newCooldownAt / 1000);
       const lootDura = rodDurabilityStatus(result);
@@ -796,11 +800,10 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
           )
         );
       } else if (lootDura.warnLevel) {
-        lootContainer.addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(
-            rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter),
-          )
-        );
+        const warnLine = rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter);
+        if (warnLine) {
+          lootContainer.addTextDisplayComponents(new TextDisplayBuilder().setContent(warnLine));
+        }
       }
       if (result.rodDurabilityWarnCrossed) {
         dmRodLowDurability(
@@ -817,7 +820,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       });
 
       lootContainer.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           fishAgainButton(interaction.user.id, location),
           new ButtonBuilder()
             .setCustomId(`fish_bag_${interaction.user.id}`)
@@ -839,7 +842,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "fish",
         readyAt: result.newCooldownAt,
       }).catch(() => {});
@@ -919,11 +922,10 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
         )
       );
     } else if (rodWarnLevel) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter),
-        )
-      );
+      const warnLine = rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter);
+      if (warnLine) {
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(warnLine));
+      }
     }
 
     if (result.rodDurabilityWarnCrossed) {
@@ -958,7 +960,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
     if (result.netActive) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          result.netUsesAfter > 0
+          (result.netUsesAfter || 0) > 0
             ? `-# 🕸️ 撈網生效中，剩餘 **${result.netUsesAfter}** 次`
             : "🕸️ **撈網用完了！** 這是最後一次，下一竿起沒有 +10% 成功率。\n-# 集 5 個損壞的漁網碎片可在工坊再合成一個。",
         ),
@@ -999,7 +1001,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 
     // 快捷操作按鈕：再釣一次 + 查看魚袋（賣魚統一到 /背包，避免一鍵誤賣）
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         fishAgainButton(userId, location),
         new ButtonBuilder()
           .setCustomId(`fish_bag_${userId}`)
@@ -1011,7 +1013,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 
     const notifyState = await reminder.getState(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "fish",
     });
     const notifyEnabled = !!notifyState?.enabled;
@@ -1039,7 +1041,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       interaction,
       user: interaction.user,
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
     };
@@ -1067,7 +1069,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
     // 冷卻提醒：只有已啟用通知的玩家才更新
     reminder.refreshIfEnabled(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "fish",
       readyAt: newCooldownAt,
     }).catch(() => {});
@@ -1105,7 +1107,7 @@ function buildFishProgressView(p, steps) {
 // 執行連續釣魚並呈現匯總結果。假設 interaction 已 deferReply（公開）。
 async function runFishBatch(client, interaction, { location = "stream", count }) {
   try {
-    const progressSteps = [];
+    const progressSteps: string[] = [];
     let lastEditAt = 0;
     const PROGRESS_THROTTLE_MS = 900;
     const onProgress = async (p) => {
@@ -1123,7 +1125,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
 
     const result = await fishService.fishBatch(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       location,
       member: interaction.member,
       username: interaction.user.username,
@@ -1158,12 +1160,12 @@ async function runFishBatch(client, interaction, { location = "stream", count })
           flags: MessageFlags.IsComponentsV2,
         });
       }
-      if (result.reason === "low_durability") {
+      if (result.reason === "low_durability" && result.rod) {
         const rd = fishing?.rods?.[result.rod] || {};
         const preview = await mineService
           .getRodRepairPreview(client, {
             userId: interaction.user.id,
-            guildId: interaction.guildId,
+            guildId: interaction.guildId as string,
           })
           .catch(() => null);
         const c = new ContainerBuilder()
@@ -1298,14 +1300,14 @@ async function runFishBatch(client, interaction, { location = "stream", count })
       );
     }
 
-    if (result.stoppedLowDurability) {
+    if (result.lowDurabilityRod) {
       const rd = fishing?.rods?.[result.lowDurabilityRod] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 🛡️ **${rd.name || result.lowDurabilityRod}** 只剩 1 次耐久，為避免斷裂退回竹釣竿，連續釣魚已在斷掉前停止。用下面的按鈕直接修，或手動釣最後一竿。`,
         ),
       );
-    } else if (result.rodBroke) {
+    } else if (result.rodBrokeFrom) {
       const brokeDef = fishing?.rods?.[result.rodBrokeFrom] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
@@ -1334,7 +1336,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
       const preview = await mineService
         .getRodRepairPreview(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
         })
         .catch(() => null);
       addRodRepairSection(container, interaction.user.id, location, preview);
@@ -1346,7 +1348,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
     });
 
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`fish_bag_${interaction.user.id}`)
           .setLabel("查看背包")
@@ -1361,7 +1363,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
     });
 
     // 每日／週常釣魚計數 + 活動任務 hook：以整批各魚種釣到的數量推進（比照連續挖礦 mine.js）。
-    const batchHooks = [];
+    const batchHooks: QuestHook[] = [];
     let batchCaught = 0;
     for (const [fishKey, info] of Object.entries(result.fishByType || {})) {
       const c = info.qty || 0;
@@ -1389,7 +1391,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
           interaction,
           user: interaction.user,
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
           username: interaction.user.username,
         },
@@ -1400,7 +1402,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
     reminder
       .refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "fish",
         readyAt: result.newCooldownAt,
       })
@@ -1411,7 +1413,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
   }
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("釣魚")
     .setDescription("去釣魚！釣到的魚可賣錢或烹飪成強力食物 buff 🎣")
@@ -1431,14 +1433,16 @@ module.exports = {
       const profile = await fishService.getFishingProfile(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       location = profile?.last_fish_location || "stream";
     }
     if (!fishing.locations?.[location]) location = "stream";
     return executeFish(client, interaction, { location });
   },
+};
 
+export = Object.assign(command, {
   FISH_CD_TICKET_PREFIX,
   parseFishCdTicketId,
   FISH_LOC_CHANGE_PREFIX,
@@ -1463,4 +1467,4 @@ module.exports = {
   FISH_BAIT_AUTO_PREFIX,
   parseFishBaitAutoId,
   rareBaitToggleLabel,
-};
+});

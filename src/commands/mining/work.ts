@@ -1,13 +1,14 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const workService = require("../../features/work/workService");
-const workView = require("../../features/work/workView");
+import workService = require("../../features/work/workService");
+import workView = require("../../features/work/workView");
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("打工")
     .setDescription("打工賺取收入 💼（選工作類型、有隨機事件、有冷卻與每日上限）")
@@ -19,7 +20,7 @@ module.exports = {
     try {
       const avail = await workService.checkAvailability(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
 
       if (!avail.ok) {
@@ -44,3 +45,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

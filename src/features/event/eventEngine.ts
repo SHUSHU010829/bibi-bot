@@ -419,14 +419,25 @@ export function getEventExchangeById(id: string, nowMs = Date.now()): EventExcha
   return getEventExchanges(nowMs).find((x) => x.id === id) || null;
 }
 
+/**
+ * 併進 applyQuestHooks 的鉤點。欄位與 features/quests/types 的 QuestHook 一致，
+ * 但這裡不 import 過來（eventEngine 不該相依 quests），呼叫端會補 delta。
+ */
+export interface EventQuestHook {
+  questId: string;
+  type?: string;
+  delta?: number;
+  key?: string;
+}
+
 // 取得某觸發類型（如 'mine_count'）對應的進度 hook，供指令層併入 applyQuestHooks。
 // ctx 可帶 { ore }，活動任務可用 condition.ore 過濾特定礦石。
 export function getEventQuestHooksByType(
   type: string,
   ctx: { ore?: string; fish?: string } = {},
   nowMs = Date.now(),
-): Array<{ questId: string }> {
-  const hooks: Array<{ questId: string }> = [];
+): EventQuestHook[] {
+  const hooks: EventQuestHook[] = [];
   for (const q of getEventQuests(nowMs)) {
     const cond = q.condition;
     if (!cond || cond.type !== type) continue;

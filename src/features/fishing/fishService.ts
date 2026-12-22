@@ -29,6 +29,8 @@ import type { MemberLike } from "../../utils/memberRoles";
 /** config/fishing.json 的 fish[] / 活動限定魚（eventEngine.resolveFishDef 也回這個形狀） */
 interface FishDef {
   name?: string;
+  /** 活動限定魚（eventEngine.resolveFishDef 來的 def 才有） */
+  event?: boolean;
   emoji?: string;
   rarity?: string;
   price?: number;
@@ -242,9 +244,14 @@ interface FishCatchExtras {
   fishBagUsed: number;
 }
 
+// nonFish 當判別子：釣到非魚物與釣到魚是兩種互斥的結果，不能寫成
+// `Partial<A> & Partial<B>`（那樣 `if (result.nonFish)` 之後什麼都窄不掉，
+// 呼叫端讀 fishDef / catchItem 全部是 possibly undefined）。見遷移計畫書 §11-5。
 export type FishResult =
   | FishFailure
-  | (FishBaseResult & Partial<FishNonFishExtras> & Partial<FishCatchExtras>);
+  | (FishBaseResult & { caught: false })
+  | (FishBaseResult & { caught: true } & FishNonFishExtras)
+  | (FishBaseResult & { caught: true; nonFish?: false } & FishCatchExtras);
 
 // 執行一次釣魚。回傳結果物件。
 // batchCtx（連續釣魚專用，單次釣魚不傳）：{ gc } 整批共用公會 buff、
@@ -267,11 +274,11 @@ export async function fish(
     batchCtx?: FishBatchCtx | null;
   },
 ): Promise<FishResult> {
-  if (!fishing?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!fishing?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const locDef = locationsCfg()[location];
-  if (!locDef) return { ok: false, reason: "invalid_location" };
+  if (!locDef) return { ok: false as const, reason: "invalid_location" as const };
 
   const profile = await getFishingProfile(client, userId, guildId);
   const now = Date.now();
@@ -287,8 +294,8 @@ export async function fish(
     const usedToday =
       profile.cd_ticket_used_date === today ? profile.cd_ticket_used_count || 0 : 0;
     return {
-      ok: false,
-      reason: "cooldown",
+      ok: false as const,
+      reason: "cooldown" as const,
       remainingMs: profile.fish_cooldown_at - now,
       readyAt: profile.fish_cooldown_at,
       cdTickets: profile.cd_ticket_count || 0,
@@ -320,8 +327,8 @@ export async function fish(
 
   if (playerLevel < (locDef.unlockLevel || 0)) {
     return {
-      ok: false,
-      reason: "level_locked",
+      ok: false as const,
+      reason: "level_locked" as const,
       required: locDef.unlockLevel!,
       current: playerLevel,
       locDesc: locationUnlockDesc(location),
@@ -333,8 +340,8 @@ export async function fish(
     const dungeonClears = profile.dungeon_count || 0;
     if (dungeonClears < locDef.requireDungeonClears!) {
       return {
-        ok: false,
-        reason: "dungeon_locked",
+        ok: false as const,
+        reason: "dungeon_locked" as const,
         required: locDef.requireDungeonClears!,
         current: dungeonClears,
         locDesc: locationUnlockDesc(location),
@@ -347,7 +354,7 @@ export async function fish(
   const fishCap = fishBagCapacity(profile, fishing);
   const fishUsed = fishBagUsed(profile);
   if (isBagLimitEnforced(fishing.bagLimitEnforceAt) && fishUsed >= fishCap) {
-    return { ok: false, reason: "fish_bag_full", used: fishUsed, cap: fishCap };
+    return { ok: false as const, reason: "fish_bag_full" as const, used: fishUsed, cap: fishCap };
   }
 
   // 額度真正扣在這裡：解鎖、魚袋滿等前置檢查都過了才扣，避免白白吃掉一次。
@@ -434,8 +441,8 @@ export async function fish(
       fishCountTotal: profile.fish_count_total || 0,
     });
     return {
-      ok: true,
-      caught: false,
+      ok: true as const,
+      caught: false as const,
       location,
       locDef,
       rodKey,
@@ -506,9 +513,10 @@ export async function fish(
     }
   }
 
-  const baseResult: FishBaseResult = {
-    ok: true,
-    caught: true,
+  // satisfies 而不是型別標註：標註會把 caught 放寬成 boolean，判別子就沒了
+  const baseResult = {
+    ok: true as const,
+    caught: true as const,
     location,
     locDef,
     rodKey,
@@ -532,7 +540,7 @@ export async function fish(
     rareBaitEnabled: rareBaitAuto,
     rareBaitOwned,
     foodBuffLines: formatFoodBuffLines(profile, "fish"),
-  };
+  } satisfies FishBaseResult;
 
   // ── 釣到「非魚的東西」（垃圾 / 寶物）──
   const nonFish = rollNonFish(rodDef);
@@ -570,7 +578,7 @@ export async function fish(
     bus.emit("fish.done", {
       userId,
       guildId,
-      caught: true,
+      caught: true as const,
       location,
       fishCountTotal: baseResult.fishCountTotal,
     });
@@ -613,7 +621,7 @@ export async function fish(
     (key) => eventEngine.resolveFishDef(key),
   );
   const fishKey = weightedRandom(weights);
-  if (!fishKey) return { ok: false, reason: "no_drop" };
+  if (!fishKey) return { ok: false as const, reason: "no_drop" as const };
 
   const fishDef: FishDef = eventEngine.resolveFishDef(fishKey) || fishDefs()[fishKey] || {};
   let qty = 1 + (rodDef.qtyBonus || 0);
@@ -667,7 +675,7 @@ export async function fish(
   bus.emit("fish.done", {
     userId,
     guildId,
-    caught: true,
+    caught: true as const,
     fish: fishKey,
     location,
     fishCountTotal: baseResult.fishCountTotal,
@@ -797,13 +805,13 @@ export async function fishBatch(
   },
 ): Promise<FishBatchResult> {
   if (!fishing?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   const bcfg = fishing?.batch || {};
-  if (!bcfg.enabled) return { ok: false, reason: "disabled" };
+  if (!bcfg.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const locDef = locationsCfg()[location];
-  if (!locDef) return { ok: false, reason: "invalid_location" };
+  if (!locDef) return { ok: false as const, reason: "invalid_location" as const };
 
   const profile = await getFishingProfile(client, userId, guildId);
   const now = Date.now();
@@ -818,8 +826,8 @@ export async function fishBatch(
     batchPlayerLevel = lvl;
     if (lvl < unlockLevel) {
       return {
-        ok: false,
-        reason: "level_locked",
+        ok: false as const,
+        reason: "level_locked" as const,
         required: unlockLevel,
         current: lvl,
         passCount: profile.batch_pass_count || 0,
@@ -831,8 +839,8 @@ export async function fishBatch(
   // 等級門檻（海邊 15 / 熔岩湖 40）已被 batch 解鎖等級（100）涵蓋，無需再查。
   if ((locDef.requireDungeonClears || 0) > (profile.dungeon_count || 0)) {
     return {
-      ok: false,
-      reason: "location_locked",
+      ok: false as const,
+      reason: "location_locked" as const,
       locDesc: locationUnlockDesc(location),
       locName: locDef.name || location,
     };
@@ -846,7 +854,7 @@ export async function fishBatch(
   const initiallyOnCooldown = (profile.fish_cooldown_at || 0) > now;
 
   const agg: FishBatchAgg = {
-    ok: true,
+    ok: true as const,
     location,
     locDef,
     requested,
@@ -961,7 +969,7 @@ export async function fishBatch(
     // 失敗（魚跑了）那竿不扣耐久也不回報耐久，別把上一竿的值蓋成 undefined
     if (typeof r.rodDurabilityAfter === "number") agg.rodDurabilityAfter = r.rodDurabilityAfter;
     if (r.droppedNetFragment) agg.netFragments++;
-    if (r.usedRareBait) agg.rareBaitUsed++;
+    if ("usedRareBait" in r && r.usedRareBait) agg.rareBaitUsed++;
     if (typeof r.rareBaitOwned === "number") agg.rareBaitOwned = r.rareBaitOwned;
 
     let step: FishBatchStep;
@@ -1057,10 +1065,10 @@ export async function fishBatch(
 
   if (agg.performed === 0) {
     if (agg.stoppedLowDurability) {
-      return { ok: false, reason: "low_durability", rod: agg.lowDurabilityRod };
+      return { ok: false as const, reason: "low_durability" as const, rod: agg.lowDurabilityRod };
     }
     return {
-      ok: false,
+      ok: false as const,
       reason: initiallyOnCooldown ? "cooldown_no_ticket" : "nothing",
       readyAt: profile.fish_cooldown_at,
       free: freeActions.resolve("fish", profile, member),
@@ -1080,7 +1088,7 @@ export async function toggleRareBaitAuto(
   client: Client,
   { userId, guildId }: { userId: string; guildId: string },
 ): Promise<ToggleRareBaitResult> {
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const enabled = profile.rare_bait_auto !== true;
@@ -1089,7 +1097,7 @@ export async function toggleRareBaitAuto(
     { $set: { rare_bait_auto: enabled, updatedAt: new Date() } },
   );
 
-  return { ok: true, enabled, owned: profile.rare_bait || 0 };
+  return { ok: true as const, enabled, owned: profile.rare_bait || 0 };
 }
 
 /** useCdTicket 的回傳聯集 */
@@ -1118,17 +1126,17 @@ export async function useCdTicket(
   { userId, guildId }: { userId: string; guildId: string },
 ): Promise<UseCdTicketResult> {
   if (!fishing?.enabled || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
 
   if ((profile.cd_ticket_count || 0) <= 0) {
-    return { ok: false, reason: "no_ticket" };
+    return { ok: false as const, reason: "no_ticket" as const };
   }
   if ((profile.fish_cooldown_at || 0) <= now) {
-    return { ok: false, reason: "not_in_cooldown" };
+    return { ok: false as const, reason: "not_in_cooldown" as const };
   }
 
   const today = DateTime.now().setZone("Asia/Taipei").toISODate();
@@ -1136,7 +1144,7 @@ export async function useCdTicket(
   const usedToday =
     profile.cd_ticket_used_date === today ? profile.cd_ticket_used_count || 0 : 0;
   if (dailyLimit > 0 && usedToday >= dailyLimit) {
-    return { ok: false, reason: "daily_limit", limit: dailyLimit };
+    return { ok: false as const, reason: "daily_limit" as const, limit: dailyLimit };
   }
 
   const reductionMs = fishing?.cdTicketReductionMs || 0;
@@ -1170,11 +1178,11 @@ export async function useCdTicket(
   );
 
   if (res.modifiedCount === 0) {
-    return { ok: false, reason: "retry" };
+    return { ok: false as const, reason: "retry" as const };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     clearedToReady,
     newCooldownAt,
     ticketsLeft: (profile.cd_ticket_count || 0) - 1,

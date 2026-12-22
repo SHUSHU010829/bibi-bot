@@ -47,7 +47,7 @@ interface ResultExtras {
   };
   encounterDiamond?: number;
   choiceEvent?: unknown;
-  xpGained?: unknown;
+  xpGained?: number;
 }
 
 /** 公會 doc（這支只讀 level，其餘交給 buildingService） */
@@ -266,14 +266,14 @@ export async function restoreStamina(
     amount,
   }: { userId: string; guildId: string; member?: MemberLike; amount: number },
 ): Promise<RestoreStaminaResult> {
-  if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!client?.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
   const profile = await getOrCreate(client, userId, guildId);
   const st = resolveStamina(profile, max);
 
   if (st.stamina >= max) {
-    return { ok: true, full: true, restored: 0, staminaBefore: st.stamina, staminaAfter: st.stamina, max };
+    return { ok: true as const, full: true, restored: 0, staminaBefore: st.stamina, staminaAfter: st.stamina, max };
   }
 
   const add = Math.max(0, Math.floor(Number(amount) || 0));
@@ -287,7 +287,7 @@ export async function restoreStamina(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     full: false,
     restored: newStamina - st.stamina,
     staminaBefore: st.stamina,
@@ -366,21 +366,21 @@ export async function useStaminaPotion(
     // null = 未指定（背包的舊格式按鈕沒有 tier 段），與 undefined 同義
   }: { userId: string; guildId: string; member?: MemberLike; tier?: StaminaTier | null },
 ): Promise<UseStaminaPotionResult> {
-  if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!client?.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
   const profile = await getOrCreate(client, userId, guildId);
 
   const useTier = tier && STAMINA_POTION_TIERS[tier] ? tier : bestStaminaTier(profile);
-  if (!useTier) return { ok: false, reason: "no_potion" };
+  if (!useTier) return { ok: false as const, reason: "no_potion" as const };
   const meta = STAMINA_POTION_TIERS[useTier];
 
-  if ((profile[meta.field] || 0) <= 0) return { ok: false, reason: "no_potion" };
+  if ((profile[meta.field] || 0) <= 0) return { ok: false as const, reason: "no_potion" as const };
 
   const st = resolveStamina(profile, max);
   if (st.stamina >= max) {
-    return { ok: false, reason: "full", staminaBefore: st.stamina, max };
+    return { ok: false as const, reason: "full" as const, staminaBefore: st.stamina, max };
   }
 
   const restore = staminaPotionRestore(useTier) || 5;
@@ -391,16 +391,16 @@ export async function useStaminaPotion(
     { $inc: { [meta.field]: -1 }, $set: { updatedAt: new Date() } },
     { returnDocument: "after" },
   );
-  if (!updated) return { ok: false, reason: "retry" };
+  if (!updated) return { ok: false as const, reason: "retry" as const };
   const updatedDoc = updated;
 
   // 這支函式開頭已經確認過 miningProfilesCollection 存在，所以 restoreStamina
-  // 不可能回 { ok: false, reason: "disabled" }。
+  // 不可能回 { ok: false as const, reason: "disabled" }。
   const restored = (await restoreStamina(client, {
     userId, guildId, member, amount: restore,
   })) as Extract<RestoreStaminaResult, { ok: true }>;
   return {
-    ok: true,
+    ok: true as const,
     tier: useTier,
     tierName: meta.name,
     staminaBefore: restored.staminaBefore,
@@ -525,8 +525,8 @@ export async function enterDungeon(
     allowOverflow?: boolean;
   }
 ) {
-  if (!dungeon?.enabled) return { ok: false as const, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" };
+  if (!dungeon?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
@@ -538,7 +538,7 @@ export async function enterDungeon(
   if (st.stamina <= 0) {
     return {
       ok: false as const,
-      reason: "no_stamina",
+      reason: "no_stamina" as const,
       nextRegenAt: st.nextRegenAt,
       max,
       staminaBonus: bonus,
@@ -550,7 +550,7 @@ export async function enterDungeon(
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (used >= cap && !allowOverflow) {
-    return { ok: false as const, reason: "backpack_full", used, cap };
+    return { ok: false as const, reason: "backpack_full" as const, used, cap };
   }
 
   // 消耗 1 點體力；若原本是滿的，從現在開始起算回復計時。
@@ -924,7 +924,7 @@ export async function rollbackDungeon(
       amount: -result.coinsGained,
       source: "admin",
       member,
-      meta: { reason: "dungeon_rollback", monster: result.monster?.name },
+      meta: { reason: "dungeon_rollback" as const, monster: result.monster?.name },
     }).catch((e) => console.log(`[ERROR] rollbackDungeon coins: ${e}`.red));
   }
 }
@@ -1025,8 +1025,8 @@ export async function enterDungeonHp(
     allowOverflow?: boolean;
   }
 ) {
-  if (!dungeon?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!dungeon?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
   const staMaxV = staminaMax(member, club);
@@ -1039,7 +1039,7 @@ export async function enterDungeonHp(
   if (isMiniBoss) {
     const mbState = floorService.miniBossUnlockState(profile, level, themeId);
     if (!mbState.unlocked) {
-      return { ok: false, reason: "mini_boss_locked", miniBossState: mbState, level };
+      return { ok: false as const, reason: "mini_boss_locked" as const, miniBossState: mbState, level };
     }
     miniBossDef = mbState.miniBoss as MiniBossLike;
     // 體力 / 武器耐久消耗依 mini-BOSS def，無 prereqClears 更新
@@ -1058,7 +1058,7 @@ export async function enterDungeonHp(
     // 1) 解鎖檢查（樓層、主題）— 失敗回完整原因供 UX 顯示
     const floorState = floorService.floorUnlockState(profile, level, themeId, floor);
     if (!floorState.unlocked) {
-      return { ok: false, reason: "floor_locked", floorState, level };
+      return { ok: false as const, reason: "floor_locked" as const, floorState, level };
     }
     f = floorState.floor;
   }
@@ -1085,8 +1085,8 @@ export async function enterDungeonHp(
   }
   if (st.stamina < staCost) {
     return {
-      ok: false,
-      reason: "no_stamina",
+      ok: false as const,
+      reason: "no_stamina" as const,
       nextRegenAt: st.nextRegenAt,
       max: staMaxV,
       staminaBonus: staminaBonus(member),
@@ -1099,7 +1099,7 @@ export async function enterDungeonHp(
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (used >= cap && !allowOverflow) {
-    return { ok: false, reason: "backpack_full", used, cap };
+    return { ok: false as const, reason: "backpack_full" as const, used, cap };
   }
 
   // 4) 組玩家戰鬥屬性（食物 + 世界事件 + 公會 buff 全部疊上）
@@ -1151,7 +1151,7 @@ export async function enterDungeonHp(
     };
   } else {
     monster = pickMonsterForFloor(themeId, floor);
-    if (!monster) return { ok: false, reason: "no_monster" };
+    if (!monster) return { ok: false as const, reason: "no_monster" as const };
   }
 
   // 5) 跑戰鬥引擎
@@ -1429,7 +1429,7 @@ export async function enterDungeonHp(
   }
 
   const base = {
-    ok: true,
+    ok: true as const,
     runId,
     theme: themeId,
     floor,
@@ -1665,7 +1665,7 @@ export async function setAutoPotionPref(
     staminaTier?: string;
   }
 ) {
-  if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!client?.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
   const set: ProfileSet = { updatedAt: new Date() };
   const validTier = (v: string | undefined): v is AutoPotionTierPref =>
     !!v && POTION_TIER_PREFS.includes(v as AutoPotionTierPref);
@@ -1673,7 +1673,7 @@ export async function setAutoPotionPref(
   if (validTier(tier)) set.dungeon_auto_potion_tier = tier;
   if (typeof autoStamina === "boolean") set.dungeon_auto_stamina = autoStamina;
   if (validTier(staminaTier)) set.dungeon_auto_stamina_tier = staminaTier;
-  if (Object.keys(set).length <= 1) return { ok: false, reason: "no_change" };
+  if (Object.keys(set).length <= 1) return { ok: false as const, reason: "no_change" as const };
   await client.miningProfilesCollection.updateOne({ userId, guildId }, { $set: set });
   return { ok: true };
 }

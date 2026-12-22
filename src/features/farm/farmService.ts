@@ -154,21 +154,21 @@ export function resolveLiveStatus<T extends FarmPlotDoc>(plot: T, now: number = 
 // - seedKey + seedOptional（草莓）：有種子→扣 1 顆免幣；沒種子→扣 plantCost。
 // - seedKey 必填（黑玫瑰）：沒種子直接擋；有種子→扣 1 顆 + 仍扣 plantCost。
 export async function plantCrop(client, { userId, guildId, username, member, cropKey, plotIndex }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const crop = farming.crops?.[cropKey];
-  if (!crop) return { ok: false, reason: "invalid_crop" };
+  if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
   if (plotIndex < 0 || plotIndex >= plotCount) {
-    return { ok: false, reason: "invalid_plot", plotCount };
+    return { ok: false as const, reason: "invalid_plot" as const, plotCount };
   }
 
   const existing = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
   if (existing && existing.status !== "empty" && existing.status !== "rotted") {
-    return { ok: false, reason: "plot_occupied", existing };
+    return { ok: false as const, reason: "plot_occupied" as const, existing };
   }
 
   let seedConsumed = false;
@@ -177,7 +177,7 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
     if (seedQty >= 1) {
       seedConsumed = true;
     } else if (!crop.seedOptional) {
-      return { ok: false, reason: "missing_seed", seedKey: crop.seedKey };
+      return { ok: false as const, reason: "missing_seed" as const, seedKey: crop.seedKey };
     }
   }
 
@@ -189,7 +189,7 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
       .catch(() => null);
     const have = coinDoc?.totalCoins || 0;
     if (have < coinsNeeded) {
-      return { ok: false, reason: "insufficient_coins", need: coinsNeeded, have };
+      return { ok: false as const, reason: "insufficient_coins" as const, need: coinsNeeded, have };
     }
     await grantCoins(client, {
       userId, guildId, username, member,
@@ -247,18 +247,18 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
     { $inc: { farm_count_total: 1 } },
   ).catch(() => {});
 
-  return { ok: true, plot: plotDoc, crop, seedConsumed, coinsPaid: coinsNeeded };
+  return { ok: true as const, plot: plotDoc, crop, seedConsumed, coinsPaid: coinsNeeded };
 }
 
 // 一鍵種植：把同一種作物種在所有空地（含已枯萎），扣不夠時自然停止。
 // 共用資料（profile、建築 buff、金幣、種子）只查一次，於記憶體結算後批次寫入，
 // 避免逐塊重複查庫 / 逐塊 grantCoins 造成 8 塊地要跑數十次 DB 來回。
 export async function plantAllCrops(client, { userId, guildId, username, member, cropKey }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const crop = farming.crops?.[cropKey];
-  if (!crop) return { ok: false, reason: "invalid_crop" };
+  if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
@@ -268,7 +268,7 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
     .map((p) => p.plotIndex);
 
   if (targets.length === 0) {
-    return { ok: false, reason: "no_empty_plot" };
+    return { ok: false as const, reason: "no_empty_plot" as const };
   }
 
   // 公會農膳坊成長減免：整批共用同一份 buff。
@@ -307,13 +307,13 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
       if (seedRemaining >= 1) {
         seedConsumed = true;
       } else if (!crop.seedOptional) {
-        stopReason = { reason: "missing_seed", seedKey: crop.seedKey };
+        stopReason = { reason: "missing_seed" as const, seedKey: crop.seedKey };
         break;
       }
     }
     const coinsNeeded = seedConsumed && crop.seedOptional ? 0 : (crop.plantCost || 0);
     if (coinsNeeded > coinsRemaining) {
-      stopReason = { reason: "insufficient_coins", need: coinsNeeded, have: coinsRemaining };
+      stopReason = { reason: "insufficient_coins" as const, need: coinsNeeded, have: coinsRemaining };
       break;
     }
     if (seedConsumed) { seedRemaining -= 1; totalSeedsUsed += 1; }
@@ -324,7 +324,7 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
 
   if (plantedIndexes.length === 0) {
     return {
-      ok: false,
+      ok: false as const,
       reason: stopReason?.reason || "plant_failed",
       planted: [],
       crop,
@@ -378,7 +378,7 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
   }
 
   return {
-    ok: true,
+    ok: true as const,
     reason: null,
     planted,
     crop,
@@ -391,12 +391,12 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
 
 // 收成：依 yield_bonus_pct 計算金幣產出、寫入 veggie_bag，並依作物配置抽 bonusDrops。
 export async function harvestCrop(client, { userId, guildId, username, member, plotIndex }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const plot = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
   if (!plot || plot.status === "empty" || !plot.crop) {
-    return { ok: false, reason: "empty_plot" };
+    return { ok: false as const, reason: "empty_plot" as const };
   }
 
   // 收成前先兌現待處理的入侵：raid_at 已到就翻成 raided，擋下這次收成，
@@ -408,17 +408,17 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
   if (live.status === "rotted") {
     // 直接清掉爛掉的地塊
     await coll(client).deleteOne({ userId, guildId, plotIndex });
-    return { ok: false, reason: "rotted", crop: plot.crop };
+    return { ok: false as const, reason: "rotted" as const, crop: plot.crop };
   }
   if (live.status === "raided") {
-    return { ok: false, reason: "under_raid", plot: live };
+    return { ok: false as const, reason: "under_raid" as const, plot: live };
   }
   if (live.status !== "ready") {
-    return { ok: false, reason: "not_ready", plot: live, readyAt: plot.ready_at };
+    return { ok: false as const, reason: "not_ready" as const, plot: live, readyAt: plot.ready_at };
   }
 
   const crop = farming.crops?.[plot.crop];
-  if (!crop) return { ok: false, reason: "invalid_crop" };
+  if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const [lo, hi] = crop.payout || [0, 0];
   const baseCoins = randInt(lo, hi);
@@ -428,7 +428,7 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
   const veggieCap = veggieBagCapacity(profileForBuff, farming);
   const veggieUsedNow = veggieBagUsed(profileForBuff);
   if (isBagLimitEnforced(farming.bagLimitEnforceAt) && veggieUsedNow >= veggieCap) {
-    return { ok: false, reason: "veggie_bag_full", used: veggieUsedNow, cap: veggieCap, crop: plot.crop };
+    return { ok: false as const, reason: "veggie_bag_full" as const, used: veggieUsedNow, cap: veggieCap, crop: plot.crop };
   }
   const fertBonus = plot.yield_bonus_pct || 0;
   const foodBonus = getFoodFarmYieldBonus(profileForBuff);
@@ -527,7 +527,7 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
   }
 
   return {
-    ok: true,
+    ok: true as const,
     crop: plot.crop,
     cropDef: crop,
     coins,
@@ -549,8 +549,8 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
 // 只算一次，逐塊在記憶體累加收益後，批次刪地塊 + 一次寫 profile + 一次 grantCoins，
 // 避免逐塊各自 getOrCreate / getMemberBuildingBuffs / grantCoins 的數十次 DB 來回。
 export async function harvestAllCrops(client, { userId, guildId, username, member }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled", results: [] };
-  if (!coll(client)) return { ok: false, reason: "disabled", results: [] };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const, results: [] };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const, results: [] };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
@@ -563,7 +563,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
     .filter((p) => p.status === "ready");
 
   if (readyPlots.length === 0) {
-    return { ok: false, reason: "no_ready_plot", results: [] };
+    return { ok: false as const, reason: "no_ready_plot" as const, results: [] };
   }
 
   const foodBonus = getFoodFarmYieldBonus(profile);
@@ -589,7 +589,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
 
   for (const live of readyPlots) {
     if (enforceBag && veggieUsed >= veggieCap) {
-      bagFull = { reason: "veggie_bag_full", used: veggieUsed, cap: veggieCap, crop: live.crop };
+      bagFull = { reason: "veggie_bag_full" as const, used: veggieUsed, cap: veggieCap, crop: live.crop };
       break;
     }
     const cropKey = live.crop;
@@ -627,7 +627,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
     veggieUsed += harvestCount;
     deleteIndexes.push(live.plotIndex);
     results.push({
-      ok: true,
+      ok: true as const,
       crop: cropKey,
       cropDef: crop,
       coins,
@@ -646,7 +646,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
   }
 
   if (results.length === 0) {
-    return { ok: false, reason: bagFull ? "veggie_bag_full" : "harvest_failed", bagFull, results: [] };
+    return { ok: false as const, reason: bagFull ? "veggie_bag_full" : "harvest_failed", bagFull, results: [] };
   }
 
   await client.miningProfilesCollection.updateOne(
@@ -691,13 +691,13 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
     }
   }
 
-  return { ok: true, results, bagFull, xpGained };
+  return { ok: true as const, results, bagFull, xpGained };
 }
 
 // 一鍵清除所有已枯萎地塊：以即時狀態判定，包含尚未被 cron 寫成 rotted、但 expires_at 已過的作物。
 export async function clearRottedCrops(client, { userId, guildId }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled", cleared: [] };
-  if (!coll(client)) return { ok: false, reason: "disabled", cleared: [] };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const, cleared: [] };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const, cleared: [] };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
@@ -708,40 +708,40 @@ export async function clearRottedCrops(client, { userId, guildId }) {
     .filter((p) => p.crop && p.status === "rotted");
 
   if (rottedPlots.length === 0) {
-    return { ok: false, reason: "no_rotted_plot", cleared: [] };
+    return { ok: false as const, reason: "no_rotted_plot" as const, cleared: [] };
   }
 
   const indexes = rottedPlots.map((p) => p.plotIndex);
   await coll(client).deleteMany({ userId, guildId, plotIndex: { $in: indexes } });
 
   return {
-    ok: true,
+    ok: true as const,
     cleared: rottedPlots.map((p) => ({ plotIndex: p.plotIndex, crop: p.crop })),
   };
 }
 
 // 施肥：扣材料、套用效果（縮短時間 / 提升收成上限）。
 export async function fertilize(client, { userId, guildId, plotIndex, fertilizerKey, count = 1 }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const fert = farming.fertilizers?.[fertilizerKey];
-  if (!fert) return { ok: false, reason: "invalid_fertilizer" };
+  if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const plot = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
   if (!plot || plot.status === "empty" || !plot.crop) {
-    return { ok: false, reason: "empty_plot" };
+    return { ok: false as const, reason: "empty_plot" as const };
   }
   if (plot.status === "rotted") {
-    return { ok: false, reason: "already_rotted" };
+    return { ok: false as const, reason: "already_rotted" as const };
   }
   if (plot.status === "ready") {
-    return { ok: false, reason: "already_ready" };
+    return { ok: false as const, reason: "already_ready" as const };
   }
 
   // 部分肥料只對特定作物有效
   if (Array.isArray(fert.onlyCrops) && !fert.onlyCrops.includes(plot.crop)) {
-    return { ok: false, reason: "fertilizer_not_applicable", crop: plot.crop };
+    return { ok: false as const, reason: "fertilizer_not_applicable" as const, crop: plot.crop };
   }
 
   const totalQty = (fert.qty || 1) * count;
@@ -751,7 +751,7 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
   const sourceField = fert.source === "fish_bag" ? "fish_bag" : "backpack";
   const have = (profile[sourceField] || {})[fert.key] || 0;
   if (have < totalQty) {
-    return { ok: false, reason: "insufficient_material", need: totalQty, have, source: sourceField, key: fert.key };
+    return { ok: false as const, reason: "insufficient_material" as const, need: totalQty, have, source: sourceField, key: fert.key };
   }
 
   const crop = farming.crops?.[plot.crop];
@@ -788,7 +788,7 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
     yieldAdd += perYield;
   }
   if (appliedCount === 0) {
-    return { ok: false, reason: stopReason || "growth_cap_reached", yieldCap, currentYield: startYield };
+    return { ok: false as const, reason: stopReason || "growth_cap_reached", yieldCap, currentYield: startYield };
   }
   const consumed = (fert.qty || 1) * appliedCount;
 
@@ -821,7 +821,7 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
   );
 
   return {
-    ok: true,
+    ok: true as const,
     fert,
     appliedCount,
     consumed,
@@ -835,11 +835,11 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
 // 一鍵施肥預覽：算出此肥料能對多少塊成長中地塊各施 1 份、消耗多少材料。
 // 不寫庫；只給 UI 顯示用。
 export async function previewFertilizeAll(client, { userId, guildId, fertilizerKey }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const fert = farming.fertilizers?.[fertilizerKey];
-  if (!fert) return { ok: false, reason: "invalid_fertilizer" };
+  if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
@@ -853,18 +853,18 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
   for (const p of plots) {
     const live = resolveLiveStatus(p, now);
     if (!live.crop) continue;
-    if (live.status === "ready") { skipped.push({ plotIndex: live.plotIndex, reason: "already_ready" }); continue; }
-    if (live.status === "rotted") { skipped.push({ plotIndex: live.plotIndex, reason: "already_rotted" }); continue; }
-    if (live.status === "raided") { skipped.push({ plotIndex: live.plotIndex, reason: "under_raid" }); continue; }
+    if (live.status === "ready") { skipped.push({ plotIndex: live.plotIndex, reason: "already_ready" as const }); continue; }
+    if (live.status === "rotted") { skipped.push({ plotIndex: live.plotIndex, reason: "already_rotted" as const }); continue; }
+    if (live.status === "raided") { skipped.push({ plotIndex: live.plotIndex, reason: "under_raid" as const }); continue; }
     if (live.status !== "growing") continue;
     if (Array.isArray(fert.onlyCrops) && !fert.onlyCrops.includes(live.crop)) {
-      skipped.push({ plotIndex: live.plotIndex, reason: "fertilizer_not_applicable" });
+      skipped.push({ plotIndex: live.plotIndex, reason: "fertilizer_not_applicable" as const });
       continue;
     }
     // 純收成肥料（章魚）已達收成上限 → 一份都施不下，先跳過
     if (fert.yieldBonusPct > 0 && !(fert.growReductionPct > 0)
       && (live.yield_bonus_pct || 0) + fert.yieldBonusPct > yieldCap) {
-      skipped.push({ plotIndex: live.plotIndex, reason: "yield_cap_reached" });
+      skipped.push({ plotIndex: live.plotIndex, reason: "yield_cap_reached" as const });
       continue;
     }
     if (fert.growReductionPct > 0 && !(fert.yieldBonusPct > 0)) {
@@ -872,7 +872,7 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
       const maxReduction = Math.floor((crop?.growMs || 0) * cap);
       const room = maxReduction - (live.growth_reduction_ms || 0);
       if (room <= 0) {
-        skipped.push({ plotIndex: live.plotIndex, reason: "growth_cap_reached" });
+        skipped.push({ plotIndex: live.plotIndex, reason: "growth_cap_reached" as const });
         continue;
       }
     }
@@ -887,7 +887,7 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
   const willConsume = willApply * perPlot;
 
   return {
-    ok: true,
+    ok: true as const,
     fert,
     eligibleCount: eligible.length,
     willApply,
@@ -904,11 +904,11 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
 // excludePlotIndex：用在「對其他成長中地塊也施一份」的快捷按鈕，跳過剛剛已處理的那塊。
 // profile / plots / 材料一次讀，逐塊在記憶體結算單份施用，最後批次寫地塊 + 一次扣材料。
 export async function fertilizeAll(client, { userId, guildId, fertilizerKey, excludePlotIndex = null }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const fert = farming.fertilizers?.[fertilizerKey];
-  if (!fert) return { ok: false, reason: "invalid_fertilizer" };
+  if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = getPlotCount(profile);
@@ -941,7 +941,7 @@ export async function fertilizeAll(client, { userId, guildId, fertilizerKey, exc
     if (!live.crop || live.status !== "growing") continue;
     if (excludePlotIndex != null && live.plotIndex === excludePlotIndex) continue;
     if (Array.isArray(fert.onlyCrops) && !fert.onlyCrops.includes(live.crop)) {
-      skipped.push({ plotIndex: live.plotIndex, reason: "fertilizer_not_applicable" });
+      skipped.push({ plotIndex: live.plotIndex, reason: "fertilizer_not_applicable" as const });
       continue;
     }
     if (materialRemaining < perPlot) { stoppedByMaterial = true; break; }
@@ -997,7 +997,7 @@ export async function fertilizeAll(client, { userId, guildId, fertilizerKey, exc
   }
 
   if (applied.length === 0) {
-    return { ok: false, reason: "no_eligible_plot", fert, applied, skipped, stoppedByMaterial };
+    return { ok: false as const, reason: "no_eligible_plot" as const, fert, applied, skipped, stoppedByMaterial };
   }
 
   await coll(client).bulkWrite(bulkOps, { ordered: false });
@@ -1010,7 +1010,7 @@ export async function fertilizeAll(client, { userId, guildId, fertilizerKey, exc
   );
 
   return {
-    ok: true,
+    ok: true as const,
     reason: null,
     fert,
     applied,
@@ -1021,14 +1021,14 @@ export async function fertilizeAll(client, { userId, guildId, fertilizerKey, exc
 
 // 擴建預覽：只回傳下一階資訊與目前金幣，不執行扣費。
 export async function previewExpand(client, { userId, guildId }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const current = getPlotCount(profile);
   const tiers = farming.plotTiers || [];
   const nextTier = tiers.find((t) => t.count > current);
   if (!nextTier) {
-    return { ok: false, reason: "max_reached", current };
+    return { ok: false as const, reason: "max_reached" as const, current };
   }
 
   const coinDoc = await client.userCoinsCollection
@@ -1037,7 +1037,7 @@ export async function previewExpand(client, { userId, guildId }) {
   const have = coinDoc?.totalCoins || 0;
 
   return {
-    ok: true,
+    ok: true as const,
     current,
     nextCount: nextTier.count,
     cost: nextTier.cost,
@@ -1048,14 +1048,14 @@ export async function previewExpand(client, { userId, guildId }) {
 
 // 擴建：依下一個 plotTier 扣幣、提升 farm_plot_count。
 export async function expandFarm(client, { userId, guildId, username, member }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const current = getPlotCount(profile);
   const tiers = farming.plotTiers || [];
   const nextTier = tiers.find((t) => t.count > current);
   if (!nextTier) {
-    return { ok: false, reason: "max_reached", current };
+    return { ok: false as const, reason: "max_reached" as const, current };
   }
 
   const coinDoc = await client.userCoinsCollection
@@ -1063,7 +1063,7 @@ export async function expandFarm(client, { userId, guildId, username, member }) 
     .catch(() => null);
   const have = coinDoc?.totalCoins || 0;
   if (have < nextTier.cost) {
-    return { ok: false, reason: "insufficient_coins", need: nextTier.cost, have, nextCount: nextTier.count };
+    return { ok: false as const, reason: "insufficient_coins" as const, need: nextTier.cost, have, nextCount: nextTier.count };
   }
 
   await grantCoins(client, {
@@ -1078,7 +1078,7 @@ export async function expandFarm(client, { userId, guildId, username, member }) 
     { $set: { farm_plot_count: nextTier.count, updatedAt: new Date() } },
   );
 
-  return { ok: true, from: current, to: nextTier.count, cost: nextTier.cost };
+  return { ok: true as const, from: current, to: nextTier.count, cost: nextTier.cost };
 }
 
 // Raid 兌現判定：地塊是否「已排定 raid_at 且到時間」→ 該翻成入侵。
@@ -1189,12 +1189,12 @@ export async function markRaid(client, { userId, guildId, plotIndex, fromStatus 
 // 防禦：耗 1 體力 + 武器耐久，依玩家 ATK 與怪物 HP 計算勝率；勝→獎金、敗→毀作物。
 export async function defendRaid(client, { userId, guildId, username, member, plotIndex }) {
   const dungeonService = require("../mining/dungeonService");
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const plot = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
   if (!plot || plot.status !== "raided" || !plot.raid?.active) {
-    return { ok: false, reason: "no_raid" };
+    return { ok: false as const, reason: "no_raid" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -1202,10 +1202,10 @@ export async function defendRaid(client, { userId, guildId, username, member, pl
   const max = dungeonService.staminaMax(member, club);
   const st = dungeonService.resolveStamina(profile, max);
   if (st.stamina <= 0) {
-    return { ok: false, reason: "no_stamina", nextRegenAt: st.nextRegenAt };
+    return { ok: false as const, reason: "no_stamina" as const, nextRegenAt: st.nextRegenAt };
   }
   if (!dungeonService.hasWeapon(profile)) {
-    return { ok: false, reason: "no_weapon" };
+    return { ok: false as const, reason: "no_weapon" as const };
   }
 
   const now = Date.now();
@@ -1301,7 +1301,7 @@ export async function defendRaid(client, { userId, guildId, username, member, pl
   }
 
   return {
-    ok: true,
+    ok: true as const,
     won,
     atk,
     monster: plot.raid,
@@ -1321,12 +1321,12 @@ export async function defendRaid(client, { userId, guildId, username, member, pl
 // 失敗一樣毀作物。設計目的：玩家在體力被地下城耗光時還有事可做，
 // 不用乾等。每場 raid 自然一次性（成功 raid 結束、失敗作物消失）。
 export async function setTrap(client, { userId, guildId, username, member, plotIndex }) {
-  if (!farming?.enabled) return { ok: false, reason: "disabled" };
-  if (!coll(client)) return { ok: false, reason: "disabled" };
+  if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
   const plot = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
   if (!plot || plot.status !== "raided" || !plot.raid?.active) {
-    return { ok: false, reason: "no_raid" };
+    return { ok: false as const, reason: "no_raid" as const };
   }
 
   const trapCfg = farming.raid?.trap || {};
@@ -1365,7 +1365,7 @@ export async function setTrap(client, { userId, guildId, username, member, plotI
   }
 
   return {
-    ok: true,
+    ok: true as const,
     won,
     monster: plot.raid,
     coinsGained,

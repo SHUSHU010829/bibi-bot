@@ -513,11 +513,11 @@ export async function cook(
     qty?: number;
   },
 ): Promise<CookResult> {
-  if (!fishing?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!fishing?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const recipe = recipeOf(recipeId);
-  if (!recipe) return { ok: false, reason: "invalid_recipe" };
+  if (!recipe) return { ok: false as const, reason: "invalid_recipe" as const };
 
   qty = Math.max(1, Math.floor(Number(qty) || 1));
 
@@ -533,7 +533,7 @@ export async function cook(
     if (have < total) missingFish.push({ fish: fishKey, need: total, have });
   }
   if (missingFish.length > 0) {
-    return { ok: false, reason: "insufficient_fish", missingFish, qty };
+    return { ok: false as const, reason: "insufficient_fish" as const, missingFish, qty };
   }
 
   const missingVeggies: { veggie: string; need: number; have: number }[] = [];
@@ -543,15 +543,15 @@ export async function cook(
     if (have < total) missingVeggies.push({ veggie: veggieKey, need: total, have });
   }
   if (missingVeggies.length > 0) {
-    return { ok: false, reason: "insufficient_veggies", missingVeggies, qty };
+    return { ok: false as const, reason: "insufficient_veggies" as const, missingVeggies, qty };
   }
 
   const coalPerPortion = useCoal ? recipe.coalFuel || 0 : 0;
   const coalNeeded = coalPerPortion * qty;
   if (coalNeeded > 0 && (backpack.coal || 0) < coalNeeded) {
     return {
-      ok: false,
-      reason: "insufficient_coal",
+      ok: false as const,
+      reason: "insufficient_coal" as const,
       coalNeeded,
       coalHave: backpack.coal || 0,
       qty,
@@ -611,7 +611,7 @@ export async function cook(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     recipeId,
     buffDef,
@@ -710,12 +710,12 @@ async function applyFoodInstances(
   },
 ): Promise<UseFoodResult> {
   const fresh = instances.filter((it) => foodBag.freshness(it) > 0);
-  if (fresh.length === 0) return { ok: false, reason: "spoiled" };
+  if (fresh.length === 0) return { ok: false as const, reason: "spoiled" as const };
 
   const previews = fresh
     .map((it) => previewBuffFromInstance(it))
     .filter((p): p is FoodBuffPreview => !!p);
-  if (previews.length === 0) return { ok: false, reason: "invalid_recipe" };
+  if (previews.length === 0) return { ok: false as const, reason: "invalid_recipe" as const };
 
   const type = previews[0].type;
   const isUseBased = previews[0].uses != null;
@@ -731,8 +731,8 @@ async function applyFoodInstances(
 
   if (removableConflicts.length > 0 && !confirmOverwrite) {
     return {
-      ok: false,
-      reason: "overwrite_needed",
+      ok: false as const,
+      reason: "overwrite_needed" as const,
       existingBuffs: removableConflicts,
       preview: previews[0],
       instances: fresh,
@@ -778,10 +778,10 @@ async function applyFoodInstances(
       $set: { active_food_buffs: updatedBuffs, updatedAt: new Date() },
     },
   );
-  if (res.modifiedCount === 0) return { ok: false, reason: "not_found" };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "not_found" as const };
 
   return {
-    ok: true,
+    ok: true as const,
     instance: fresh[0],
     instances: fresh,
     preview: previews[0],
@@ -807,14 +807,14 @@ export async function useFood(
     confirmOverwrite?: boolean;
   },
 ): Promise<UseFoodResult> {
-  if (!fishing?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!fishing?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   await foodBag.sweepSpoiled(client, userId, guildId, profile).catch(() => {});
 
   const instance = (profile.food_bag || []).find((it) => it.id === instanceId);
-  if (!instance) return { ok: false, reason: "not_found" };
+  if (!instance) return { ok: false as const, reason: "not_found" as const };
 
   return applyFoodInstances(client, {
     userId,
@@ -841,8 +841,8 @@ export async function useFoodPortions(
     confirmOverwrite?: boolean;
   },
 ): Promise<UseFoodResult> {
-  if (!fishing?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!fishing?.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   qty = Math.max(1, Math.floor(Number(qty) || 1));
 
@@ -854,7 +854,7 @@ export async function useFoodPortions(
     .listFresh(refreshed)
     .filter((it) => it.recipeId === recipeId)
     .sort((a, b) => a.freshness - b.freshness);
-  if (oldestFirst.length === 0) return { ok: false, reason: "not_found" };
+  if (oldestFirst.length === 0) return { ok: false as const, reason: "not_found" as const };
 
   const instances = oldestFirst.slice(0, Math.min(qty, oldestFirst.length));
   return applyFoodInstances(client, { userId, guildId, instances, confirmOverwrite });

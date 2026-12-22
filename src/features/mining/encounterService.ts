@@ -3,6 +3,7 @@ import type { Client } from "discord.js";
 import type { Collection } from "mongodb";
 import { randomEncounters, dungeon, mining } from "../../config";
 import { weightedRandom } from "./weightedRandom";
+import { oreLabel } from "./oreLabel";
 import grantCoins = require("../economy/grantCoins");
 import { getOrCreate, backpackCapacity, backpackUsed } from "./miningProfile";
 import { COIN_EMOJI } from "../../constants/coin";
@@ -63,11 +64,6 @@ function randInt(min?: number, max?: number): number {
 
 function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
-}
-
-function oreLabel(oreKey: string | undefined): string {
-  const def: Partial<OreDef> = (oreKey && (mining.ores as Record<string, OreDef>)[oreKey]) || {};
-  return `${def.emoji || "⛏️"} ${def.name || oreKey}`;
 }
 
 /** 地下城武器定義：這支只用到 atk / durability 與顯示欄位 */

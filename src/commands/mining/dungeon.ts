@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -12,27 +12,32 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, dungeon, commandChannels, normalChannelId } = require("../../config");
-const { isGameRoom } = require("../../features/gameRoom/service");
-const dungeonService = require("../../features/mining/dungeonService");
-const floorService = require("../../features/dungeon/floorService");
-const diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const dungeonQuestHooks = require("../../features/quests/dungeonQuestHooks");
-const reminder = require("../../features/reminders/cooldownReminderService");
-const { buildOverflowConfirmView } = require("../../features/mining/overflowConfirm");
-const { COIN_EMOJI } = require("../../constants/coin");
-const gameTitleService = require("../../features/gameTitles/gameTitleService");
-const {
+import { mining, dungeon, commandChannels, normalChannelId } from "../../config";
+import { isGameRoom } from "../../features/gameRoom/service";
+import dungeonService = require("../../features/mining/dungeonService");
+import floorService = require("../../features/dungeon/floorService");
+import diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import dungeonQuestHooks = require("../../features/quests/dungeonQuestHooks");
+import reminder = require("../../features/reminders/cooldownReminderService");
+import { buildOverflowConfirmView } from "../../features/mining/overflowConfirm";
+import { COIN_EMOJI } from "../../constants/coin";
+import gameTitleService = require("../../features/gameTitles/gameTitleService");
+import {
   weaponLabel,
   weaponDurabilityWarnLine,
   shieldLabel,
   shieldDurabilityWarnLine,
   warnThresholds,
   potionTierLabel,
-} = require("../../features/dungeon/equipDurabilityView");
+} from "../../features/dungeon/equipDurabilityView";
+import { displayNameOf } from "../../utils/memberRoles";
+import { oreLabel } from "../../features/mining/oreLabel";
+import type { FloorDef } from "../../features/dungeon/floorService";
+import type { StaminaTier } from "../../features/mining/dungeonService";
+import type { BibiCommand } from "../../types/command";
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
 
@@ -59,11 +64,6 @@ const RAID_PREF_STAMINA_TOGGLE_PREFIX = "raid_pref_sta_toggle_"; // SelectMenu�
 const RAID_PREF_STAMINA_TIER_PREFIX = "raid_pref_sta_tier_";     // SelectMenu：體力藥水用哪瓶偏好
 
 const MAX_LABEL_LEN = 80;
-
-function oreLabel(oreKey) {
-  const def = mining?.ores?.[oreKey] || {};
-  return `${def.emoji || "⛏️"} ${def.name || oreKey}`;
-}
 
 // 武器快壞 / 已斷時的捷徑：Discord 按鈕無法直接觸發 slash command，
 // 改用連結按鈕把玩家導到可用 /合成 的挖礦頻道。無 guild / 頻道則回 null。
@@ -103,7 +103,7 @@ async function dmWeaponLowDurability(interaction, weaponKey, durabilityAfter, le
   const channelId = commandChannels?.mining?.[0] || normalChannelId;
   if (interaction.guildId && channelId) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setStyle(ButtonStyle.Link)
           .setLabel("前往頻道補救")
@@ -155,7 +155,7 @@ function appendCombatExtras(container, result, interaction) {
       result.weaponDurabilityAfter <= warnThresholds().low);
   if (weaponNeedsCraft && interaction) {
     const btn = craftLinkButton(interaction.guildId);
-    if (btn) container.addActionRowComponents(new ActionRowBuilder().addComponents(btn));
+    if (btn) container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(btn));
   }
 
   if (result.encounter) {
@@ -174,7 +174,7 @@ async function applyStaminaNotifyPre(client, interaction, container) {
     const fullAt = await dungeonService
       .staminaFullAt(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       })
       .catch(() => 0);
@@ -182,7 +182,7 @@ async function applyStaminaNotifyPre(client, interaction, container) {
     const state = await reminder
       .getState(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "dungeon",
       })
       .catch(() => null);
@@ -205,7 +205,7 @@ async function applyStaminaNotifyPost(client, interaction, notifyInfo) {
   await reminder
     .refreshIfEnabled(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "dungeon",
       readyAt: notifyInfo.fullAt,
     })
@@ -221,7 +221,7 @@ function runPostTasks(client, interaction, result, notifyInfo) {
           interaction,
           user: interaction.user,
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
           username: interaction.user.username,
         },
@@ -237,7 +237,7 @@ function runPostTasks(client, interaction, result, notifyInfo) {
 function buildContinueRow(ownerId, name) {
   let label = name ? `🔄 繼續探索・${name}` : "🔄 繼續探索";
   if (label.length > MAX_LABEL_LEN) label = label.slice(0, MAX_LABEL_LEN);
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${CONTINUE_PREFIX}${ownerId}`)
       .setLabel(label)
@@ -265,7 +265,7 @@ function hpBar(cur, max, width = 10) {
 }
 
 function statusLines(status) {
-  const lines = [];
+  const lines: string[] = [];
   lines.push(`❤️ HP：**${status.hp} / ${status.hpMax}** \`${hpBar(status.hp, status.hpMax)}\``);
   lines.push(`🔋 體力：**${status.stamina} / ${status.staminaMax}**`);
   const w = dungeon?.weapons?.[status.weapon] || {};
@@ -303,7 +303,7 @@ function statusLines(status) {
 }
 
 function buildFloorActionRow(ownerId, floorStates, themeId = "mine", disabledAll = false) {
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   for (const fs of floorStates) {
     const f = fs.floor;
     if (!f) continue;
@@ -322,7 +322,7 @@ function buildFloorActionRow(ownerId, floorStates, themeId = "mine", disabledAll
 }
 
 function buildActionsRow(ownerId, status, themeId = "mine") {
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   const small = status.potions.small;
   const medium = status.potions.medium;
   const large = status.potions.large;
@@ -425,12 +425,12 @@ function buildSettingsPanel(ownerId, status, themeId = "mine") {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("## ⚙️ 地下城設定"))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(stateLines.join("\n")))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(toggleSelect))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(tierSelect))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(staToggleSelect))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(staTierSelect))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(toggleSelect))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(tierSelect))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(staToggleSelect))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(staTierSelect))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${RAID_PANEL_PREFIX}${ownerId}_${themeId}`)
           .setLabel("⬅️ 回主面板")
@@ -443,7 +443,7 @@ function buildSettingsPanel(ownerId, status, themeId = "mine") {
 async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
   const status = await dungeonService.getDungeonStatus(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
   });
   // 防呆：選了未解鎖的主題就 fallback 回礦坑
@@ -468,7 +468,7 @@ async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**選擇樓層挑戰**（${curTheme.emoji || ""} ${curTheme.name}主題）`));
 
   // 主題切換按鈕（依解鎖狀態 disable，鎖定者加 🔒 emoji）
-  const themeRow = new ActionRowBuilder();
+  const themeRow = new ActionRowBuilder<ButtonBuilder>();
   for (const ts of themesAll) {
     const t = ts.theme;
     const btn = new ButtonBuilder()
@@ -480,23 +480,19 @@ async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
     themeRow.addComponents(btn);
   }
 
-  const lines = [];
+  const lines: string[] = [];
   for (const fs of floorStates) {
-    const f = fs.floor;
-    if (!f) continue;
     if (fs.unlocked) {
+      const f = fs.floor;
       lines.push(`${f.emoji || ""} **${f.floor}F ${f.name}** ・ 體力 -${f.staminaCost} ・ 獎勵 ×${f.rewardMultiplier}`);
-    } else {
-      const r = fs.requirement;
-      const progress = fs.progress || {};
-      if (fs.reason === "level") {
-        lines.push(`🔒 ${f.emoji || ""} ${f.floor}F ${f.name} — 解鎖：等級 ${r.level}（目前 Lv.${progress.level}）`);
-      } else if (fs.reason === "prereq_clears") {
-        lines.push(`🔒 ${f.emoji || ""} ${f.floor}F ${f.name} — 解鎖：${progress.floor}F 通關 ${r.count} 次（目前 ${progress.cleared} 次）`);
-      } else {
-        lines.push(`🔒 ${f.emoji || ""} ${f.floor}F ${f.name} — 未解鎖`);
-      }
+    } else if (fs.reason === "level") {
+      const f = fs.floor;
+      lines.push(`🔒 ${f.emoji || ""} ${f.floor}F ${f.name} — 解鎖：等級 ${fs.requirement.level}（目前 Lv.${fs.progress.level}）`);
+    } else if (fs.reason === "prereq_clears") {
+      const f = fs.floor;
+      lines.push(`🔒 ${f.emoji || ""} ${f.floor}F ${f.name} — 解鎖：${fs.progress.floor}F 通關 ${fs.requirement.count} 次（目前 ${fs.progress.cleared} 次）`);
     }
+    // theme_locked / unknown_floor 沒有 floor 定義，跳過（listFloors 只會在主題本身被鎖時產生）
   }
   if (bossPending) {
     lines.push(`-# ⚔️ **${mbState.miniBoss.name} 擋在前方！** 一般樓層暫時封鎖，先迎戰或去準備。`);
@@ -513,7 +509,7 @@ async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
       status.weaponDurability <= warnThresholds().low);
   if (weaponNeedsCraft) {
     const btn = craftLinkButton(interaction.guildId, status.weapon === "fist" ? "🛠️ 去合成武器" : "🛠️ 武器快斷了，去合成");
-    if (btn) container.addActionRowComponents(new ActionRowBuilder().addComponents(btn));
+    if (btn) container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(btn));
   }
 
   // Phase H+ mini-BOSS 遭遇：蓄力滿即「當道」，強制迎戰（但可先去準備補血/換裝）。
@@ -530,7 +526,7 @@ async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${RAID_BOSS_PREFIX}${interaction.user.id}_${themeId}`)
             .setLabel(`⚔️ 迎戰 ${mb.name}`)
@@ -554,23 +550,17 @@ async function buildEntryPanel(client, interaction, { themeId = "mine" } = {}) {
   }
 
   // 主題鎖定條件提示（顯示尚未解鎖的主題該怎麼解）
-  const lockedThemes = themesAll.filter((t) => !t.unlocked && t.reason !== "unknown_theme");
+  const lockedThemes = themesAll.filter((t) => !t.unlocked);
   if (lockedThemes.length) {
     const tlines = lockedThemes.map((ts) => {
+      if (ts.unlocked) return "";
       const t = ts.theme;
-      const r = ts.requirement;
-      if (ts.reason === "level") return `-# 🔒 ${themeLabel(t)} — 等級 ${r.level}`;
-      if (ts.reason === "prereq_clears") return `-# 🔒 ${themeLabel(t)} — ${ts.progress?.preTheme} 主題 ${ts.progress?.preFloor}F 通關 ${r.prereqClears} 次`;
-      return `-# 🔒 ${themeLabel(t)}`;
-    });
+      if (ts.reason === "level") return `-# 🔒 ${themeLabel(t)} — 等級 ${ts.requirement.level}`;
+      return `-# 🔒 ${themeLabel(t)} — ${ts.progress.preTheme} 主題 ${ts.progress.preFloor}F 通關 ${ts.requirement.prereqClears} 次`;
+    }).filter(Boolean);
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(tlines.join("\n")));
   }
   return container;
-}
-
-function oreLabel(key) {
-  const def = (mining?.ores || {})[key] || {};
-  return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 
 // 死亡懲罰掉物名稱（依 kind 走 mining/fishing/farming 名稱表，避免印出原始 key — CLAUDE.md #9）
@@ -615,7 +605,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
   );
   container.addSeparatorComponents(new SeparatorBuilder());
 
-  const stateLines = [];
+  const stateLines: string[] = [];
   stateLines.push(`❤️ HP：${result.hpBefore} → **${result.hpAfter}/${result.hpMax}** \`${hpBar(result.hpAfter, result.hpMax)}\``);
   if (result.shieldBefore != null) {
     stateLines.push(
@@ -646,7 +636,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(stateLines.join("\n")));
 
   // 戰報敘事：亮點（逆轉 / 連暴 / 速殺…）＋ 隨機氣氛台詞，讓每場戰鬥讀起來更有戲。
-  const flavorParts = [];
+  const flavorParts: string[] = [];
   const highlight = battleHighlight(result);
   if (highlight) flavorParts.push(highlight);
   const flavor = battleFlavor(result);
@@ -657,7 +647,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
 
   if (isWin) {
     container.addSeparatorComponents(new SeparatorBuilder());
-    const lootLines = [];
+    const lootLines: string[] = [];
     // 通關保底金幣獨立顯示；戰利品骰出的金幣（含折算）扣掉保底才是「掉落的金幣」。
     const clearBonus = result.clearRewardCoins || 0;
     const lootCoins = Math.max(0, (result.coinsGained || 0) - clearBonus);
@@ -692,7 +682,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
     }
     if (result.undeadCurse) {
       const uc = result.undeadCurse;
-      const parts = [];
+      const parts: string[] = [];
       if (uc.coinLoss > 0) parts.push(`奪走 ${uc.coinLoss.toLocaleString()} ${COIN_EMOJI}`);
       if (uc.hpDrained > 0) parts.push(`吸走 ${uc.hpDrained} HP`);
       container.addTextDisplayComponents(
@@ -726,7 +716,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
         `${ce.emoji || "❓"} **事件：${ce.name}**\n${ce.text}\n-# 👇 選一個行動（只能選一次）`,
       ),
     );
-    const crow = new ActionRowBuilder();
+    const crow = new ActionRowBuilder<ButtonBuilder>();
     ce.options.slice(0, 5).forEach((o, idx) => {
       const btn = new ButtonBuilder()
         .setCustomId(`${RAID_CHOICE_PREFIX}${ownerId}_${idx}_${ce.id}`)
@@ -746,7 +736,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
   // 讓玩家直接重刷 5F 累積下一次遭遇。
   // 一般樓層戰後若 mini-BOSS 已蓄力滿（當道），強制把主鈕換成「迎戰 BOSS」，
   // 不提供再戰 / 換樓層等刷樓層選項，避免玩家用結算面板繞過 BOSS。
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   if (result.isMiniBoss) {
     // mini-BOSS 打完（勝敗皆消耗遭遇）→ 想再遇到得重刷該層，直接給「繼續打該層」捷徑。
     row.addComponents(
@@ -821,7 +811,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
       result.weaponDurabilityAfter <= warnThresholds(result.weaponDurabilityCost).low);
   if (weaponNeedsCraft) {
     const btn = craftLinkButton(guildId);
-    if (btn) container.addActionRowComponents(new ActionRowBuilder().addComponents(btn));
+    if (btn) container.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(btn));
   }
 
   if (result.hpAfter < result.hpMax * 0.3) {
@@ -899,7 +889,7 @@ function encounterBroadcastLine(result) {
 function publicBroadcastContent(displayName, result) {
   const f = `${result.floorEmoji || ""} ${result.floor}F ${result.floorName || ""}`.trim();
   let encLine = encounterBroadcastLine(result);
-  const specials = [];
+  const specials: string[] = [];
   if (result.legendarySwordBroke) specials.push(`💥 ${weaponLabel(result.weaponBefore)}斷裂！`);
   if (result.undeadCurse) specials.push("👻 亡靈軍團作祟");
   if (specials.length) encLine += `\n　　${specials.join(" ・ ")}`;
@@ -912,7 +902,7 @@ function publicBroadcastContent(displayName, result) {
     return `💀 **${displayName}** 挑戰 ${result.monster.emoji || ""} ${result.monster.name} 失敗，撐了 ${result.turns} 回合` + encLine;
   }
   if (result.won) {
-    const lootBrief = [];
+    const lootBrief: string[] = [];
     if (result.oreGained && !result.oreOverflowToCoins) lootBrief.push(`${oreLabel(result.oreGained.ore)} ×${result.oreGained.qty}`);
     if (result.legendaryGained) lootBrief.push(`✨碎片×${result.legendaryGained}`);
     if (result.coinsGained > 0) lootBrief.push(`+${result.coinsGained.toLocaleString()} ${COIN_EMOJI}`);
@@ -928,7 +918,7 @@ function publicBroadcastContent(displayName, result) {
 
 // 戰前低 HP 確認面板：HP < 30% 時點樓層按鈕觸發，避免新手不小心送頭。
 function buildLowHpConfirmPanel(ownerId, status, themeId, floor) {
-  const f = (dungeon?.floors || []).find((x) => x.floor === floor) || {};
+  const f = ((dungeon?.floors || []) as FloorDef[]).find((x) => x.floor === floor) || ({} as Partial<FloorDef>);
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("## ⚠️ HP 偏低，建議先補血"))
@@ -951,7 +941,7 @@ function buildLowHpConfirmPanel(ownerId, status, themeId, floor) {
   const hasPotion = (small + medium + large) > 0;
   const healTier = small > 0 ? "small" : medium > 0 ? "medium" : large > 0 ? "large" : null;
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${RAID_HEAL_PREFIX}${ownerId}_${healTier || "none"}_${themeId}`)
       .setLabel(hasPotion ? "💊 補血（最小瓶）" : "💊 無生命藥水")
@@ -982,12 +972,12 @@ function buildStaminaPotionPickPanel(ownerId, status) {
       ),
     );
 
-  const TIER_META = [
+  const TIER_META: { tier: StaminaTier; emoji: string; label: string }[] = [
     { tier: "small", emoji: "🥤", label: "小" },
     { tier: "medium", emoji: "🧴", label: "中" },
     { tier: "large", emoji: "🍶", label: "大" },
   ];
-  const empty = [];
+  const empty: string[] = [];
   for (const t of TIER_META) {
     const field = dungeonService.STAMINA_POTION_TIERS?.[t.tier]?.field;
     const count = status.profile?.[field] || 0;
@@ -1019,7 +1009,7 @@ function buildStaminaPotionPickPanel(ownerId, status) {
   }
 
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${RAID_PANEL_PREFIX}${ownerId}`)
         .setLabel("⬅️ 回主面板")
@@ -1054,7 +1044,7 @@ function buildBossPrepPanel(ownerId, status, themeId, miniBoss) {
 
   container.addActionRowComponents(buildActionsRow(ownerId, status, themeId));
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${RAID_BOSS_PREFIX}${ownerId}_${themeId}`)
         .setLabel(`⚔️ 準備好了，迎戰 ${mb.name || "BOSS"}`)
@@ -1084,11 +1074,13 @@ async function showEntryPanel(client, interaction) {
 
 // 統一的地下城執行流程；/地下城、「繼續探索」、「繼續（折金幣）」共用。
 async function executeDungeon(client, interaction, { allowOverflow = false } = {}) {
-  let dungeonResult = null;
+  let dungeonResult:
+    | Awaited<ReturnType<typeof dungeonService.enterDungeon>>
+    | null = null;
   try {
     dungeonResult = await dungeonService.enterDungeon(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
       allowOverflow,
@@ -1118,7 +1110,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
         const potionCount = result.potionCount || 0;
         if (potionCount > 0) {
           container.addActionRowComponents(
-            new ActionRowBuilder().addComponents(
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
               new ButtonBuilder()
                 .setCustomId(`mining_use_stamina_potion_${interaction.user.id}`)
                 .setLabel(`🧪 補充體力藥水（剩 ${potionCount} 瓶）`)
@@ -1161,11 +1153,11 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
       return interaction.editReply("🔧 進地下城失敗，請稍後再試。");
     }
 
-    if (result.encounterDiamond > 0) {
+    if (result.encounterDiamond) {
       diamondAnnouncer
         .announceDiamond(client, {
           user: interaction.user,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           source: "encounter",
           qty: result.encounterDiamond,
           fallbackChannel: interaction.channel,
@@ -1180,7 +1172,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
       : "";
     const staminaLine = `🔋 體力：${result.stamina}/${result.staminaMax}${subTag}`;
     const name =
-      interaction.member?.displayName || interaction.user.username;
+      displayNameOf(interaction.member, interaction.user.username);
     const continueRow = buildContinueRow(interaction.user.id, name);
 
     if (!result.won) {
@@ -1243,7 +1235,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
         diamondAnnouncer
           .announceDiamond(client, {
             user: interaction.user,
-            guildId: interaction.guildId,
+            guildId: interaction.guildId as string,
             source: "dungeon",
             qty: result.oreGained.qty || 1,
             fallbackChannel: interaction.channel,
@@ -1289,7 +1281,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `**累積探索**\n${result.dungeonCount.toLocaleString()} 次` +
-            (result.xpGained > 0 ? `\n⭐ 經驗值 **+${result.xpGained}**` : ""),
+            ((result.xpGained || 0) > 0 ? `\n⭐ 經驗值 **+${result.xpGained}**` : ""),
         ),
       );
 
@@ -1330,7 +1322,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
           client,
           {
             userId: interaction.user.id,
-            guildId: interaction.guildId,
+            guildId: interaction.guildId as string,
             username: interaction.user.username,
             member: interaction.member,
           },
@@ -1344,7 +1336,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
   }
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("地下城")
     .setDescription("⚔️ 進入地下城面板挑樓層挑戰，HP 多回合戰鬥（體力 / 戰利品 / 解鎖進度都在面板看）")
@@ -1386,14 +1378,17 @@ module.exports = {
   },
 
   // 既有：給 handleDungeonContinue.js 用（「繼續探索」舊訊息按鈕仍可運作）
+
+  // Phase H+：給 handleDungeonRaidButton.js 用
+};
+
+export = Object.assign(command, {
   CONTINUE_PREFIX,
   buildContinueRow,
   parseContinueId,
   executeDungeon,
   DUNGEON_OVERFLOW_CONFIRM_PREFIX,
   DUNGEON_OVERFLOW_CANCEL_PREFIX,
-
-  // Phase H+：給 handleDungeonRaidButton.js 用
   RAID_PANEL_PREFIX,
   RAID_ENTER_PREFIX,
   RAID_LOG_PREFIX,
@@ -1420,4 +1415,4 @@ module.exports = {
   publicBroadcastContent,
   showEntryPanel,
   dmWeaponLowDurability,
-};
+});

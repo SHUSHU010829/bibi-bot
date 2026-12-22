@@ -14,7 +14,9 @@ const { deferReplySafe } = require("../../utils/safeAck");
 const logger = require("../../utils/logger");
 const { trackError, trackSuccess } = require("../../utils/errorTracker");
 const { fishing } = require("../../config");
-const { parseFishAgainId, executeFish } = require("../../commands/fishing/fish");
+// 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
+const fishCommand = require("../../commands/fishing/fish");
+const { parseFishAgainId, executeFish } = fishCommand;
 
 async function replyEphemeral(interaction, content) {
   try {

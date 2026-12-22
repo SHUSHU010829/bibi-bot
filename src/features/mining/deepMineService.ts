@@ -124,10 +124,10 @@ export async function deepMine(
   }: { userId: string; guildId: string; member?: MemberLike; username?: string },
 ): Promise<DeepMineResult> {
   if (!isEnabled() || !client.miningProfilesCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   if (!(await isUnlocked(client, guildId))) {
-    return { ok: false, reason: "locked_server" };
+    return { ok: false as const, reason: "locked_server" as const };
   }
   const needLevel = cfg().unlockLevel ?? 30;
   const userLevel = await client.userLevelsCollection
@@ -135,19 +135,19 @@ export async function deepMine(
     .catch(() => null);
   const level = userLevel?.level ?? 0;
   if (level < needLevel) {
-    return { ok: false, reason: "locked_level", need: needLevel, have: level };
+    return { ok: false as const, reason: "locked_level" as const, need: needLevel, have: level };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
   const { stamina, max, nextRegenAt } = resolveDeepStamina(profile);
   const cost = cfg().staminaCost ?? 1;
   if (stamina < cost) {
-    return { ok: false, reason: "no_stamina", stamina, max, nextRegenAt };
+    return { ok: false as const, reason: "no_stamina" as const, stamina, max, nextRegenAt };
   }
 
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
-  if (used >= cap) return { ok: false, reason: "backpack_full", used, cap };
+  if (used >= cap) return { ok: false as const, reason: "backpack_full" as const, used, cap };
 
   // 這支 require 刻意留在函式裡：buff/buffResolver 在模組載入時就會拉進
   // dungeonService 與 miningProfile，改成頂層 import 會把載入順序綁死。
@@ -157,7 +157,7 @@ export async function deepMine(
     .catch(() => ({ buffsByType: {} as Record<string, number> }));
   const deepLuck = gc?.buffsByType?.deep_mining_luck_pct || 0;
   const drop = rollDeep(deepLuck);
-  if (!drop) return { ok: false, reason: "no_drop" };
+  if (!drop) return { ok: false as const, reason: "no_drop" as const };
   const qty = Math.min(drop.qty, Math.max(0, cap - used));
 
   const after = stamina - cost;
@@ -184,7 +184,7 @@ export async function deepMine(
   });
 
   return {
-    ok: true,
+    ok: true as const,
     ore: drop.ore,
     qty,
     oreDef: (mining.ores as Record<string, OreDef>)[drop.ore] || {},

@@ -73,7 +73,7 @@ export function buildChoiceMessage(
     );
   }
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 // 打工結果訊息：標題 / 顏色依事件層級變化，帶事件敘述。
@@ -146,7 +146,7 @@ export function buildResultMessage(
     );
   }
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 export function buildDisabledMessage() {
@@ -155,7 +155,7 @@ export function buildDisabledMessage() {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent("# 🔧 打工系統尚未啟動\n-# 稍後再試，或呼叫舒舒開啟。")
     );
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 export function buildCooldownMessage(readyAt: number) {
@@ -169,7 +169,7 @@ export function buildCooldownMessage(readyAt: number) {
           "-# 冷卻中先去 /挖礦 或 /釣魚 賺一波吧。"
       )
     );
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 export function buildDailyLimitMessage({
@@ -191,5 +191,5 @@ export function buildDailyLimitMessage({
           "-# 想繼續賺？去 /挖礦、/釣魚 或 /賭場 試試手氣。"
       )
     );
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }

@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -13,20 +13,23 @@ const {
   TextInputStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, commandChannels, normalChannelId } = require("../../config");
-const mineService = require("../../features/mining/mineService");
-const diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
-const gameTitleService = require("../../features/gameTitles/gameTitleService");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const reminder = require("../../features/reminders/cooldownReminderService");
-const eventEngine = require("../../features/event/eventEngine");
-const {
+import { mining, commandChannels, normalChannelId } from "../../config";
+import mineService = require("../../features/mining/mineService");
+import diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
+import gameTitleService = require("../../features/gameTitles/gameTitleService");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import reminder = require("../../features/reminders/cooldownReminderService");
+import eventEngine = require("../../features/event/eventEngine");
+import { oreLabel } from "../../features/mining/oreLabel";
+import {
   buildOverflowConfirmView,
   overflowLineText,
-} = require("../../features/mining/overflowConfirm");
-const { COIN_EMOJI } = require("../../constants/coin");
+} from "../../features/mining/overflowConfirm";
+import { COIN_EMOJI } from "../../constants/coin";
+import type { FreeActionState } from "../../features/mining/freeActions";
+import type { BibiCommand } from "../../types/command";
 
 // 「背包滿了，繼續挖礦讓溢出折金幣」確認鈕 customId
 const MINE_OVERFLOW_CONFIRM_PREFIX = "mine_overflow_confirm_";
@@ -35,18 +38,21 @@ const MINE_OVERFLOW_CANCEL_PREFIX = "mine_overflow_cancel_";
 // 稀有礦石（幸運礦工任務）
 const RARE_ORES = ["iron", "gold", "diamond"];
 
-function oreLabel(oreKey) {
-  const def = eventEngine.resolveOreDef(oreKey) || mining?.ores?.[oreKey] || {};
-  return `${def.emoji || "⛏️"} ${def.name || oreKey}`;
-}
-
 function pickaxeLabel(key) {
   const def = mining?.pickaxes?.[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 
 // 挖礦後顯示背包空位剩餘；快滿時提醒清空間，已滿時提示繼續挖會折金幣。
-function backpackSpaceLine({ backpackFree, backpackUsed: used, backpackCap: cap }) {
+function backpackSpaceLine({
+  backpackFree,
+  backpackUsed: used,
+  backpackCap: cap,
+}: {
+  backpackFree?: number;
+  backpackUsed?: number;
+  backpackCap?: number;
+}) {
   if (typeof backpackFree !== "number" || typeof cap !== "number") return "";
   if (backpackFree <= 0) {
     return (
@@ -116,7 +122,7 @@ function batchUnlockLevel() {
 }
 
 function mineAgainRow(ownerId, { includeBatch = false } = {}) {
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${MINE_AGAIN_PREFIX}${ownerId}`)
       .setLabel("再挖一次")
@@ -142,7 +148,7 @@ function mineAgainRow(ownerId, { includeBatch = false } = {}) {
 
 // 鎬子耐久警告文案的單一來源（單次挖礦 / 連續挖礦 / 冷卻畫面共用）。
 // 健康時回 null，由呼叫端印自己的中性行。
-function pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability) {
+function pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability?: number) {
   const warn = mining?.durabilityWarn || {};
   const label = pickaxeLabel(pickaxe);
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
@@ -270,7 +276,7 @@ function buildAppraiseRow(ownerId, ts, qty, feePerStone) {
   const fee = (feePerStone || 0) * (qty || 0);
   let label = `🔍 找鑑定師賭石（${qty} 顆・${fee.toLocaleString()} 金幣）`;
   if (label.length > MAX_LABEL_LEN) label = label.slice(0, MAX_LABEL_LEN);
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${APPRAISE_PREFIX}${ownerId}_${ts}`)
       .setLabel(label)
@@ -295,7 +301,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
   try {
     const result = await mineService.mine(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
       allowOverflow,
@@ -308,7 +314,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       if (result.reason === "cooldown") {
         const notifyState = await reminder.getState(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           type: "mining",
         });
         const container = buildCooldownView({
@@ -358,11 +364,11 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       await sendLegendaryAnnouncement(client, interaction);
     }
 
-    if (result.encounterDiamond > 0) {
+    if (result.encounterDiamond) {
       await diamondAnnouncer
         .announceDiamond(client, {
           user: interaction.user,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           source: "encounter",
           qty: result.encounterDiamond,
           fallbackChannel: interaction.channel,
@@ -418,11 +424,12 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       );
     }
 
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(backpackSpaceLine(result)),
-    );
+    const bpLine = backpackSpaceLine(result);
+    if (bpLine) {
+      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(bpLine));
+    }
 
-    const buffNotes = [];
+    const buffNotes: string[] = [];
     if (result.buff.consume.usePotion) {
       buffNotes.push(
         result.luckPotionLeft > 0
@@ -431,8 +438,9 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       );
     }
     if (result.buff.twitchLuckBonus > 0) {
-      const tierLabel = { tier1: "T1", tier2: "T2", tier3: "T3" };
-      const tierName = tierLabel[result.buff.twitchTierKey] || "";
+      const tierLabel: Record<string, string> = { tier1: "T1", tier2: "T2", tier3: "T3" };
+      const tierKey = result.buff.twitchTierKey;
+      const tierName = (tierKey && tierLabel[tierKey]) || "";
       buffNotes.push(
         `<:twitch:1509949525618589786> 訂閱${tierName ? ` ${tierName}` : ""} 加成`,
       );
@@ -488,14 +496,14 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
 
     const notifyState = await reminder.getState(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "mining",
     });
     const notifyEnabled = !!notifyState?.enabled;
     if (notifyEnabled) {
       await reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "mining",
         readyAt: result.newCooldownAt,
       });
@@ -551,7 +559,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
         client,
         {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
         },
         ["mining"]
@@ -579,7 +587,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
         interaction,
         user: interaction.user,
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         username: interaction.user.username,
       },
@@ -638,7 +646,7 @@ function buildBatchCountModal({ ownerId, maxCount }) {
     .setMaxLength(3)
     .setValue(String(maxCount))
     .setPlaceholder(`輸入 1～${maxCount}（每次依冷卻扣券，一張少 30 分，券不夠會自動停）`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
@@ -655,7 +663,7 @@ function buildBatchAppraiseModal({ ownerId, ts, maxQty }) {
     .setMaxLength(3)
     .setValue(String(maxQty))
     .setPlaceholder(`輸入 1～${maxQty}，或 all 全賭`);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   return modal;
 }
 
@@ -663,7 +671,7 @@ function buildBatchAppraiseRow(ownerId, ts, maxQty, feePerStone) {
   const maxFee = (feePerStone || 0) * (maxQty || 0);
   let label = `🔍 賭石（最多 ${maxQty} 顆・至多 ${maxFee.toLocaleString()} 金幣）`;
   if (label.length > MAX_LABEL_LEN) label = label.slice(0, MAX_LABEL_LEN);
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${MINE_BATCH_APPRAISE_PREFIX}${ownerId}_${ts}`)
       .setLabel(label)
@@ -691,7 +699,7 @@ function parseMineBatchRepairId(customId) {
 }
 
 function buildBatchRepairRow(ownerId, repairTool) {
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${MINE_BATCH_REPAIR_PREFIX}${ownerId}_${repairTool.tier}`)
       .setLabel(`使用${repairTool.name}修理（剩 ${repairTool.count}）`.slice(0, 80))
@@ -723,7 +731,7 @@ function buildBatchLockedView(required, current, passCount = 0) {
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(passHint))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setLabel("前往購買連續通行證")
           .setEmoji("🎟️")
@@ -733,7 +741,7 @@ function buildBatchLockedView(required, current, passCount = 0) {
     );
 }
 
-function buildBatchNoTicketView(free = null) {
+function buildBatchNoTicketView(free: FreeActionState | null = null) {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(
@@ -745,10 +753,11 @@ function buildBatchNoTicketView(free = null) {
         "連續挖礦會照冷卻時間扣 **CD 縮短券**（一張少 30 分，冷卻 2 小時要 4 張），你目前的券不足以連續挖礦。",
       ),
     );
-  if ((free?.limit || 0) > 0) {
+  const freeLimit = free?.limit || 0;
+  if (freeLimit > 0) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# ⚡ 訂閱免冷卻挖礦今日也用完了（${free.limit}/${free.limit}），台灣時間 00:00 重置`,
+        `-# ⚡ 訂閱免冷卻挖礦今日也用完了（${freeLimit}/${freeLimit}），台灣時間 00:00 重置`,
       ),
     );
   }
@@ -796,7 +805,7 @@ function buildMineProgressView(p, steps) {
 // 執行連續挖礦並呈現匯總結果。假設 interaction 已 deferReply（公開）。
 async function runMineBatch(client, interaction, { count }) {
   try {
-    const progressSteps = [];
+    const progressSteps: string[] = [];
     let lastEditAt = 0;
     const PROGRESS_THROTTLE_MS = 900;
     const onProgress = async (p) => {
@@ -814,7 +823,7 @@ async function runMineBatch(client, interaction, { count }) {
 
     const result = await mineService.mineBatch(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
       count,
@@ -834,7 +843,7 @@ async function runMineBatch(client, interaction, { count }) {
           flags: MessageFlags.IsComponentsV2,
         });
       }
-      if (result.reason === "low_durability") {
+      if (result.reason === "low_durability" && result.pickaxe) {
         const pk = mining?.pickaxes?.[result.pickaxe] || {};
         const c = new ContainerBuilder()
           .setAccentColor(0xe74c3c)
@@ -945,9 +954,10 @@ async function runMineBatch(client, interaction, { count }) {
       );
     }
 
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(backpackSpaceLine(result)),
-    );
+    const bpLine = backpackSpaceLine(result);
+    if (bpLine) {
+      container.addTextDisplayComponents(new TextDisplayBuilder().setContent(bpLine));
+    }
 
     if (result.encounters.length > 0) {
       container.addTextDisplayComponents(
@@ -957,7 +967,7 @@ async function runMineBatch(client, interaction, { count }) {
       );
     }
 
-    if (result.stoppedLowDurability) {
+    if (result.lowDurabilityPickaxe) {
       const pk = mining?.pickaxes?.[result.lowDurabilityPickaxe] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
@@ -967,7 +977,7 @@ async function runMineBatch(client, interaction, { count }) {
       dmPickaxeLowDurability(interaction, result.lowDurabilityPickaxe, 1, "critical").catch(
         () => {},
       );
-    } else if (result.durabilityBroke) {
+    } else if (result.pickaxeBrokeFrom) {
       const brokeDef = mining?.pickaxes?.[result.pickaxeBrokeFrom] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
@@ -1017,7 +1027,7 @@ async function runMineBatch(client, interaction, { count }) {
         );
     } else {
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${MINE_BAG_PREFIX}${interaction.user.id}`)
             .setLabel("查看背包")
@@ -1036,18 +1046,18 @@ async function runMineBatch(client, interaction, { count }) {
       await diamondAnnouncer
         .announceDiamond(client, {
           user: interaction.user,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           source: "mine",
           qty: result.diamondQty,
           fallbackChannel: interaction.channel,
         })
         .catch(() => {});
     }
-    if (result.encounterDiamond > 0) {
+    if (result.encounterDiamond) {
       await diamondAnnouncer
         .announceDiamond(client, {
           user: interaction.user,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           source: "encounter",
           qty: result.encounterDiamond,
           fallbackChannel: interaction.channel,
@@ -1057,14 +1067,14 @@ async function runMineBatch(client, interaction, { count }) {
 
     const notifyState = await reminder.getState(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "mining",
     });
     if (notifyState?.enabled) {
       await reminder
         .refreshIfEnabled(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           type: "mining",
           readyAt: result.newCooldownAt,
         })
@@ -1076,7 +1086,7 @@ async function runMineBatch(client, interaction, { count }) {
         client,
         {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
         },
         ["mining"],
@@ -1106,7 +1116,7 @@ async function runMineBatch(client, interaction, { count }) {
         interaction,
         user: interaction.user,
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         username: interaction.user.username,
       },
@@ -1121,7 +1131,7 @@ async function runMineBatch(client, interaction, { count }) {
 async function sendLegendaryAnnouncement(client, interaction) {
   await diamondAnnouncer.announceDiamond(client, {
     user: interaction.user,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     source: "mine",
     fallbackChannel: interaction.channel,
   });
@@ -1130,7 +1140,7 @@ async function sendLegendaryAnnouncement(client, interaction) {
 function miningChannelButtonRow(guildId, label) {
   const channelId = commandChannels?.mining?.[0] || normalChannelId;
   if (!guildId || !channelId) return null;
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setStyle(ButtonStyle.Link)
       .setLabel(label)
@@ -1189,7 +1199,7 @@ async function dmPickaxeLowDurability(interaction, pickaxeBefore, durabilityAfte
   });
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("挖礦")
     .setDescription("挖礦！每隔一段時間可挖一次，挖到的礦石可賣錢或合成裝備 ⛏️")
@@ -1199,7 +1209,9 @@ module.exports = {
     await interaction.deferReply();
     return executeMine(client, interaction, { allowOverflow: false });
   },
+};
 
+export = Object.assign(command, {
   APPRAISE_PREFIX,
   parseAppraiseId,
   oreLabel,
@@ -1229,4 +1241,4 @@ module.exports = {
   runMineBatch,
   MINE_BATCH_REPAIR_PREFIX,
   parseMineBatchRepairId,
-};
+});

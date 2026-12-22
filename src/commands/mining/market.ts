@@ -1,18 +1,19 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const { mining, marketplace } = require("../../config");
-const marketplaceService = require("../../features/marketplace/marketplaceService");
-const listingConfirm = require("../../features/marketplace/listingConfirm");
-const itemAccess = require("../../features/marketplace/itemAccess");
-const {
+} from "discord.js";
+import { mining, marketplace } from "../../config";
+import marketplaceService = require("../../features/marketplace/marketplaceService");
+import listingConfirm = require("../../features/marketplace/listingConfirm");
+import itemAccess = require("../../features/marketplace/itemAccess");
+import {
   buildBrowseView,
   buildMyStallView,
-} = require("../../features/marketplace/marketplaceView");
+} from "../../features/marketplace/marketplaceView";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const ITEM_CHOICES = itemAccess.allChoices();
 
@@ -25,7 +26,7 @@ function durationChoices() {
 }
 const DURATION_CHOICES = durationChoices();
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["marketplace"],
   data: new SlashCommandBuilder()
     .setName("市集")
@@ -166,6 +167,8 @@ module.exports = {
   },
 };
 
+export = command;
+
 // ─── 逛攤 ───────────────────────────────────────────────────────────────────
 async function handleBrowse(client, interaction) {
   const PAGE_SIZE = 5;
@@ -199,7 +202,7 @@ async function handleMyStall(client, interaction) {
 async function presentPreview(client, interaction, pendingData) {
   const pending = listingConfirm.stash({
     ownerId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     ...pendingData,
   });
   const { container } = await listingConfirm.buildPreview(client, pending);
@@ -228,8 +231,8 @@ async function handleBulk(client, interaction) {
     priceLabel: "單價",
     params: {
       buyerId: interaction.user.id,
-      guildId: interaction.guildId,
-      buyerName: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      buyerName: displayNameOf(interaction.member, interaction.user.username),
       itemType: choice.type,
       itemKey: choice.key,
       qty,
@@ -263,8 +266,8 @@ async function handleBulkSell(client, interaction) {
     priceLabel: "單價",
     params: {
       sellerId: interaction.user.id,
-      guildId: interaction.guildId,
-      sellerName: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      sellerName: displayNameOf(interaction.member, interaction.user.username),
       itemType: choice.type,
       itemKey: choice.key,
       qty,
@@ -295,8 +298,8 @@ async function handleSwap(client, interaction) {
     title,
     params: {
       sellerId: interaction.user.id,
-      guildId: interaction.guildId,
-      sellerName: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      sellerName: displayNameOf(interaction.member, interaction.user.username),
       giveType: giveChoice.type,
       giveKey: giveChoice.key,
       giveQty,
@@ -333,8 +336,8 @@ async function handleAuction(client, interaction) {
     buyoutPrice: buyoutPrice || null,
     params: {
       sellerId: interaction.user.id,
-      guildId: interaction.guildId,
-      sellerName: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      sellerName: displayNameOf(interaction.member, interaction.user.username),
       itemType: choice.type,
       itemKey: choice.key,
       qty,

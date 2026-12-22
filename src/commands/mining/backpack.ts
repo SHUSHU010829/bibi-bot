@@ -1,16 +1,17 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, shop } = require("../../config");
-const { buildBackpackView } = require("../../features/shop/backpackView");
-const { appendNav } = require("../../features/playerStatus/statusNav");
+import { mining, shop } from "../../config";
+import { buildBackpackView } from "../../features/shop/backpackView";
+import { appendNav } from "../../features/playerStatus/statusNav";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("背包")
@@ -30,12 +31,13 @@ module.exports = {
     try {
       const view = await buildBackpackView(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         displayName:
-          interaction.member?.displayName ||
-          interaction.user.displayName ||
-          interaction.user.username,
+          displayNameOf(
+            interaction.member,
+            interaction.user.displayName || interaction.user.username,
+          ),
       });
 
       appendNav(view, interaction.user.id, "backpack");
@@ -46,3 +48,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

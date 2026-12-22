@@ -1,13 +1,14 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining } = require("../../config");
-const workshopView = require("../../features/workshop/workshopView");
+import { mining } from "../../config";
+import workshopView = require("../../features/workshop/workshopView");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const CATEGORY_TO_TAB = {
   pickaxe: "craft",
@@ -15,7 +16,7 @@ const CATEGORY_TO_TAB = {
   rod: "craft",
 };
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("裝備")
@@ -44,11 +45,12 @@ module.exports = {
       const tab = interaction.options.getString("分頁") || "equipment";
       const view = await workshopView.buildView(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         displayName:
-          interaction.member?.displayName ||
-          interaction.user.displayName ||
-          interaction.user.username,
+          displayNameOf(
+            interaction.member,
+            interaction.user.displayName || interaction.user.username,
+          ),
         tab,
       });
       await interaction.editReply(view);
@@ -57,6 +59,8 @@ module.exports = {
       await interaction.editReply("🔧 開工坊失敗，請呼叫舒舒！").catch(() => {});
     }
   },
-
-  CATEGORY_TO_TAB,
 };
+
+export = Object.assign(command, {
+  CATEGORY_TO_TAB,
+});

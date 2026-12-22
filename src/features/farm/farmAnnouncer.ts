@@ -1,4 +1,4 @@
-import type { Client, SendableChannels } from "discord.js";
+import type { Client, SendableChannels, User } from "discord.js";
 import { farming } from "../../config";
 
 /** 農場公告只讀結果的這幾個欄位；各公告看的欄位不同，全部選填 */
@@ -44,7 +44,7 @@ export function buildHarvestAnnouncement({
   user,
   result,
 }: {
-  user: string;
+  user: User | string;
   result?: FarmAnnouncementResult | null;
 }): string | null {
   if (!result?.ok) return null;
@@ -66,7 +66,7 @@ export function buildDefendAnnouncement({
   user,
   result,
 }: {
-  user: string;
+  user: User | string;
   result?: FarmAnnouncementResult | null;
 }): string | null {
   if (!result?.ok) return null;
@@ -83,7 +83,7 @@ export function buildTrapAnnouncement({
   user,
   result,
 }: {
-  user: string;
+  user: User | string;
   result?: FarmAnnouncementResult | null;
 }): string | null {
   if (!result?.ok) return null;

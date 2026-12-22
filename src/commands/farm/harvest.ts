@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,19 +9,21 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { farming } = require("../../config");
-const farmService = require("../../features/farm/farmService");
-const { bagStatusLine } = require("../../features/mining/bagStatus");
-const { buildHarvestAllContainer } = require("../../features/farm/farmView");
-const reminder = require("../../features/reminders/cooldownReminderService");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const farmHarvestQuestHooks = require("../../features/quests/farmQuestHooks");
-const {
+import { farming } from "../../config";
+import farmService = require("../../features/farm/farmService");
+import { bagStatusLine } from "../../features/mining/bagStatus";
+import { buildHarvestAllContainer } from "../../features/farm/farmView";
+import reminder = require("../../features/reminders/cooldownReminderService");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import farmHarvestQuestHooks = require("../../features/quests/farmQuestHooks");
+import {
   sendFarmAnnouncement,
   buildHarvestAnnouncement,
-} = require("../../features/farm/farmAnnouncer");
+} from "../../features/farm/farmAnnouncer";
+import type { SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
 function errorContainer(title, body, hint) {
   return new ContainerBuilder()
@@ -35,7 +37,7 @@ function errorContainer(title, body, hint) {
 // /農場 收成（免填地塊）：收成所有成熟地塊。與面板「一鍵收成」按鈕共用呈現與 side effects。
 async function harvestAll(client, interaction) {
   const userId = interaction.user.id;
-  const guildId = interaction.guildId;
+  const guildId = interaction.guildId as string;
   const result = await farmService.harvestAllCrops(client, {
     userId,
     guildId,
@@ -83,7 +85,7 @@ async function harvestAll(client, interaction) {
   for (const r of result.results) {
     const note = buildHarvestAnnouncement({ user: interaction.user, result: r });
     if (note) {
-      sendFarmAnnouncement(client, interaction.channel, note).catch(() => {});
+      sendFarmAnnouncement(client, interaction.channel as SendableChannels | null, note).catch(() => {});
     }
   }
 
@@ -110,7 +112,7 @@ async function harvestAll(client, interaction) {
   ).catch(() => {});
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("收成")
     .setDescription("收成成熟的作物 🌟（不填地塊＝一鍵收成全部）")
@@ -138,7 +140,7 @@ module.exports = {
       const plotIndex = plotArg - 1;
       const result = await farmService.harvestCrop(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         plotIndex,
@@ -155,7 +157,7 @@ module.exports = {
               new TextDisplayBuilder().setContent(`地塊 ${plotIndex + 1} 沒有種任何東西。`),
             )
             .addActionRowComponents(
-              new ActionRowBuilder().addComponents(
+              new ActionRowBuilder<ButtonBuilder>().addComponents(
                 new ButtonBuilder()
                   .setCustomId(`farm_view_${interaction.user.id}`)
                   .setLabel("去農場")
@@ -191,11 +193,13 @@ module.exports = {
           });
         }
         if (result.reason === "not_ready") {
-          const readyEpoch = Math.floor(result.readyAt / 1000);
+          const readyLine = result.readyAt
+            ? `這塊地的作物還在成長，成熟時間：<t:${Math.floor(result.readyAt / 1000)}:R>`
+            : "這塊地的作物還在成長。";
           return interaction.editReply({
             components: [errorContainer(
               "⏱️ 還沒成熟",
-              `這塊地的作物還在成長，成熟時間：<t:${readyEpoch}:R>`,
+              readyLine,
               "用 `/農場 施肥` 縮短成長時間",
             )],
             flags: MessageFlags.IsComponentsV2,
@@ -261,7 +265,7 @@ module.exports = {
           ),
         )
         .addActionRowComponents(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setCustomId(`farm_view_${interaction.user.id}`)
               .setLabel("回到農場")
@@ -277,7 +281,7 @@ module.exports = {
 
       const harvestNote = buildHarvestAnnouncement({ user: interaction.user, result });
       if (harvestNote) {
-        sendFarmAnnouncement(client, interaction.channel, harvestNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.channel as SendableChannels | null, harvestNote).catch(() => {});
       }
 
       const nextReadyAt = await farmService.getNextReadyAt(
@@ -287,7 +291,7 @@ module.exports = {
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAt,
       }).catch(() => {});
@@ -299,7 +303,7 @@ module.exports = {
           interaction,
           user: interaction.user,
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
           username: interaction.user.username,
         },
@@ -311,3 +315,5 @@ module.exports = {
     }
   },
 };
+
+export = command;
