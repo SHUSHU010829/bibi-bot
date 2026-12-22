@@ -27,7 +27,7 @@ jobs:
         run: npm run typecheck
 
   smoke:
-    name: 建置與煙霧測試
+    name: 建置・單元測試・煙霧測試
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +48,11 @@ jobs:
       # 產物」能不能載入 —— 漏複製資產（JSON）之類的問題只有這樣才抓得到。
       - name: npm run build
         run: npm run build
+
+      # 測試檔跟著原始碼放在 src/**/*.test.ts，編譯後是 dist/**/*.test.js。
+      # 目錄掃描型載入器靠 isModuleFile() 排除 .test.js，不會把它們當 handler 載進來。
+      - name: npm run test:dist
+        run: npm run test:dist
 
       - name: npm run smoke:dist
         run: npm run smoke:dist
