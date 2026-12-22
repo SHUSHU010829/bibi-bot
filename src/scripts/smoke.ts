@@ -1,4 +1,3 @@
-// @ts-check
 // 不連 Discord、不連 MongoDB 的啟動煙霧測試：npm run smoke
 //
 // 驗的是「這份程式碼還起得來」：原生模組可用、config 的 JSON 都解析得過、
@@ -10,20 +9,16 @@
 // require 進來（經由 src/utils/generate*Gif.js），所以沒裝好的環境會在第一關
 // 就失敗，而不是等到玩家真的去抽獎才炸。
 
-const path = require("path");
+import path = require("path");
+import type { Client } from "discord.js";
 
-const getAllFiles = require("../utils/getAllFiles");
-const loadModule = require("../utils/loadModule");
-const toCommandJSON = require("../utils/commandData");
+import getAllFiles = require("../utils/getAllFiles");
+import loadModule = require("../utils/loadModule");
+import toCommandJSON = require("../utils/commandData");
 
-/** @type {{ ok: boolean; name: string; detail: string }[]} */
-const results = [];
+const results: { ok: boolean; name: string; detail: string }[] = [];
 
-/**
- * @param {string} name
- * @param {() => unknown} fn
- */
-async function check(name, fn) {
+async function check(name: string, fn: () => unknown): Promise<void> {
   try {
     const detail = await fn();
     results.push({ ok: true, name, detail: typeof detail === "string" ? detail : "" });
@@ -32,11 +27,11 @@ async function check(name, fn) {
   }
 }
 
-function assert(condition, message) {
+function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-async function main() {
+async function main(): Promise<void> {
   await check("原生模組", () => {
     const names = ["canvas", "@resvg/resvg-js", "gif-encoder-2", "satori"];
     for (const name of names) require(name);
@@ -56,7 +51,7 @@ async function main() {
     const commands = require("../utils/getLocalCommands")();
     assert(commands.length > 0, "一個指令都沒載到");
 
-    const names = new Set();
+    const names = new Set<string>();
     let registered = 0;
 
     for (const command of commands) {
@@ -98,7 +93,9 @@ async function main() {
     process.env.PORT = port;
 
     const startHttpServer = require("../httpServer");
-    const server = startHttpServer({ isReady: () => false });
+    // 這一關只驗路由掛得起來與 503 行為，不需要真的 Client：
+    // 全部路由摸到的只有 isReady() 與（被 requireDatabase 擋下的）client.database。
+    const server = startHttpServer({ isReady: () => false } as unknown as Client);
 
     // listen() 是非同步綁定的，但這裡和 startHttpServer 同一個 tick，
     // 所以還沒 listening；已經 listening 的話直接往下走，不要等一個永遠不來的事件。
@@ -113,7 +110,7 @@ async function main() {
 
       const api = await fetch(`${base}/api/v1/u/1`);
       assert(api.status === 503, `/api/v1/u/1 回 ${api.status}，預期 503`);
-      const body = /** @type {{ error?: string }} */ (await api.json());
+      const body = (await api.json()) as { error?: string };
       assert(body.error === "starting", `503 的 body 是 ${JSON.stringify(body)}`);
     } finally {
       server.close();

@@ -1,5 +1,7 @@
-// @ts-check
-const userSettings = require("../features/settings/userSettings");
+import type { Client } from "discord.js";
+import type { RequestHandler } from "express";
+
+import * as userSettings from "../features/settings/userSettings";
 
 /**
  * GET /api/v1/u/:userId?guildId=
@@ -15,7 +17,7 @@ const userSettings = require("../features/settings/userSettings");
  * 回傳的欄位是「適合公開展示」的子集，不含金幣餘額、近 30 天 net 這種
  * 偏向私人/敏感的數據。
  */
-module.exports = function createPublicProfileHandler(client) {
+function createPublicProfileHandler(client: Client): RequestHandler {
   return async function (req, res) {
     const targetId = String(req.params.userId || "");
     const guildId = String(req.query.guildId || "");
@@ -38,7 +40,7 @@ module.exports = function createPublicProfileHandler(client) {
     const member = await guild.members.fetch(targetId).catch(() => null);
     if (!member) return res.status(404).json({ error: "not_a_member" });
 
-    const [coin, level, mining, titlesDoc] = await Promise.all([
+    const [coin, level, mining, work] = await Promise.all([
       client.userCoinsCollection
         ?.findOne({ userId: targetId, guildId })
         .catch(() => null),
@@ -48,11 +50,8 @@ module.exports = function createPublicProfileHandler(client) {
       client.miningProfilesCollection
         ?.findOne({ userId: targetId, guildId })
         .catch(() => null),
-      client.userLevelsCollection
-        ?.findOne(
-          { userId: targetId, guildId },
-          { projection: { gameTitles: 1, equippedTitle: 1 } },
-        )
+      client.workProfilesCollection
+        ?.findOne({ userId: targetId, guildId })
         .catch(() => null),
     ]);
 
@@ -82,21 +81,19 @@ module.exports = function createPublicProfileHandler(client) {
       mining: {
         mineCount: mining?.mine_count_total ?? 0,
         fishCount: mining?.fish_count_total ?? 0,
-        workCount: mining?.work_count_total ?? 0,
+        workCount: work?.work_count_total ?? 0,
         dungeonCount: mining?.dungeon_count ?? 0,
         craftCount: mining?.craft_count_total ?? 0,
         lifetimeOre: mining?.lifetime_ore ?? {},
         fishBag: mining?.fish_bag ?? {},
       },
       titles: {
-        equipped: titlesDoc?.equippedTitle ?? null,
-        unlocked: Array.isArray(titlesDoc?.gameTitles)
-          ? titlesDoc.gameTitles
-          : [],
-        count: Array.isArray(titlesDoc?.gameTitles)
-          ? titlesDoc.gameTitles.length
-          : 0,
+        equipped: level?.title ?? null,
+        unlocked: Array.isArray(level?.gameTitles) ? level.gameTitles : [],
+        count: Array.isArray(level?.gameTitles) ? level.gameTitles.length : 0,
       },
     });
   };
-};
+}
+
+export = createPublicProfileHandler;

@@ -1,6 +1,7 @@
-// @ts-check
-const { PermissionFlagsBits } = require("discord.js");
-const logger = require("../../utils/logger");
+import { PermissionFlagsBits, type Client, type GuildMember } from "discord.js";
+import type { RequestHandler } from "express";
+
+import logger = require("../../utils/logger");
 
 /**
  * Admin middleware for dashboard-driven endpoints.
@@ -14,7 +15,7 @@ const logger = require("../../utils/logger");
  *
  * 通過後在 req.admin 掛：{ userId, guildId, isOwner, member }
  */
-module.exports = function requireAdmin(client) {
+function requireAdmin(client: Client): RequestHandler {
   return async function (req, res, next) {
     const expectedSecret = process.env.DASHBOARD_ADMIN_SECRET;
     if (!expectedSecret) {
@@ -56,7 +57,7 @@ module.exports = function requireAdmin(client) {
       return res.status(503).json({ error: "guild not in cache" });
     }
 
-    let member;
+    let member: GuildMember;
     try {
       member = await guild.members.fetch(userId);
     } catch {
@@ -80,4 +81,6 @@ module.exports = function requireAdmin(client) {
     req.admin = { userId, guildId, isOwner, member };
     next();
   };
-};
+}
+
+export = requireAdmin;

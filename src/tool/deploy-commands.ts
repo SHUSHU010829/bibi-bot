@@ -1,9 +1,8 @@
-// @ts-check
-const { REST, Routes, ApplicationCommandType } = require("discord.js");
-const { serverId: configServerId } = require("../config");
+import { REST, Routes, ApplicationCommandType } from "discord.js";
+import { serverId as configServerId } from "../config";
 
-require("colors");
-require("dotenv/config");
+import "colors";
+import "dotenv/config";
 
 const commands = [
   {
@@ -12,12 +11,7 @@ const commands = [
   },
 ];
 
-/**
- * @param {string | undefined} value
- * @param {string} name
- * @returns {string}
- */
-function requiredEnv(value, name) {
+function requiredEnv(value: string | undefined, name: string): string {
   if (!value) {
     console.log(`[FATAL] 缺少環境變數 ${name}，無法註冊指令`.red);
     process.exit(1);
@@ -49,6 +43,6 @@ const rest = new REST({ version: "10" }).setToken(botToken);
     );
     console.log("✅ 應用程式指令註冊成功！".green);
   } catch (error) {
-    console.error(`[ERROR] 註冊指令失敗：${error.message}`.red);
+    console.error(`[ERROR] 註冊指令失敗：${(error as Error).message}`.red);
   }
 })();

@@ -119,6 +119,11 @@ import type {
   LotterySubscriptionDoc,
   LotteryWheelDoc,
   TheftLogDoc,
+  WorkProfileDoc,
+  DonationRecordDoc,
+  DonationSessionDoc,
+  UnmatchedDonationDoc,
+  TwitchScoreFlushDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -181,9 +186,9 @@ declare module "discord.js" {
     /** DashboardAuditLog */
     dashboardAuditLogCollection: Collection<Document>;
     /** DonationRecords */
-    donationRecordsCollection: Collection<Document>;
+    donationRecordsCollection: Collection<DonationRecordDoc>;
     /** DonationSessions */
-    donationSessionsCollection: Collection<Document>;
+    donationSessionsCollection: Collection<DonationSessionDoc>;
     /** DragonGateGames */
     dragonGateGamesCollection: Collection<DragonGateGameDoc>;
     /** DuelGames */
@@ -353,9 +358,9 @@ declare module "discord.js" {
     /** TwitchLiveState */
     twitchLiveStateCollection: Collection<TwitchLiveStateDoc>;
     /** TwitchScoreFlushes */
-    twitchScoreFlushesCollection: Collection<Document>;
+    twitchScoreFlushesCollection: Collection<TwitchScoreFlushDoc>;
     /** UnmatchedDonations */
-    unmatchedDonationsCollection: Collection<Document>;
+    unmatchedDonationsCollection: Collection<UnmatchedDonationDoc>;
     /** UserCoins */
     userCoinsCollection: Collection<UserCoinsDoc>;
     /** UserInventory */
@@ -377,7 +382,7 @@ declare module "discord.js" {
     /** WelfareClaims */
     welfareClaimsCollection: Collection<Document>;
     /** WorkProfiles */
-    workProfilesCollection: Collection<Document>;
+    workProfilesCollection: Collection<WorkProfileDoc>;
     /** WorldEventAnnouncements */
     worldEventAnnouncementsCollection: Collection<WorldEventAnnouncement>;
     /** WorldEventContributions */

@@ -1,5 +1,13 @@
-// @ts-check
-const logger = require("../../utils/logger");
+import type { Client } from "discord.js";
+import type { Request, RequestHandler } from "express";
+
+import logger = require("../../utils/logger");
+
+interface AuditExtract {
+  targetId?: string | null;
+  payload?: unknown;
+  reason?: string | null;
+}
 
 /**
  * 包裝 admin handler，成功時自動寫一筆 DashboardAuditLog。
@@ -16,12 +24,16 @@ const logger = require("../../utils/logger");
  *
  * handler 失敗（throw 或 res.status >= 400）時不寫 audit，避免噪音。
  */
-module.exports = function withAudit(client, action, extract) {
+function withAudit(
+  client: Client,
+  action: string,
+  extract?: (req: Request, body: unknown) => AuditExtract | null | undefined,
+): RequestHandler {
   return async function (req, res, next) {
     const originalJson = res.json.bind(res);
-    let captured = null;
+    let captured: unknown = null;
 
-    res.json = function (body) {
+    res.json = function (body: unknown) {
       captured = body;
       return originalJson(body);
     };
@@ -31,12 +43,12 @@ module.exports = function withAudit(client, action, extract) {
       const col = client.dashboardAuditLogCollection;
       if (!col) return;
 
-      let extracted = {};
+      let extracted: AuditExtract = {};
       try {
         extracted = extract ? extract(req, captured) || {} : {};
       } catch (err) {
         logger.warn(
-          { source: "admin-audit", err: err.message, action },
+          { source: "admin-audit", err: (err as Error).message, action },
           "audit extract failed",
         );
       }
@@ -54,7 +66,7 @@ module.exports = function withAudit(client, action, extract) {
         ts: new Date(),
       };
 
-      col.insertOne(doc).catch((err) => {
+      col.insertOne(doc).catch((err: Error) => {
         logger.error(
           { source: "admin-audit", err: err.message, action },
           "audit insert failed",
@@ -64,4 +76,6 @@ module.exports = function withAudit(client, action, extract) {
 
     next();
   };
-};
+}
+
+export = withAudit;

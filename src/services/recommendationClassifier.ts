@@ -5,15 +5,20 @@
 // - analyzeRecommendationBatch(items, options)：把多筆塞進同一個 prompt，
 //   給 backfill script 用，重試耐心一點
 
-const axios = require("axios");
-const {
+// 這支的 log 用 colors 的 String.prototype 擴充（.yellow），原本靠別的模組先
+// require 進來；轉 .ts 之後把相依寫明，型別才拿得到。
+import "colors";
+
+import axios from "axios";
+import {
   normalizeAnalysis,
   heuristicAnalyze,
   cleanMessageText,
   isGenericPlaceName,
   looksLikeAddress,
-} = require("../utils/recommendationParser");
-const { formatMapContextForPrompt } = require("./mapMetaFetcher");
+} from "../utils/recommendationParser";
+import type { RecommendationAnalysis } from "../utils/recommendationParser";
+import { formatMapContextForPrompt, type MapMeta } from "./mapMetaFetcher";
 
 const ANTHROPIC_API = "https://api.anthropic.com/v1/messages";
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-4-5";
@@ -24,17 +29,40 @@ const SHORT_RETRY_DELAYS_MS = [1500, 4000, 9000];
 const PATIENT_RETRY_DELAYS_MS = [3000, 8000, 20_000, 45_000, 90_000];
 const BATCH_TIMEOUT_MS = 60_000;
 
+/** axios 丟出來的錯誤，這支只讀得到這幾個欄位。 */
+interface ApiError {
+  response?: { status?: number; data?: { error?: { message?: string } } };
+  code?: string;
+  message?: string;
+}
+
+interface CallConfig {
+  systemPrompt: string;
+  userContent: string;
+  maxTokens?: number;
+  timeoutMs?: number;
+}
+
+interface Options {
+  retryDelays?: number[];
+  mapMetas?: MapMeta[] | null;
+  singleFallback?: boolean;
+}
+
 // 簡單失敗保險絲：連續失敗 → 暫停一段時間避免無謂呼叫
 const CB_FAIL_WINDOW_MS = 5 * 60 * 1000;
 const CB_FAIL_THRESHOLD = 3;
 const CB_PAUSE_MS = 15 * 60 * 1000;
-const circuit = { failures: [], pausedUntil: 0 };
+const circuit: { failures: number[]; pausedUntil: number } = {
+  failures: [],
+  pausedUntil: 0,
+};
 
-function circuitOpen() {
+function circuitOpen(): boolean {
   return Date.now() < circuit.pausedUntil;
 }
 
-function recordFailure() {
+function recordFailure(): void {
   const now = Date.now();
   circuit.failures = circuit.failures.filter(
     (t) => now - t <= CB_FAIL_WINDOW_MS,
@@ -49,7 +77,7 @@ function recordFailure() {
   }
 }
 
-function recordSuccess() {
+function recordSuccess(): void {
   circuit.failures = [];
 }
 
@@ -118,7 +146,7 @@ async function postClaude({
   userContent,
   maxTokens = 600,
   timeoutMs = API_TIMEOUT_MS,
-}) {
+}: CallConfig): Promise<{ text?: string | null; error?: ApiError }> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) return { error: new Error("ANTHROPIC_API_KEY 未設定") };
 
@@ -140,18 +168,23 @@ async function postClaude({
         },
       },
     );
-    const blocks = response.data?.content || [];
+    const blocks: { type?: string; text?: string }[] =
+      response.data?.content || [];
     const textBlock = blocks.find((b) => b.type === "text");
     return { text: textBlock?.text || null };
   } catch (error) {
-    return { error };
+    return { error: error as ApiError };
   }
 }
 
-async function callWithRetry(callConfig, retryDelays, label = "single") {
+async function callWithRetry(
+  callConfig: CallConfig,
+  retryDelays: number[],
+  label = "single",
+): Promise<string | null> {
   if (circuitOpen()) return null;
 
-  let lastError = null;
+  let lastError: ApiError | null = null;
   for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
     const { text, error } = await postClaude(callConfig);
     if (!error) {
@@ -165,7 +198,7 @@ async function callWithRetry(callConfig, retryDelays, label = "single") {
     lastError = error;
     const status = error.response?.status;
     const isRetryable =
-      RETRY_STATUSES.has(status) ||
+      RETRY_STATUSES.has(status as number) ||
       error.code === "ECONNRESET" ||
       error.code === "ETIMEDOUT" ||
       error.code === "ECONNABORTED";
@@ -192,7 +225,7 @@ async function callWithRetry(callConfig, retryDelays, label = "single") {
 }
 
 // 抽出第一個 JSON 物件（防 Claude 不小心多輸出文字或 code fence）
-function parseJsonLoose(raw) {
+function parseJsonLoose(raw: string | null): Record<string, unknown> | null {
   if (!raw) return null;
   let s = raw.trim();
   s = s.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "");
@@ -206,7 +239,11 @@ function parseJsonLoose(raw) {
   }
 }
 
-async function classifyWithClaude(text, mapContext = "", options = {}) {
+async function classifyWithClaude(
+  text: string,
+  mapContext = "",
+  options: Options = {},
+): Promise<Record<string, unknown> | null> {
   const userContent = mapContext
     ? `請分析以下推薦訊息並輸出 JSON：\n\n[使用者訊息]\n${text}\n\n[Google Maps 連結資訊（如與訊息衝突，以訊息為主）]\n${mapContext}`
     : `請分析以下推薦訊息並輸出 JSON：\n\n${text}`;
@@ -224,8 +261,14 @@ async function classifyWithClaude(text, mapContext = "", options = {}) {
   return raw ? parseJsonLoose(raw) : null;
 }
 
-function buildBatchUserContent(items) {
-  const blocks = items.map((it, idx) => {
+interface BatchItem {
+  id: string;
+  text: string;
+  mapContext: string;
+}
+
+function buildBatchUserContent(items: BatchItem[]): string {
+  const blocks = items.map((it) => {
     const parts = [`[id=${it.id}]`];
     parts.push(`訊息：\n${it.text || "(空)"}`);
     if (it.mapContext) parts.push(`Maps 資訊：\n${it.mapContext}`);
@@ -234,7 +277,10 @@ function buildBatchUserContent(items) {
   return `請分析以下 ${items.length} 則推薦訊息，並輸出 JSON。\nresults 陣列長度必須等於 ${items.length}，id 必須使用以下提供的字串。\n\n${blocks.join("\n\n---\n\n")}`;
 }
 
-async function classifyBatchWithClaude(items, options = {}) {
+async function classifyBatchWithClaude(
+  items: BatchItem[],
+  options: Options = {},
+): Promise<Map<string, Record<string, unknown>> | null> {
   if (!Array.isArray(items) || items.length === 0) return null;
   const userContent = buildBatchUserContent(items);
 
@@ -253,17 +299,22 @@ async function classifyBatchWithClaude(items, options = {}) {
   );
   if (!raw) return null;
 
-  const parsed = parseJsonLoose(raw);
+  const parsed = parseJsonLoose(raw) as {
+    results?: { id?: string | number }[];
+  } | null;
   if (!parsed?.results || !Array.isArray(parsed.results)) return null;
 
-  const map = new Map();
+  const map = new Map<string, Record<string, unknown>>();
   for (const r of parsed.results) {
-    if (r && r.id != null) map.set(String(r.id), r);
+    if (r && r.id != null) map.set(String(r.id), r as Record<string, unknown>);
   }
   return map;
 }
 
-function applyFallbackName(analysis, mapMetas) {
+function applyFallbackName<T extends { name: string | null }>(
+  analysis: T,
+  mapMetas: MapMeta[] | null | undefined,
+): T {
   const firstMeta = Array.isArray(mapMetas) ? mapMetas[0] : null;
   if (
     firstMeta?.placeName &&
@@ -276,7 +327,10 @@ function applyFallbackName(analysis, mapMetas) {
 }
 
 // 對外介面：單筆分析
-async function analyzeRecommendation(rawText, options = {}) {
+export async function analyzeRecommendation(
+  rawText: string | null | undefined,
+  options: Options = {},
+) {
   const text = cleanMessageText(rawText || "").trim();
   const mapContext = formatMapContextForPrompt(options.mapMetas);
 
@@ -289,12 +343,24 @@ async function analyzeRecommendation(rawText, options = {}) {
   return applyFallbackName(heuristicAnalyze(text), options.mapMetas);
 }
 
+interface BatchInput {
+  id: string | number;
+  rawText?: string | null;
+  mapMetas?: MapMeta[] | null;
+}
+
 // 對外介面：批次分析
 // items: [{ id, rawText, mapMetas }]
 // 回傳 { analyses: Map<id, normalizedAnalysis>, sources: Map<id, 'ai_batch'|'ai_single'|'heuristic'> }
 // 失敗的批次會自動 fallback 到單筆模式（payload 較小、Anthropic 過載時較容易過）。
-async function analyzeRecommendationBatch(items, options = {}) {
-  const result = { analyses: new Map(), sources: new Map() };
+export async function analyzeRecommendationBatch(
+  items: BatchInput[],
+  options: Options = {},
+) {
+  const result = {
+    analyses: new Map<string, RecommendationAnalysis>(),
+    sources: new Map<string, "ai_batch" | "ai_single" | "heuristic">(),
+  };
   if (!Array.isArray(items) || items.length === 0) return result;
 
   const prepared = items.map((it) => ({
@@ -305,8 +371,8 @@ async function analyzeRecommendationBatch(items, options = {}) {
   }));
 
   const nonEmpty = prepared.filter((p) => p.text || p.mapContext);
-  const singleHits = new Map();
-  let batchMap = null;
+  const singleHits = new Map<string, Record<string, unknown>>();
+  let batchMap: Map<string, Record<string, unknown>> | null = null;
 
   if (nonEmpty.length > 0) {
     batchMap = await classifyBatchWithClaude(nonEmpty, options);
@@ -344,8 +410,4 @@ async function analyzeRecommendationBatch(items, options = {}) {
   return result;
 }
 
-module.exports = {
-  analyzeRecommendation,
-  analyzeRecommendationBatch,
-  classifyWithClaude,
-};
+export { classifyWithClaude };

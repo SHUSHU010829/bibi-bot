@@ -1,10 +1,12 @@
-const express = require("express");
-const logger = require("../utils/logger");
-const requireAdmin = require("./middleware/requireAdmin");
-const withAudit = require("./middleware/withAudit");
-const { listJobs, getJob, runJobNow } = require("../utils/cronRegistry");
+import express, { type Router } from "express";
+import type { Client } from "discord.js";
 
-module.exports = function createAdminCronRouter(client) {
+import logger = require("../utils/logger");
+import requireAdmin = require("./middleware/requireAdmin");
+import withAudit = require("./middleware/withAudit");
+import { listJobs, getJob, runJobNow } from "../utils/cronRegistry";
+
+function createAdminCronRouter(client: Client): Router {
   const router = express.Router();
   router.use(requireAdmin(client));
 
@@ -61,9 +63,12 @@ module.exports = function createAdminCronRouter(client) {
           if (result.error === "job not registered") {
             return res.status(404).json({ error: result.error });
           }
+          // error 是 unknown（runner 丟什麼都可能），沿用原本「有 message 就用
+          // message，否則整個轉字串」的取法。
+          const detail = (result.error as { message?: unknown } | null)?.message;
           return res.status(500).json({
             ok: false,
-            error: String(result.error?.message || result.error),
+            error: String(detail || result.error),
           });
         }
         logger.info(
@@ -78,4 +83,6 @@ module.exports = function createAdminCronRouter(client) {
   );
 
   return router;
-};
+}
+
+export = createAdminCronRouter;

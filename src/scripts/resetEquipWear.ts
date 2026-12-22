@@ -1,8 +1,11 @@
-// @ts-check
-require("dotenv/config");
-require("colors");
-const { MongoClient } = require("mongodb");
-const { EQUIP_SLOTS } = require("../features/mining/equipDurability");
+import "dotenv/config";
+import "colors";
+import { MongoClient, type AnyBulkWriteOperation, type Document } from "mongodb";
+import {
+  EQUIP_SLOTS,
+  type EquipSlot,
+  type EquipSlotSpec,
+} from "../features/mining/equipDurability";
 
 // 一次性修正：把玩家「現在身上」裝備累積的上限磨損（*_max_durability_bonus 負值）清成 0。
 //
@@ -10,23 +13,27 @@ const { EQUIP_SLOTS } = require("../features/mining/equipDurability");
 // 仍揹著改版前累積的負值。這支腳本把負值歸零、上限回到 config 原始值；
 // 維修工具養出來的正值（+N）不動，當前耐久也不補（不是免費修裝，只是把上限還回去）。
 //
-// 用法：
-//   node ./src/scripts/resetEquipWear.js                  # dry-run，只印會改哪些
-//   node ./src/scripts/resetEquipWear.js --apply           # 實際寫入
-//   node ./src/scripts/resetEquipWear.js --guild=123 --apply
+// 用法（要先 npm run build）：
+//   node ./dist/scripts/resetEquipWear.js                  # dry-run，只印會改哪些
+//   node ./dist/scripts/resetEquipWear.js --apply           # 實際寫入
+//   node ./dist/scripts/resetEquipWear.js --guild=123 --apply
 
 const args = process.argv.slice(2);
 const APPLY = args.includes("--apply");
 const guildArg = args.find((a) => a.startsWith("--guild="));
 const GUILD_ID = guildArg ? guildArg.slice("--guild=".length) : null;
 
-const SLOTS = Object.entries(EQUIP_SLOTS);
+const SLOTS = Object.entries(EQUIP_SLOTS) as [EquipSlot, EquipSlotSpec][];
+
+type SlotRead =
+  | { active: false; bonus: 0; configMax?: undefined; legacy?: undefined }
+  | { active: true; bonus: number; configMax: number | null; legacy: boolean };
 
 // 舊文件（欄位還沒拆成 base + bonus）的 *_max_durability 是混合值：
 // 減掉 config 原始上限就還原出當初累積的 delta，比照 miningProfile.normalize()。
 // 裝備已打壞（max 是 null）或根本沒裝時，殘留的 bonus 算不進任何上限、也會被下次打造覆蓋，
 // 不在這裡動它，免得統計灌水。
-function readSlot(doc, spec) {
+function readSlot(doc: Document, spec: EquipSlotSpec): SlotRead {
   const equippedId = doc[spec.idField];
   const storedMax = doc[spec.maxField];
   if (!equippedId || equippedId === spec.none || typeof storedMax !== "number") {
@@ -40,7 +47,7 @@ function readSlot(doc, spec) {
   return { active: true, bonus: storedMax - configMax, configMax, legacy: true };
 }
 
-function gearName(spec, id) {
+function gearName(spec: EquipSlotSpec, id: string): string {
   const def = spec.defs()[id] || {};
   return `${def.emoji || spec.emoji} ${def.name || "（未裝備）"}`;
 }
@@ -56,22 +63,22 @@ function gearName(spec, id) {
   const coll = mongo.db("MorningBot").collection("MiningProfiles");
 
   const filter = GUILD_ID ? { guildId: GUILD_ID } : {};
-  const projection = { userId: 1, guildId: 1 };
+  const projection: Record<string, number> = { userId: 1, guildId: 1 };
   for (const [, spec] of SLOTS) {
     projection[spec.idField] = 1;
     projection[spec.maxField] = 1;
     projection[spec.bonusField] = 1;
   }
 
-  const ops = [];
+  const ops: AnyBulkWriteOperation<Document>[] = [];
   const perSlot = Object.fromEntries(SLOTS.map(([slot]) => [slot, 0]));
-  const samples = [];
+  const samples: string[] = [];
   let scanned = 0;
 
   const cursor = coll.find(filter, { projection });
   for await (const doc of cursor) {
     scanned += 1;
-    const set = {};
+    const set: Record<string, number | Date> = {};
     for (const [slot, spec] of SLOTS) {
       const { active, bonus, configMax, legacy } = readSlot(doc, spec);
       if (!active || bonus >= 0) continue;

@@ -48,7 +48,7 @@
 | 部署 | Dockerfile（`node:24-slim`） |
 | 開發工具 | `nodemon`、`dotenv` |
 
-機器人在 `src/index.js` 啟動，建立 Discord Client 後委派給 `src/handlers/eventHandler.js` 動態載入 `src/events/**` 中所有事件處理器與 `src/commands/**` 中的 Slash Command。
+機器人在 `src/index.ts` 啟動，建立 Discord Client 後委派給 `src/handlers/eventHandler.ts` 動態載入 `src/events/**` 中所有事件處理器與 `src/commands/**` 中的 Slash Command。
 
 ---
 
@@ -56,8 +56,8 @@
 
 ```
 src/
-├── index.js                # 進入點：建立 Discord Client → eventHandler 動態載入
-├── handlers/eventHandler.js
+├── index.ts                # 進入點：建立 Discord Client → eventHandler 動態載入
+├── handlers/eventHandler.ts
 ├── config/                 # 拆檔後的設定（JSON / JS），由 index.js 合併匯出
 │   ├── index.js            # 統一 config 入口（...spread 各區塊）
 │   ├── server.js / .json   # 頻道 ID、指令頻道桶、推播頻道…
@@ -162,9 +162,10 @@ npm install
 ### 4. 部署 Slash Command
 
 ```bash
-node src/tool/deploy-commands.js   # 註冊指令
-node src/tool/get-commands.js      # 列出已註冊指令
-node src/tool/delete-commands.js   # 清除指令
+npm run build                       # 這些工具跑的是編譯後的 dist/
+node dist/tool/deploy-commands.js   # 註冊指令
+node dist/tool/get-commands.js      # 列出已註冊指令
+node dist/tool/delete-commands.js   # 清除指令
 ```
 
 ### 5. 啟動
@@ -178,7 +179,7 @@ npm run build && npm start
 ```
 
 `src/` 底下已經開始有 `.ts` 檔，Node 不認得副檔名沒寫的 `require("./levelMath")`
-要去對應 `levelMath.ts`，所以**不能**再直接 `node src/index.js`。開發與正式一律跑
+要去對應 `levelMath.ts`，所以**不能**再直接 `node src/index.ts`。開發與正式一律跑
 編譯後的 `dist/`（`start:dev` 會自己 `tsc` 增量編譯再重啟，首次約 11 秒、之後約 3 秒）。
 
 ### 6. Docker 部署
@@ -321,12 +322,12 @@ npm run clear-crash-stats         # 清空 /賭場 火箭 的賭場統計
 npm run backfill-recommendations  # 回填推薦系統的歷史資料
 npm run backfill-map-meta         # 回填地圖 / 地點 metadata
 npm run fix-donation-guild-space  # 修補抖內 / 公會空間資料
-node src/scripts/migrateFoodData.js   # 一次性食物資料遷移（舊資料 → 新分類結構）
+node scripts/migrateFoodData.js   # 一次性食物資料遷移（舊資料 → 新分類結構）
 
-# Slash Command 部署
-node src/tool/deploy-commands.js  # 註冊 / 更新 Slash Command
-node src/tool/get-commands.js     # 列出已註冊指令
-node src/tool/delete-commands.js  # 清空所有指令（謹慎使用）
+# Slash Command 部署（src/ 已全面 .ts，先 npm run build 再跑 dist/）
+node dist/tool/deploy-commands.js  # 註冊 / 更新 Slash Command
+node dist/tool/get-commands.js     # 列出已註冊指令
+node dist/tool/delete-commands.js  # 清空所有指令（謹慎使用）
 ```
 
 ---

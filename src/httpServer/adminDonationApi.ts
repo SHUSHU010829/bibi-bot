@@ -1,22 +1,25 @@
-const express = require("express");
-const { ObjectId } = require("mongodb");
-const logger = require("../utils/logger");
-const requireAdmin = require("./middleware/requireAdmin");
-const withAudit = require("./middleware/withAudit");
-const { tierForAmount } = require("../features/donation/code");
-const { computePerksSummary } = require("../features/donation/perksSummary");
-const grantDonationPerks = require("../features/donation/grantDonationPerks");
+import express, { type Request, type Router } from "express";
+import type { Client } from "discord.js";
+import { ObjectId, type Filter, type MongoServerError } from "mongodb";
+
+import logger = require("../utils/logger");
+import requireAdmin = require("./middleware/requireAdmin");
+import withAudit = require("./middleware/withAudit");
+import { tierForAmount } from "../features/donation/code";
+import { computePerksSummary } from "../features/donation/perksSummary";
+import grantDonationPerks = require("../features/donation/grantDonationPerks");
+import type { DonationRecordDoc, UnmatchedDonationDoc } from "../types/db";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 25;
 
-function parseDate(v) {
+function parseDate(v: unknown): Date | null {
   if (!v) return null;
   const d = new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-function parsePagination(req) {
+function parsePagination(req: Request): { page: number; pageSize: number } {
   const page = Math.max(0, Number(req.query.page) || 0);
   const pageSize = Math.min(
     MAX_PAGE_SIZE,
@@ -25,7 +28,7 @@ function parsePagination(req) {
   return { page, pageSize };
 }
 
-module.exports = function createAdminDonationRouter(client) {
+function createAdminDonationRouter(client: Client): Router {
   const router = express.Router();
 
   router.use(requireAdmin(client));
@@ -36,13 +39,14 @@ module.exports = function createAdminDonationRouter(client) {
       const records = client.donationRecordsCollection;
       if (!records) return res.status(503).json({ error: "db not ready" });
 
-      const filter = {};
+      const filter: Filter<DonationRecordDoc> = {};
       const from = parseDate(req.query.from);
       const to = parseDate(req.query.to);
       if (from || to) {
-        filter.grantedAt = {};
-        if (from) filter.grantedAt.$gte = from;
-        if (to) filter.grantedAt.$lte = to;
+        const range: { $gte?: Date; $lte?: Date } = {};
+        if (from) range.$gte = from;
+        if (to) range.$lte = to;
+        filter.grantedAt = range;
       }
       if (req.query.platform === "ecpay" || req.query.platform === "opay") {
         filter.platform = req.query.platform;
@@ -73,7 +77,7 @@ module.exports = function createAdminDonationRouter(client) {
       const unmatched = client.unmatchedDonationsCollection;
       if (!unmatched) return res.status(503).json({ error: "db not ready" });
 
-      const filter = {};
+      const filter: Filter<UnmatchedDonationDoc> = {};
       if (req.query.status === "pending") filter.resolved = false;
       else if (req.query.status === "resolved") filter.resolved = true;
 
@@ -186,7 +190,8 @@ module.exports = function createAdminDonationRouter(client) {
             announced: false,
             dmSent: false,
           });
-        } catch (err) {
+        } catch (error) {
+          const err = error as MongoServerError;
           if (err && err.code === 11000) {
             return res.status(409).json({ error: "trade already recorded" });
           }
@@ -204,12 +209,12 @@ module.exports = function createAdminDonationRouter(client) {
           patronNote: unmatchedDoc.patronNote || "",
         };
 
-        let updates = {};
+        let updates: Awaited<ReturnType<typeof grantDonationPerks>> = {};
         try {
           updates = await grantDonationPerks(client, { record, tier });
-        } catch (err) {
+        } catch (error) {
           logger.error(
-            { source: "admin-donation-resolve", tradeNo, err: err.message },
+            { source: "admin-donation-resolve", tradeNo, err: (error as Error).message },
             "grantDonationPerks threw",
           );
         }
@@ -286,7 +291,20 @@ module.exports = function createAdminDonationRouter(client) {
         },
       ];
 
-      const [agg] = await records.aggregate(pipeline).toArray();
+      const [agg] = await records
+        .aggregate<{
+          rows: Array<{
+            _id: string;
+            lifetimeAmount: number;
+            donationCount: number;
+            lastDonation: Date;
+            firstDonation: Date;
+            lastTierId: string | null;
+            lastPatronName: string;
+          }>;
+          meta: Array<{ total: number }>;
+        }>(pipeline)
+        .toArray();
       const rows = (agg?.rows || []).map((r) => ({
         userId: r._id,
         lifetimeAmount: r.lifetimeAmount,
@@ -319,11 +337,13 @@ module.exports = function createAdminDonationRouter(client) {
       const since = days
         ? new Date(Date.now() - days * 24 * 60 * 60 * 1000)
         : null;
-      const filter = since ? { grantedAt: { $gte: since } } : {};
+      const filter: Filter<DonationRecordDoc> = since
+        ? { grantedAt: { $gte: since } }
+        : {};
 
       const [totals, byPlatform, byTier, pendingUnmatched] = await Promise.all([
         records
-          .aggregate([
+          .aggregate<{ totalAmount: number; count: number; uniqueUsers: string[] }>([
             { $match: filter },
             {
               $group: {
@@ -336,7 +356,7 @@ module.exports = function createAdminDonationRouter(client) {
           ])
           .toArray(),
         records
-          .aggregate([
+          .aggregate<{ _id: string; amount: number; count: number }>([
             { $match: filter },
             {
               $group: {
@@ -348,7 +368,7 @@ module.exports = function createAdminDonationRouter(client) {
           ])
           .toArray(),
         records
-          .aggregate([
+          .aggregate<{ _id: string | null; amount: number; count: number }>([
             { $match: filter },
             {
               $group: {
@@ -389,4 +409,6 @@ module.exports = function createAdminDonationRouter(client) {
   });
 
   return router;
-};
+}
+
+export = createAdminDonationRouter;

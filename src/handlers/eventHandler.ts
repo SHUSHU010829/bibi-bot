@@ -1,21 +1,23 @@
-// @ts-check
-require("colors");
+import "colors";
+import { join } from "path";
+import type { Client, ClientEvents, Interaction } from "discord.js";
 
-const { join } = require("path");
-const getAllFiles = require("../utils/getAllFiles");
-const loadModule = require("../utils/loadModule");
-const maintenanceMode = require("../utils/maintenanceMode");
+import getAllFiles = require("../utils/getAllFiles");
+import loadModule = require("../utils/loadModule");
+import * as maintenanceMode from "../utils/maintenanceMode";
 
-module.exports = (client) => {
+function eventHandler(client: Client): void {
   const eventFolders = getAllFiles(join(__dirname, "..", "events"), true);
 
   for (const eventFolder of eventFolders) {
     const eventFiles = getAllFiles(eventFolder).sort(); // 確保按字母順序執行
-    let eventName;
 
-    eventName = eventFolder.replace(/\\/g, "/").split("/").pop();
-
-    eventName === "validations" ? (eventName = "interactionCreate") : eventName;
+    // 資料夾名稱就是 discord.js 的事件名；validations/ 是 interactionCreate 的
+    // 前置檢查，掛在同一個事件上。
+    const folderName = eventFolder.replace(/\\/g, "/").split("/").pop() as string;
+    const eventName = (
+      folderName === "validations" ? "interactionCreate" : folderName
+    ) as keyof ClientEvents;
 
     // discord.js 在新版會同時 emit 舊的 "ready" 跟 "clientReady"，所以這個
     // listener 若用 client.on 會被觸發兩次，造成 connectDb 同時跑兩條連線、
@@ -23,12 +25,12 @@ module.exports = (client) => {
     // 進 loadPanels（client.suggestionPanelsCollection 仍是 undefined → 噴
     // 警告）。ready 只要跑一次，所以改用 once。
     const register = eventName === "ready" ? "once" : "on";
-    client[register](eventName, async (...args) => {
+    client[register](eventName, async (...args: unknown[]) => {
       // 維修模式：在派發任何 interactionCreate handler 前先攔截會寫入資料的互動，
       // 回維修公告並跳過本 folder 的所有 handler（按鈕 handler 各自獨立、迴圈不短路，
       // 只有在這個總派發點擋才防得住下游 DB 寫入）。
       if (eventName === "interactionCreate") {
-        const interaction = args[0];
+        const interaction = args[0] as Interaction;
         if (maintenanceMode.isBlockedInteraction(interaction)) {
           await maintenanceMode.sendNotice(interaction);
           return;
@@ -55,4 +57,6 @@ module.exports = (client) => {
       }
     });
   }
-};
+}
+
+export = eventHandler;

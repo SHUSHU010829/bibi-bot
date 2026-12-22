@@ -1,11 +1,17 @@
 import type { ObjectId } from "mongodb";
 
 /** Google 地圖連結抓回來的店家資訊。 */
+/** services/mapMetaFetcher 抓回來的 Google Maps metadata，原樣存進文件。 */
 export interface RecommendationMapMeta {
-  url?: string;
-  title?: string | null;
-  address?: string | null;
-  [key: string]: unknown;
+  sourceUrl: string;
+  finalUrl: string;
+  placeName: string | null;
+  address: string | null;
+  description: string | null;
+  image: string | null;
+  lat: number | null;
+  lng: number | null;
+  fetchedAt: Date;
 }
 
 /** Recommendations：一則推薦訊息一筆，messageId 唯一。分類由 AI 產生、玩家可再編輯。 */

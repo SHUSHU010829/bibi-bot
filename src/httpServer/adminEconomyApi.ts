@@ -1,6 +1,8 @@
-const express = require("express");
-const requireAdmin = require("./middleware/requireAdmin");
-const {
+import express, { type Router } from "express";
+import type { Client } from "discord.js";
+
+import requireAdmin = require("./middleware/requireAdmin");
+import {
   aggregateFlow,
   getTopHolders,
   getCirculationNow,
@@ -8,15 +10,15 @@ const {
   todayIso,
   isoDaysAgo,
   classifySource,
-} = require("../features/economy/economyDashboard");
+} from "../features/economy/economyDashboard";
 
-function clampDays(raw, fallback = 7, max = 90) {
+function clampDays(raw: unknown, fallback = 7, max = 90): number {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < 1) return fallback;
   return Math.min(Math.floor(n), max);
 }
 
-module.exports = function createAdminEconomyRouter(client) {
+function createAdminEconomyRouter(client: Client): Router {
   const router = express.Router();
   router.use(requireAdmin(client));
 
@@ -142,4 +144,6 @@ module.exports = function createAdminEconomyRouter(client) {
   });
 
   return router;
-};
+}
+
+export = createAdminEconomyRouter;

@@ -849,22 +849,22 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 5 第三批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 5 完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **806** / 836 | 80 / 794 | 500 / 794 | 835 / 835 |
+| `.ts` 檔案數 / 總數 | **837** / 839 | 80 / 794 | 500 / 794 ✅ | 835 / 835 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **20**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| 有 `// @ts-check` 的 `.js` | **2**（只剩 `config/index.js`、`config/server.js`） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | **708** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **107** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
+| 有 document interface 的 collection | **112** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
 | 有宣告回傳 union 的 service | **50+** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **0**（盤點時 4） | 2 ✅ | 2 | 0 |
 
-`src/features/`、`src/utils/`、`src/commands/` 與 `src/events/` 都已經 100% 是
-TypeScript（0 個 `.js`）。剩下的 30 個 `.js` 全部落在 Phase 5 最後一批：
-`httpServer` 17、`scripts` 4、`tool` 3、`services` 2、`config` 2（刻意保留，
-見 Phase 5 第一批）、`handlers` 1、`index.js` 1。
+**Phase 5 已全部完成：`src/` 底下只剩 2 個 `.js`**，就是刻意保留的
+`src/config/index.js` 與 `src/config/server.js`（理由見 Phase 5 第一批，留到
+Phase 6 連同 module 設定一起處理）。`features` / `utils` / `commands` / `events` /
+`httpServer` / `scripts` / `tool` / `services` / `handlers` 與進入點全是 TypeScript。
 
 Phase 5 第三批（`src/events/` 193 檔 33,914 行）已完成，分四個 PR：
 #876 `interactionCreate` 前 39 支、#877 `interactionCreate` 其餘 50 支、
@@ -1862,6 +1862,128 @@ try/catch 吃掉 → `applicationCommands.set()` 從來沒被呼叫，**一支�
 `events` 193、`httpServer` 17、`scripts` 4、`tool` 3、`services` 2、`config` 2、
 `handlers` 1、`index.js` 1。
 下一步：Phase 5 第三批（`events` 193 檔 33,914 行）。
+
+### Phase 5 第三批：`src/events/` 全部 193 檔（已完成）
+
+紀錄見本節開頭（#876–#879）。
+
+### Phase 5 第四批：`httpServer` / 進入點 / 腳本與工具（已完成，Phase 5 收尾）
+
+剩下的 28 個 `.js`（4,014 行）一次轉完，單一 PR 單次部署：`httpServer` 17 檔、
+`scripts` 4（smoke / resetEquipWear / updateCalendar / verifyCalendar）、
+`tool` 3（deploy / get / delete-commands）、`services` 2
+（mapMetaFetcher / recommendationClassifier）、`handlers/eventHandler` 1、
+`src/index.ts` 1。拆兩個 PR 的價值不如「一次部署、一次確認機器人真的起得來」，
+而且這批彼此相依（`index` → `eventHandler` → `httpServer`，smoke 同時吃三者）。
+
+**部署相關的路徑一併收齊**（這批最容易出事的地方，不是型別）：
+
+- `Dockerfile` 走的是 `npm run build` + `node dist/index.js`，不需要改。
+- `package.json` 的 `main` 從 `src/index.js` 改成 `dist/index.js`。
+- `update-calendar` / `verify-calendar` 兩個 npm script 原本直接
+  `node ./src/scripts/*.js`，轉成 `.ts` 之後只能跑 `dist/`。
+- **兩支行事曆腳本的資料路徑要跟著改**：它們寫 / 讀的是「原始碼裡那一份」
+  `src/data/calender.json`（之後會被 commit，建置時由 `copyAssets` 複製進
+  `dist/data/`）。原本寫 `path.join(__dirname, "../data/calender.json")`，
+  從 `dist/scripts/` 跑會變成寫進 `dist/data/`，而 `npm run build` 的 `clean`
+  會把整個 `dist/` 砍掉 → 更新完的資料下一次建置就不見了。改成
+  `path.join(__dirname, "..", "..", "src", "data", "calender.json")`，
+  從 `src/scripts/` 或 `dist/scripts/` 往上兩層都是 repo 根目錄。
+- README 裡 `node src/tool/*.js` 與進入點的說明一併改成 `dist/`。
+
+**新增的型別基礎建設**：
+
+- `src/types/express.d.ts`：`Express.Request.admin` 的模組擴充
+  （`{ userId, guildId, isOwner, member }`）。宣告為必填，理由與 `client.d.ts`
+  同一套——所有讀 `req.admin` 的 handler 都掛在 `requireAdmin` 之後。
+- 六個 collection 補上 document interface，`Collection<Document>` 19 → 14 個：
+  `WorkProfileDoc`（新檔 `types/db/work.ts`）、`DonationSessionDoc` /
+  `DonationRecordDoc` / `UnmatchedDonationDoc`（新檔 `types/db/donation.ts`）、
+  `TwitchScoreFlushDoc`（加在 `types/db/twitch.ts`）。
+- `RecommendationMapMeta` 原本是佔位用的 `{ url?, title?, address?, [k]: unknown }`，
+  跟實際存進去的東西（`mapMetaFetcher` 回傳的 `sourceUrl` / `placeName` / `lat`…）
+  完全對不上。改成真實形狀，`mapMetaFetcher` 的 `MapMeta` 直接 alias 過去，
+  形狀只留一份。
+
+**順手修掉的既有 bug**（全部是轉檔時 tsc 直接指出來的）：
+
+1. **`/api/v1/u/:userId`（公開玩家卡片）的「打工次數」永遠是 0**：
+   `work_count_total` 存在 `WorkProfiles`，不在 `MiningProfiles`，而這支一直從
+   mining profile 讀。改成另外查 `workProfilesCollection`。
+2. **同一支 API 的「已裝備稱號」永遠是 null**：讀的是 `UserLevels.equippedTitle`，
+   但全專案沒有任何地方寫這個欄位——實際欄位是 `UserLevels.title`
+   （`gameTitleService` / `equipItem` / `shopExpiryScheduler` 都寫它）。
+   順便把那個多餘的第二次 `userLevelsCollection.findOne` 拿掉（同一份文件查兩次）。
+3. **後台調整金幣的回應 `newBalance` 永遠是 null**：`grantCoins` 回的是整份
+   `UserCoins` 文件（`doc.totalCoins`），沒有 `newBalance` 這個欄位。改成
+   `result?.doc?.totalCoins`，與 `welfareService` / `theftService` 的取法一致。
+
+**型別上的小改動（行為不變，寫在這裡免得之後被當成多餘）**：
+
+- `maintenanceMode.isBlockedInteraction()` 宣告成型別守衛
+  （`interaction is RepliableInteraction`）。它對 autocomplete 一律回 false，
+  所以回 true 的必定可回覆；這樣 `eventHandler` 接著餵給 `sendNotice()`
+  不用 cast。
+- `src/index.ts` 的 `makeRequest` monkeypatch：`client.rest.options.makeRequest`
+  在型別上是 `readonly`，寫入時要繞過唯讀宣告，但簽章仍綁 discord.js 自己的。
+  另外 **multipart helper 的 `init` 不能標 undici 的 `RequestInit`**：repo 根目錄與
+  `@discordjs/rest` 各帶一份 undici 型別，兩邊的 `FormData` 互不相容（這正是這個
+  patch 要繞過的版本落差）。改用檔內的結構型別 `RequestInitLike`。
+- `express` 的 query 參數（`req.query.period` 等）在餵進 service 前一律 `String()`：
+  陣列型 query（`?period=a&period=b`）兩種寫法都會落到同一個預設值，行為不變。
+
+**驗收結果**（這批的重點是「部署後真的起得來」，所以比對做得比前幾批密）：
+
+- `tsc --noEmit` 0 錯、完整 `npm run build`（含 clean）、`npm run test:dist` 33/33、
+  `npm run smoke:dist` 5/5、`madge --circular` src 與 dist 皆 0 條。
+- **export 形狀逐一比對**：20 個「require 沒有副作用」的模組（`tool/` 與 `scripts/`
+  require 當下就執行，不能進比對腳本），與 master 全量建置零差異。
+- **express 路由表逐一比對**：掛好的 40 條 route（method + path，含巢狀 router）
+  零差異。這一關是這批最重要的驗收——路由掛錯位置 tsc 完全看不到。
+- **行為快照**：`mapMetaFetcher.parseUrlPlace` / `formatMapContextForPrompt` 與
+  `recommendationClassifier` 的啟發式退路（不設 API key）共 21 行輸出，零差異。
+- **編譯產物正規化 diff**：28 檔逐一比對，剩下的差異只有上面列的三個 bug 修正、
+  行事曆路徑、以及 `catch (err)` → `catch (error)` 這類改名與排版。
+
+**進度**：`src/` 底下只剩 `config/index.js` 與 `config/server.js` 兩個刻意保留的
+`.js`。下一步是 Phase 6（strict），盤點見 §10.1。
+
+### 10.1 Phase 6（strict）錯誤數盤點（2026-12-22 實測）
+
+在目前的 tsconfig（`strictNullChecks` 已開）之上逐一加開選項，`tsc --noEmit
+--incremental false`（不吃 `.tsbuildinfo` 快取）實測：
+
+| 選項 | 錯誤數 | 備註 |
+|---|---:|---|
+| `noImplicitAny` | 3,241 | 大宗，幾乎都是「參數沒寫型別」 |
+| `useUnknownInCatchVariables` | 472 | `catch (err)` 之後讀 `err.message` |
+| `strictFunctionTypes` | 1 | |
+| `strictBindCallApply` | 0 | |
+| `strictPropertyInitialization` | 0 | |
+| `noImplicitThis` | 0 | |
+| `alwaysStrict` | 0 | |
+| **`strict: true`（全開）** | **3,714** | |
+
+`strict: true` 的錯誤碼分布：TS7006（參數隱含 any）2,381、TS7031（解構的 binding
+element 隱含 any）442、TS18046（`unknown` 型別的存取，就是 catch 變數）397、
+TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339（屬性不存在）83，
+其餘 TS2345 / TS2322 / TS18048 共 17 個。**真正需要動腦的只有最後那 100 個**，
+前 3,600 個是機械式補標註（前幾批的經驗是批次標註 + 跑一次 tsc 把標錯的揪回來）。
+
+依目錄分布（`strict: true`）：`events/interactionCreate` 1,231、`events/ready` 438、
+`commands/mining` 267、`features/guild_club` 185（含 `warehouse` 77）、
+`commands/stock` 102、`commands/casino` 100、`features/farm` 88、
+`commands/general` 85、`commands/fishing` 82、`commands/economy` 76、
+`features/boss` 61。
+
+不在 `strict` 裡、之後可以考慮的：`noUncheckedIndexedAccess` 910、
+`exactOptionalPropertyTypes` 289、`noImplicitReturns` 83、`noUnusedLocals` 59、
+`noFallthroughCasesInSwitch` 0。
+
+**Phase 6 另外一定要處理的**：`src/config/index.js` 與 `src/config/server.js`
+（Phase 5 第一批刻意沒轉）。它們是 50 幾個 JSON 的 `...spread` 匯總，轉 `export =`
+會讓 270 處 `import { shop } from "../config"` 全部報 TS2497，所以要連 `module` /
+`esModuleInterop` 的設定一起重新決定，不能單獨轉。
 
 ---
 

@@ -1,6 +1,6 @@
-// @ts-check
-const express = require("express");
-const { BSON } = require("mongodb");
+import express, { type Router } from "express";
+import type { Client } from "discord.js";
+import { BSON, type Document, type Filter, type FindOptions, type Sort } from "mongodb";
 
 // Dashboard（bibi-website，部署在 Vercel）唯讀資料查詢端點。
 //
@@ -55,9 +55,22 @@ const MAX_LIMIT = 2000;
 const MAX_PIPELINE_STAGES = 16;
 const ALLOWED_OPS = new Set(["find", "findOne", "countDocuments", "aggregate", "distinct"]);
 
+/** 網站送進來的查詢描述。值都來自外部，只能當「可能有」看待。 */
+interface QueryBody {
+  collection?: string;
+  op?: string;
+  filter?: Filter<Document>;
+  projection?: Document;
+  sort?: Sort;
+  skip?: unknown;
+  limit?: unknown;
+  field?: unknown;
+  pipeline?: Document[];
+}
+
 // 遞迴掃描：任何 $ 開頭的物件 key 不在白名單就拒絕（field 參照如 "$symbol" 是
 // value 不是 key，不受影響）。
-function assertSafeOperators(node) {
+function assertSafeOperators(node: unknown): void {
   if (Array.isArray(node)) {
     for (const el of node) assertSafeOperators(el);
     return;
@@ -72,7 +85,7 @@ function assertSafeOperators(node) {
   }
 }
 
-module.exports = function createDashboardQueryRouter(client) {
+function createDashboardQueryRouter(client: Client): Router {
   const router = express.Router();
 
   // 收原始 EJSON 字串（避免被全域 express.json 依 application/json 攔走）。
@@ -88,28 +101,30 @@ module.exports = function createDashboardQueryRouter(client) {
         return res.status(401).json({ error: "unauthorized" });
       }
 
-      let body;
+      let body: QueryBody;
       try {
-        body = BSON.EJSON.parse(typeof req.body === "string" ? req.body : "{}");
+        body = BSON.EJSON.parse(
+          typeof req.body === "string" ? req.body : "{}",
+        ) as QueryBody;
       } catch {
         return res.status(400).json({ error: "invalid ejson body" });
       }
 
       const { collection, op } = body;
-      if (!ALLOWED_COLLECTIONS.has(collection)) {
+      if (!ALLOWED_COLLECTIONS.has(collection as string)) {
         return res.status(400).json({ error: "collection not allowed" });
       }
-      if (!ALLOWED_OPS.has(op)) {
+      if (!ALLOWED_OPS.has(op as string)) {
         return res.status(400).json({ error: "op not allowed" });
       }
 
-      const col = client.database.collection(collection);
+      const col = client.database.collection(collection as string);
       const filter = body.filter || {};
       assertSafeOperators(filter);
 
-      let result;
+      let result: unknown;
       if (op === "find") {
-        const opts = {};
+        const opts: FindOptions = {};
         if (body.projection) opts.projection = body.projection;
         let cursor = col.find(filter, opts);
         if (body.sort) cursor = cursor.sort(body.sort);
@@ -117,7 +132,7 @@ module.exports = function createDashboardQueryRouter(client) {
         cursor = cursor.limit(Math.min(MAX_LIMIT, Number(body.limit) || MAX_LIMIT));
         result = await cursor.toArray();
       } else if (op === "findOne") {
-        const opts = {};
+        const opts: FindOptions = {};
         if (body.projection) opts.projection = body.projection;
         result = await col.findOne(filter, opts);
       } else if (op === "countDocuments") {
@@ -143,4 +158,6 @@ module.exports = function createDashboardQueryRouter(client) {
   });
 
   return router;
-};
+}
+
+export = createDashboardQueryRouter;

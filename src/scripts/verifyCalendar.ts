@@ -1,12 +1,21 @@
-// @ts-check
-const fs = require('fs');
-const path = require('path');
+import fs = require("fs");
+import path = require("path");
 
 /**
  * 驗證行事曆資料是否正確
  */
 
-const CALENDAR_PATH = path.join(__dirname, '../data/calender.json');
+/** 行事曆資料的一筆（ruyut/TaiwanCalendar 的格式） */
+interface CalendarEntry {
+  date: string;
+  week: string;
+  isHoliday: boolean;
+  description: string;
+}
+
+// 驗的是原始碼裡那一份（updateCalendar.ts 寫入、會被 commit 的檔案）；
+// __dirname 從 src/scripts 或 dist/scripts 往上兩層都是 repo 根目錄。
+const CALENDAR_PATH = path.join(__dirname, '..', '..', 'src', 'data', 'calender.json');
 
 console.log('='.repeat(60));
 console.log('行事曆資料驗證工具');
@@ -21,7 +30,7 @@ try {
 
   // 讀取並解析資料
   const rawData = fs.readFileSync(CALENDAR_PATH, 'utf8');
-  const calendarData = JSON.parse(rawData);
+  const calendarData = JSON.parse(rawData) as CalendarEntry[];
 
   console.log('\n📊 基本資訊:');
   console.log(`  ✓ 檔案位置: ${CALENDAR_PATH}`);
@@ -47,7 +56,7 @@ try {
 
   // 檢查欄位完整性
   console.log('\n🔍 資料結構檢查:');
-  const requiredFields = ['date', 'week', 'isHoliday', 'description'];
+  const requiredFields: (keyof CalendarEntry)[] = ['date', 'week', 'isHoliday', 'description'];
   let hasAllFields = true;
 
   requiredFields.forEach(field => {
@@ -111,6 +120,6 @@ try {
   console.log('='.repeat(60));
 
 } catch (error) {
-  console.error('\n✗ 驗證失敗:', error.message);
+  console.error('\n✗ 驗證失敗:', (error as Error).message);
   process.exit(1);
 }

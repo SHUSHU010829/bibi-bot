@@ -2,7 +2,7 @@
   "name": "discord_bot",
   "version": "1.0.0",
   "description": "Discord bot for 逼逼機器人",
-  "main": "src/index.js",
+  "main": "dist/index.js",
   "scripts": {
     "clean": "node scripts/clean.js",
     "build": "npm run clean && tsc && node scripts/copyAssets.js",
@@ -15,8 +15,8 @@
     "test:dist": "node --test \"dist/**/*.test.js\"",
     "start:dev": "nodemon --watch src --ext ts,js,json,cjs --exec \"npm run build:dev && node --enable-source-maps dist/index.js\"",
     "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
-    "update-calendar": "node ./src/scripts/updateCalendar.js",
-    "verify-calendar": "node ./src/scripts/verifyCalendar.js"
+    "update-calendar": "node ./dist/scripts/updateCalendar.js",
+    "verify-calendar": "node ./dist/scripts/verifyCalendar.js"
   },
   "keywords": [],
   "author": "ShuShu",

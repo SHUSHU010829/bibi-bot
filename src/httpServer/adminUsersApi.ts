@@ -1,18 +1,20 @@
-const express = require("express");
-const logger = require("../utils/logger");
-const requireAdmin = require("./middleware/requireAdmin");
-const withAudit = require("./middleware/withAudit");
-const grantCoins = require("../features/economy/grantCoins");
-const grantXp = require("../features/leveling/grantXp");
-const { coinHistory } = require("../config");
+import express, { type Router } from "express";
+import type { Client, Guild, GuildMember } from "discord.js";
 
-const TX_SOURCE_LABELS = coinHistory?.sourceLabels || {};
+import logger = require("../utils/logger");
+import requireAdmin = require("./middleware/requireAdmin");
+import withAudit = require("./middleware/withAudit");
+import grantCoins = require("../features/economy/grantCoins");
+import grantXp = require("../features/leveling/grantXp");
+import { coinHistory } from "../config";
+
+const TX_SOURCE_LABELS: Record<string, string> = coinHistory?.sourceLabels || {};
 
 const SEARCH_LIMIT = 25;
 const TX_RECENT_DEFAULT = 50;
 const TX_RECENT_MAX = 200;
 
-module.exports = function createAdminUsersRouter(client) {
+function createAdminUsersRouter(client: Client): Router {
   const router = express.Router();
   router.use(requireAdmin(client));
 
@@ -36,7 +38,7 @@ module.exports = function createAdminUsersRouter(client) {
         }
       }
 
-      const rows = [];
+      const rows: ReturnType<typeof memberRow>[] = [];
       for (const m of guild.members.cache.values()) {
         if (m.user.bot) continue;
         const name = (m.user.globalName || m.user.username || "").toLowerCase();
@@ -61,7 +63,8 @@ module.exports = function createAdminUsersRouter(client) {
         return res.status(400).json({ error: "invalid userId" });
       }
       const guildId = req.admin.guildId;
-      const guild = client.guilds.cache.get(guildId);
+      // requireAdmin 已確認這個 guild 在快取內才會放行。
+      const guild = client.guilds.cache.get(guildId) as Guild;
 
       const txLimit = Math.min(
         Math.max(Number(req.query.tx) || TX_RECENT_DEFAULT, 1),
@@ -85,7 +88,7 @@ module.exports = function createAdminUsersRouter(client) {
           .toArray()
           .catch(() => []),
         client.coinTransactionsCollection
-          .aggregate([
+          .aggregate<{ inflow: number; outflow: number; count: number }>([
             {
               $match: {
                 userId: targetId,
@@ -171,7 +174,8 @@ module.exports = function createAdminUsersRouter(client) {
         }
 
         const guildId = req.admin.guildId;
-        const guild = client.guilds.cache.get(guildId);
+        // requireAdmin 已確認這個 guild 在快取內才會放行。
+        const guild = client.guilds.cache.get(guildId) as Guild;
         const member = await guild.members.fetch(targetId).catch(() => null);
         if (!member) return res.status(404).json({ error: "not a member" });
 
@@ -185,7 +189,7 @@ module.exports = function createAdminUsersRouter(client) {
         });
 
         if (notify) {
-          await sendAdjustDM(member, "coin", delta, reason).catch((err) => {
+          await sendAdjustDM(member, "coin", delta, reason).catch((err: Error) => {
             logger.warn(
               { source: "admin-economy", err: err.message, targetId },
               "notify DM failed (non-fatal)",
@@ -207,7 +211,9 @@ module.exports = function createAdminUsersRouter(client) {
         res.json({
           ok: true,
           delta,
-          newBalance: result?.newBalance ?? null,
+          // grantCoins 回傳的是整份 UserCoins 文件，沒有 newBalance 欄位
+          // （本批之前一律回 null，見 §10）。
+          newBalance: result?.doc?.totalCoins ?? null,
         });
       } catch (err) {
         next(err);
@@ -243,7 +249,8 @@ module.exports = function createAdminUsersRouter(client) {
         }
 
         const guildId = req.admin.guildId;
-        const guild = client.guilds.cache.get(guildId);
+        // requireAdmin 已確認這個 guild 在快取內才會放行。
+        const guild = client.guilds.cache.get(guildId) as Guild;
         const member = await guild.members.fetch(targetId).catch(() => null);
         if (!member) return res.status(404).json({ error: "not a member" });
 
@@ -256,7 +263,7 @@ module.exports = function createAdminUsersRouter(client) {
         });
 
         if (notify) {
-          await sendAdjustDM(member, "xp", delta, reason).catch((err) => {
+          await sendAdjustDM(member, "xp", delta, reason).catch((err: Error) => {
             logger.warn(
               { source: "admin-economy", err: err.message, targetId },
               "notify DM failed (non-fatal)",
@@ -284,9 +291,9 @@ module.exports = function createAdminUsersRouter(client) {
   );
 
   return router;
-};
+}
 
-function memberRow(m) {
+function memberRow(m: GuildMember) {
   return {
     userId: m.user.id,
     username: m.user.username,
@@ -297,7 +304,12 @@ function memberRow(m) {
   };
 }
 
-async function sendAdjustDM(member, kind, delta, reason) {
+async function sendAdjustDM(
+  member: GuildMember,
+  kind: "coin" | "xp",
+  delta: number,
+  reason: string,
+): Promise<void> {
   const sign = delta >= 0 ? "+" : "";
   const label = kind === "coin" ? "金幣" : "經驗值";
   const lines = [
@@ -308,3 +320,5 @@ async function sendAdjustDM(member, kind, delta, reason) {
   ];
   await member.send(lines.join("\n"));
 }
+
+export = createAdminUsersRouter;
