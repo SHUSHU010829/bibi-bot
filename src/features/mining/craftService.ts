@@ -233,6 +233,7 @@ interface CraftOkExtras {
   mapsAfter?: number;
   blocksAdded?: number;
   blocksAfter?: number;
+  blocksPerCraft?: number;
   blockChancePct?: number;
   tierName?: string;
   maxStack?: number;
@@ -637,6 +638,7 @@ export async function craftAdvancedTrap(
     durability: null,
     blocksAdded: actualAdd,
     blocksAfter: current + actualAdd,
+    blocksPerCraft,
     blockChancePct: Math.round((tier.blockChance ?? 1) * 100),
     tierName: tier.name,
     maxStack,

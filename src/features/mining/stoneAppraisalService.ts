@@ -123,9 +123,9 @@ export async function appraise(
   { userId, guildId, member, username, ts, allowOverflow = false, requestedCount = null }: AppraiseArgs,
 ): Promise<AppraiseResult> {
   const c = cfg();
-  if (!mining.enabled || !c.enabled) return { ok: false, reason: "disabled" };
+  if (!mining.enabled || !c.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!client.miningProfilesCollection || !client.userCoinsCollection) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -133,14 +133,14 @@ export async function appraise(
 
   // 只有剛挖到石頭那次（pending 存在、ts 對得上、未逾時）才能賭
   if (!pending || typeof pending.ts !== "number") {
-    return { ok: false, reason: "no_pending" };
+    return { ok: false as const, reason: "no_pending" as const };
   }
   if (typeof ts === "number" && pending.ts !== ts) {
-    return { ok: false, reason: "stale" };
+    return { ok: false as const, reason: "stale" as const };
   }
   const windowMs = c.windowMs || 0;
   if (windowMs > 0 && Date.now() - pending.ts > windowMs) {
-    return { ok: false, reason: "expired" };
+    return { ok: false as const, reason: "expired" as const };
   }
 
   const pendingQty = Math.max(0, Math.floor(pending.qty || 0));
@@ -152,7 +152,7 @@ export async function appraise(
   if (requestedCount != null) {
     count = Math.min(count, Math.max(0, Math.floor(requestedCount)));
   }
-  if (count <= 0) return { ok: false, reason: "no_stone" };
+  if (count <= 0) return { ok: false as const, reason: "no_stone" as const };
   const quality: AppraisalQuality =
     pending.quality === "high" || pending.quality === "low" ? pending.quality : "normal";
 
@@ -164,7 +164,7 @@ export async function appraise(
     .catch(() => null);
   const totalCoins = balanceDoc?.totalCoins || 0;
   if (totalCoins < fee) {
-    return { ok: false, reason: "no_coins", fee, balance: totalCoins };
+    return { ok: false as const, reason: "no_coins" as const, fee, balance: totalCoins };
   }
 
   // 先 roll，再算背包淨變化（石頭被消耗、贏得礦石加回）
@@ -182,7 +182,7 @@ export async function appraise(
   let overflowCoins = 0;
   if (gained > freeAfterConsume) {
     if (!allowOverflow) {
-      return { ok: false, reason: "backpack_full", used, cap };
+      return { ok: false as const, reason: "backpack_full" as const, used, cap };
     }
     let needToFold = gained - freeAfterConsume;
     const sortedOres = Object.keys(acceptedWinnings).sort(
@@ -224,7 +224,7 @@ export async function appraise(
   if (Object.keys(inc).length > 0) update.$inc = inc;
   const res = await client.miningProfilesCollection.updateOne(filter, update);
   // 沒改到：pending 已被用掉（重複點）或石頭已不足
-  if (res.modifiedCount === 0) return { ok: false, reason: "stale" };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "stale" as const };
 
   // 扣鑑定費（sink）。失敗則回滾礦石異動，避免免費賭石
   const grant = await grantCoins(client, {
@@ -253,7 +253,7 @@ export async function appraise(
         )
         .catch(() => {});
     }
-    return { ok: false, reason: "charge_failed" };
+    return { ok: false as const, reason: "charge_failed" as const };
   }
 
   // 折金幣入帳（不影響 fee 扣款）
@@ -270,7 +270,7 @@ export async function appraise(
   }
 
   return {
-    ok: true,
+    ok: true as const,
     count,
     fee,
     winnings,
