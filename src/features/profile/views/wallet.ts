@@ -1,20 +1,27 @@
 // @ts-check
-require("colors");
-const {
+import "colors";
+import {
   AttachmentBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { coinSystem } = require("../../../config");
-const generateWalletCard = require("../../../utils/generateWalletCard");
-const { getTheme } = require("../../shop/catalog");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+import type { Client } from "discord.js";
+import type { UserCoins } from "../../../types/db";
 
-async function buildWalletView(client, { target, member, guildId }) {
+import { coinSystem } from "../../../config";
+import generateWalletCard from "../../../utils/generateWalletCard";
+import { getTheme } from "../../shop/catalog";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+
+async function buildWalletView(
+  client: Client,
+  { target, member, guildId }: ProfileViewArgs,
+): Promise<ProfileView> {
   if (!coinSystem?.enabled) {
     return { content: "🔧 金幣系統尚未啟動！" };
   }
@@ -24,15 +31,15 @@ async function buildWalletView(client, { target, member, guildId }) {
 
   const userId = target.id;
 
-  const doc =
+  const doc: Partial<UserCoins> =
     (await client.userCoinsCollection.findOne({ userId, guildId })) || {};
 
   const lifetime = doc.lifetimeCoins || 0;
   const tier =
     lifetime >= 20000 ? "platinum" : lifetime >= 5000 ? "premium" : "standard";
 
-  let styleId = null;
-  let customCardNumber = null;
+  let styleId: string | null = null;
+  let customCardNumber: string | null = null;
   if (client.userLevelsCollection) {
     const lv = await client.userLevelsCollection
       .findOne(
@@ -49,8 +56,8 @@ async function buildWalletView(client, { target, member, guildId }) {
 
   const displayName = member?.displayName || target.username;
 
-  let attachment = null;
-  let fileName = null;
+  let attachment: AttachmentBuilder | null = null;
+  let fileName: string | null = null;
   try {
     const buf = await generateWalletCard({
       userId,
@@ -110,4 +117,4 @@ async function buildWalletView(client, { target, member, guildId }) {
   };
 }
 
-module.exports = { buildWalletView };
+export { buildWalletView };

@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -7,11 +7,30 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const { stockSystem } = require("../../../config");
-const portfolioService = require("../../stock/portfolioService");
-const shortService = require("../../stock/shortService");
+import type { Client } from "discord.js";
+
+import { stockSystem } from "../../../config";
+import * as portfolioService from "../../stock/portfolioService";
+import * as shortService from "../../stock/shortService";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+
+type HoldingsTab = "long" | "short";
+
+/** 一列持股 / 融券：文字與它那顆按鈕需要的代號、股數。 */
+interface RowView {
+  symbol: string;
+  shares: number;
+  text: string;
+}
+
+/** 損益排行用：最大獲利 / 最大虧損的那一檔。 */
+interface PnlExtreme {
+  symbol: string;
+  name: string;
+  pnl: number;
+}
 
 const SELL_BUTTON_PREFIX = "pf_stksell_";
 const COVER_BUTTON_PREFIX = "pf_stkcover_";
@@ -19,20 +38,25 @@ const COVER_BUTTON_PREFIX = "pf_stkcover_";
 const NAV_BUTTON_PREFIX = "pf_stknav_";
 const PAGE_SIZE = 6;
 
-function buildSellCustomId(symbol, ownerUid) {
+function buildSellCustomId(symbol: string, ownerUid: string): string {
   return `${SELL_BUTTON_PREFIX}${symbol}_${ownerUid}`;
 }
 
-function buildCoverCustomId(symbol, ownerUid) {
+function buildCoverCustomId(symbol: string, ownerUid: string): string {
   return `${COVER_BUTTON_PREFIX}${symbol}_${ownerUid}`;
 }
 
 // slot 只用來讓同一訊息內各按鈕的 custom_id 唯一（Discord 不允許重複），handler 不解讀它
-function buildNavCustomId(tab, page, ownerUid, slot) {
+function buildNavCustomId(
+  tab: HoldingsTab,
+  page: number,
+  ownerUid: string,
+  slot: string,
+): string {
   return `${NAV_BUTTON_PREFIX}${tab}_${page}_${ownerUid}_${slot}`;
 }
 
-function parseNavCustomId(customId) {
+function parseNavCustomId(customId: string | null | undefined) {
   if (!customId?.startsWith(NAV_BUTTON_PREFIX)) return null;
   const parts = customId.slice(NAV_BUTTON_PREFIX.length).split("_");
   if (parts.length < 4) return null;
@@ -40,7 +64,16 @@ function parseNavCustomId(customId) {
   return { tab: tab === "short" ? "short" : "long", page: parseInt(pageStr, 10) || 0, ownerUid };
 }
 
-async function buildStockHoldingsView(client, { target, member, guildId, tab, page = 0 }) {
+async function buildStockHoldingsView(
+  client: Client,
+  {
+    target,
+    member,
+    guildId,
+    tab,
+    page = 0,
+  }: ProfileViewArgs & { tab?: string; page?: number },
+): Promise<ProfileView> {
   if (!stockSystem?.enabled) return { content: "🔧 股市系統未啟用。" };
   if (!client.userPortfolioCollection || !client.stockMarketCollection) {
     return { content: "🔧 股市系統尚未就緒。" };
@@ -64,9 +97,9 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
   // ── 持股（做多）
   let totalCost = 0;
   let totalValue = 0;
-  let best = null;
-  let worst = null;
-  const positionViews = [];
+  let best: PnlExtreme | null = null;
+  let worst: PnlExtreme | null = null;
+  const positionViews: RowView[] = [];
   for (const p of positions) {
     const m = marketBySymbol.get(p.symbol);
     if (!m) continue;
@@ -80,12 +113,15 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
     const sign = pnl >= 0 ? "+" : "";
 
     const warnLine = m.listingStatus === "warning" ? "\n　⚠️ **下市整理中**，建議儘早賣出出場" : "";
-    const hasStop = p.stopLoss != null;
-    const hasTake = p.takeProfit != null;
-    let triggerLine;
-    if (hasStop || hasTake) {
-      const stopPart = hasStop ? `📉 停損 **${p.stopLoss.toLocaleString()}**` : "📉 停損 未設定";
-      const takePart = hasTake ? `📈 停利 **${p.takeProfit.toLocaleString()}**` : "📈 停利 未設定";
+    // 窄化不會傳遞到屬性存取，所以先 hoist 成 local const 再判斷。
+    const stopLoss = p.stopLoss;
+    const takeProfit = p.takeProfit;
+    let triggerLine: string;
+    if (stopLoss != null || takeProfit != null) {
+      const stopPart =
+        stopLoss != null ? `📉 停損 **${stopLoss.toLocaleString()}**` : "📉 停損 未設定";
+      const takePart =
+        takeProfit != null ? `📈 停利 **${takeProfit.toLocaleString()}**` : "📈 停利 未設定";
       triggerLine = `　🔔 ${stopPart} ｜ ${takePart}`;
     } else {
       triggerLine = `　-# 🔔 未設定停損 / 停利　用 \`/股市 停損停利\` 設定`;
@@ -109,7 +145,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
 
   // ── 融券（做空）：未實現損益 = (放空均價 − 現價) × 股數
   const warnMs = (stockSystem?.short?.expiryWarnHours ?? 0) * 60 * 60 * 1000;
-  const shortViews = [];
+  const shortViews: RowView[] = [];
   let shortPnlTotal = 0;
   for (const sp of shorts) {
     const m = marketBySymbol.get(sp.symbol);
@@ -139,7 +175,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
   }
 
   // ── 決定要顯示哪個分頁：未指定時，有持股先看持股，否則看融券
-  let activeTab = tab === "long" || tab === "short" ? tab : positionViews.length === 0 && shortViews.length > 0 ? "short" : "long";
+  const activeTab: HoldingsTab = tab === "long" || tab === "short" ? tab : positionViews.length === 0 && shortViews.length > 0 ? "short" : "long";
   const items = activeTab === "short" ? shortViews : positionViews;
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const curPage = Math.min(Math.max(0, page), totalPages - 1);
@@ -160,7 +196,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(titleText + pageNote))
     // tab 切換列：切到另一分頁一律回第 0 頁
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(buildNavCustomId("long", 0, target.id, "tab"))
           .setLabel(`持股 (${positionViews.length})`)
@@ -214,7 +250,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
   }
 
   // ── 分頁對應的摘要
-  const summaryLines = [];
+  const summaryLines: string[] = [];
   if (activeTab === "short") {
     const sSign = shortPnlTotal >= 0 ? "+" : "";
     summaryLines.push(`📉 融券浮動損益：**${sSign}${Math.round(shortPnlTotal).toLocaleString()}**`);
@@ -245,7 +281,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
   }
 
   // ── 分頁 / 重新整理列
-  const navRow = new ActionRowBuilder();
+  const navRow = new ActionRowBuilder<ButtonBuilder>();
   if (totalPages > 1) {
     navRow.addComponents(
       new ButtonBuilder()
@@ -282,7 +318,7 @@ async function buildStockHoldingsView(client, { target, member, guildId, tab, pa
   };
 }
 
-module.exports = {
+export {
   buildStockHoldingsView,
   parseNavCustomId,
   SELL_BUTTON_PREFIX,

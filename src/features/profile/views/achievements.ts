@@ -1,18 +1,24 @@
 // @ts-check
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const gameTitleService = require("../../gameTitles/gameTitleService");
-const {
+import type { Client } from "discord.js";
+
+import * as gameTitleService from "../../gameTitles/gameTitleService";
+import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import {
   BADGES,
   BADGE_CATEGORIES,
-} = require("../../leveling/badgeDefinitions");
+} from "../../leveling/badgeDefinitions";
 
-function progressBar(cur, target) {
+/** gameTitleService.progress() 的一列：某個稱號的達成進度。 */
+type GtProgressRow = Awaited<ReturnType<typeof gameTitleService.progress>>[number];
+
+function progressBar(cur: number, target: number): string {
   const ratio = Math.max(0, Math.min(1, target ? cur / target : 1));
   const filled = Math.round(ratio * 10);
   return "█".repeat(filled) + "░".repeat(10 - filled);
@@ -21,7 +27,10 @@ function progressBar(cur, target) {
 // 同時呈現「等級徽章」與「遊戲稱號」兩類成就：
 // - 等級徽章來自 features/leveling/badgeDefinitions
 // - 遊戲稱號來自 features/gameTitles/gameTitleService
-async function buildAchievementsView(client, { target, member, guildId }) {
+async function buildAchievementsView(
+  client: Client,
+  { target, member, guildId }: ProfileViewArgs,
+): Promise<ProfileView> {
   if (!client.userLevelsCollection) {
     return { content: "🔧 等級／成就系統尚未啟動！" };
   }
@@ -93,7 +102,7 @@ async function buildAchievementsView(client, { target, member, guildId }) {
   }
 
   // ── 遊戲稱號區 ──
-  const byCat = {};
+  const byCat: Record<string, GtProgressRow[]> = {};
   for (const row of gtProgress) {
     const d = gameTitleService.def(row.id);
     if (!d) continue;
@@ -105,8 +114,8 @@ async function buildAchievementsView(client, { target, member, guildId }) {
     (levelDoc?.gameTitleMeta || []).map((m) => [m.titleId, m])
   );
   const activeTitleLabel = levelDoc?.title || null;
-  const titleSuffix = (id) => {
-    const parts = [];
+  const titleSuffix = (id: string): string => {
+    const parts: string[] = [];
     if (activeTitleLabel && activeTitleLabel === gameTitleService.label(id)) {
       parts.push("⭐展示中");
     }
@@ -156,4 +165,4 @@ async function buildAchievementsView(client, { target, member, guildId }) {
   };
 }
 
-module.exports = { buildAchievementsView };
+export { buildAchievementsView };
