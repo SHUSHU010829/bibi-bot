@@ -1,9 +1,8 @@
-// @ts-check
-const path = require('path');
-const { createCanvas, registerFont } = require('canvas');
-const GIFEncoder = require('gif-encoder-2');
+import path = require("path");
+import { createCanvas, registerFont, CanvasRenderingContext2D } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
 
-const { WHEEL_ORDER, RED_NUMS } = require('../features/casino/roulette/numbers');
+import { WHEEL_ORDER, RED_NUMS } from "../features/casino/roulette/numbers";
 
 const FONT_DIR = path.join(__dirname, '../../fonts');
 let fontsLoaded = false;
@@ -52,20 +51,20 @@ const C = {
   white:    '#FFFFFF',
 };
 
-function slotColor(n) {
+function slotColor(n: number) {
   if (n === 0) return C.green;
   return RED_NUMS.has(n) ? C.red : C.black;
 }
 
 // ─── Math helpers ────────────────────────────────────────────────────────────
-function easeOut3(t)   { return 1 - Math.pow(1 - t, 3); }
-function easeInOut2(t) { return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t; }
+function easeOut3(t: number)   { return 1 - Math.pow(1 - t, 3); }
+function easeInOut2(t: number) { return t < 0.5 ? 2 * t * t : -1 + (4 - 2 * t) * t; }
 
-function normalizeAngle(a) {
+function normalizeAngle(a: number) {
   return ((a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
 }
 
-function shortestDiff(from, to) {
+function shortestDiff(from: number, to: number) {
   let d = normalizeAngle(to) - normalizeAngle(from);
   if (d >  Math.PI) d -= 2 * Math.PI;
   if (d < -Math.PI) d += 2 * Math.PI;
@@ -73,7 +72,7 @@ function shortestDiff(from, to) {
 }
 
 // ─── Frame drawing ───────────────────────────────────────────────────────────
-function clearFrame(ctx) {
+function clearFrame(ctx: CanvasRenderingContext2D) {
   const bg = ctx.createRadialGradient(CX, CY, 80, CX, CY, 520);
   bg.addColorStop(0, C.bgCenter);
   bg.addColorStop(1, C.bgEdge);
@@ -88,7 +87,7 @@ function clearFrame(ctx) {
   ctx.strokeRect(18, 18, W - 36, H - 36);
 }
 
-function drawWheel(ctx, wheelAngle) {
+function drawWheel(ctx: CanvasRenderingContext2D, wheelAngle: number) {
   ctx.save();
   ctx.translate(CX, CY);
 
@@ -176,7 +175,11 @@ function drawWheel(ctx, wheelAngle) {
   ctx.restore(); // un-translate
 }
 
-function drawBall(ctx, ballAngle, ballR) {
+function drawBall(
+  ctx: CanvasRenderingContext2D,
+  ballAngle: number,
+  ballR: number,
+) {
   const bx = CX + Math.cos(ballAngle) * ballR;
   const by = CY + Math.sin(ballAngle) * ballR;
 
@@ -200,7 +203,7 @@ function drawBall(ctx, ballAngle, ballR) {
 }
 
 // 底部品牌小字（取代右側面板，讓輪盤當主體）。
-function drawBrand(ctx) {
+function drawBrand(ctx: CanvasRenderingContext2D) {
   const wheelBottom = CY + R_RIM;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -219,7 +222,7 @@ function drawBrand(ctx) {
  * @param {number}  data.result  - 0–36（球最後停在哪個號碼）
  * @returns {Promise<Buffer>} GIF binary
  */
-async function generateRouletteGif({ result }) {
+async function generateRouletteGif({ result }: { result: number }) {
   ensureFonts();
 
   const resultIdx = WHEEL_ORDER.indexOf(result);
@@ -296,4 +299,4 @@ async function generateRouletteGif({ result }) {
   return encoder.out.getData();
 }
 
-module.exports = generateRouletteGif;
+export = generateRouletteGif;

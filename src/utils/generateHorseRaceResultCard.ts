@@ -1,11 +1,23 @@
-// @ts-check
 // 賽馬結算圖卡。米色 + 3px 框,延用既有 satori 配置。
 
-const LruCache = require("./lruCache");
-const { renderCard } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { renderCard } from "./cardRenderer";
+import type { Horse } from "../features/casino/horseRacing/engine";
+
+interface HorseRaceResultData {
+  gameId?: string;
+  drawnAtLabel?: string;
+  horses: Horse[];
+  rankings: number[];
+  finalPositions: number[];
+  trackLength: number;
+  pool: number;
+  paid: number;
+  betsCount: number;
+}
 
 /** @type {LruCache<string, Buffer>} */
-const cardCache = new LruCache(32);
+const cardCache = new LruCache<string, Buffer>(32);
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -20,15 +32,15 @@ const PALETTE = {
   green: "#3F8F4F",
 };
 
-const PODIUM_HEIGHTS = { 1: 200, 2: 150, 3: 110 };
-const PODIUM_COLORS = {
+const PODIUM_HEIGHTS: Record<number, number> = { 1: 200, 2: 150, 3: 110 };
+const PODIUM_COLORS: Record<number, string> = {
   1: PALETTE.gold,
   2: PALETTE.silver,
   3: PALETTE.bronze,
 };
-const RANK_LABEL = { 1: "1ST", 2: "2ND", 3: "3RD" };
+const RANK_LABEL: Record<number, string> = { 1: "1ST", 2: "2ND", 3: "3RD" };
 
-function buildPodiumBlock(rank, horse) {
+function buildPodiumBlock(rank: number, horse: Horse | undefined) {
   const height = PODIUM_HEIGHTS[rank];
   const color = PODIUM_COLORS[rank];
   const safe = horse || { emoji: "—", name: "—", payout: 0 };
@@ -48,7 +60,12 @@ function buildPodiumBlock(rank, horse) {
   `;
 }
 
-function buildRankRow(horse, rank, position, trackLength) {
+function buildRankRow(
+  horse: Horse,
+  rank: number,
+  position: number,
+  trackLength: number,
+) {
   const ratio = Math.max(0, Math.min(1, (position || 0) / trackLength));
   const filledWidth = Math.round(560 * ratio);
   const isTop = rank <= 3;
@@ -67,7 +84,7 @@ function buildRankRow(horse, rank, position, trackLength) {
   `;
 }
 
-function buildStat(label, value, color) {
+function buildStat(label: string, value: string, color?: string) {
   return `
     <div style="display:flex;align-items:flex-end;">
       <div style="display:flex;font-family:'SpaceMono';font-size:13px;letter-spacing:5px;color:${PALETTE.muted};line-height:1;padding-right:5px;">${label}</div>
@@ -76,7 +93,7 @@ function buildStat(label, value, color) {
   `;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: HorseRaceResultData) {
   const {
     gameId,
     drawnAtLabel,
@@ -90,7 +107,7 @@ function buildMarkup(data) {
   } = data;
 
   const horseById = new Map(horses.map((h) => [h.id, h]));
-  const rankMap = new Map();
+  const rankMap = new Map<number, number>();
   rankings.forEach((id, i) => rankMap.set(id, i + 1));
 
   const champion = horseById.get(rankings[0]);
@@ -113,7 +130,7 @@ function buildMarkup(data) {
       buildRankRow(
         h,
         rankMap.get(h.id) || 0,
-        finalPositions[indexById.get(h.id)] ?? 0,
+        finalPositions[indexById.get(h.id) ?? -1] ?? 0,
         trackLength,
       ),
     )
@@ -166,7 +183,7 @@ function buildMarkup(data) {
   `;
 }
 
-function buildCacheKey(data) {
+function buildCacheKey(data: HorseRaceResultData) {
   return [
     data.gameId,
     (data.rankings || []).join(","),
@@ -177,7 +194,7 @@ function buildCacheKey(data) {
   ].join("|");
 }
 
-async function generateHorseRaceResultCard(data) {
+async function generateHorseRaceResultCard(data: HorseRaceResultData) {
   const cacheKey = buildCacheKey(data);
   const cached = cardCache.get(cacheKey);
   if (cached) return cached;
@@ -188,4 +205,4 @@ async function generateHorseRaceResultCard(data) {
   return buf;
 }
 
-module.exports = generateHorseRaceResultCard;
+export = generateHorseRaceResultCard;

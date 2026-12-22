@@ -1,5 +1,20 @@
-// @ts-check
-const { renderCard } = require("./cardRenderer");
+import { renderCard } from "./cardRenderer";
+// 畫面真的會讀到的欄位。不直接吃 CrashGameDoc：呼叫端拿的是 recover 流程
+// 自己組的較寬文件型別，而這裡每一處都先用 result 判過了。
+interface CrashCardState {
+  result: string | null;
+  bust: number;
+  autocashout?: number | null;
+  cashoutAt?: number | null;
+  bet?: number;
+  payout?: number;
+}
+
+interface CrashCardData {
+  username?: string;
+  state: CrashCardState;
+  balance?: number;
+}
 
 const PALETTE_WIN = {
   bg: "#0B1538",
@@ -25,12 +40,12 @@ const PALETTE_LOSE = {
   glow: "rgba(255, 77, 94, 0.22)",
 };
 
-function palette(state) {
+function palette(state: CrashCardState) {
   return state.result === "cashout" ? PALETTE_WIN : PALETTE_LOSE;
 }
 
 // 把 [0, 1] 的進度對應到火箭 y 座標（畫面上越上越接近頂端）。
-function rocketY(progress, top = 110, bottom = 520) {
+function rocketY(progress: number, top = 110, bottom = 520) {
   const p = Math.max(0, Math.min(1, progress));
   return Math.round(bottom - (bottom - top) * p);
 }
@@ -67,8 +82,8 @@ function explosionSvg(size = 160) {
 }
 
 // 星空背景：固定點陣，每次同樣（穩定畫面，不亂跳）。
-function starsLayer(width, height, count = 70) {
-  const stars = [];
+function starsLayer(width: number, height: number, count = 70) {
+  const stars: string[] = [];
   // 用簡單 LCG 取 deterministic 偽亂數
   let seed = 1337;
   const rnd = () => {
@@ -87,7 +102,7 @@ function starsLayer(width, height, count = 70) {
   return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;">${stars.join("")}</svg>`;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: CrashCardData) {
   const { username, state, balance } = data;
   const P = palette(state);
   const handle = `@${(username || "shushu").toUpperCase()}`;
@@ -95,7 +110,9 @@ function buildMarkup(data) {
   const isWin = state.result === "cashout";
   const bust = state.bust;
   const target = state.autocashout;
-  const cashoutAt = state.cashoutAt;
+  // 收手成功時引擎一定同時寫了 cashoutAt / payout，但 doc 型別上仍可空，
+  // 所以這裡 fallback 到爆炸倍率 / 下注額，不讓畫面印出 NaN。
+  const cashoutAt = state.cashoutAt ?? bust;
 
   // 火箭高度：根據「實際飛到哪」決定。
   //   贏：飛到 cashoutAt（玩家收手時的高度），相對 max(bust, cashoutAt) 比例
@@ -114,7 +131,7 @@ function buildMarkup(data) {
   const headline = isWin ? "成功收手" : "火箭爆炸";
   const headlineColor = P.accent;
 
-  const settleAmount = isWin ? state.payout : state.bet;
+  const settleAmount = (isWin ? state.payout : state.bet) ?? 0;
   const settleAmountPrefix = isWin ? "+" : "−";
 
   const targetLine =
@@ -197,7 +214,7 @@ function buildMarkup(data) {
         <div style="display:flex;width:100%;justify-content:space-between;align-items:center;margin-top:auto;padding-top:20px;border-top:2px dashed ${P.muted};">
           <div style="display:flex;align-items:flex-end;">
             <div style="display:flex;font-family:'SpaceMono';font-size:13px;letter-spacing:5px;color:${P.muted};line-height:1;padding-right:5px;">BET</div>
-            <div style="display:flex;margin-left:7px;font-family:'NotoSansTC';font-weight:900;font-size:22px;color:${P.ink};line-height:1;">${state.bet.toLocaleString()}</div>
+            <div style="display:flex;margin-left:7px;font-family:'NotoSansTC';font-weight:900;font-size:22px;color:${P.ink};line-height:1;">${(state.bet ?? 0).toLocaleString()}</div>
           </div>
           <div style="display:flex;align-items:flex-end;">
             <div style="display:flex;font-family:'SpaceMono';font-size:13px;letter-spacing:5px;color:${P.muted};line-height:1;padding-right:5px;">TARGET</div>
@@ -219,9 +236,9 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateCrashCard(data) {
+async function generateCrashCard(data: CrashCardData) {
   const markup = buildMarkup(data);
   return renderCard({ markup, width: 1080, height: 920 });
 }
 
-module.exports = generateCrashCard;
+export = generateCrashCard;

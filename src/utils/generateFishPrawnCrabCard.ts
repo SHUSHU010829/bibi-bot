@@ -1,14 +1,33 @@
-// @ts-check
-const LruCache = require("./lruCache");
-const { renderCard } = require("./cardRenderer");
-const { SYMBOL_BY_KEY } = require("../features/casino/fishPrawnCrab/engine");
+import LruCache = require("./lruCache");
+import { renderCard } from "./cardRenderer";
+import { SYMBOL_BY_KEY } from "../features/casino/fishPrawnCrab/engine";
+import type {
+  FpcBet,
+  FpcBetSettlement,
+} from "../features/casino/fishPrawnCrab/engine";
 
-const fpcCardCache = new LruCache(64);
+type FpcResult = FpcBetSettlement & { bet: FpcBet };
+
+interface FishPrawnCrabCardData {
+  userId?: string;
+  username?: string;
+  roll: string[];
+  results?: FpcResult[];
+  totalPayout?: number;
+  betAmount?: number;
+  net?: number;
+  balance?: number;
+}
+
+const fpcCardCache = new LruCache<string, Buffer>(64);
 
 // 每種符號一個明確背景色 + 大字（單字），emoji 只當小點綴。
 // 注意：cardRenderer 的彩色 emoji 支援不穩，視覺主體一律靠中文大字 + 底色，
 // emoji 漏渲染也不影響辨識。
-const SYMBOL_STYLE = {
+const SYMBOL_STYLE: Record<
+  string,
+  { char: string; bg: string; fg: string; emoji: string }
+> = {
   fish: { char: "魚", bg: "#2E6F8E", fg: "#FFFFFF", emoji: "🐟" },
   prawn: { char: "蝦", bg: "#C0563B", fg: "#FFFFFF", emoji: "🦐" },
   crab: { char: "蟹", bg: "#B5403A", fg: "#FFFFFF", emoji: "🦀" },
@@ -17,15 +36,21 @@ const SYMBOL_STYLE = {
   rooster: { char: "雞", bg: "#9A6FB0", fg: "#FFFFFF", emoji: "🐓" },
 };
 
-function symbolStyle(key) {
+function symbolStyle(key: string) {
   return SYMBOL_STYLE[key] || { char: "?", bg: "#777", fg: "#FFF", emoji: "" };
 }
 
-function symbolName(key) {
+function symbolName(key: string) {
   return SYMBOL_BY_KEY[key]?.name || key;
 }
 
-function renderTile(symbolKey, size, highlight, ink, gold) {
+function renderTile(
+  symbolKey: string,
+  size: number,
+  highlight: boolean,
+  ink: string,
+  gold: string,
+) {
   const s = symbolStyle(symbolKey);
   const frameColor = highlight ? gold : ink;
   const frameWidth = highlight ? 6 : 3;
@@ -37,7 +62,7 @@ function renderTile(symbolKey, size, highlight, ink, gold) {
   `;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: FishPrawnCrabCardData) {
   const {
     username,
     roll,
@@ -59,18 +84,18 @@ function buildMarkup(data) {
 
   // 中獎的符號 key 集合 → 對應骰子加金框。
   const winningSymbols = new Set(
-    results.filter((r) => r.won).map((r) => r.bet.symbol)
+    results.filter((r: FpcResult) => r.won).map((r: FpcResult) => r.bet.symbol)
   );
 
   const handle = `@${(username || "shushu").toUpperCase()}`;
 
   const tiles = roll
-    .map((key) => renderTile(key, 200, winningSymbols.has(key), ink, gold))
+    .map((key: string) => renderTile(key, 200, winningSymbols.has(key), ink, gold))
     .join("");
 
   // 每注一行：符號名 + 中 X 顆 → 倍率/派彩 或 沒中。保持精簡，骰子才是主角。
   const betRows = results
-    .map((r) => {
+    .map((r: FpcResult) => {
       const name = symbolName(r.bet.symbol);
       const bg = r.won ? teal : muted;
       const detail = r.won
@@ -147,12 +172,12 @@ function buildMarkup(data) {
   `;
 }
 
-function buildCacheKey(data) {
+function buildCacheKey(data: FishPrawnCrabCardData) {
   return [
     data.userId || "",
     data.roll?.join(",") || "",
     (data.results || [])
-      .map((r) => `${r.bet.symbol}:${r.bet.amount}:${r.won ? 1 : 0}:${r.count}`)
+      .map((r: FpcResult) => `${r.bet.symbol}:${r.bet.amount}:${r.won ? 1 : 0}:${r.count}`)
       .join(";"),
     data.totalPayout ?? "",
     data.betAmount ?? "",
@@ -161,7 +186,7 @@ function buildCacheKey(data) {
   ].join("|");
 }
 
-async function generateFishPrawnCrabCard(data) {
+async function generateFishPrawnCrabCard(data: FishPrawnCrabCardData) {
   const cacheKey = buildCacheKey(data);
   const cached = fpcCardCache.get(cacheKey);
   if (cached) return cached;
@@ -172,5 +197,4 @@ async function generateFishPrawnCrabCard(data) {
   return buf;
 }
 
-module.exports = generateFishPrawnCrabCard;
-module.exports.buildMarkup = buildMarkup;
+export = Object.assign(generateFishPrawnCrabCard, { buildMarkup });

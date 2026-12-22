@@ -1,9 +1,18 @@
-// @ts-check
 // 賓果大廳「兌獎圖」：5×5 卡片，標記中球、高亮完成的連線，附中獎獎項與金額。
 // 走共用 satori renderCard（與其他賭場圖卡同風格，無 node-canvas 依賴）。
 
-const { renderCard } = require("./cardRenderer");
-const { buildMarks } = require("../features/casino/bingo/engine");
+import { renderCard } from "./cardRenderer";
+import { buildMarks } from "../features/casino/bingo/engine";
+
+interface BingoHallCardOptions {
+  card: number[][];
+  drawnBalls?: number[];
+  lines: number;
+  prize: string | null;
+  payout: number;
+  roundNumber: number;
+  username?: string;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -19,13 +28,13 @@ const PALETTE = {
 
 const HEADERS = ["B", "I", "N", "G", "O"];
 
-function prizeText(prize, lines) {
+function prizeText(prize: string | null, lines: number) {
   if (prize === "jackpot") return lines >= 12 ? "全餐 BINGO!" : "頭彩";
   return "連線中獎";
 }
 
 // 標出屬於「已完成連線」的格子，畫圖時高亮。
-function hotCells(marks) {
+function hotCells(marks: boolean[][]) {
   const hot = Array.from({ length: 5 }, () => Array(5).fill(false));
   for (let r = 0; r < 5; r++) {
     if (marks[r].every(Boolean)) for (let c = 0; c < 5; c++) hot[r][c] = true;
@@ -46,7 +55,13 @@ function hotCells(marks) {
   return hot;
 }
 
-function cellMarkup(card, marks, hot, r, c) {
+function cellMarkup(
+  card: number[][],
+  marks: boolean[][],
+  hot: boolean[][],
+  r: number,
+  c: number,
+) {
   const v = card[r][c];
   const isFree = v === 0;
   const marked = marks[r][c];
@@ -78,8 +93,16 @@ function cellMarkup(card, marks, hot, r, c) {
   return `<div style="display:flex;width:104px;height:104px;background:${bg};border:${border};box-sizing:border-box;align-items:center;justify-content:center;margin:4px;font-family:'NotoSansTC';font-weight:900;font-size:${isFree ? 52 : 40}px;color:${fg};">${text}</div>`;
 }
 
-function buildMarkup({ card, drawnBalls, lines, prize, payout, roundNumber, username }) {
-  const drawnSet = new Set(drawnBalls || []);
+function buildMarkup({
+  card,
+  drawnBalls,
+  lines,
+  prize,
+  payout,
+  roundNumber,
+  username,
+}: BingoHallCardOptions) {
+  const drawnSet = new Set<number>(drawnBalls || []);
   const marks = buildMarks(card, drawnSet);
   const hot = hotCells(marks);
 
@@ -88,9 +111,9 @@ function buildMarkup({ card, drawnBalls, lines, prize, payout, roundNumber, user
       `<div style="display:flex;width:104px;height:48px;align-items:center;justify-content:center;margin:4px;font-family:'SpaceMono';font-weight:700;font-size:34px;color:${PALETTE.teal};letter-spacing:4px;">${h}</div>`
   ).join("");
 
-  const gridRows = [];
+  const gridRows: string[] = [];
   for (let r = 0; r < 5; r++) {
-    const row = [];
+    const row: string[] = [];
     for (let c = 0; c < 5; c++) row.push(cellMarkup(card, marks, hot, r, c));
     gridRows.push(`<div style="display:flex;">${row.join("")}</div>`);
   }
@@ -133,10 +156,9 @@ function buildMarkup({ card, drawnBalls, lines, prize, payout, roundNumber, user
   `;
 }
 
-async function generateBingoHallCard(opts) {
+async function generateBingoHallCard(opts: BingoHallCardOptions) {
   const markup = buildMarkup(opts);
   return renderCard({ markup, width: 680, height: 1000 });
 }
 
-module.exports = generateBingoHallCard;
-module.exports.buildMarkup = buildMarkup;
+export = Object.assign(generateBingoHallCard, { buildMarkup });

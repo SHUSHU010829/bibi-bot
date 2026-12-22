@@ -1,10 +1,16 @@
-// @ts-check
 // 德州撲克桌面圖卡（公牌 + 玩家列）。
 // 取材自 generateBlackjackCard 的 satori 風格，保持與 21 點圖卡相近的視覺。
 
-const { totalPot } = require("../features/casino/poker/engine");
-const { categoryLabel } = require("../features/casino/poker/hand");
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { totalPot } from "../features/casino/poker/engine";
+import { categoryLabel } from "../features/casino/poker/hand";
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { PokerGameDoc, PokerPhase, PokerPlayer, PokerSettle } from "../types/db";
+
+interface CardSlotOptions {
+  width?: number;
+  height?: number;
+  placeholderText?: string;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -18,28 +24,28 @@ const PALETTE = {
   empty: "#D9CFB6",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function isRedSuit(suit) {
+function isRedSuit(suit: string) {
   return suit === "H" || suit === "D";
 }
 
-function renderSuitSvg(suit, size, color) {
+function renderSuitSvg(suit: string, size: number, color: string) {
   const p = SUIT_PATHS[suit];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${p}" fill="${color}"/></svg>`;
 }
 
-function renderCard(card, opts = {}) {
+function renderCard(card: string | null | undefined, opts: CardSlotOptions = {}) {
   const w = opts.width || 96;
   const h = opts.height || 138;
   if (!card) {
@@ -69,7 +75,7 @@ function renderCard(card, opts = {}) {
 }
 
 // 玩家小卡（用於 showdown 顯示底牌）
-function renderMiniCard(card) {
+function renderMiniCard(card: string | null | undefined) {
   const w = 38;
   const h = 54;
   if (!card) return "";
@@ -87,19 +93,24 @@ function renderMiniCard(card) {
   `;
 }
 
-function phaseLabel(phase) {
-  const map = {
+function phaseLabel(phase: string | null) {
+  const map: Record<string, string> = {
     preflop: "PRE-FLOP",
     flop: "FLOP",
     turn: "TURN",
     river: "RIVER",
     showdown: "SHOWDOWN",
   };
-  return map[phase] || (phase || "WAITING");
+  return map[phase ?? ""] || (phase || "WAITING");
 }
 
-function badgeFor(p, idx, state, settledScores) {
-  const tags = [];
+function badgeFor(
+  p: PokerPlayer,
+  idx: number,
+  state: PokerGameDoc,
+  settledScores: PokerSettle["scores"] | null,
+) {
+  const tags: { t: string; c: string }[] = [];
   if (state.buttonIdx === idx) tags.push({ t: "D", c: PALETTE.gold });
   if (state.sbIdx === idx) tags.push({ t: "SB", c: PALETTE.muted });
   if (state.bbIdx === idx) tags.push({ t: "BB", c: PALETTE.muted });
@@ -120,7 +131,7 @@ function badgeFor(p, idx, state, settledScores) {
     .join("");
 }
 
-function buildMarkup(state) {
+function buildMarkup(state: PokerGameDoc) {
   const community = state.community || [];
   const placeholders = ["翻", "牌", "等", "待", "中"];
   const isPreflop = state.phase === "preflop" || state.phase === null;
@@ -140,7 +151,7 @@ function buildMarkup(state) {
 
   // 玩家分兩列（上下），最多 8 人
   const players = state.players.slice(0, 8);
-  const renderPlayer = (p, idx) => {
+  const renderPlayer = (p: PokerPlayer, idx: number) => {
     const isWinner =
       state.settle?.winners?.some((pot) =>
         pot.splits.some((s) => s.userId === p.userId)
@@ -234,9 +245,9 @@ function buildMarkup(state) {
   `;
 }
 
-async function generatePokerCard(state) {
+async function generatePokerCard(state: PokerGameDoc) {
   const markup = buildMarkup(state);
   return renderCardToPng({ markup, width: 1080, height: 880 });
 }
 
-module.exports = generatePokerCard;
+export = generatePokerCard;

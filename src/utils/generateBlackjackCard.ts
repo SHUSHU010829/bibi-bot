@@ -1,9 +1,29 @@
-// @ts-check
-const { evaluateHand } = require("../features/casino/blackjack/hand");
-const {
-  FIVE_CARD_THRESHOLD,
-} = require("../features/casino/blackjack/engine");
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { evaluateHand } from "../features/casino/blackjack/hand";
+import { FIVE_CARD_THRESHOLD, } from "../features/casino/blackjack/engine";
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { Card } from "../features/casino/blackjack/deck";
+import type { BlackjackHand } from "../features/casino/blackjack/engine";
+import type { HandEval } from "../features/casino/blackjack/hand";
+import type { BlackjackGameDoc } from "../types/db/casino";
+
+// renderer 保證這兩手一定在（它自己也是這樣宣告的），doc 型別上才是選填。
+type BlackjackState = BlackjackGameDoc &
+  Required<Pick<BlackjackGameDoc, "playerHand" | "dealerHand">>;
+
+/** 未分牌的局沒有 hands 陣列，buildMarkup 會就地組一手出來 */
+type DisplayHand = Pick<
+  BlackjackHand,
+  "cards" | "bet" | "doubled" | "payout" | "fromSplitAces"
+> & {
+  // 整局被退款（abandoned）時，就地組出來的那一手會帶 doc 的 "refunded"
+  result: BlackjackHand["result"] | BlackjackGameDoc["result"];
+};
+
+interface BlackjackCardData {
+  username?: string;
+  state: BlackjackState;
+  balance?: number;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -17,29 +37,29 @@ const PALETTE = {
   hidden: "#C9302C",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function isRedSuit(suit) {
+function isRedSuit(suit: string) {
   return suit === "H" || suit === "D";
 }
 
 // 內嵌 SVG 畫四種花色（NotoSansTC 沒有 ♠♥♦♣ glyph，satori 會直接吞掉）
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function renderSuitSvg(suit, size, color) {
+function renderSuitSvg(suit: string, size: number, color: string) {
   const path = SUIT_PATHS[suit];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${path}" fill="${color}"/></svg>`;
 }
 
-function pickAccent(state) {
+function pickAccent(state: BlackjackState) {
   if (state.status !== "settled") return PALETTE.muted;
   switch (state.result) {
     case "blackjack":
@@ -61,7 +81,7 @@ function pickAccent(state) {
 const CARD_SIZE_DEFAULT = { w: 140, h: 200, suit: 72, rank: 80, rank2: 70, margin: 8, padding: 14, suitGap: 20, hiddenRank: 96 };
 const CARD_SIZE_SMALL   = { w: 84,  h: 120, suit: 44, rank: 48, rank2: 42, margin: 4, padding: 8,  suitGap: 10, hiddenRank: 58 };
 
-function renderCard(card, sz = CARD_SIZE_DEFAULT) {
+function renderCard(card: Card, sz = CARD_SIZE_DEFAULT) {
   const rank = card[0];
   const suit = card[1];
   const label = RANK_LABEL[rank];
@@ -85,13 +105,17 @@ function renderHiddenCard(sz = CARD_SIZE_DEFAULT) {
   `;
 }
 
-function renderHandRow(cards, hideSecond, sz = CARD_SIZE_DEFAULT) {
+function renderHandRow(
+  cards: Card[],
+  hideSecond: boolean,
+  sz = CARD_SIZE_DEFAULT,
+) {
   return cards
-    .map((c, i) => (hideSecond && i === 1 ? renderHiddenCard(sz) : renderCard(c, sz)))
+    .map((c: Card, i: number) => (hideSecond && i === 1 ? renderHiddenCard(sz) : renderCard(c, sz)))
     .join("");
 }
 
-function buildResultLabel(state) {
+function buildResultLabel(state: BlackjackState) {
   if (state.status !== "settled") return null;
   switch (state.result) {
     case "blackjack":
@@ -110,11 +134,11 @@ function buildResultLabel(state) {
   }
 }
 
-function renderBadge(text, bg, fg) {
+function renderBadge(text: string, bg: string, fg: string) {
   return `<div style="display:flex;margin-left:14px;padding:2px 10px;background:${bg};color:${fg};font-family:'SpaceMono';font-size:14px;letter-spacing:2px;">${text}</div>`;
 }
 
-function handBadge(hand, ev, allowBJ) {
+function handBadge(hand: DisplayHand, ev: HandEval, allowBJ: boolean) {
   if (ev.isBust) return renderBadge("BUST", PALETTE.red, PALETTE.cardWhite);
   if (hand.cards.length >= FIVE_CARD_THRESHOLD) return renderBadge("5-CARD", PALETTE.gold, PALETTE.ink);
   if (allowBJ && ev.isBlackjack && hand.cards.length === 2) {
@@ -123,7 +147,7 @@ function handBadge(hand, ev, allowBJ) {
   return "";
 }
 
-function handResultBadge(hand) {
+function handResultBadge(hand: DisplayHand) {
   const stake = hand.bet * (hand.doubled ? 2 : 1);
   switch (hand.result) {
     case "blackjack":
@@ -142,13 +166,13 @@ function handResultBadge(hand) {
   }
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: BlackjackCardData) {
   const { username, state, balance } = data;
   const isPlaying = state.status === "playing";
   const accent = pickAccent(state);
   const resultLabel = buildResultLabel(state);
 
-  const hands = Array.isArray(state.hands) && state.hands.length > 0
+  const hands: DisplayHand[] = Array.isArray(state.hands) && state.hands.length > 0
     ? state.hands
     : [{
         cards: state.playerHand,
@@ -166,7 +190,7 @@ function buildMarkup(data) {
 
   const handle = `@${(username || "shushu").toUpperCase()}`;
   const totalStake = hands.reduce(
-    (s, h) => s + h.bet * (h.doubled ? 2 : 1),
+    (s: number, h: DisplayHand) => s + h.bet * (h.doubled ? 2 : 1),
     0
   );
 
@@ -196,7 +220,7 @@ function buildMarkup(data) {
       <div style="display:flex;width:100%;justify-content:center;margin-top:6px;">${cards}</div>
     `;
   } else {
-    const cols = hands.map((hand, i) => {
+    const cols = hands.map((hand: DisplayHand, i: number) => {
       const ev = evaluateHand(hand.cards);
       const badge = handBadge(hand, ev, false); // split 後不認 BJ
       const cards = renderHandRow(hand.cards, false, CARD_SIZE_SMALL);
@@ -337,9 +361,9 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateBlackjackCard(data) {
+async function generateBlackjackCard(data: BlackjackCardData) {
   const markup = buildMarkup(data);
   return renderCardToPng({ markup, width: 1080, height: 860 });
 }
 
-module.exports = generateBlackjackCard;
+export = generateBlackjackCard;

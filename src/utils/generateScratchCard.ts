@@ -1,10 +1,15 @@
-// @ts-check
 // 刮刮樂（對中獎號碼版）狀態圖：satori（HTML/CSS flex）。
 //   上方「幸運號碼」一排（明示）；下方 3×3「你的號碼」，每格＝號碼 + 該格倍率。
 //   未刮＝銀色塗層 + ?；刮開＝顯示號碼/倍率；對中幸運號碼的格金框+綠底高亮。
 //   互動仍由按鈕進行，這張圖只是視覺。
 
-const { renderCard } = require("./cardRenderer");
+import { renderCard } from "./cardRenderer";
+import type { ScratchGameDoc } from "../types/db/casino";
+
+interface ScratchCardOptions {
+  username?: string;
+  balance?: number;
+}
 
 const P = {
   bg: "#0E1A1C",
@@ -26,21 +31,21 @@ const INNER_PAD_X = 26;
 const BORDER = 3;
 
 // 前綴符號（× / ＋ / －）與數字拆兩個 span，避免 SpaceMono 下黏在一起像被劃掉。
-function prefixNum(prefix, value, color, size = 22) {
+function prefixNum(prefix: string, value: string | number, color: string, size = 22) {
   return `<div style="display:flex;align-items:baseline;font-family:'SpaceMono';font-weight:700;color:${color};">
       <div style="display:flex;font-size:${size - 4}px;margin-right:4px;">${prefix}</div>
       <div style="display:flex;font-size:${size}px;letter-spacing:1px;">${value}</div>
     </div>`;
 }
 
-function isMatch(state, idx) {
+function isMatch(state: ScratchGameDoc, idx: number) {
   return state.luckyNumbers.includes(state.cells[idx].number);
 }
 
-function luckyRow(state) {
+function luckyRow(state: ScratchGameDoc) {
   const boxes = state.luckyNumbers
     .map(
-      (n) =>
+      (n: number) =>
         `<div style="display:flex;width:62px;height:48px;align-items:center;justify-content:center;background:${P.accent};border:3px solid ${P.ink};box-sizing:border-box;font-family:'SpaceMono';font-weight:700;font-size:26px;color:${P.bg};">${n}</div>`
     )
     .join("");
@@ -50,7 +55,7 @@ function luckyRow(state) {
     </div>`;
 }
 
-function cellMarkup(state, idx) {
+function cellMarkup(state: ScratchGameDoc, idx: number) {
   const revealed = state.revealed.includes(idx);
   if (!revealed) {
     return `<div style="display:flex;width:${CELL_W}px;height:${CELL_H}px;align-items:center;justify-content:center;background:${P.cover};border:3px solid ${P.coverEdge};box-sizing:border-box;">
@@ -70,10 +75,10 @@ function cellMarkup(state, idx) {
     </div>`;
 }
 
-function gridMarkup(state) {
-  const rows = [];
+function gridMarkup(state: ScratchGameDoc) {
+  const rows: string[] = [];
   for (let r = 0; r < 3; r += 1) {
-    const cells = [];
+    const cells: string[] = [];
     for (let c = 0; c < 3; c += 1) cells.push(cellMarkup(state, r * 3 + c));
     rows.push(
       `<div style="display:flex;flex-direction:row;gap:${CELL_GAP}px;">${cells.join("")}</div>`
@@ -82,7 +87,10 @@ function gridMarkup(state) {
   return `<div style="display:flex;flex-direction:column;gap:${CELL_GAP}px;">${rows.join("")}</div>`;
 }
 
-function buildMarkup(state, opts) {
+function buildMarkup(
+  state: ScratchGameDoc,
+  opts: ScratchCardOptions & { cardW: number; cardH: number },
+) {
   const { username, balance, cardW, cardH } = opts;
   const playing = state.status === "playing";
   const win = state.result === "win";
@@ -92,7 +100,7 @@ function buildMarkup(state, opts) {
   if (playing) {
     headline = `刮開 ${state.revealed.length} / 9`;
   } else if (win) {
-    const nums = [];
+    const nums: number[] = [];
     for (let i = 0; i < state.cells.length; i += 1) {
       if (isMatch(state, i)) nums.push(state.cells[i].number);
     }
@@ -158,7 +166,10 @@ function buildMarkup(state, opts) {
   `;
 }
 
-async function generateScratchCard(state, opts = {}) {
+async function generateScratchCard(
+  state: ScratchGameDoc,
+  opts: ScratchCardOptions = {},
+) {
   const gridW = CELL_W * 3 + CELL_GAP * 2;
   const contentW = Math.max(gridW, 460);
   const cardW = contentW + (PAD + BORDER + INNER_PAD_X) * 2;
@@ -168,4 +179,4 @@ async function generateScratchCard(state, opts = {}) {
   return renderCard({ markup, width: cardW, height: cardH });
 }
 
-module.exports = generateScratchCard;
+export = generateScratchCard;

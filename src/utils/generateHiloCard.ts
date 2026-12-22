@@ -1,6 +1,15 @@
-// @ts-check
-const { calcOdds, valueOf } = require("../features/casino/hilo/engine");
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { calcOdds, valueOf } from "../features/casino/hilo/engine";
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { HiloGameDoc } from "../types/db/casino";
+import type { Card } from "../features/casino/blackjack/deck";
+
+type HiloState = HiloGameDoc;
+
+interface HiloCardData {
+  username?: string;
+  state: HiloState;
+  balance?: number;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -14,28 +23,28 @@ const PALETTE = {
   hidden: "#C9302C",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function isRedSuit(suit) {
+function isRedSuit(suit: string) {
   return suit === "H" || suit === "D";
 }
 
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function renderSuitSvg(suit, size, color) {
+function renderSuitSvg(suit: string, size: number, color: string) {
   const p = SUIT_PATHS[suit];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${p}" fill="${color}"/></svg>`;
 }
 
-function renderCard(card, size = "lg") {
+function renderCard(card: Card, size = "lg") {
   const rank = card[0];
   const suit = card[1];
   const label = RANK_LABEL[rank];
@@ -65,13 +74,13 @@ function renderHiddenCard(size = "lg") {
   `;
 }
 
-function pickAccent(state) {
+function pickAccent(state: HiloState) {
   if (state.status !== "settled") return PALETTE.muted;
   if (state.result === "cashout" || state.result === "win") return PALETTE.gold;
   return PALETTE.muted;
 }
 
-function buildResultLabel(state) {
+function buildResultLabel(state: HiloState) {
   if (state.status !== "settled") return null;
   switch (state.result) {
     case "cashout":
@@ -84,15 +93,22 @@ function buildResultLabel(state) {
   }
 }
 
-function renderCheckSvg(size, color) {
+const SUIT_GLYPH: Record<string, string> = {
+  S: "♠",
+  H: "♥",
+  D: "♦",
+  C: "♣",
+};
+
+function renderCheckSvg(size: number, color: string) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M20 52 L42 74 L82 28" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
-function renderCrossSvg(size, color) {
+function renderCrossSvg(size: number, color: string) {
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M22 22 L78 78 M78 22 L22 78" fill="none" stroke="${color}" stroke-width="14" stroke-linecap="round"/></svg>`;
 }
 
-function renderHistoryStrip(history) {
+function renderHistoryStrip(history: HiloState["history"]) {
   if (!history || history.length === 0) return "";
   // 只顯示最後 6 把，避免畫面爆掉
   const tail = history.slice(-6);
@@ -103,9 +119,7 @@ function renderHistoryStrip(history) {
         ? renderCheckSvg(20, okColor)
         : renderCrossSvg(20, okColor);
       const cardLabel = h.drawn
-        ? `${RANK_LABEL[h.drawn[0]]}${
-            { S: "♠", H: "♥", D: "♦", C: "♣" }[h.drawn[1]]
-          }`
+        ? `${RANK_LABEL[h.drawn[0]]}${SUIT_GLYPH[h.drawn[1]]}`
         : "—";
       const guessLabel = h.guess.toUpperCase();
       return `
@@ -120,7 +134,7 @@ function renderHistoryStrip(history) {
   return `<div style="display:flex;flex-direction:row;align-items:center;justify-content:center;width:100%;margin-top:16px;">${items}</div>`;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: HiloCardData) {
   const { username, state, balance } = data;
   const isPlaying = state.status === "playing";
   const accent = pickAccent(state);
@@ -132,12 +146,15 @@ function buildMarkup(data) {
     ? calcOdds(state.baseCard, state.deck, state.houseEdge)
     : null;
 
-  const fmtMul = (x) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
+  const fmtMul = (x: number) => (x > 0 ? `×${x.toFixed(2)}` : "×—");
 
   // 中央兩張牌：底牌 + 下一張（playing 時下一張為 ?；settled 時若有 history 顯示最後一張）
   const last = state.history[state.history.length - 1];
   const showNext = !isPlaying && last && last.drawn;
-  const nextCard = showNext ? renderCard(last.drawn, "lg") : renderHiddenCard("lg");
+  const nextCard =
+    showNext && last.drawn
+      ? renderCard(last.drawn, "lg")
+      : renderHiddenCard("lg");
 
   // 用 SVG 畫上下箭頭，避免 ⬆⬇ 在 NotoSansTC / SpaceMono 都沒 glyph 變豆腐
   const upArrow = `<svg width="14" height="14" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M50 14 L86 56 L66 56 L66 88 L34 88 L34 56 L14 56 Z" fill="${PALETTE.teal}"/></svg>`;
@@ -266,9 +283,9 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateHiloCard(data) {
+async function generateHiloCard(data: HiloCardData) {
   const markup = buildMarkup(data);
   return renderCardToPng({ markup, width: 1080, height: 920 });
 }
 
-module.exports = generateHiloCard;
+export = generateHiloCard;

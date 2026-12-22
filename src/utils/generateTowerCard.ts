@@ -1,10 +1,16 @@
-// @ts-check
 // 爬塔（Tower）狀態圖：用 satori（HTML/CSS flex）畫一座直式塔。
 //   最高層在最上、底層在最下。每層一排格子 + 右側累積倍率。
 //   ✅ 踩過的安全格   💣 揭曉的陷阱   💥 踩爆   數字=當層可選格   空=未到/未選
 // 與 generatePlinkoCard 同套渲染管線（renderCard → worker → resvg → PNG）。
 
-const { renderCard } = require("./cardRenderer");
+import { renderCard } from "./cardRenderer";
+import type { TowerGameDoc } from "../types/db/casino";
+
+interface TowerCardOptions {
+  username?: string;
+  balance?: number;
+  diffLabel?: string;
+}
 
 const PAL_BASE = {
   bg: "#14110C",
@@ -39,25 +45,25 @@ const PAD = 28;
 const INNER_PAD_X = 26;
 const BORDER = 3;
 
-function round2(n) {
+function round2(n: number) {
   return Math.round(n * 100) / 100;
 }
 
 // 把前綴符號（× / ＋ / －）與數字拆成兩個 span，避免在 SpaceMono 下黏在一起
 // 而看起來像被劃掉。純數字（無前綴）不需要走這個。
-function prefixNum(prefix, value, color, size = 19) {
+function prefixNum(prefix: string, value: string | number, color: string, size = 19) {
   return `<div style="display:flex;align-items:baseline;font-family:'SpaceMono';font-weight:700;color:${color};">
       <div style="display:flex;font-size:${size - 4}px;margin-right:5px;">${prefix}</div>
       <div style="display:flex;font-size:${size}px;letter-spacing:1px;">${value}</div>
     </div>`;
 }
 
-function reachMultiplier(state, floor) {
+function reachMultiplier(state: TowerGameDoc, floor: number) {
   return round2(Math.pow(state.floorMultiplier, floor + 1));
 }
 
 // 決定某一層、某一格要呈現哪種 tile。
-function tileKind(state, floor, tile) {
+function tileKind(state: TowerGameDoc, floor: number, tile: number) {
   const playing = state.status === "playing";
   if (floor < state.currentFloor) {
     if (state.picks[floor] === tile) return "picked";
@@ -71,7 +77,7 @@ function tileKind(state, floor, tile) {
   return "locked";
 }
 
-function tileBox(state, floor, tile) {
+function tileBox(state: TowerGameDoc, floor: number, tile: number) {
   const kind = tileKind(state, floor, tile);
   const t = TILE[kind];
   // active 格顯示對應按鈕的編號，方便對照下方數字按鈕
@@ -84,12 +90,12 @@ function tileBox(state, floor, tile) {
   return `<div style="display:flex;width:${TILE_W}px;height:${TILE_H}px;align-items:center;justify-content:center;background:${t.bg};border:2px solid rgba(0,0,0,0.3);box-sizing:border-box;">${content}</div>`;
 }
 
-function floorRow(state, floor) {
+function floorRow(state: TowerGameDoc, floor: number) {
   const playing = state.status === "playing";
   const isCurrent = playing && floor === state.currentFloor;
   const isTop = floor === state.maxFloors - 1;
 
-  const tiles = [];
+  const tiles: string[] = [];
   for (let t = 0; t < state.tilesPerFloor; t += 1) {
     tiles.push(tileBox(state, floor, t));
   }
@@ -119,7 +125,10 @@ function floorRow(state, floor) {
     </div>`;
 }
 
-function buildMarkup(state, opts) {
+function buildMarkup(
+  state: TowerGameDoc,
+  opts: TowerCardOptions & { cardW: number; cardH: number },
+) {
   const { username, balance, diffLabel, cardW, cardH } = opts;
   const playing = state.status === "playing";
   const tint =
@@ -137,7 +146,7 @@ function buildMarkup(state, opts) {
     headline = `收手 ×${state.accMultiplier.toFixed(2)}`;
   }
 
-  const floors = [];
+  const floors: string[] = [];
   for (let f = state.maxFloors - 1; f >= 0; f -= 1) {
     floors.push(floorRow(state, f));
   }
@@ -210,7 +219,10 @@ function buildMarkup(state, opts) {
   `;
 }
 
-async function generateTowerCard(state, opts = {}) {
+async function generateTowerCard(
+  state: TowerGameDoc,
+  opts: TowerCardOptions = {},
+) {
   const boardInnerW =
     20 + LABEL_W + state.tilesPerFloor * TILE_W + (state.tilesPerFloor - 1) * TILE_GAP + MULT_W;
   const contentW = Math.max(boardInnerW, 560);
@@ -221,4 +233,4 @@ async function generateTowerCard(state, opts = {}) {
   return renderCard({ markup, width: cardW, height: cardH });
 }
 
-module.exports = generateTowerCard;
+export = generateTowerCard;

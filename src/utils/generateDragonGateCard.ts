@@ -1,6 +1,13 @@
-// @ts-check
-const { classifyDeck, valueOf } = require("../features/casino/dragonGate/engine");
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { classifyDeck, valueOf } from "../features/casino/dragonGate/engine";
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { Card } from "../features/casino/blackjack/deck";
+import type { DragonGateGameDoc } from "../types/db/casino";
+
+interface DragonGateCardData {
+  username?: string;
+  state: DragonGateGameDoc;
+  balance?: number;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -14,30 +21,30 @@ const PALETTE = {
   hidden: "#C9302C",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function isRedSuit(suit) {
+function isRedSuit(suit: string) {
   return suit === "H" || suit === "D";
 }
 
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function renderSuitSvg(suit, size, color) {
+function renderSuitSvg(suit: string, size: number, color: string) {
   const p = SUIT_PATHS[suit];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${p}" fill="${color}"/></svg>`;
 }
 
 const CARD_DIMS = { w: 180, h: 252, rank: 100, suit: 84, pad: 18, suitGap: 18 };
 
-function renderCard(card) {
+function renderCard(card: Card) {
   const rank = card[0];
   const suit = card[1];
   const label = RANK_LABEL[rank];
@@ -67,7 +74,7 @@ function renderEmptySlot() {
   `;
 }
 
-function pickAccent(state) {
+function pickAccent(state: DragonGateGameDoc) {
   if (state.status !== "settled") return PALETTE.muted;
   switch (state.result) {
     case "between":
@@ -83,7 +90,7 @@ function pickAccent(state) {
   }
 }
 
-function buildResultLabel(state) {
+function buildResultLabel(state: DragonGateGameDoc) {
   if (state.status !== "settled") return null;
   switch (state.result) {
     case "between":
@@ -99,10 +106,10 @@ function buildResultLabel(state) {
   }
 }
 
-function renderProbsBlock(state) {
+function renderProbsBlock(state: DragonGateGameDoc) {
   const cls = classifyDeck(state.gateLow, state.gateHigh, state.deck);
   const total = cls.total || 1;
-  const pct = (n) => `${((n / total) * 100).toFixed(0)}%`;
+  const pct = (n: number) => `${((n / total) * 100).toFixed(0)}%`;
   return `
     <div style="display:flex;flex-direction:row;align-items:center;justify-content:center;width:100%;margin-top:24px;">
       <div style="display:flex;flex-direction:column;align-items:center;margin:0 14px;padding:8px 22px;background:${PALETTE.cardWhite};border:2px solid ${PALETTE.ink};">
@@ -124,7 +131,7 @@ function renderProbsBlock(state) {
   `;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: DragonGateCardData) {
   const { username, state, balance } = data;
   const awaiting = state.status === "awaitingChoice";
   const accent = pickAccent(state);
@@ -257,9 +264,9 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateDragonGateCard(data) {
+async function generateDragonGateCard(data: DragonGateCardData) {
   const markup = buildMarkup(data);
   return renderCardToPng({ markup, width: 1080, height: 920 });
 }
 
-module.exports = generateDragonGateCard;
+export = generateDragonGateCard;

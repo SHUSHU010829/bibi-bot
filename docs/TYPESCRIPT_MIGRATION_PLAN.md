@@ -849,21 +849,22 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 4 完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 5 第一批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **425** / 835 | 80 / 794 | 500 / 794 | 835 / 835 |
+| `.ts` 檔案數 / 總數 | **500** / 834 | 80 / 794 | 500 / 794 | 835 / 835 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **251**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| 有 `// @ts-check` 的 `.js` | **188**（轉成 `.ts` 的不再需要） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | **724** | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **102** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
 | 有宣告回傳 union 的 service | **50+** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
-| `madge --circular` 循環數 | **1**（盤點時 4） | 2 ✅ | 2 | 0 |
+| `madge --circular` 循環數 | **0**（盤點時 4） | 2 ✅ | 2 | 0 |
 
-`src/features/` 已經 100% 是 TypeScript（0 個 `.js`）。剩下的 410 個 `.js`
-全部落在 Phase 5 的範圍：`events` 193、`commands` 111、`utils` 75、`httpServer` 17、
-`config` 3，以及 `index.js` / `tool` / `services` / `handlers` / `scripts` 共 11 檔。
+`src/features/` 與 `src/utils/` 都已經 100% 是 TypeScript（0 個 `.js`）。剩下的
+334 個 `.js` 全部落在 Phase 5 的範圍：`events` 193、`commands` 111、`httpServer` 17、
+`scripts` 4、`tool` 3、`services` 2、`config` 2（刻意保留，見 Phase 5 第一批）、
+`handlers` 1、`index.js` 1。
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
@@ -1705,6 +1706,67 @@ export（`grantSkuPerks.SKU_ITEM_FIELD`），其餘差異只有
 `utils` 75 檔 11,112 行、`httpServer` 17 檔 2,644 行、`config` 3 檔，
 加上 `index.js` / `tool` / `services` / `handlers` / `scripts` 共 11 檔，
 全專案合計 410 個 `.js`、77,299 行）。
+
+### Phase 5 第一批：`src/utils/` 全部 + `src/config/`（已完成）
+
+`utils` 的 75 個 `.js`（11,112 行）一次清完，分三個 PR：
+
+| PR | 範圍 | 檔數 |
+| --- | --- | --- |
+| #869 | 基礎工具（logger / loadModule / getLocalCommands / 各 store / autocomplete 資料源 / 農曆與籤詩 / choiceErrorContainer 等）+ `config/survey` | 31 |
+| #870 | 卡片渲染鏈（`cardRenderer` / `cardRenderWorker` / `satoriEmoji` / `buildCardData` 等）與 `cardStyles/` 9 種卡面風格 | 24 |
+| 本批 | 賭場卡片與 GIF（21 個 `generate*Card` / `generate*Gif`） | 21 |
+
+順手刪掉 3 個零引用的死檔：`buttonPagination.js`、`commandComparing.js`、
+`getTwitterPost.js`。
+
+**`src/config/index.js` 刻意留著不轉**：它是 50 幾個 JSON 的 `...spread` 匯總，
+`module.exports = {...}` 轉成 `export =` 之後，270 處 `import { shop } from "../config"`
+會全部報 TS2497（`export =` 只能用 `import x = require()` 取用）；改成具名 export 則要
+手抄 70 個 key、每加一個設定檔就要同步一次，違反 CLAUDE.md 的 config 驅動原則。
+`config/server.js` 同理留著，只補 JSDoc 讓 `noImplicitAny` 乾淨。這兩檔留到
+Phase 6 連同 `module` 設定一起處理。
+
+**`gif-encoder-2` 補了一份型別宣告**（`src/types/gif-encoder-2.d.ts`）：套件本身沒附型別，
+只宣告實際用到的建構子與 `setDelay` / `setRepeat` / `setQuality` / `addFrame` / `out.getData`。
+
+**順手修掉的既有 bug**：
+1. `logger.child()` 一呼叫就 `RangeError: Maximum call stack size exceeded`——
+   舊檔 `module.exports = logger;` 之後又寫 `module.exports.child = (b) => logger.child(b);`，
+   兩者是同一個物件，等於把 `child` 指向自己。目前沒有呼叫端，已改成直接用 pino 自己的 `child`（#869）。
+2. `getStraw()` 在權重迴圈走完時會回 `undefined`，`/求籤` 緊接著 `.replace()`（#869）。
+3. `generateLevelUpCard` 的快取鍵只有 `username` 有效（`fromLevel` / `toLevel` / `userId` /
+   `cardAccent` 這四個欄位根本沒有呼叫端傳），同一個人第二次升級會拿到上一張卡。
+   改成用畫面上看得到的欄位組鍵（#870）。
+4. `registerCommands` 裡 `typeof data?.toJSON === "function" ? data.toJSON() : { ...data }`
+   的後半是死碼，而且會讓型別變成 Discord 的 `set()` 吃不下的聯集（#869）。
+
+**轉檔時踩到的型別坑**（補進 §11 的實務清單）：
+- `LruCache` 不帶泛型預設是 `unknown`，產卡函式的回傳會變成 `{}`，Discord 的
+  `AttachmentBuilder` 當場報錯。所有 `new LruCache(...)` 都要寫 `<string, Buffer>`。
+- satori 是「有時有 default、有時沒有」的雙形狀 CJS 套件，worker 裡原本的
+  `mod.default ?? mod` 寫法要保留，不能簡化成 default import。
+- `data.tier` 在錢包卡是贊助等級字串、在升級卡是 `LevelTier` 物件，共用一個
+  `CardData` 會互相污染。拆成 `CardDataBase` + 兩支子介面（`cardStyles/types.ts`）。
+- 盤面類的查表（花色路徑、點數標籤、骰面點點、馬匹配色）一律標 `Record<string, ...>` /
+  `Record<number, ...>`，否則 config 來的字串 key 會報 TS7053。
+- `const showJackpotBanner = data.jackpotPool != null` 這種 flag 不會讓讀取端窄化，
+  照 §11 的規則改成直接判物件本身（`jackpotPool !== null`）。
+
+**驗收結果**：三個 PR 各自跑完整的 `npm run build`（含 clean）、`npm run test:dist` 33/33、
+`npm run smoke:dist` 5/5、`madge --circular` 0 條。
+**export 形狀逐一比對**：三批共 99 個模組，唯一的差異是上面第 1 點的 `logger.child`。
+**行為快照**：第一批 160 行、第二批 2,778 行（含 7 張真的算出來的 PNG）、
+第三批 22 組賭場卡片與 GIF（PNG / GIF 的 buffer 長度與前 16 bytes），
+與 master 全量建置零差異。`cdn.jsdelivr.net`（twemoji）在容器裡被網路政策擋著，
+兩邊都一樣走 emoji fallback，不影響比對。
+
+**進度**：`src/utils/` 與 `src/features/` 底下都已經沒有 `.js`。全專案剩 334 個 `.js`、
+66,153 行 —— `events` 193、`commands` 111、`httpServer` 17、`scripts` 4、`tool` 3、
+`services` 2、`config` 2、`handlers` 1、`index.js` 1。
+下一步：Phase 5 第二批（`commands`）。
+
+---
 
 ---
 

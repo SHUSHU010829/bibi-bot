@@ -1,10 +1,26 @@
-// @ts-check
 // 百家樂（Baccarat）桌面圖卡：閒（PLAYER）/ 莊（BANKER）兩手牌 + 點數 + 結果橫幅。
 // satori 風格沿用 generatePokerCard 的撲克牌繪製原語（SUIT_PATHS / renderCard）。
 // baccarat 的牌是 { rank: 1-13, suit: "♠♥♦♣" }，與 poker 的 "AS" 字串不同，
 // 這裡把 suit unicode 轉成 S/H/D/C、rank 數字轉成牌面字，再走相同的繪製流程。
 
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { BaccaratCard } from "../features/casino/baccarat/engine";
+
+interface BaccaratCardData {
+  player: BaccaratCard[];
+  banker: BaccaratCard[];
+  playerTotal: number;
+  bankerTotal: number;
+  outcome: string;
+  playerPair: boolean;
+  bankerPair: boolean;
+  betLabel?: string;
+  betAmount?: number;
+  payout: number;
+  net?: number;
+  balance?: number;
+  username?: string;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -17,30 +33,30 @@ const PALETTE = {
   empty: "#D9CFB6",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   1: "A", 11: "J", 12: "Q", 13: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", 10: "10",
 };
 
-const SUIT_KEY = { "♠": "S", "♥": "H", "♦": "D", "♣": "C" };
+const SUIT_KEY: Record<string, string> = { "♠": "S", "♥": "H", "♦": "D", "♣": "C" };
 
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function isRedSuit(suitKey) {
+function isRedSuit(suitKey: string) {
   return suitKey === "H" || suitKey === "D";
 }
 
-function renderSuitSvg(suitKey, size, color) {
+function renderSuitSvg(suitKey: string, size: number, color: string) {
   const p = SUIT_PATHS[suitKey];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${p}" fill="${color}"/></svg>`;
 }
 
-function renderCard(card) {
+function renderCard(card: BaccaratCard | undefined) {
   const w = 110;
   const h = 158;
   if (!card) {
@@ -59,9 +75,17 @@ function renderCard(card) {
   `;
 }
 
-function buildHand(label, side, cards, total, isWinner, pairHit, pairLabel) {
+function buildHand(
+  label: string,
+  side: string,
+  cards: BaccaratCard[],
+  total: number,
+  isWinner: boolean,
+  pairHit: boolean,
+  pairLabel: string,
+) {
   const accent = isWinner ? PALETTE.gold : PALETTE.teal;
-  const cardsHtml = cards.map((c) => renderCard(c)).join("");
+  const cardsHtml = cards.map((c: BaccaratCard) => renderCard(c)).join("");
   const pairBadge = pairHit
     ? `<div style="display:flex;margin-left:14px;padding:4px 14px;background:${PALETTE.red};font-family:'NotoSansTC';font-weight:900;font-size:18px;color:${PALETTE.card};letter-spacing:2px;line-height:1.3;padding-right:16px;">${pairLabel}</div>`
     : "";
@@ -81,7 +105,7 @@ function buildHand(label, side, cards, total, isWinner, pairHit, pairLabel) {
   `;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: BaccaratCardData) {
   const {
     player,
     banker,
@@ -187,10 +211,9 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateBaccaratCard(data) {
+async function generateBaccaratCard(data: BaccaratCardData) {
   const markup = buildMarkup(data);
   return renderCardToPng({ markup, width: 1080, height: 760 });
 }
 
-module.exports = generateBaccaratCard;
-module.exports.buildMarkup = buildMarkup;
+export = Object.assign(generateBaccaratCard, { buildMarkup });

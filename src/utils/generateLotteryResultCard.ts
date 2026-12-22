@@ -1,11 +1,24 @@
-// @ts-check
 // 樂透開獎結果圖卡。米色 + 3px 框,延用既有 satori 配置。
 
-const LruCache = require("./lruCache");
-const { renderCard } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { renderCard } from "./cardRenderer";
+import type { LotteryPayoutDoc, LotteryPrizeEntry } from "../types/db";
 
 /** @type {LruCache<string, Buffer>} */
-const cardCache = new LruCache(32);
+const cardCache = new LruCache<string, Buffer>(32);
+
+interface LotteryResultCardData {
+  lotteryType?: string;
+  drawId?: string;
+  drawNumber?: number;
+  drawnAtLabel?: string;
+  winningNumbers: number[] | null;
+  specialNumber?: number | number[] | null;
+  pool: number;
+  payout: LotteryPayoutDoc | null;
+  totalTickets: number;
+  jackpotWinners?: string[];
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -19,7 +32,15 @@ const PALETTE = {
 };
 
 // 每種彩券的圖卡外觀與獎項列（key 對應 payout.prizes 的欄位）。
-const CARD_META = {
+const CARD_META: Record<
+  string,
+  {
+    title: string;
+    accent: string;
+    height: number;
+    prizeRows: [string, string, string][];
+  }
+> = {
   "6_49": {
     title: "大樂透 LOTTO 6/49",
     accent: PALETTE.gold,
@@ -58,17 +79,22 @@ const CARD_META = {
   },
 };
 
-function getCardMeta(lotteryType) {
-  return CARD_META[lotteryType] || CARD_META["3_20"];
+function getCardMeta(lotteryType: string | undefined) {
+  return CARD_META[lotteryType ?? ""] || CARD_META["3_20"];
 }
 
-function renderBall(num, color) {
+function renderBall(num: number | number[], color: string) {
   return `
     <div style="display:flex;width:78px;height:78px;background:${color};border:3px solid ${PALETTE.ink};box-sizing:border-box;align-items:center;justify-content:center;margin:0 8px;font-family:'NotoSansTC';font-weight:900;font-size:34px;color:${PALETTE.card};line-height:1;padding-right:1px;padding-bottom:2px;">${num}</div>
   `;
 }
 
-function buildPrizeRow(label, count, perWinner, color) {
+function buildPrizeRow(
+  label: string,
+  count: number,
+  perWinner: number,
+  color: string,
+) {
   let winnerStr;
   if (count <= 0) {
     winnerStr = "從缺";
@@ -89,17 +115,18 @@ function buildPrizeRow(label, count, perWinner, color) {
   `;
 }
 
-function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, (c) => ({
+function escapeHtml(str: unknown) {
+  const map: Record<string, string> = {
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#39;",
-  }[c]));
+  };
+  return String(str).replace(/[&<>"']/g, (c) => map[c]);
 }
 
-function formatWinnersLine(names) {
+function formatWinnersLine(names: string[] | undefined) {
   if (!names || names.length === 0) return "";
   const MAX_SHOWN = 4;
   const shown = names.slice(0, MAX_SHOWN);
@@ -108,7 +135,10 @@ function formatWinnersLine(names) {
   return rest > 0 ? `${base} 等 ${names.length} 位` : base;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: LotteryResultCardData & {
+  winningNumbers: number[];
+  payout: LotteryPayoutDoc;
+}) {
   const {
     lotteryType,
     drawId,
@@ -141,7 +171,10 @@ function buildMarkup(data) {
       : "";
 
   const rows = meta.prizeRows.map(([label, key, color]) => {
-    const p = payout[key] || {};
+    const p: Partial<LotteryPrizeEntry> =
+      (payout as unknown as Record<string, LotteryPrizeEntry | null | undefined>)[
+        key
+      ] || {};
     return buildPrizeRow(label, p.winnerCount || 0, p.perWinner || 0, color);
   });
 
@@ -209,7 +242,7 @@ function buildMarkup(data) {
   `;
 }
 
-function buildCacheKey(data) {
+function buildCacheKey(data: LotteryResultCardData) {
   return [
     data.drawId,
     data.winningNumbers?.join(",") || "",
@@ -218,15 +251,20 @@ function buildCacheKey(data) {
   ].join("|");
 }
 
-async function generateLotteryResultCard(data) {
+async function generateLotteryResultCard(data: LotteryResultCardData) {
+  const { winningNumbers, payout } = data;
+  if (!winningNumbers || !payout) {
+    throw new Error("這期還沒開獎（缺號碼或派彩），畫不出結果圖卡");
+  }
+
   const cacheKey = buildCacheKey(data);
   const cached = cardCache.get(cacheKey);
   if (cached) return cached;
 
-  const markup = buildMarkup(data);
+  const markup = buildMarkup({ ...data, winningNumbers, payout });
   const buf = await renderCard({ markup, width: 1080, height: getCardMeta(data.lotteryType).height });
   cardCache.set(cacheKey, buf);
   return buf;
 }
 
-module.exports = generateLotteryResultCard;
+export = generateLotteryResultCard;
