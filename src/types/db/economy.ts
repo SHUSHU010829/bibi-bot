@@ -9,6 +9,19 @@ export interface ActiveCoinBuff {
   source: string | null;
 }
 
+/** 聊天 / 語音 / 表情金幣的緩衝來源（features/economy/chatRewardBuffer.ts） */
+export type ChatSource = "message" | "voice" | "reaction";
+
+/**
+ * 聊天金幣緩衝：先 $inc 到 pending，累積到 threshold 或排程才一次寫進 CoinTransactions。
+ * 三個 source 的 key 都只在實際發生時才會出現，所以全部 optional。
+ */
+export interface ChatBuffer {
+  pending?: Partial<Record<ChatSource, number>>;
+  lastAt?: Partial<Record<ChatSource, Date>>;
+  lastFlushAt?: Date;
+}
+
 export interface UserCoins {
   userId: string;
   guildId: string;
@@ -18,6 +31,7 @@ export interface UserCoins {
   /** 只累計負向支出（存正數） */
   lifetimeSpent?: number;
   activeBuffs?: ActiveCoinBuff[];
+  chatBuffer?: ChatBuffer;
   username?: string;
   avatarHash?: string | null;
   createdAt?: Date;

@@ -1,39 +1,37 @@
-// @ts-check
-const { coinSystem, welfareSystem } = require("../../config");
+import type { User } from "discord.js";
+import { coinSystem, welfareSystem } from "../../config";
+import type { MemberLike } from "../../utils/memberRoles";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const getMinServerTenureDays = () =>
-  coinSystem?.eligibility?.minServerTenureDays ?? 7;
+/** 入伺 / 帳號年資檢查結果。no_join_data、no_account_data 查不到時間，所以沒有 eligibleEpoch。 */
+export type EligibilityResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "no_join_data" | "no_account_data";
+      minDays: number;
+      remainingDays: number;
+      message: string;
+    }
+  | {
+      ok: false;
+      reason: "server_tenure" | "account_age";
+      minDays: number;
+      remainingDays: number;
+      eligibleEpoch: number;
+      message: string;
+    };
 
-const getMinAccountAgeDays = () =>
-  welfareSystem?.minAccountAgeDays ?? 30;
+const getMinServerTenureDays = (): number => coinSystem?.eligibility?.minServerTenureDays ?? 7;
 
-/**
- * 入伺 / 帳號年資檢查結果。no_join_data、no_account_data 查不到時間，所以沒有 eligibleEpoch。
- * @typedef {| { ok: true }
- *   | {
- *       ok: false;
- *       reason: "no_join_data" | "no_account_data";
- *       minDays: number;
- *       remainingDays: number;
- *       message: string;
- *     }
- *   | {
- *       ok: false;
- *       reason: "server_tenure" | "account_age";
- *       minDays: number;
- *       remainingDays: number;
- *       eligibleEpoch: number;
- *       message: string;
- *     }} EligibilityResult
- */
+const getMinAccountAgeDays = (): number => welfareSystem?.minAccountAgeDays ?? 30;
 
-/** @returns {EligibilityResult} */
-const checkServerTenure = (member) => {
+export const checkServerTenure = (member: MemberLike): EligibilityResult => {
   const minDays = getMinServerTenureDays();
   if (!minDays || minDays <= 0) return { ok: true };
-  const joinedAt = member?.joinedTimestamp;
+  // 快取未命中的 APIInteractionGuildMember 沒有 joinedTimestamp，當作查不到入伺時間。
+  const joinedAt = member && "joinedTimestamp" in member ? member.joinedTimestamp : null;
   if (!joinedAt) {
     return {
       ok: false,
@@ -58,8 +56,7 @@ const checkServerTenure = (member) => {
   };
 };
 
-/** @returns {EligibilityResult} */
-const checkAccountAge = (user) => {
+export const checkAccountAge = (user: User | null | undefined): EligibilityResult => {
   const minDays = getMinAccountAgeDays();
   if (!minDays || minDays <= 0) return { ok: true };
   const createdAt = user?.createdTimestamp;
@@ -85,9 +82,4 @@ const checkAccountAge = (user) => {
       `🕒 Discord 帳號需建立滿 **${minDays}** 天才能領取救濟金。\n` +
       `可領取時間：<t:${eligibleEpoch}:R>（<t:${eligibleEpoch}:f>）`,
   };
-};
-
-module.exports = {
-  checkServerTenure,
-  checkAccountAge,
 };

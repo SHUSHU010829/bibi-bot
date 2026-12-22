@@ -1,18 +1,24 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { coinSystem } = require("../../config");
-const {
-  getCoinTwitchSubBonus,
-  getCoinServerBoostBonus,
-} = require("./coinMultiplier");
-const { getTodayCoinsBySources } = require("./dailyCoinCap");
-const { getActiveBuffMultiplier } = require("../shop/activeBuff");
-const { guildClub } = require("../../config");
-const chatRewardBuffer = require("./chatRewardBuffer");
-const worldEventBuffs = require("../world_event/worldEventBuffs");
-const bus = require("../eventBus");
+import "colors";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { coinSystem, guildClub } from "../../config";
+import type { UserCoins, UserCoinsDoc } from "../../types/db";
+import { fields, type Fields } from "../../types/mongo";
+import type { MemberLike } from "../../utils/memberRoles";
+import { getCoinTwitchSubBonus, getCoinServerBoostBonus } from "./coinMultiplier";
+import { getTodayCoinsBySources } from "./dailyCoinCap";
+import { getActiveBuffMultiplier } from "../shop/activeBuff";
+import * as chatRewardBuffer from "./chatRewardBuffer";
+import type { BufferedGrant } from "./chatRewardBuffer";
+import * as worldEventBuffs from "../world_event/worldEventBuffs";
+import { todayIso } from "./coinDate";
+import bus from "../eventBus";
 
-async function getGuildWorkMultiplier(client, userId, guildId) {
+async function getGuildWorkMultiplier(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<number> {
   if (!guildClub?.enabled) return 1;
   if (!client.guildClubMembersCollection || !client.guildsClubCollection) return 1;
   const m = await client.guildClubMembersCollection
@@ -25,7 +31,8 @@ async function getGuildWorkMultiplier(client, userId, guildId) {
   if (!c) return 1;
   const def = guildClub.levels.find((l) => l.level === c.level);
   const buff = (def?.buffs || []).find((b) => b.type === "work_income_multiplier");
-  return buff?.value > 0 ? 1 + buff.value : 1;
+  const value = buff?.value ?? 0;
+  return value > 0 ? 1 + value : 1;
 }
 
 const MSG_VOICE_SOURCES = ["message", "voice"];
@@ -35,14 +42,20 @@ const SINK_SOURCES = ["shop_buy", "auction_bid", "wealth_tax", "transfer_out", "
 const PEER_SOURCES = ["transfer_in", "transfer_out", "transfer_refund", "deposit_lock", "deposit_release", "event_prize", "event_refund", "event_fund_refund", "event_fund_host_share", "auction_payout", "auction_refund", "duel_payout", "duel_refund", "market_payout", "market_refund", "bulk_payout", "bulk_refund", "bulk_sell_payout", "steal_gain", "bounty_payout", "bounty_refund", "bounty_fine_reward", "bounty_victim_compensation", "revenge_win"];
 const FLAT_REWARD_SOURCES = ["welfare", "quest_daily", "quest_weekly", "quest_event", "stock_sell", "stock_dividend", "stock_short_settle", "stock_delist_settlement", "stock_raffle_prize", "stock_rebate", "invite_reward", "invite_welcome", "mining_sell", "work", "dungeon", "donation", "encounter", "farm_harvest", "farm_raid", "farm_sell", "boss_loot", "boss_killer", "boss_kill_bonus", "boss_first_strike", "boss_participation", "boss_treasure", "boss_event", "guild_create_refund", "guild_donate_refund", "guild_disband_payout", "deposit_interest", "survey", "fund_payout", "gold_sell", "gold_overflow", "savings_withdraw", "savings_interest", "loan_out", "detective_catch_win", "detective_reward"];
 
-module.exports = async (client, opts) => {
+/**
+ * 金幣寫入的唯一入口。回傳 null = 沒有實際入帳（系統關閉、金額 0、撞到每日上限、
+ * 不允許的扣款來源）。聊天類來源會改走 buffer，回傳的是 BufferedGrant（沒有倍率欄位）。
+ */
+async function grantCoins(
+  client: Client,
+  opts: grantCoins.Opts,
+): Promise<grantCoins.Result | BufferedGrant | null> {
   if (!coinSystem?.enabled) return null;
   if (!client.userCoinsCollection) return null;
   if (!client.coinTransactionsCollection) return null;
   if (!opts?.source) return null;
 
-  const tz = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
-  const today = DateTime.now().setZone(tz).toISODate();
+  const today = todayIso();
 
   let amount = Math.floor(opts.amount || 0);
   if (amount === 0 && opts.source !== "admin") return null;
@@ -155,33 +168,33 @@ module.exports = async (client, opts) => {
       console.log(`[ERROR] insert coin transaction: ${e}`.red)
     );
 
-  const counterField = `coinsFrom_${opts.source}`;
-  const inc = {
+  const inc: Record<string, number> = {
     totalCoins: amount,
-    [counterField]: amount,
+    [`coinsFrom_${opts.source}`]: amount,
   };
   if (amount > 0) inc.lifetimeCoins = amount;
   if (amount < 0) inc.lifetimeSpent = -amount;
 
-  const setOnInsert = {
-    userId: opts.userId,
-    guildId: opts.guildId,
-    createdAt: new Date(),
-  };
-
-  const set = {
+  const set: Fields<UserCoins> = {
     updatedAt: new Date(),
   };
   if (opts.username !== undefined) set.username = opts.username;
   if (opts.avatarHash !== undefined) set.avatarHash = opts.avatarHash;
 
-  const result = await client.userCoinsCollection.findOneAndUpdate(
+  const after = await client.userCoinsCollection.findOneAndUpdate(
     { userId: opts.userId, guildId: opts.guildId },
-    { $inc: inc, $set: set, $setOnInsert: setOnInsert },
+    {
+      $inc: inc,
+      $set: fields<UserCoins>(set),
+      $setOnInsert: fields<UserCoins>({
+        userId: opts.userId,
+        guildId: opts.guildId,
+        createdAt: new Date(),
+      }),
+    },
     { upsert: true, returnDocument: "after" }
   );
 
-  const after = result.value || result;
   if (!after) return null;
 
   // 賭場單筆 bet/payout 不印 log（量太大）；用戶賺金幣也不印，只記錄扣款
@@ -214,4 +227,34 @@ module.exports = async (client, opts) => {
     guildWorkMultiplier,
     doc: after,
   };
-};
+}
+
+// grantCoins 走 `export =`（約 100 個呼叫端都是 require() 後直接當函式呼叫），而
+// `export =` 的模組不能同時有具名 export（TS2309），所以型別掛在同名 namespace 上。
+declare namespace grantCoins {
+  interface Opts {
+    userId: string;
+    guildId: string;
+    /** 金流來源，決定倍率、上限與副作用；新增來源要同步 coinHistory 的 sourceLabels */
+    source: string;
+    amount?: number;
+    meta?: Record<string, unknown>;
+    member?: MemberLike;
+    username?: string;
+    avatarHash?: string | null;
+  }
+
+  interface Result {
+    granted: number;
+    baseAmount: number;
+    multiplier: number;
+    twitchSubName: string | null;
+    twitchSubMultiplier: number;
+    boostBonusName: string | null;
+    boostBonusMultiplier: number;
+    guildWorkMultiplier: number;
+    doc: WithId<UserCoinsDoc>;
+  }
+}
+
+export = grantCoins;

@@ -189,7 +189,9 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
   const newCount = workCount + 1;
   const nextLevelInfo = resolveWorkLevel(newCount);
 
-  const guildWorkBonus = (grant.guildWorkMultiplier || 1) - 1;
+  // 聊天 buffer 的回傳沒有倍率欄位；source 是 work 不會走那條路，但型別上要收斂
+  const guildWorkBonus =
+    ("guildWorkMultiplier" in grant ? grant.guildWorkMultiplier : 1) - 1;
   return {
     ok: true,
     job,
