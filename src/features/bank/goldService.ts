@@ -186,7 +186,7 @@ async function tryDeduct(
     await col.updateOne({ userId, guildId }, { $set: { costBasis: 0 } }).catch(() => {});
     updated.costBasis = 0;
   }
-  return { ok: true, holding: holding ?? 0, removedCost, avgCost };
+  return { ok: true as const, holding: holding ?? 0, removedCost, avgCost };
 }
 
 // ── 金庫容量 ────────────────────────────────────────────────────────────────
@@ -293,18 +293,18 @@ async function buy(
   const min = c.minTradeUnits ?? 1;
   const max = c.maxTradeUnits ?? 2000;
   if (units < min || units > max) {
-    return { ok: false, reason: "range", min, max };
+    return { ok: false as const, reason: "range" as const, min, max };
   }
   const vault = await getVaultStatus(client, userId, guildId, member);
   if (units > vault.free) {
-    return { ok: false, reason: "capacity", vault };
+    return { ok: false as const, reason: "capacity" as const, vault };
   }
   const prices = await getPrices();
   const cost = units * prices.buy;
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
   const balance = before?.totalCoins || 0;
   if (balance < cost) {
-    return { ok: false, reason: "balance", cost, balance, prices };
+    return { ok: false as const, reason: "balance" as const, cost, balance, prices };
   }
   const debit = await grantCoins(client, {
     userId,
@@ -316,12 +316,12 @@ async function buy(
     member,
     meta: { units, unitPrice: prices.buy },
   });
-  if (!debit) return { ok: false, reason: "debit" };
+  if (!debit) return { ok: false as const, reason: "debit" as const };
   const holding = await addHolding(client, userId, guildId, units, prices.buy);
   const position = await getPosition(client, userId, guildId);
   creditService.award(client, userId, guildId, "gold_trade", { member }).catch(() => {});
   return {
-    ok: true,
+    ok: true as const,
     units,
     cost,
     prices,
@@ -340,13 +340,13 @@ async function sell(
   const c = cfg();
   const min = c.minTradeUnits ?? 1;
   const holding = await getHolding(client, userId, guildId);
-  if (units < min) return { ok: false, reason: "min", min };
-  if (holding < units) return { ok: false, reason: "holding", holding };
+  if (units < min) return { ok: false as const, reason: "min" as const, min };
+  if (holding < units) return { ok: false as const, reason: "holding" as const, holding };
 
   const prices = await getPrices();
   const gain = units * prices.sell;
   const deducted = await tryDeduct(client, userId, guildId, units);
-  if (!deducted.ok) return { ok: false, reason: "holding", holding };
+  if (!deducted.ok) return { ok: false as const, reason: "holding" as const, holding };
   const credit = await grantCoins(client, {
     userId,
     guildId,
@@ -360,11 +360,11 @@ async function sell(
   if (!credit) {
     // 回滾金庫並還原被扣掉的成本
     await addHolding(client, userId, guildId, units, deducted.removedCost / units);
-    return { ok: false, reason: "credit" };
+    return { ok: false as const, reason: "credit" as const };
   }
   creditService.award(client, userId, guildId, "gold_trade", { member }).catch(() => {});
   return {
-    ok: true,
+    ok: true as const,
     units,
     gain,
     prices,
@@ -382,9 +382,9 @@ async function liquidate(
   client: Client,
   { userId, guildId, username, avatarHash, member, units, reason }: TradeOpts & { reason?: string },
 ) {
-  if (units < 1) return { ok: false as const, reason: "min" };
+  if (units < 1) return { ok: false as const, reason: "min" as const };
   const deducted = await tryDeduct(client, userId, guildId, units);
-  if (!deducted.ok) return { ok: false as const, reason: "holding" };
+  if (!deducted.ok) return { ok: false as const, reason: "holding" as const };
 
   const prices = await getPrices();
   const gain = units * prices.sell;
@@ -400,7 +400,7 @@ async function liquidate(
   });
   if (!credit) {
     await addHolding(client, userId, guildId, units, deducted.removedCost / units);
-    return { ok: false as const, reason: "credit" };
+    return { ok: false as const, reason: "credit" as const };
   }
   return {
     ok: true as const,
@@ -436,14 +436,14 @@ async function refine(
   }: { userId: string; guildId: string; member?: GuildMember | null; units: number },
 ) {
   const r = refineRecipe();
-  if (!r.enabled) return { ok: false, reason: "disabled" };
-  if (units < 1) return { ok: false, reason: "min" };
-  if (units > r.maxBatch) return { ok: false, reason: "max", maxBatch: r.maxBatch };
+  if (!r.enabled) return { ok: false as const, reason: "disabled" as const };
+  if (units < 1) return { ok: false as const, reason: "min" as const };
+  if (units > r.maxBatch) return { ok: false as const, reason: "max" as const, maxBatch: r.maxBatch };
   const col = client.miningProfilesCollection;
-  if (!col) return { ok: false, reason: "no_mining" };
+  if (!col) return { ok: false as const, reason: "no_mining" as const };
 
   const vault = await getVaultStatus(client, userId, guildId, member);
-  if (units > vault.free) return { ok: false, reason: "capacity", vault };
+  if (units > vault.free) return { ok: false as const, reason: "capacity" as const, vault };
 
   const needOre = units * r.orePerUnit;
   const needCoal = units * r.coalPerUnit;
@@ -451,10 +451,10 @@ async function refine(
   const haveOre = owned?.backpack?.[r.oreKey] || 0;
   const haveCoal = owned?.backpack?.[r.coalKey] || 0;
   if (haveOre < needOre) {
-    return { ok: false, reason: "ore", haveOre, needOre, r };
+    return { ok: false as const, reason: "ore" as const, haveOre, needOre, r };
   }
   if (r.coalPerUnit > 0 && haveCoal < needCoal) {
-    return { ok: false, reason: "coal", haveCoal, needCoal, r };
+    return { ok: false as const, reason: "coal" as const, haveCoal, needCoal, r };
   }
 
   const filter: Record<string, unknown> = {
@@ -468,11 +468,11 @@ async function refine(
     dec[`backpack.${r.coalKey}`] = -needCoal;
   }
   const upd = await col.updateOne(filter, { $inc: dec });
-  if (!upd.modifiedCount) return { ok: false, reason: "ore", haveOre, needOre, r };
+  if (!upd.modifiedCount) return { ok: false as const, reason: "ore" as const, haveOre, needOre, r };
 
   // 精煉入庫的成本以當日現貨價計（原料換算的公允市值），使平均成本貼近市場。
   const holding = await addHolding(client, userId, guildId, units, spotPrice());
-  return { ok: true, units, needOre, needCoal, r, holding, capacity: vault.capacity };
+  return { ok: true as const, units, needOre, needCoal, r, holding, capacity: vault.capacity };
 }
 
 // ── 黃金定存 ────────────────────────────────────────────────────────────────
@@ -495,21 +495,21 @@ async function openTerm(
   }: { userId: string; guildId: string; member?: GuildMember | null; units: number; days: number },
 ) {
   const tc = termCfg();
-  if (!tc.enabled) return { ok: false, reason: "disabled" };
+  if (!tc.enabled) return { ok: false as const, reason: "disabled" as const };
   const minUnits = tc.minUnits ?? 1;
-  if (units < minUnits) return { ok: false, reason: "min", minUnits };
+  if (units < minUnits) return { ok: false as const, reason: "min" as const, minUnits };
   const term = findTerm(days);
-  if (!term) return { ok: false, reason: "term" };
+  if (!term) return { ok: false as const, reason: "term" as const };
 
   const maxActive = tc.maxActivePerUser ?? 5;
   const active = await client.goldDepositsCollection.countDocuments({ userId, guildId, status: "active" });
-  if (active >= maxActive) return { ok: false, reason: "slots", maxActive, active };
+  if (active >= maxActive) return { ok: false as const, reason: "slots" as const, maxActive, active };
 
   const holding = await getHolding(client, userId, guildId);
-  if (holding < units) return { ok: false, reason: "holding", holding };
+  if (holding < units) return { ok: false as const, reason: "holding" as const, holding };
 
   const deducted = await tryDeduct(client, userId, guildId, units);
-  if (!deducted.ok) return { ok: false, reason: "holding", holding };
+  if (!deducted.ok) return { ok: false as const, reason: "holding" as const, holding };
   const depositId = `gld_${crypto.randomBytes(4).toString("hex")}`;
   const now = new Date();
   const maturesAt = new Date(now.getTime() + days * 86400000);
@@ -527,7 +527,7 @@ async function openTerm(
     createdAt: now,
     maturesAt,
   });
-  return { ok: true, depositId, units, days, rate: term.rate, interestUnits, maturesAt };
+  return { ok: true as const, depositId, units, days, rate: term.rate, interestUnits, maturesAt };
 }
 
 async function listTerms(client: Client, userId: string, guildId: string) {
@@ -556,11 +556,11 @@ async function claimTerm(
   },
 ) {
   const block = await loanService.repaymentBlock(client, userId, guildId);
-  if (block) return { ok: false, reason: "loan_frozen", block };
+  if (block) return { ok: false as const, reason: "loan_frozen" as const, block };
 
   const doc = await client.goldDepositsCollection.findOne({ depositId, userId, guildId });
-  if (!doc) return { ok: false, reason: "notfound" };
-  if (doc.status !== "active") return { ok: false, reason: "claimed" };
+  if (!doc) return { ok: false as const, reason: "notfound" as const };
+  if (doc.status !== "active") return { ok: false as const, reason: "claimed" as const };
 
   const now = new Date();
   const matured = new Date(doc.maturesAt).getTime() <= now.getTime();
@@ -582,7 +582,7 @@ async function claimTerm(
   // 同上：沒命中（另一個請求已經領走）時 mongodb v6 回 null，
   // 舊寫法 `upd.value || upd` 會先對 null 取屬性而拋 TypeError，
   // 剛好就是這一行想處理的並發情境。
-  if (!upd) return { ok: false, reason: "race" };
+  if (!upd) return { ok: false as const, reason: "race" as const };
 
   // 還原鎖倉時帶走的成本：到期＝本金成本原樣（利息為免費金，稀釋均價）；
   // 提前解約＝按實領比例還原成本。
@@ -622,7 +622,7 @@ async function claimTerm(
     creditService.award(client, userId, guildId, "deposit_matured", { member }).catch(() => {});
   }
   return {
-    ok: true,
+    ok: true as const,
     matured,
     payoutUnits,
     penaltyUnits,

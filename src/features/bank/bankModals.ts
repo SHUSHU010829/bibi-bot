@@ -1,26 +1,56 @@
-require("colors");
-const {
+import "colors";
+import {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
   ActionRowBuilder,
-} = require("discord.js");
+} from "discord.js";
+import type { Client, ContainerBuilder, ModalSubmitInteraction } from "discord.js";
 
-const { bank, coinSystem } = require("../../config");
-const goldService = require("./goldService");
-const loanService = require("./loanService");
-const depositService = require("./depositService");
-const { fmt, earlyWithdrawConfirm } = require("./bankView");
+import { bank, coinSystem } from "../../config";
+import * as goldService from "./goldService";
+import * as loanService from "./loanService";
+import * as depositService from "./depositService";
+import { fmt, earlyWithdrawConfirm } from "./bankView";
+
+/** 呼叫者資訊，由 bankHandlers.ctxOf() 組出來後原樣傳進來。 */
+type ModalCtx = Parameters<typeof goldService.buy>[1] extends infer T
+  ? Omit<T, "units"> & { page?: number }
+  : never;
+
+/** submit() 的回傳：切回某個分頁並附上提示，或直接給一個現成 Container（二次確認）。 */
+type SubmitResult =
+  | { tab: string; note: string; container?: undefined }
+  | { container: ContainerBuilder; tab?: undefined; note?: undefined };
+
+interface ActionField {
+  id: string;
+  label: string;
+  placeholder?: string;
+  required?: boolean;
+  maxLength?: number;
+}
+
+interface ActionDef {
+  title: string;
+  tab: string;
+  fields: ActionField[];
+  submit: (
+    client: Client,
+    ctx: ModalCtx,
+    values: Record<string, string>,
+  ) => Promise<SubmitResult>;
+}
 
 const U = () => bank?.gold?.unitLabel || "克";
 
-function toInt(v) {
+function toInt(v: unknown): number {
   const n = parseInt(String(v ?? "").replace(/[, ]/g, ""), 10);
   return Number.isFinite(n) ? n : NaN;
 }
 
 // 金庫容量不足（UX #2）：寫清楚上限、已佔用（含定存鎖倉）、還剩多少，以及怎麼擴充。
-function capacityNote(vault) {
+function capacityNote(vault: Awaited<ReturnType<typeof goldService.getVaultStatus>>): SubmitResult {
   const lock = vault.locked > 0 ? `（含定存鎖倉 ${fmt(vault.locked)}）` : "";
   return {
     tab: "gold",
@@ -31,7 +61,7 @@ function capacityNote(vault) {
 }
 
 // 賣出損益文字（像股市）：本次相對平均成本賺 / 賠多少。
-function pnlText(pnl) {
+function pnlText(pnl: number | null | undefined): string {
   if (typeof pnl !== "number") return "損益 —";
   if (pnl > 0) return `賺 📈 **+${fmt(pnl)}** 幣`;
   if (pnl < 0) return `賠 📉 **−${fmt(Math.abs(pnl))}** 幣`;
@@ -39,7 +69,7 @@ function pnlText(pnl) {
 }
 
 // action → { title, tab, fields:[{id,label,placeholder,required}], submit(client,ctx,values)->{tab,note} }
-const ACTIONS = {
+const ACTIONS: Record<string, ActionDef> = {
   goldbuy: {
     title: "買進純金",
     tab: "gold",
@@ -197,8 +227,11 @@ const ACTIONS = {
     fields: [{ id: "amount", label: "償還金額（留空＝全額還清）", required: false, placeholder: "留空全還" }],
     submit: async (client, ctx, v) => {
       const raw = String(v.amount || "").trim();
+      // raw 有值 ⟺ amount 不是 undefined，所以這個判斷與原本的 `raw && !(amount >= 1)` 等價。
       const amount = raw ? toInt(v.amount) : undefined;
-      if (raw && !(amount >= 1)) return { tab: "loan", note: "⚠️ 請輸入有效金額或留空" };
+      if (amount !== undefined && !(amount >= 1)) {
+        return { tab: "loan", note: "⚠️ 請輸入有效金額或留空" };
+      }
       const res = await loanService.repay(client, { ...ctx, amount });
       if (!res.ok) {
         if (res.reason === "notfound") return { tab: "loan", note: "📭 沒有需要償還的貸款" };
@@ -213,7 +246,7 @@ const ACTIONS = {
   },
 };
 
-function buildModal(userId, key) {
+function buildModal(userId: string, key: string) {
   const def = ACTIONS[key];
   if (!def) return null;
   const modal = new ModalBuilder().setCustomId(`bankmodal_${userId}_${key}`).setTitle(def.title);
@@ -225,18 +258,18 @@ function buildModal(userId, key) {
       .setRequired(f.required !== false);
     if (f.placeholder) input.setPlaceholder(f.placeholder);
     if (f.maxLength) input.setMaxLength(f.maxLength);
-    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
   }
   return modal;
 }
 
 // 轉帳彈窗（收款人已由 UserSelect 選定，id 編進 customId）
-function buildTransferModal(userId, targetId) {
+function buildTransferModal(userId: string, targetId: string) {
   const modal = new ModalBuilder()
     .setCustomId(`bankmodal_${userId}_xfer_${targetId}`)
     .setTitle("轉帳給玩家");
   modal.addComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("amount")
         .setLabel("轉帳金額")
@@ -244,7 +277,7 @@ function buildTransferModal(userId, targetId) {
         .setRequired(true)
         .setPlaceholder("例如 1000"),
     ),
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("note")
         .setLabel("備註（選填）")
@@ -256,14 +289,19 @@ function buildTransferModal(userId, targetId) {
   return modal;
 }
 
-async function submitModal(client, ctx, key, interaction) {
+async function submitModal(
+  client: Client,
+  ctx: ModalCtx,
+  key: string,
+  interaction: ModalSubmitInteraction,
+): Promise<SubmitResult> {
   const def = ACTIONS[key];
   if (!def) return { tab: "overview", note: "⚠️ 未知的操作" };
-  const values = {};
+  const values: Record<string, string> = {};
   for (const f of def.fields) {
     values[f.id] = interaction.fields.getTextInputValue(f.id);
   }
   return def.submit(client, ctx, values);
 }
 
-module.exports = { ACTIONS, buildModal, buildTransferModal, submitModal, toInt };
+export { ACTIONS, buildModal, buildTransferModal, submitModal, toInt };

@@ -100,17 +100,17 @@ async function take(
   },
 ) {
   const c = cfg();
-  if (!c.enabled) return { ok: false, reason: "disabled" };
+  if (!c.enabled) return { ok: false as const, reason: "disabled" as const };
   const minAmount = c.minAmount ?? 1000;
-  if (amount < minAmount) return { ok: false, reason: "min", minAmount };
+  if (amount < minAmount) return { ok: false as const, reason: "min" as const, minAmount };
 
   const limits = await creditService.getLimits(client, userId, guildId, member);
   const loanCap = limits.loanCap || 0;
-  if (loanCap <= 0) return { ok: false, reason: "tier", tier: limits.tier, next: limits.next };
-  if (amount > loanCap) return { ok: false, reason: "cap", loanCap, tier: limits.tier };
+  if (loanCap <= 0) return { ok: false as const, reason: "tier" as const, tier: limits.tier, next: limits.next };
+  if (amount > loanCap) return { ok: false as const, reason: "cap" as const, loanCap, tier: limits.tier };
 
   if (c.blockNewOnDefault && (await hasDefault(client, userId, guildId))) {
-    return { ok: false, reason: "default_block" };
+    return { ok: false as const, reason: "default_block" as const };
   }
 
   const active = await client.loansCollection.countDocuments({
@@ -119,7 +119,7 @@ async function take(
     status: { $in: ["active", "defaulted"] },
   });
   const maxActive = c.maxActivePerUser ?? 1;
-  if (active >= maxActive) return { ok: false, reason: "active", maxActive, active };
+  if (active >= maxActive) return { ok: false as const, reason: "active" as const, maxActive, active };
 
   const rate = c.interestRate ?? 0.1;
   const termDays = c.termDays ?? 7;
@@ -139,7 +139,7 @@ async function take(
     member,
     meta: { loanId, dueAmount, rate },
   });
-  if (!credit) return { ok: false, reason: "disburse" };
+  if (!credit) return { ok: false as const, reason: "disburse" as const };
 
   await client.loansCollection.insertOne({
     loanId,
@@ -156,7 +156,7 @@ async function take(
     dueAt,
   });
 
-  return { ok: true, loanId, amount, interest, dueAmount, dueAt, walletAfter: credit.doc?.totalCoins };
+  return { ok: true as const, loanId, amount, interest, dueAmount, dueAt, walletAfter: credit.doc?.totalCoins };
 }
 
 async function repay(
@@ -186,15 +186,15 @@ async function repay(
   };
   if (loanId) query.loanId = loanId;
   const loan = await client.loansCollection.findOne(query, { sort: { dueAt: 1 } });
-  if (!loan) return { ok: false, reason: "notfound" };
+  if (!loan) return { ok: false as const, reason: "notfound" as const };
 
   const outstanding = loan.dueAmount - (loan.paid || 0);
   const pay = amount && amount > 0 ? Math.min(amount, outstanding) : outstanding;
-  if (pay <= 0) return { ok: false, reason: "settled" };
+  if (pay <= 0) return { ok: false as const, reason: "settled" as const };
 
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
   const wallet = before?.totalCoins || 0;
-  if (wallet < pay) return { ok: false, reason: "wallet", wallet, outstanding, loan };
+  if (wallet < pay) return { ok: false as const, reason: "wallet" as const, wallet, outstanding, loan };
 
   const debit = await grantCoins(client, {
     userId,
@@ -206,7 +206,7 @@ async function repay(
     member,
     meta: { loanId: loan.loanId, pay },
   });
-  if (!debit) return { ok: false, reason: "debit" };
+  if (!debit) return { ok: false as const, reason: "debit" as const };
 
   const newPaid = (loan.paid || 0) + pay;
   const cleared = newPaid >= loan.dueAmount;
@@ -229,7 +229,7 @@ async function repay(
     }
   }
   return {
-    ok: true,
+    ok: true as const,
     pay,
     cleared,
     creditGain,

@@ -103,6 +103,9 @@ async function scan(client: Client): Promise<OverCapEntry[]> {
   return found;
 }
 
+// liquidate 自己的失敗原因，加上 sweep 捕捉到例外時用的 error。
+type GraceFailReason = "min" | "holding" | "credit" | "error";
+
 // 對單一超額金庫決定這輪要做什麼：開寬限期 / 提醒 / 到期折現 / 什麼都不做。
 async function step(client: Client, entry: OverCapEntry) {
   const col = client.goldHoldingsCollection;
@@ -133,7 +136,7 @@ async function step(client: Client, entry: OverCapEntry) {
     units: status.overSellable,
     reason: "overcap_grace",
   });
-  if (!res.ok) return { action: "failed", entry, reason: res.reason };
+  if (!res.ok) return { action: "failed", entry, reason: res.reason as GraceFailReason };
 
   await clearFlags(col, userId, guildId);
   return {
@@ -159,7 +162,7 @@ async function sweep(
   for (const entry of entries) {
     const res = await step(client, entry).catch((e) => {
       console.log(`[GOLD-CAP] ${entry.userId} 處理失敗：${e.message}`.red);
-      return { action: "failed", entry, reason: "error" };
+      return { action: "failed", entry, reason: "error" as const };
     });
     results.push(res);
     if (onResult && res.action !== "wait") {
