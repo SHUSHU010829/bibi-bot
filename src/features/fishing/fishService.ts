@@ -1,27 +1,102 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { fishing, craft } = require("../../config");
-const { getOrCreate, fishBagCapacity, fishBagUsed, isBatchPassActive } = require("../mining/miningProfile");
-const { isBagLimitEnforced } = require("../mining/bagStatus");
-const { effectiveMaxOf, equipMaxPct } = require("../mining/equipDurability");
-const { weightedRandom } = require("../mining/weightedRandom");
-const freeActions = require("../mining/freeActions");
-const {
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import { fishing, craft } from "../../config";
+import {
+  getOrCreate,
+  fishBagCapacity,
+  fishBagUsed,
+  isBatchPassActive,
+} from "../mining/miningProfile";
+import { isBagLimitEnforced } from "../mining/bagStatus";
+import { effectiveMaxOf, equipMaxPct } from "../mining/equipDurability";
+import { weightedRandom } from "../mining/weightedRandom";
+import * as freeActions from "../mining/freeActions";
+import {
   getFoodFishBonus,
   consumeFishFortuneUse,
   formatFoodBuffLines,
-} = require("./cookService");
-const grantCoins = require("../economy/grantCoins");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const eventEngine = require("../event/eventEngine");
-const bus = require("../eventBus");
+} from "./cookService";
+import grantCoins = require("../economy/grantCoins");
+import grantActivityXp = require("../leveling/grantActivityXp");
+import * as eventEngine from "../event/eventEngine";
+import * as bus from "../eventBus";
+import * as buffResolver from "../buff/buffResolver";
+import * as worldEventBuffs from "../world_event/worldEventBuffs";
+import type { FishLog, MiningProfile } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+
+/** config/fishing.json 的 fish[] / 活動限定魚（eventEngine.resolveFishDef 也回這個形狀） */
+interface FishDef {
+  name?: string;
+  emoji?: string;
+  rarity?: string;
+  price?: number;
+  rareFactor?: number;
+}
+
+/** config/fishing.json 的 locations[] */
+interface LocationDef {
+  name?: string;
+  emoji?: string;
+  unlockLevel?: number;
+  requireDungeonClears?: number;
+}
+
+/** config/fishing.json 的 rods[] */
+interface RodDef {
+  name?: string;
+  emoji?: string;
+  successBonus?: number;
+  rareBonus?: number;
+  cdReductionMs?: number;
+  qtyBonus?: number;
+  bonusChance?: number;
+  durability?: number;
+}
+
+/** config/fishing.json 的 nonFishCatch.junk[] / treasure[]（垃圾只有 coins、寶物兩者皆可能） */
+interface NonFishDef {
+  name: string;
+  emoji: string;
+  weight?: number;
+  /** [min, max] 金幣區間 */
+  coins?: number[];
+  material?: { field: string; qty?: number };
+  flavor?: string;
+}
+type NonFishCatch = NonFishDef & { category: "treasure" | "junk" };
+
+/** config/fishing.json 的 rareItemDrops[location][] */
+interface RareDropDef {
+  item?: string;
+  field: string;
+  chance?: number;
+  name?: string;
+  emoji?: string;
+}
+
+/** profile 的 $set / $inc 累積物件（欄位多為動態路徑，如 fish_bag.<key>） */
+type ProfileSet = Record<string, unknown>;
+type ProfileInc = Record<string, number>;
+
+const locationsCfg = (): Record<string, LocationDef> =>
+  (fishing?.locations || {}) as unknown as Record<string, LocationDef>;
+const fishDefs = (): Record<string, FishDef> =>
+  (fishing?.fish || {}) as unknown as Record<string, FishDef>;
+const rareItemDropsCfg = (): Record<string, RareDropDef[]> =>
+  (fishing?.rareItemDrops || {}) as unknown as Record<string, RareDropDef[]>;
 
 // 依 rareBonus 調整後的掉落權重：weight * (1 + rareBonus * rareFactor)。
 // 比照挖礦的 dropTable.adjustedWeights，讓更好的釣竿 / 海鮮拼盤偏向稀有魚。
 // defLookup：由呼叫端提供 key → def 的解析（含限時活動限定魚），預設查基礎魚。
-function adjustedFishWeights(locWeights, rareBonus = 0, defLookup) {
-  const lookup = defLookup || ((key) => fishing?.fish?.[key]);
-  const weights = {};
+function adjustedFishWeights(
+  locWeights: Record<string, number> | null | undefined,
+  rareBonus = 0,
+  defLookup?: (key: string) => FishDef | null | undefined,
+): Record<string, number> {
+  const lookup = defLookup || ((key: string) => fishDefs()[key]);
+  const weights: Record<string, number> = {};
   for (const [key, base] of Object.entries(locWeights || {})) {
     const factor = lookup(key)?.rareFactor || 0;
     weights[key] = base * (1 + rareBonus * factor);
@@ -31,7 +106,7 @@ function adjustedFishWeights(locWeights, rareBonus = 0, defLookup) {
 
 // 成功上鉤時，依機率改抽到「非魚的東西」（垃圾 / 寶物）。
 // 釣竿 rareBonus 越高 → 寶物比例越高、垃圾越少。回傳選中的項目（含 category），或 null 表示照常釣魚。
-function rollNonFish(rodDef) {
+function rollNonFish(rodDef: RodDef): NonFishCatch | null {
   const cfg = fishing?.nonFishCatch;
   if (!cfg || !(cfg.chance > 0)) return null;
   if (Math.random() >= cfg.chance) return null;
@@ -39,10 +114,10 @@ function rollNonFish(rodDef) {
   const treasureChance =
     (cfg.treasureBase || 0) + (rodDef.rareBonus || 0) * (cfg.treasureRodFactor || 0);
   const isTreasure = Math.random() < treasureChance;
-  const pool = isTreasure ? cfg.treasure : cfg.junk;
+  const pool = (isTreasure ? cfg.treasure : cfg.junk) as unknown as NonFishDef[];
   if (!Array.isArray(pool) || pool.length === 0) return null;
 
-  const weights = {};
+  const weights: Record<string, number> = {};
   pool.forEach((it, i) => {
     weights[i] = it.weight || 1;
   });
@@ -54,32 +129,148 @@ function rollNonFish(rodDef) {
 // 釣魚核心服務。CD 與魚袋存於 MiningProfiles，與挖礦系統共用玩家文件。
 // 回傳結果物件交由指令層呈現。
 
-async function getFishingProfile(client, userId, guildId) {
+export async function getFishingProfile(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<MiningProfile> {
   return getOrCreate(client, userId, guildId);
 }
 
 // 取得某地點的解鎖需求說明文字（供錯誤訊息使用）
-function locationUnlockDesc(locKey) {
-  const loc = fishing?.locations?.[locKey];
+export function locationUnlockDesc(locKey: string): string {
+  const loc = locationsCfg()[locKey];
   if (!loc) return locKey;
-  const parts = [];
-  if (loc.unlockLevel > 0) parts.push(`等級 ${loc.unlockLevel}`);
-  if (loc.requireDungeonClears > 0) parts.push(`地下城通關 ${loc.requireDungeonClears} 次`);
+  const parts: string[] = [];
+  if ((loc.unlockLevel || 0) > 0) parts.push(`等級 ${loc.unlockLevel}`);
+  if ((loc.requireDungeonClears || 0) > 0)
+    parts.push(`地下城通關 ${loc.requireDungeonClears} 次`);
   return parts.join(" + ") || "預設解鎖";
 }
 
 // 釣竿有效耐久上限：DB 只存原始 base，鐵匠鋪加成讀取時才換算。
-const effectiveRodMax = (client, userId, guildId, profile) =>
-  equipMaxPct(client, userId, guildId).then((pct) => effectiveMaxOf(profile, "rod", pct));
+const effectiveRodMax = (
+  client: Client,
+  userId: string,
+  guildId: string,
+  profile: MiningProfile,
+) => equipMaxPct(client, userId, guildId).then((pct) => effectiveMaxOf(profile, "rod", pct));
+
+/** 連續釣魚專用的批次共用狀態（單次釣魚不傳） */
+interface FishBatchCtx {
+  gc?: buffResolver.GuildClubBuffs | null;
+  logSink?: FishLog[];
+  deferXp?: boolean;
+  playerLevel?: number | null;
+}
+
+/** fish() 失敗時的回傳聯集 */
+type FishFailure =
+  | { ok: false; reason: "disabled" | "invalid_location" | "no_drop" }
+  | {
+      ok: false;
+      reason: "cooldown";
+      remainingMs: number;
+      readyAt: number;
+      cdTickets: number;
+      cdTicketUsedToday: number;
+      cdTicketDailyLimit: number;
+      cdTicketReductionMs: number;
+      freeFishLimit: number;
+      freeFishLeft: number;
+      rodKey: string;
+      rodDurability: number | null;
+      rodMaxDurability: number | null;
+      rareBaitEnabled: boolean;
+      rareBaitOwned: number;
+    }
+  | {
+      ok: false;
+      reason: "level_locked" | "dungeon_locked";
+      required: number;
+      current: number;
+      locDesc: string;
+    }
+  | { ok: false; reason: "fish_bag_full"; used: number; cap: number };
+
+/** fish() 成功時的共用欄位（釣到魚 / 非魚物 / 空竿都有） */
+interface FishBaseResult {
+  ok: true;
+  caught: boolean;
+  location: string;
+  locDef: LocationDef;
+  rodKey: string;
+  rodDef: RodDef;
+  successRate: number;
+  newCooldownAt: number;
+  usedFreeFish: boolean;
+  freeFishLimit: number;
+  freeFishLeft: number;
+  fishCountTotal: number;
+  droppedNetFragment: boolean;
+  netActive: boolean;
+  xpGained: number;
+  xpBase: number;
+  rareBaitEnabled: boolean;
+  rareBaitOwned: number;
+  foodBuffLines: string[];
+  rodBroke?: boolean;
+  rodDurabilityAfter?: number | null;
+  rodDurabilityWarnCrossed?: "low" | "critical" | null;
+  netUsesAfter?: number;
+}
+
+/** 釣到非魚物（垃圾 / 寶物）時多出來的欄位 */
+interface FishNonFishExtras {
+  nonFish: true;
+  catchItem: NonFishCatch;
+  coinsAwarded: number;
+  materialReward:
+    | ({ field: string; qty?: number } & { name: string; emoji: string })
+    | null;
+}
+
+/** 釣到魚時多出來的欄位 */
+interface FishCatchExtras {
+  fish: string;
+  fishDef: FishDef;
+  qty: number;
+  bumperCatch: boolean;
+  rareDrops: RareDropDef[];
+  usedRareBait: boolean;
+  fishBagCap: number;
+  fishBagUsed: number;
+}
+
+export type FishResult =
+  | FishFailure
+  | (FishBaseResult & Partial<FishNonFishExtras> & Partial<FishCatchExtras>);
 
 // 執行一次釣魚。回傳結果物件。
 // batchCtx（連續釣魚專用，單次釣魚不傳）：{ gc } 整批共用公會 buff、
 // { logSink } 收集 fishLog 由批次一次寫入、{ deferXp } 只 roll 經驗、由批次匯總後一次授予。
-async function fish(client, { userId, guildId, location = "stream", member, username, batchCtx = null }) {
+export async function fish(
+  client: Client,
+  {
+    userId,
+    guildId,
+    location = "stream",
+    member,
+    username,
+    batchCtx = null,
+  }: {
+    userId: string;
+    guildId: string;
+    location?: string;
+    member?: MemberLike;
+    username?: string;
+    batchCtx?: FishBatchCtx | null;
+  },
+): Promise<FishResult> {
   if (!fishing?.enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
-  const locDef = fishing.locations?.[location];
+  const locDef = locationsCfg()[location];
   if (!locDef) return { ok: false, reason: "invalid_location" };
 
   const profile = await getFishingProfile(client, userId, guildId);
@@ -90,7 +281,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   // CD 檢查：冷卻中的訂閱者先吃每日免冷卻次數（免費、不動冷卻），用完才擋。
   const onCooldown = (profile.fish_cooldown_at || 0) > now;
   const free = freeActions.resolve("fish", profile, member);
-  const cooldownResult = async () => {
+  const cooldownResult = async (): Promise<FishFailure> => {
     const today = DateTime.now().setZone("Asia/Taipei").toISODate();
     const dailyLimit = fishing?.cdTicketDailyUseLimit || 0;
     const usedToday =
@@ -117,7 +308,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
 
   // 等級解鎖：查 UserLevels。連續釣魚整批期間等級固定（經驗延後到批次結束才授予），
   // 由批次一次讀好傳入，省去每竿重查。
-  let playerLevel;
+  let playerLevel: number;
   if (typeof batchCtx?.playerLevel === "number") {
     playerLevel = batchCtx.playerLevel;
   } else {
@@ -131,7 +322,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
     return {
       ok: false,
       reason: "level_locked",
-      required: locDef.unlockLevel,
+      required: locDef.unlockLevel!,
       current: playerLevel,
       locDesc: locationUnlockDesc(location),
     };
@@ -140,11 +331,11 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   // 地下城通關數解鎖（熔岩湖）
   if ((locDef.requireDungeonClears || 0) > 0) {
     const dungeonClears = profile.dungeon_count || 0;
-    if (dungeonClears < locDef.requireDungeonClears) {
+    if (dungeonClears < locDef.requireDungeonClears!) {
       return {
         ok: false,
         reason: "dungeon_locked",
-        required: locDef.requireDungeonClears,
+        required: locDef.requireDungeonClears!,
         current: dungeonClears,
         locDesc: locationUnlockDesc(location),
       };
@@ -180,21 +371,20 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   }
 
   // 釣竿 + 海鮮拼盤（fish_fortune）：決定成功率與稀有度偏移
-  const rods = fishing.rods || {};
+  const rods = (fishing.rods || {}) as unknown as Record<string, RodDef>;
   const rodKey = profile.fishing_rod || "bamboo";
-  const rodDef = rods[rodKey] || rods.bamboo || {};
+  const rodDef: RodDef = rods[rodKey] || rods.bamboo || {};
   const foodFish = getFoodFishBonus(profile); // { success, rare }
 
   const base = fishing.baseSuccessRate ?? 0.6;
   const cap = fishing.successCap ?? 0.95;
   const netActive = (profile.fishing_net_uses || 0) > 0;
-  const netBonus = netActive ? (craft?.fishingNet?.successBonus ?? 0.1) : 0;
+  const netBonus = netActive ? craft?.fishingNet?.successBonus ?? 0.1 : 0;
   // 世界事件「漁港補給」buff：整數百分比 → 小數
-  const worldEventBuffs = require("../world_event/worldEventBuffs");
-  const worldFishSuccess = (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
+  const worldFishSuccess =
+    (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
   // 公會漁港 Lv3 與宴會的 fishing_success_rate_pct。整批釣魚沿用 batchCtx.gc，
   // 單次釣魚在這裡讀一次並往下傳給 getFishingResolve，不重複查公會。
-  const buffResolver = require("../buff/buffResolver");
   const gc = batchCtx?.gc || (await buffResolver.getGuildClubBuffs(client, userId, guildId));
   const guildFishSuccess = (gc.buffsByType.fishing_success_rate_pct || 0) / 100;
   // 限時活動「魚汛」上鉤加成（如夏日魚汛祭 +12%）
@@ -207,7 +397,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
       netBonus +
       worldFishSuccess +
       guildFishSuccess +
-      eventFishSuccess
+      eventFishSuccess,
   );
 
   // 釣魚計次都會消耗一次 fish_fortune（不論成功失敗），手感 buff 是「次數制」
@@ -225,10 +415,14 @@ async function fish(client, { userId, guildId, location = "stream", member, user
     const failCdAt = usedFreeFish
       ? profile.fish_cooldown_at
       : now + (fishing.failCooldownMs || 1800000);
-    const failSet = { fish_cooldown_at: failCdAt, last_fish_location: location, updatedAt: new Date() };
-    const failInc = {};
+    const failSet: ProfileSet = {
+      fish_cooldown_at: failCdAt,
+      last_fish_location: location,
+      updatedAt: new Date(),
+    };
+    const failInc: ProfileInc = {};
     if (droppedNetFragment) failInc.broken_net_fragments = 1;
-    const updateOps = { $set: failSet };
+    const updateOps: { $set: ProfileSet; $inc?: ProfileInc } = { $set: failSet };
     if (Object.keys(failInc).length > 0) updateOps.$inc = failInc;
     await client.miningProfilesCollection.updateOne({ userId, guildId }, updateOps);
     consumeFortune();
@@ -264,22 +458,28 @@ async function fish(client, { userId, guildId, location = "stream", member, user
 
   // ── 成功上鉤 ──：先算「魚 / 非魚」共用的冷卻、耐久、漁網消耗
   // 冷卻減免（釣竿 + Twitch 訂閱 + 公會建築/等級/宴會 + 世界事件）統一走 buffResolver，與挖礦同構。
-  const fishingCd = await buffResolver.getFishingResolve(client, userId, guildId, member, { profile, gc });
+  const fishingCd = await buffResolver.getFishingResolve(client, userId, guildId, member, {
+    profile,
+    gc,
+  });
   const newCooldownAt = usedFreeFish ? profile.fish_cooldown_at : now + fishingCd.actualCdMs;
 
-  const inc = { fish_count_total: 1 };
+  const inc: ProfileInc = { fish_count_total: 1 };
   if (droppedNetFragment) inc.broken_net_fragments = 1;
   if (netActive) inc.fishing_net_uses = -1;
-  const set = { fish_cooldown_at: newCooldownAt, last_fish_location: location, updatedAt: new Date() };
+  const set: ProfileSet = {
+    fish_cooldown_at: newCooldownAt,
+    last_fish_location: location,
+    updatedAt: new Date(),
+  };
 
   // 釣竿耐久：非竹竿且有耐久值才消耗；歸 0 退回竹竿（比照鎬子）
   let rodBroke = false;
-  let rodDurabilityAfter = null;
-  let rodDurabilityWarnCrossed = null;
-  const hasDurability =
-    rodKey !== "bamboo" && typeof profile.rod_durability === "number";
+  let rodDurabilityAfter: number | null = null;
+  let rodDurabilityWarnCrossed: "low" | "critical" | null = null;
+  const hasDurability = rodKey !== "bamboo" && typeof profile.rod_durability === "number";
   if (hasDurability) {
-    const before = profile.rod_durability;
+    const before = profile.rod_durability as number;
     rodDurabilityAfter = before - 1;
     if (rodDurabilityAfter <= 0) {
       rodBroke = true;
@@ -290,15 +490,23 @@ async function fish(client, { userId, guildId, location = "stream", member, user
     } else {
       inc.rod_durability = -1;
       const warn = fishing?.durabilityWarn || {};
-      if (typeof warn.critical === "number" && before > warn.critical && rodDurabilityAfter <= warn.critical) {
+      if (
+        typeof warn.critical === "number" &&
+        before > warn.critical &&
+        rodDurabilityAfter <= warn.critical
+      ) {
         rodDurabilityWarnCrossed = "critical";
-      } else if (typeof warn.low === "number" && before > warn.low && rodDurabilityAfter <= warn.low) {
+      } else if (
+        typeof warn.low === "number" &&
+        before > warn.low &&
+        rodDurabilityAfter <= warn.low
+      ) {
         rodDurabilityWarnCrossed = "low";
       }
     }
   }
 
-  const baseResult = {
+  const baseResult: FishBaseResult = {
     ok: true,
     caught: true,
     location,
@@ -316,7 +524,9 @@ async function fish(client, { userId, guildId, location = "stream", member, user
     fishCountTotal: (profile.fish_count_total || 0) + 1,
     droppedNetFragment,
     netActive,
-    netUsesAfter: netActive ? (profile.fishing_net_uses || 0) - 1 : (profile.fishing_net_uses || 0),
+    netUsesAfter: netActive
+      ? (profile.fishing_net_uses || 0) - 1
+      : profile.fishing_net_uses || 0,
     xpGained,
     xpBase,
     rareBaitEnabled: rareBaitAuto,
@@ -339,7 +549,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
 
     await client.miningProfilesCollection.updateOne(
       { userId, guildId },
-      { $inc: inc, $set: set }
+      { $inc: inc, $set: set },
     );
     consumeFortune();
 
@@ -392,10 +602,10 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   // 只在真的上鉤時消耗——rareBonus 只影響「抽到哪種魚」，失敗時它沒起作用。
   const useRareBait = rareBaitAuto && rareBaitOwned > 0;
   const rareBonus =
-    (rodDef.rareBonus || 0)
-    + (foodFish.rare || 0)
-    + eventEngine.getFishingRareBonus()
-    + (useRareBait ? fishing.rareBaitBonus ?? 1 : 0);
+    (rodDef.rareBonus || 0) +
+    (foodFish.rare || 0) +
+    eventEngine.getFishingRareBonus() +
+    (useRareBait ? fishing.rareBaitBonus ?? 1 : 0);
   if (useRareBait) inc.rare_bait = (inc.rare_bait || 0) - 1;
   const weights = adjustedFishWeights(
     eventEngine.getEffectiveFishWeights(location),
@@ -405,19 +615,19 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   const fishKey = weightedRandom(weights);
   if (!fishKey) return { ok: false, reason: "no_drop" };
 
-  const fishDef = eventEngine.resolveFishDef(fishKey) || fishing.fish?.[fishKey] || {};
+  const fishDef: FishDef = eventEngine.resolveFishDef(fishKey) || fishDefs()[fishKey] || {};
   let qty = 1 + (rodDef.qtyBonus || 0);
   // 豐收：依釣竿 bonusChance 機率多釣一條（比照鎬子的數量加成手感）
   let bumperCatch = false;
-  if ((rodDef.bonusChance || 0) > 0 && Math.random() < rodDef.bonusChance) {
+  if ((rodDef.bonusChance || 0) > 0 && Math.random() < rodDef.bonusChance!) {
     qty += 1;
     bumperCatch = true;
   }
   inc[`fish_bag.${fishKey}`] = qty;
 
   // 稀有道具掉落（例如熔岩湖的月光露水）
-  const rareDrops = [];
-  for (const drop of fishing.rareItemDrops?.[location] || []) {
+  const rareDrops: RareDropDef[] = [];
+  for (const drop of rareItemDropsCfg()[location] || []) {
     if (Math.random() < (drop.chance || 0)) {
       inc[drop.field] = (inc[drop.field] || 0) + 1;
       rareDrops.push(drop);
@@ -426,14 +636,20 @@ async function fish(client, { userId, guildId, location = "stream", member, user
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
-    { $inc: inc, $set: set }
+    { $inc: inc, $set: set },
   );
 
   consumeFortune();
 
   // 釣魚紀錄（optional，供任務 / 排行榜使用）。連續釣魚交由批次一次 insertMany。
   if (client.fishLogsCollection) {
-    const logDoc = { user_id: userId, guild_id: guildId, fish: fishKey, location, ts: new Date() };
+    const logDoc: FishLog = {
+      user_id: userId,
+      guild_id: guildId,
+      fish: fishKey,
+      location,
+      ts: new Date(),
+    };
     if (batchCtx?.logSink) {
       batchCtx.logSink.push(logDoc);
     } else {
@@ -444,7 +660,7 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   }
 
   // 世界事件觸發 roll：fire-and-forget
-  require("../world_event/worldEventService")
+  (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
     .rollTrigger(client, "fish_catch", { fish: fishKey })
     .catch(() => {});
 
@@ -489,23 +705,110 @@ async function fish(client, { userId, guildId, location = "stream", member, user
   };
 }
 
+/** 連續釣魚進度回報的單竿結果 */
+export interface FishBatchStep {
+  n: number;
+  kind: "fail" | "loot" | "fish";
+  name?: string;
+  emoji?: string;
+  qty?: number;
+}
+
+/** 連續釣魚的彙總結果；rodDurabilityAfter / rod 於逐輪補上 */
+export interface FishBatchAgg {
+  ok: true;
+  location: string;
+  locDef: LocationDef;
+  requested: number;
+  maxCount: number;
+  performed: number;
+  ticketsSpent: number;
+  freeFishesSpent: number;
+  stoppedNoTicket: boolean;
+  freeExhausted: boolean;
+  caught: number;
+  failed: number;
+  fishByType: Record<
+    string,
+    { qty: number; name: string; emoji?: string; rarity?: string }
+  >;
+  legendaryCount: number;
+  coinsAwarded: number;
+  lootItems: string[];
+  materials: Record<string, { qty: number; name: string; emoji?: string }>;
+  rareDrops: Record<string, { qty: number; name?: string; emoji?: string }>;
+  netFragments: number;
+  rod: string | null;
+  rodDurabilityAfter: number | null;
+  rodBroke: boolean;
+  rodBrokeFrom: string | null;
+  stoppedLowDurability: boolean;
+  lowDurabilityRod: string | null;
+  stoppedEarly: boolean;
+  newCooldownAt: number;
+  fishCountTotal: number;
+  xpGained: number;
+  rareBaitUsed: number;
+  rareBaitEnabled: boolean;
+  rareBaitOwned: number;
+}
+
+export type FishBatchResult =
+  | FishBatchAgg
+  | { ok: false; reason: "disabled" | "invalid_location" }
+  | { ok: false; reason: "level_locked"; required: number; current: number; passCount: number }
+  | { ok: false; reason: "location_locked"; locDesc: string; locName: string }
+  | { ok: false; reason: "low_durability"; rod: string | null }
+  | {
+      ok: false;
+      reason: "cooldown_no_ticket" | "nothing";
+      readyAt: number;
+      free: freeActions.FreeActionState;
+    };
+
 // 連續釣魚（批次）：一次釣 count 竿，省去逐次點按。與挖礦 mineBatch 同構。
 // 第一竿免費（需已過冷卻），之後每竿消耗 1 張 CD 縮短券；釣竿中途壞掉 → 立即停止。
 // 重用單次 fish()，所有成功率、耐久、掉落、非魚物、稀有副產物都沿用單次邏輯。
-async function fishBatch(client, { userId, guildId, member, username, location = "stream", count, onProgress }) {
+export async function fishBatch(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    location = "stream",
+    count,
+    onProgress,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    username?: string;
+    location?: string;
+    count?: number;
+    onProgress?: (p: {
+      performed: number;
+      requested: number;
+      ticketsSpent: number;
+      caught: number;
+      failed: number;
+      step?: FishBatchStep;
+    }) => Promise<unknown>;
+  },
+): Promise<FishBatchResult> {
   if (!fishing?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
   const bcfg = fishing?.batch || {};
   if (!bcfg.enabled) return { ok: false, reason: "disabled" };
 
-  const locDef = fishing.locations?.[location];
+  const locDef = locationsCfg()[location];
   if (!locDef) return { ok: false, reason: "invalid_location" };
 
   const profile = await getFishingProfile(client, userId, guildId);
   const now = Date.now();
 
-  let batchPlayerLevel = null;
+  let batchPlayerLevel: number | null = null;
   const unlockLevel = bcfg.unlockLevel || 0;
   if (unlockLevel > 0 && !isBatchPassActive(profile)) {
     const userLevel = await client.userLevelsCollection
@@ -542,7 +845,7 @@ async function fishBatch(client, { userId, guildId, member, username, location =
   const requested = Math.min(Math.max(1, Math.floor(count || 1)), maxCount);
   const initiallyOnCooldown = (profile.fish_cooldown_at || 0) > now;
 
-  const agg = {
+  const agg: FishBatchAgg = {
     ok: true,
     location,
     locDef,
@@ -579,12 +882,10 @@ async function fishBatch(client, { userId, guildId, member, username, location =
 
   // 整批共用：公會 buff 預先算一次逐輪傳入；fishLog 收集後一次 insertMany；
   // 經驗只 roll 不授予，最後匯總一次授予（比照 mineBatch）。
-  const gc = await require("../buff/buffResolver")
-    .getGuildClubBuffs(client, userId, guildId)
-    .catch(() => null);
-  const logSink = [];
+  const gc = await buffResolver.getGuildClubBuffs(client, userId, guildId).catch(() => null);
+  const logSink: FishLog[] = [];
   let xpBaseSum = 0;
-  const batchCtx = { gc, logSink, deferXp: true, playerLevel: batchPlayerLevel };
+  const batchCtx: FishBatchCtx = { gc, logSink, deferXp: true, playerLevel: batchPlayerLevel };
 
   for (let i = 0; i < requested; i++) {
     const cur = await client.miningProfilesCollection.findOne(
@@ -618,12 +919,13 @@ async function fishBatch(client, { userId, guildId, member, username, location =
     const remaining = (cur?.fish_cooldown_at || 0) - Date.now();
     let spentThisIter = 0;
     // 訂閱者的免冷卻次數比券便宜，還有額度就不動券——交給 fish() 自己扣。
-    const freeNow = remaining > 0 ? freeActions.resolve("fish", cur, member) : null;
-    if (remaining > 0 && freeNow.left <= 0) {
+    const freeNow =
+      remaining > 0 ? freeActions.resolve("fish", cur as MiningProfile, member) : null;
+    if (remaining > 0 && freeNow!.left <= 0) {
       const need = Math.ceil(remaining / reductionMs);
       if ((cur?.cd_ticket_count || 0) < need) {
         agg.stoppedNoTicket = true;
-        agg.freeExhausted = freeNow.limit > 0;
+        agg.freeExhausted = freeNow!.limit > 0;
         break;
       }
       const res = await client.miningProfilesCollection.updateOne(
@@ -632,7 +934,7 @@ async function fishBatch(client, { userId, guildId, member, username, location =
       );
       if (res.modifiedCount === 0) {
         agg.stoppedNoTicket = true;
-        agg.freeExhausted = freeNow.limit > 0;
+        agg.freeExhausted = freeNow!.limit > 0;
         break;
       }
       spentThisIter = need;
@@ -662,7 +964,7 @@ async function fishBatch(client, { userId, guildId, member, username, location =
     if (r.usedRareBait) agg.rareBaitUsed++;
     if (typeof r.rareBaitOwned === "number") agg.rareBaitOwned = r.rareBaitOwned;
 
-    let step;
+    let step: FishBatchStep;
     if (!r.caught) {
       agg.failed++;
       step = { n: agg.performed, kind: "fail" };
@@ -672,16 +974,30 @@ async function fishBatch(client, { userId, guildId, member, username, location =
       if (r.materialReward) {
         const key = r.materialReward.field;
         if (!agg.materials[key]) {
-          agg.materials[key] = { qty: 0, name: r.materialReward.name, emoji: r.materialReward.emoji };
+          agg.materials[key] = {
+            qty: 0,
+            name: r.materialReward.name,
+            emoji: r.materialReward.emoji,
+          };
         }
         agg.materials[key].qty += r.materialReward.qty || 1;
       }
-      step = { n: agg.performed, kind: "loot", name: r.catchItem?.name, emoji: r.catchItem?.emoji };
+      step = {
+        n: agg.performed,
+        kind: "loot",
+        name: r.catchItem?.name,
+        emoji: r.catchItem?.emoji,
+      };
     } else {
       agg.caught++;
-      const fkey = r.fish;
+      const fkey = r.fish!;
       if (!agg.fishByType[fkey]) {
-        agg.fishByType[fkey] = { qty: 0, name: r.fishDef?.name || fkey, emoji: r.fishDef?.emoji, rarity: r.fishDef?.rarity };
+        agg.fishByType[fkey] = {
+          qty: 0,
+          name: r.fishDef?.name || fkey,
+          emoji: r.fishDef?.emoji,
+          rarity: r.fishDef?.rarity,
+        };
       }
       agg.fishByType[fkey].qty += r.qty || 1;
       if (r.fishDef?.rarity === "傳說") agg.legendaryCount += 1;
@@ -753,9 +1069,17 @@ async function fishBatch(client, { userId, guildId, member, username, location =
   return agg;
 }
 
+/** toggleRareBaitAuto 的回傳聯集 */
+export type ToggleRareBaitResult =
+  | { ok: false; reason: "disabled" }
+  | { ok: true; enabled: boolean; owned: number };
+
 // 切換「上鉤時自動吃稀有魚餌」開關（預設關閉）。存開關本身、不存加成值，
 // 加成在每次釣魚時才依當下庫存換算。
-async function toggleRareBaitAuto(client, { userId, guildId }) {
+export async function toggleRareBaitAuto(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<ToggleRareBaitResult> {
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -768,10 +1092,31 @@ async function toggleRareBaitAuto(client, { userId, guildId }) {
   return { ok: true, enabled, owned: profile.rare_bait || 0 };
 }
 
+/** useCdTicket 的回傳聯集 */
+export type UseCdTicketResult =
+  | { ok: false; reason: "disabled" | "no_ticket" | "not_in_cooldown" | "retry" }
+  | { ok: false; reason: "daily_limit"; limit: number }
+  | {
+      ok: true;
+      clearedToReady: boolean;
+      newCooldownAt: number;
+      ticketsLeft: number;
+      usedToday: number;
+      dailyLimit: number;
+      rodKey: string;
+      rodDurability: number | null;
+      rodMaxDurability: number | null;
+      rareBaitEnabled: boolean;
+      rareBaitOwned: number;
+    };
+
 // 冷卻中主動使用一張 CD 縮短券：直接縮短目前的釣魚冷卻。
 // 與挖礦共用 cd_ticket_count 庫存與 cd_ticket_used_* 每日計數，
 // 縮短量取 fishing.cdTicketReductionMs（預設 30 分），不足則歸零。
-async function useCdTicket(client, { userId, guildId }) {
+export async function useCdTicket(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<UseCdTicketResult> {
   if (!fishing?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -821,7 +1166,7 @@ async function useCdTicket(client, { userId, guildId }) {
           updatedAt: "$$NOW",
         },
       },
-    ]
+    ],
   );
 
   if (res.modifiedCount === 0) {
@@ -845,28 +1190,31 @@ async function useCdTicket(client, { userId, guildId }) {
 
 // 判斷某地點對玩家是否已解鎖（等級 + 地下城通關）。
 // 供冷卻畫面切換地點時用，避免把鎖住的釣場存成預設。
-async function isLocationUnlocked(client, { userId, guildId, location, profile }) {
-  const locDef = fishing?.locations?.[location];
+export async function isLocationUnlocked(
+  client: Client,
+  {
+    userId,
+    guildId,
+    location,
+    profile,
+  }: {
+    userId: string;
+    guildId: string;
+    location: string;
+    profile?: MiningProfile | null;
+  },
+): Promise<boolean> {
+  const locDef = locationsCfg()[location];
   if (!locDef) return false;
   if ((locDef.unlockLevel || 0) > 0) {
     const userLevel = await client.userLevelsCollection
       ?.findOne({ userId, guildId })
       .catch(() => null);
-    if ((userLevel?.level ?? 0) < locDef.unlockLevel) return false;
+    if ((userLevel?.level ?? 0) < locDef.unlockLevel!) return false;
   }
   if ((locDef.requireDungeonClears || 0) > 0) {
     const p = profile || (await getFishingProfile(client, userId, guildId));
-    if ((p.dungeon_count || 0) < locDef.requireDungeonClears) return false;
+    if ((p.dungeon_count || 0) < locDef.requireDungeonClears!) return false;
   }
   return true;
 }
-
-module.exports = {
-  fish,
-  fishBatch,
-  getFishingProfile,
-  locationUnlockDesc,
-  useCdTicket,
-  toggleRareBaitAuto,
-  isLocationUnlocked,
-};
