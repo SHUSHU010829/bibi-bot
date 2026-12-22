@@ -1,9 +1,13 @@
 // UserCoins / CoinTransactions：金幣系統。寫入唯一入口是 features/economy/grantCoins.js。
 // 此 collection 為 camelCase 命名（與 MiningProfiles 的 snake_case 不同，照 DB 原樣）。
 
+/** 商店加成藥水的 buff 種類。寫入唯一入口是 features/shop/activeBuff.ts，
+ *  值一律來自 shop.json 的商品 type，目前只有這兩種。 */
+export type CoinBuffType = "xp_boost" | "coin_boost";
+
 /** 商店金幣 / XP 加成 buff（存於 UserCoins.activeBuffs） */
 export interface ActiveCoinBuff {
-  type: string;
+  type: CoinBuffType;
   multiplier: number;
   expiresAt: Date;
   source: string | null;

@@ -1,14 +1,15 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { Client, Guild, GuildMember, Role } from "discord.js";
 
 // 取得（或建立）某個 hex 對應的 guild role；以 ShopRoleCache 去重
-async function ensureColorRole(client, { guild, hex, roleName }) {
+export async function ensureColorRole(
+  client: Client,
+  { guild, hex, roleName }: { guild: Guild; hex: string; roleName: string },
+): Promise<Role | null> {
   if (!client.shopRoleCacheCollection) return null;
   const guildId = guild.id;
 
-  const cached = await client.shopRoleCacheCollection
-    .findOne({ guildId, hex })
-    .catch(() => null);
+  const cached = await client.shopRoleCacheCollection.findOne({ guildId, hex }).catch(() => null);
 
   if (cached?.roleId) {
     const existing = guild.roles.cache.get(cached.roleId);
@@ -52,7 +53,15 @@ async function ensureColorRole(client, { guild, hex, roleName }) {
   return role;
 }
 
-async function assignColorRole(client, { guild, member, hex, roleName }) {
+export async function assignColorRole(
+  client: Client,
+  {
+    guild,
+    member,
+    hex,
+    roleName,
+  }: { guild: Guild; member: GuildMember; hex: string; roleName: string },
+): Promise<{ ok: true; role: Role } | { ok: false; error: string }> {
   const role = await ensureColorRole(client, { guild, hex, roleName });
   if (!role) return { ok: false, error: "建立顏色身份組失敗（檢查 bot 權限）" };
   await member.roles.add(role).catch((e) => {
@@ -61,7 +70,10 @@ async function assignColorRole(client, { guild, member, hex, roleName }) {
   return { ok: true, role };
 }
 
-async function removeColorRole(client, { guild, member, hex }) {
+export async function removeColorRole(
+  client: Client,
+  { guild, member, hex }: { guild: Guild; member: GuildMember; hex: string },
+): Promise<void> {
   if (!client.shopRoleCacheCollection) return;
   const cached = await client.shopRoleCacheCollection
     .findOne({ guildId: guild.id, hex })
@@ -69,5 +81,3 @@ async function removeColorRole(client, { guild, member, hex }) {
   if (!cached?.roleId) return;
   await member.roles.remove(cached.roleId).catch(() => {});
 }
-
-module.exports = { ensureColorRole, assignColorRole, removeColorRole };

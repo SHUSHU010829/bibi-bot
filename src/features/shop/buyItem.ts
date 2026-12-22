@@ -1,22 +1,33 @@
-require("colors");
-const { fishing } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const { getItem, isStackable, stackMax } = require("./catalog");
-const { getTodayBoughtQty } = require("./dailyLimits");
-const { addBuff } = require("./activeBuff");
-const { getOrCreate: getMiningProfile } = require("../mining/miningProfile");
-const { getOrCreate: getTheftProfile } = require("../theft/theftProfile");
-const { ROD_TIER } = require("../mining/craftService");
-const backpackExpansion = require("./backpackExpansion");
+import "colors";
+import type { Client, GuildMember } from "discord.js";
+import { fishing } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import {
+  getItem,
+  isStackable,
+  stackMax,
+  type NumericPayloadKey,
+  type ShopItem,
+  type ShopItemPayload,
+  type ShopItemType,
+} from "./catalog";
+import { getTodayBoughtQty } from "./dailyLimits";
+import { addBuff } from "./activeBuff";
+import { getOrCreate as getMiningProfile } from "../mining/miningProfile";
+import { getOrCreate as getTheftProfile } from "../theft/theftProfile";
+import { ROD_TIER } from "../mining/craftService";
+import * as backpackExpansion from "./backpackExpansion";
+import type { BackpackBlockDetail, BackpackErrorKind, BackpackQuote } from "./backpackExpansion";
+import type { MiningProfileDoc, TheftProfileDoc, UserInventoryDoc } from "../../types/db";
 
-const THEFT_ITEM_TYPES = ["theft_watchdog", "theft_safebox", "theft_cloak"];
+const THEFT_ITEM_TYPES: ShopItemType[] = ["theft_watchdog", "theft_safebox", "theft_cloak"];
 // 帶持有上限、寫進 TheftProfiles 的防身道具：type → 對應欄位
-const THEFT_STACK_LIMIT_MAP = {
+const THEFT_STACK_LIMIT_MAP: Partial<Record<ShopItemType, keyof TheftProfileDoc>> = {
   theft_watchdog: "watchdog_count",
   theft_cloak: "night_cloak_count",
 };
 
-const MINING_ITEM_TYPES = [
+const MINING_ITEM_TYPES: ShopItemType[] = [
   "mining_luck_potion",
   "mining_cd_ticket",
   "mining_backpack",
@@ -30,7 +41,7 @@ const MINING_ITEM_TYPES = [
 ];
 
 // 持有上限需在扣款前檢查的挖礦道具：type → 對應 miningProfile 欄位
-const MINING_STACK_LIMIT_MAP = {
+const MINING_STACK_LIMIT_MAP: Partial<Record<ShopItemType, keyof MiningProfileDoc>> = {
   mining_cd_ticket: "cd_ticket_count",
   mining_whetstone_inferior: "whetstone_inferior_count",
   mining_stamina_potion: "stamina_potion_count",
@@ -42,7 +53,7 @@ const MINING_STACK_LIMIT_MAP = {
 };
 
 // 每日購買上限的數量單位（純文案用）。
-const DAILY_LIMIT_UNIT = {
+const DAILY_LIMIT_UNIT: Partial<Record<ShopItemType, string>> = {
   mining_cd_ticket: "張",
   mining_stamina_potion: "瓶",
   mining_stamina_potion_medium: "瓶",
@@ -52,10 +63,47 @@ const DAILY_LIMIT_UNIT = {
   mining_hp_potion_large: "瓶",
 };
 
+// `export =` 不能與其他 export 並存（TS2309），所以這兩個型別不對外 export：
+// 呼叫端用 `Awaited<ReturnType<typeof buyItem>>` 取得。
+interface BuyItemOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: GuildMember | null;
+  itemId: string;
+  /** 只對可堆疊商品生效，其餘一律當作 1 */
+  quantity?: number;
+  /** 僅 role_color_custom 使用，將自訂 hex 注入 inventory payload */
+  overridePayload?: ShopItemPayload;
+}
+
+type BuyItemResult =
+  | {
+      ok: true;
+      item: ShopItem;
+      quantity: number;
+      totalPrice: number;
+      balanceAfter: number;
+      /** 加成藥水為累積後的到期時間，期限商品為購買時算出的到期時間 */
+      expiresAt: Date | null;
+      /** casino_token 為 upsert 後的文件，一次性商品為 insertOne 的結果，其餘為 null */
+      inventoryDoc: UserInventoryDoc | { insertedId: unknown } | null;
+      /** 只有 mining_backpack 會帶 */
+      backpack: BackpackQuote | null;
+    }
+  | {
+      ok: false;
+      error: string;
+      /** 背包擴充被擋下時帶（兩個同進同出），給 backpackExpansionView 決定要畫哪一種 Container */
+      errorKind?: BackpackErrorKind;
+      detail?: BackpackBlockDetail;
+    };
+
 // 處理一筆購買：扣款 → 寫入 inventory → 對特殊 type 立即生效（buff/casino_token）
-// quantity 只對可堆疊商品（挖礦道具／賭場代幣）生效，其餘一律當作 1。
-// overridePayload：僅 role_color_custom 使用，將自訂 hex 注入 inventory payload。
-async function buyItem(client, { userId, guildId, username, member, itemId, quantity = 1, overridePayload }) {
+async function buyItem(
+  client: Client,
+  { userId, guildId, username, member, itemId, quantity = 1, overridePayload }: BuyItemOpts,
+): Promise<BuyItemResult> {
   const item = getItem(itemId);
   if (!item) return { ok: false, error: "找不到商品" };
 
@@ -84,7 +132,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
   let totalPrice = item.price * qty;
 
   // 背包擴充：價格隨目前容量遞增、有硬上限與解鎖門檻，總價與實際筆數都由 backpackExpansion 決定。
-  let backpackQuote = null;
+  let backpackQuote: BackpackQuote | null = null;
   if (item.type === "mining_backpack") {
     const profile = await getMiningProfile(client, userId, guildId);
     const blocked = await backpackExpansion.describeBlock(client, {
@@ -104,35 +152,35 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
 
   // 持有上限檢查：有 payload.maxStack 且對應欄位定義的挖礦道具（在扣款前檢查）
   const stackLimitField = MINING_STACK_LIMIT_MAP[item.type];
-  if (stackLimitField && item.payload?.maxStack > 0) {
+  if (stackLimitField && (item.payload?.maxStack ?? 0) > 0) {
     const prof = await getMiningProfile(client, userId, guildId);
-    const owned = prof?.[stackLimitField] || 0;
+    const owned = (prof?.[stackLimitField] as number | undefined) || 0;
     const add = (item.payload?.qty || 0) * qty;
-    if (owned + add > item.payload.maxStack) {
+    if (owned + add > item.payload!.maxStack!) {
       return {
         ok: false,
-        error: `「${item.name}」最多持有 ${item.payload.maxStack} 個，你目前已有 ${owned} 個，這次最多再買 ${Math.max(0, item.payload.maxStack - owned)} 個。`,
+        error: `「${item.name}」最多持有 ${item.payload!.maxStack} 個，你目前已有 ${owned} 個，這次最多再買 ${Math.max(0, item.payload!.maxStack! - owned)} 個。`,
       };
     }
   }
 
   // 持有上限檢查：防身道具（看門狗 / 夜行衣）寫進 TheftProfiles
   const theftStackField = THEFT_STACK_LIMIT_MAP[item.type];
-  if (theftStackField && item.payload?.maxStack > 0) {
+  if (theftStackField && (item.payload?.maxStack ?? 0) > 0) {
     const prof = await getTheftProfile(client, userId, guildId);
-    const owned = prof?.[theftStackField] || 0;
+    const owned = (prof?.[theftStackField] as number | undefined) || 0;
     const add = (item.payload?.qty || 0) * qty;
-    if (owned + add > item.payload.maxStack) {
+    if (owned + add > item.payload!.maxStack!) {
       return {
         ok: false,
-        error: `「${item.name}」最多持有 ${item.payload.maxStack} 個，你目前已有 ${owned} 個，這次最多再買 ${Math.max(0, item.payload.maxStack - owned)} 個。`,
+        error: `「${item.name}」最多持有 ${item.payload!.maxStack} 個，你目前已有 ${owned} 個，這次最多再買 ${Math.max(0, item.payload!.maxStack! - owned)} 個。`,
       };
     }
   }
 
   // 每日購買上限（依 Asia/Taipei 跨日重置）：任何帶 payload.dailyLimit 的商品都適用
-  if (item.payload?.dailyLimit > 0) {
-    const limit = item.payload.dailyLimit;
+  if ((item.payload?.dailyLimit ?? 0) > 0) {
+    const limit = item.payload!.dailyLimit!;
     const boughtToday = await getTodayBoughtQty(client, { userId, guildId, itemId });
     if (boughtToday + qty > limit) {
       const unit = DAILY_LIMIT_UNIT[item.type] || "個";
@@ -146,7 +194,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
   // 釣竿：已持有同級或更高階釣竿時拒絕購買（避免降級／浪費），在扣款前檢查
   if (item.type === "fishing_rod") {
     const targetId = item.payload?.rodId;
-    if (!targetId || !(fishing?.rods || {})[targetId]) {
+    if (!targetId || !(fishing?.rods || {})[targetId as keyof typeof fishing.rods]) {
       return { ok: false, error: "這個釣竿商品設定有誤，請呼叫舒舒！" };
     }
     const prof = await getMiningProfile(client, userId, guildId);
@@ -154,7 +202,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
     const curTier = ROD_TIER[curId] ?? 0;
     const targetTier = ROD_TIER[targetId] ?? 0;
     if (curTier >= targetTier) {
-      const curName = fishing.rods[curId]?.name || curId;
+      const curName = fishing.rods[curId as keyof typeof fishing.rods]?.name || curId;
       return {
         ok: false,
         error: `你目前的釣竿（${curName}）已是同級或更高階，不需要購買。更高階釣竿請用 /合成 打造。`,
@@ -230,8 +278,8 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
       : null;
 
   // 寫入背包（buff 類型不需要 inventory，直接生效）
-  let inventoryDoc = null;
-  let buffExpiresAt = null;
+  let inventoryDoc: UserInventoryDoc | { insertedId: unknown } | null = null;
+  let buffExpiresAt: Date | null = null;
   if (item.type === "xp_boost" || item.type === "coin_boost") {
     // 一次買多瓶 → 時長 ×qty；時效內重買會累積天數（見 activeBuff.addBuff）
     const buff = await addBuff(client, {
@@ -270,12 +318,12 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
     // 比照 craftService：rod_max_durability 只存 config 原始上限，現值補到含加成的有效上限。
     // 買來的是全新一把（不是升級舊竿），所以維修工具 / 磨石累積的 rod_max_durability_bonus 歸零。
     await getMiningProfile(client, userId, guildId);
-    const rodId = item.payload.rodId;
-    const dura = (fishing.rods[rodId]?.durability) ?? null;
-    let rodBonus = null;
-    let rodDura = dura;
+    const rodId = item.payload!.rodId!;
+    const dura = fishing.rods[rodId as keyof typeof fishing.rods]?.durability ?? null;
+    let rodBonus: number | null = null;
+    let rodDura: number | null = dura;
     if (typeof dura === "number") {
-      const buildingService = require("../guild_club/buildingService");
+      const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
       const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
       rodBonus = 0;
       rodDura = buildingService.effectiveMaxDurability(dura, pct);
@@ -296,7 +344,9 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
     // 挖礦道具：寫入 MiningProfiles，不進 UserInventory
     await getMiningProfile(client, userId, guildId);
     // 各道具型別對應的 profile 欄位與 payload 中的單位數量鍵
-    const MINING_FIELD_MAP = {
+    const MINING_FIELD_MAP: Partial<
+      Record<ShopItemType, { field: keyof MiningProfileDoc; payloadKey: NumericPayloadKey }>
+    > = {
       mining_luck_potion: { field: "luck_potion_uses", payloadKey: "uses" },
       mining_cd_ticket:   { field: "cd_ticket_count",  payloadKey: "qty"  },
       mining_backpack:    { field: "backpack_bonus_slots", payloadKey: "slots" },
@@ -313,7 +363,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
     // 背包擴充的最後一筆可能被硬上限截短，實際增加量以 quote 為準。
     const incAmount = backpackQuote
       ? backpackQuote.slotsGained
-      : (item.payload?.[mapping?.payloadKey] || 0) * qty;
+      : (mapping ? item.payload?.[mapping.payloadKey] || 0 : 0) * qty;
     await client.miningProfilesCollection.updateOne(
       { userId, guildId },
       { $inc: { [incField]: incAmount }, $set: { updatedAt: now } },
@@ -330,7 +380,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
         { $set: { safebox_expires_at: base + durMs, updatedAt: now } },
       );
     } else {
-      const field = THEFT_STACK_LIMIT_MAP[item.type];
+      const field = THEFT_STACK_LIMIT_MAP[item.type]!;
       const incAmount = (item.payload?.qty || 0) * qty;
       await client.theftProfilesCollection.updateOne(
         { userId, guildId },
@@ -350,7 +400,7 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
       expiresAt,
       acquiredAt: now,
       updatedAt: now,
-    });
+    } as UserInventoryDoc);
   }
 
   // 交易紀錄
@@ -388,4 +438,4 @@ async function buyItem(client, { userId, guildId, username, member, itemId, quan
   };
 }
 
-module.exports = buyItem;
+export = buyItem;

@@ -16,6 +16,9 @@ import type {
   UserCoinsDoc,
   UserLevelsDoc,
   CoinTransaction,
+  ShopRoleCacheDoc,
+  ShopTransactionDoc,
+  UserInventoryDoc,
   MarketSale,
   MarketListing,
   MarketplaceMail,
@@ -271,9 +274,9 @@ declare module "discord.js" {
     /** ServerFlags */
     serverFlagsCollection: Collection<Document>;
     /** ShopRoleCache */
-    shopRoleCacheCollection: Collection<Document>;
+    shopRoleCacheCollection: Collection<ShopRoleCacheDoc>;
     /** ShopTransactions */
-    shopTransactionsCollection: Collection<Document>;
+    shopTransactionsCollection: Collection<ShopTransactionDoc>;
     /** StockBroadcast */
     stockBroadcastCollection: Collection<StockBroadcastDoc>;
     /** StockEventDefs */
@@ -315,7 +318,7 @@ declare module "discord.js" {
     /** UserCoins */
     userCoinsCollection: Collection<UserCoinsDoc>;
     /** UserInventory */
-    userInventoryCollection: Collection<Document>;
+    userInventoryCollection: Collection<UserInventoryDoc>;
     /** UserLevels */
     userLevelsCollection: Collection<UserLevelsDoc>;
     /** UserPortfolio */

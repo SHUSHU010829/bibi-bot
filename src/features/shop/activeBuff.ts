@@ -1,9 +1,15 @@
-// @ts-check
 // 取得使用者目前生效的 buff（xp_boost / coin_boost）。
-// Buff 儲存在 userCoinsCollection.activeBuffs，型別：
-// { type: "xp_boost"|"coin_boost", multiplier: number, expiresAt: Date, source: itemId }
+// Buff 儲存在 userCoinsCollection.activeBuffs（型別見 types/db/economy 的 ActiveCoinBuff）。
 
-async function getActiveBuffMultiplier(client, userId, guildId, type) {
+import type { Client } from "discord.js";
+import type { ActiveCoinBuff, CoinBuffType } from "../../types/db";
+
+export async function getActiveBuffMultiplier(
+  client: Client,
+  userId: string,
+  guildId: string,
+  type: CoinBuffType,
+): Promise<number> {
   if (!client.userCoinsCollection) return 1;
   const doc = await client.userCoinsCollection
     .findOne({ userId, guildId }, { projection: { activeBuffs: 1 } })
@@ -26,7 +32,26 @@ async function getActiveBuffMultiplier(client, userId, guildId, type) {
 //   - 不同倍率各自累積成獨立條目；效果判定（getActiveBuffMultiplier）永遠取當下有效的最高倍率。
 //   - qty：一次買多瓶，時長 = durationMinutes × qty 一次加上去。
 // 回傳延長 / 新建後的該條目（含累積後的 expiresAt），供購買訊息顯示生效時間。
-async function addBuff(client, { userId, guildId, type, multiplier, durationMinutes, qty = 1, source }) {
+export async function addBuff(
+  client: Client,
+  {
+    userId,
+    guildId,
+    type,
+    multiplier,
+    durationMinutes,
+    qty = 1,
+    source,
+  }: {
+    userId: string;
+    guildId: string;
+    type: CoinBuffType;
+    multiplier: number;
+    durationMinutes: number;
+    qty?: number;
+    source?: string | null;
+  },
+): Promise<ActiveCoinBuff | null> {
   if (!client.userCoinsCollection) return null;
   const now = Date.now();
   const addMs = durationMinutes * 60 * 1000 * Math.max(1, Math.floor(qty) || 1);
@@ -41,13 +66,15 @@ async function addBuff(client, { userId, guildId, type, multiplier, durationMinu
     return exp > now;
   });
 
-  const idx = buffs.findIndex(
-    (b) => b.type === type && (b.multiplier || 1) === multiplier,
-  );
-  let entry;
+  const idx = buffs.findIndex((b) => b.type === type && (b.multiplier || 1) === multiplier);
+  let entry: ActiveCoinBuff;
   if (idx >= 0) {
     const base = Math.max(now, new Date(buffs[idx].expiresAt).getTime());
-    entry = { ...buffs[idx], expiresAt: new Date(base + addMs), source: source || buffs[idx].source || null };
+    entry = {
+      ...buffs[idx],
+      expiresAt: new Date(base + addMs),
+      source: source || buffs[idx].source || null,
+    };
     buffs[idx] = entry;
   } else {
     entry = { type, multiplier, expiresAt: new Date(now + addMs), source: source || null };
@@ -64,5 +91,3 @@ async function addBuff(client, { userId, guildId, type, multiplier, durationMinu
   );
   return entry;
 }
-
-module.exports = { getActiveBuffMultiplier, addBuff };
