@@ -4,30 +4,72 @@
 // parimutuel 分配以「總中獎張數」為分母，故所有 .length 統計都改成累加 quantity；
 // perWinner 一律是「每張」金額，單一 doc 的實得 = perWinner × quantity（在 runDraw 派彩）。
 // 舊資料無 quantity 欄位時視為 1。
-const qty = (t) => t.quantity || 1;
-const sumQty = (arr) => arr.reduce((s, t) => s + qty(t), 0);
+import type { LotteryPrizeTier } from "../../../types/db/casino";
+
+/** 派彩只讀票券的這幾個欄位（實際傳進來的是 LotteryTicketDoc） */
+export interface PayoutTicket {
+  ticketId: string;
+  matched: number;
+  specialMatched?: boolean;
+  quantity?: number;
+}
+
+/** 彩池分配的獎項：中獎張數與每張金額都要寫進 draw doc */
+export interface ParimutuelPrize {
+  amount: number;
+  winnerCount: number;
+  perWinner: number;
+  ticketIds: string[];
+}
+
+/** 固定金額的獎項：不從彩池扣，所以不需要 ticketIds 樣本 */
+export interface FixedPrize {
+  amount: number;
+  winnerCount: number;
+  perWinner: number;
+}
+
+/** 走彩池分配的獎項 */
+type ParimutuelTier = "jackpot" | "second" | "third";
+/** 系統固定額的獎項（不從彩池扣） */
+type FixedTier = Exclude<LotteryPrizeTier, ParimutuelTier>;
+
+export interface TicketAssignment {
+  ticketId: string;
+  prize: LotteryPrizeTier | null;
+  payoutAmount: number;
+}
+
+export interface PayoutResult {
+  prizes: {
+    rolledOver: { amount: number };
+  } & Partial<Record<LotteryPrizeTier, ParimutuelPrize | FixedPrize>>;
+  ticketAssignments: TicketAssignment[];
+}
+
+const qty = (t: PayoutTicket) => t.quantity || 1;
+const sumQty = (arr: PayoutTicket[]) => arr.reduce((s, t) => s + qty(t), 0);
 
 // draw doc 只留一份中獎票 id 樣本：中獎張數以 winnerCount 為準，
 // 全部塞進去會讓 draw 文件隨票量無上限膨脹（3 萬張票的小樂透二獎就有上千筆）。
 const TICKET_ID_SAMPLE_CAP = 200;
-const sampleTicketIds = (arr) => arr.slice(0, TICKET_ID_SAMPLE_CAP).map((t) => t.ticketId);
+const sampleTicketIds = (arr: PayoutTicket[]) =>
+  arr.slice(0, TICKET_ID_SAMPLE_CAP).map((t) => t.ticketId);
 
 // 6/49: 頭獎 70%、二獎 15%、三獎 10%、四獎固定 100/張、剩 5% 滾下期。
 //        頭獎沒人中 → 頭獎 share 滾下期,二/三獎照常按 share 分配。
 // 3/20: 頭獎 80%、二獎固定 50/張、剩 20% 滾下期。
 
-/**
- * 6/49 派彩。
- * @param {object} params
- * @param {number} params.pool 當期彩池
- * @param {number} params.fourthPrizeFixed 四獎固定金額
- * @param {Array<{ ticketId: string, matched: number }>} params.tickets
- * @returns {{
- *   prizes: { jackpot, second, third, fourth, rolledOver },
- *   ticketAssignments: Array<{ ticketId, prize|null, payoutAmount }>,
- * }}
- */
-function calculatePayout649({ pool, fourthPrizeFixed, tickets }) {
+/** 6/49 派彩。 */
+export function calculatePayout649({
+  pool,
+  fourthPrizeFixed,
+  tickets,
+}: {
+  pool: number;
+  fourthPrizeFixed: number;
+  tickets: PayoutTicket[];
+}): PayoutResult {
   const jackpotShare = Math.floor(pool * 0.7);
   const secondShare = Math.floor(pool * 0.15);
   const thirdShare = Math.floor(pool * 0.1);
@@ -73,7 +115,7 @@ function calculatePayout649({ pool, fourthPrizeFixed, tickets }) {
 
   const fourthPayout = fourthWinners * fourthPrizeFixed;
 
-  const ticketAssignments = tickets.map((t) => {
+  const ticketAssignments: TicketAssignment[] = tickets.map((t) => {
     if (t.matched === 6) return { ticketId: t.ticketId, prize: "jackpot", payoutAmount: jackpotPerWinner };
     if (t.matched === 5) return { ticketId: t.ticketId, prize: "second", payoutAmount: secondPerWinner };
     if (t.matched === 4) return { ticketId: t.ticketId, prize: "third", payoutAmount: thirdPerWinner };
@@ -114,10 +156,16 @@ function calculatePayout649({ pool, fourthPrizeFixed, tickets }) {
   };
 }
 
-/**
- * 3/20 派彩。
- */
-function calculatePayout320({ pool, secondPrizeFixed, tickets }) {
+/** 3/20 派彩。 */
+export function calculatePayout320({
+  pool,
+  secondPrizeFixed,
+  tickets,
+}: {
+  pool: number;
+  secondPrizeFixed: number;
+  tickets: PayoutTicket[];
+}): PayoutResult {
   const jackpotShare = Math.floor(pool * 0.8);
 
   const jackpotTickets = tickets.filter((t) => t.matched === 3);
@@ -141,7 +189,7 @@ function calculatePayout320({ pool, secondPrizeFixed, tickets }) {
     rolledOver = pool - jackpotShare + (jackpotShare - jackpotPayout);
   }
 
-  const ticketAssignments = tickets.map((t) => {
+  const ticketAssignments: TicketAssignment[] = tickets.map((t) => {
     if (t.matched === 3) return { ticketId: t.ticketId, prize: "jackpot", payoutAmount: jackpotPerWinner };
     if (t.matched === 2) return { ticketId: t.ticketId, prize: "second", payoutAmount: secondPrizeFixed };
     return { ticketId: t.ticketId, prize: null, payoutAmount: 0 };
@@ -177,7 +225,10 @@ function calculatePayout320({ pool, secondPrizeFixed, tickets }) {
  *   頭獎 6+特 / 貳獎 6 / 參獎 5+特 / 肆獎 5 / 伍獎 4+特 / 陸獎 4 /
  *   柒獎 3+特 / 捌獎 2+特 / 玖獎 (3) 或 (1+特)
  */
-function classifyPowerTier(m, s) {
+export function classifyPowerTier(
+  m: number,
+  s: boolean | undefined
+): LotteryPrizeTier | null {
   if (m === 6 && s) return "jackpot";
   if (m === 6) return "second";
   if (m === 5 && s) return "third";
@@ -190,13 +241,25 @@ function classifyPowerTier(m, s) {
   return null;
 }
 
-function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
-  const shares = {
+/** 威力彩雙區派彩（9 獎項）。 */
+export function calculatePayoutPower({
+  pool,
+  parimutuel,
+  fixedPrizes,
+  tickets,
+}: {
+  pool: number;
+  parimutuel?: { jackpot?: number; second?: number; third?: number };
+  fixedPrizes?: Partial<Record<LotteryPrizeTier, number>>;
+  tickets: PayoutTicket[];
+}): PayoutResult {
+  const shares: Record<ParimutuelTier, number> = {
     jackpot: Math.floor(pool * (parimutuel?.jackpot ?? 0.6)),
     second: Math.floor(pool * (parimutuel?.second ?? 0.12)),
     third: Math.floor(pool * (parimutuel?.third ?? 0.08)),
   };
-  const fixed = {
+  // 固定額只有肆～玖獎；頭/貳/參獎走彩池分配，不在這張表裡
+  const fixed: Record<FixedTier, number> = {
     fourth: fixedPrizes?.fourth ?? 2000,
     fifth: fixedPrizes?.fifth ?? 400,
     sixth: fixedPrizes?.sixth ?? 200,
@@ -205,7 +268,7 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
     ninth: fixedPrizes?.ninth ?? 20,
   };
 
-  const buckets = {
+  const buckets: Record<LotteryPrizeTier, PayoutTicket[]> = {
     jackpot: [], second: [], third: [], fourth: [], fifth: [],
     sixth: [], seventh: [], eighth: [], ninth: [],
   };
@@ -215,11 +278,13 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
   }
 
   // 各獎項中獎「張數」（累加 quantity），parimutuel 以此為分母
-  const winners = {};
-  for (const tier of Object.keys(buckets)) winners[tier] = sumQty(buckets[tier]);
+  const winners = {} as Record<LotteryPrizeTier, number>;
+  for (const tier of Object.keys(buckets) as LotteryPrizeTier[]) {
+    winners[tier] = sumQty(buckets[tier]);
+  }
 
-  const perWinner = {};
-  for (const tier of ["jackpot", "second", "third"]) {
+  const perWinner = {} as Record<ParimutuelTier, number>;
+  for (const tier of ["jackpot", "second", "third"] as const) {
     perWinner[tier] = winners[tier]
       ? Math.floor(shares[tier] / winners[tier])
       : 0;
@@ -228,7 +293,7 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
   const secondPayout = perWinner.second * winners.second;
   const thirdPayout = perWinner.third * winners.third;
   let jackpotPayout = 0;
-  let rolledOver;
+  let rolledOver: number;
   if (winners.jackpot === 0) {
     rolledOver = pool - secondPayout - thirdPayout;
   } else {
@@ -238,15 +303,16 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
       (shares.jackpot - jackpotPayout);
   }
 
-  const ticketAssignments = tickets.map((t) => {
+  const ticketAssignments: TicketAssignment[] = tickets.map((t) => {
     const tier = classifyPowerTier(t.matched, t.specialMatched);
     if (!tier) return { ticketId: t.ticketId, prize: null, payoutAmount: 0 };
-    const amount = perWinner[tier] !== undefined ? perWinner[tier] : fixed[tier];
+    const share = perWinner[tier as ParimutuelTier];
+    const amount = share !== undefined ? share : fixed[tier as FixedTier];
     return { ticketId: t.ticketId, prize: tier, payoutAmount: amount };
   });
 
-  const prizes = { rolledOver: { amount: rolledOver } };
-  for (const tier of ["jackpot", "second", "third"]) {
+  const prizes: PayoutResult["prizes"] = { rolledOver: { amount: rolledOver } };
+  for (const tier of ["jackpot", "second", "third"] as const) {
     prizes[tier] = {
       amount:
         tier === "jackpot" ? jackpotPayout : tier === "second" ? secondPayout : thirdPayout,
@@ -255,7 +321,7 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
       ticketIds: sampleTicketIds(buckets[tier]),
     };
   }
-  for (const tier of ["fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]) {
+  for (const tier of ["fourth", "fifth", "sixth", "seventh", "eighth", "ninth"] as const) {
     prizes[tier] = {
       amount: fixed[tier] * winners[tier],
       winnerCount: winners[tier],
@@ -266,7 +332,22 @@ function calculatePayoutPower({ pool, parimutuel, fixedPrizes, tickets }) {
   return { prizes, ticketAssignments };
 }
 
-function calculatePayout({ lotteryType, pool, tickets, config }) {
+export function calculatePayout({
+  lotteryType,
+  pool,
+  tickets,
+  config,
+}: {
+  lotteryType: string;
+  pool: number;
+  tickets: PayoutTicket[];
+  config: {
+    fourthPrizeFixed?: number;
+    secondPrizeFixed?: number;
+    parimutuel?: { jackpot?: number; second?: number; third?: number };
+    fixedPrizes?: Partial<Record<LotteryPrizeTier, number>>;
+  };
+}): PayoutResult {
   if (lotteryType === "6_49") {
     return calculatePayout649({
       pool,
@@ -291,11 +372,3 @@ function calculatePayout({ lotteryType, pool, tickets, config }) {
   }
   throw new Error(`unknown lotteryType: ${lotteryType}`);
 }
-
-module.exports = {
-  calculatePayout,
-  calculatePayout649,
-  calculatePayout320,
-  calculatePayoutPower,
-  classifyPowerTier,
-};

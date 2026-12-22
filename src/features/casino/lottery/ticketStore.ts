@@ -10,31 +10,49 @@
 // 號碼本身用 comboKey（純量）當鍵而不是直接比對 numbers 陣列，這樣合併鍵全是純量欄位，
 // 可以走一般 index，也不必依賴 upsert 從陣列 equality 反推新文件內容。
 
-const crypto = require("crypto");
+import crypto from "crypto";
+import type { Client } from "discord.js";
+import type { AnyBulkWriteOperation } from "mongodb";
 
-function buildComboKey(numbers, special) {
+import type { LotteryTicketDoc } from "../../../types/db/casino";
+
+export function buildComboKey(
+  numbers: number[],
+  special: number | null | undefined
+): string {
   return `${numbers.join("-")}#${special ?? ""}`;
 }
 
 /**
  * 寫入一批票券（會與同期同號碼的既有票券合併）。
- * @param {object} params
- * @param {Array<{numbers:number[], special?:number|null, quantity:number}>} params.entries
- * @returns {Promise<{ ticketIds: string[], docs: number, quantity: number }>}
- *   ticketIds 只含「這次真的新建」的票券 id；合併進既有 doc 的不會有新 id。
+ * 回傳的 ticketIds 只含「這次真的新建」的票券 id；合併進既有 doc 的不會有新 id。
  */
-async function addTickets(client, {
-  drawId,
-  lotteryType,
-  userId,
-  guildId,
-  username,
-  entries,
-  pricePaid,
-  source,
-  subscriptionId = null,
-  wheelingId = null,
-}) {
+export async function addTickets(
+  client: Client,
+  {
+    drawId,
+    lotteryType,
+    userId,
+    guildId,
+    username,
+    entries,
+    pricePaid,
+    source,
+    subscriptionId = null,
+    wheelingId = null,
+  }: {
+    drawId: string;
+    lotteryType: string;
+    userId: string;
+    guildId: string;
+    username: string;
+    entries: { numbers: number[]; special?: number | null; quantity: number }[];
+    pricePaid: number;
+    source: string;
+    subscriptionId?: string | null;
+    wheelingId?: string | null;
+  }
+): Promise<{ ticketIds: string[]; docs: number; quantity: number }> {
   const now = new Date();
   const candidates = entries.map((e) => ({
     ticketId: crypto.randomUUID(),
@@ -43,7 +61,7 @@ async function addTickets(client, {
     quantity: e.quantity,
   }));
 
-  const ops = candidates.map((c) => ({
+  const ops: AnyBulkWriteOperation<LotteryTicketDoc>[] = candidates.map((c) => ({
     updateOne: {
       filter: {
         drawId,
@@ -86,5 +104,3 @@ async function addTickets(client, {
     quantity: candidates.reduce((s, c) => s + c.quantity, 0),
   };
 }
-
-module.exports = { addTickets, buildComboKey };

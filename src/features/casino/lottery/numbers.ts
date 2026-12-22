@@ -1,10 +1,24 @@
-// @ts-check
 // 樂透號碼處理:挑選、驗證、比對。
 // 使用 crypto.randomInt 確保開獎與隨機選號的隨機性。
 
-const crypto = require("crypto");
+import crypto from "crypto";
 
-const LOTTERY_CONFIG = {
+/** 第二區設定（威力彩式雙區） */
+export interface LotterySpecialConfig {
+  range: number;
+  pickCount: number;
+  label: string;
+}
+
+export interface LotteryTypeConfig {
+  range: number;
+  pickCount: number;
+  label: string;
+  emoji: string;
+  special?: LotterySpecialConfig;
+}
+
+export const LOTTERY_CONFIG: Record<string, LotteryTypeConfig> = {
   "6_49": {
     range: 49,
     pickCount: 6,
@@ -27,25 +41,20 @@ const LOTTERY_CONFIG = {
   },
 };
 
-function getLotteryConfig(lotteryType) {
+export function getLotteryConfig(lotteryType: string): LotteryTypeConfig | null {
   return LOTTERY_CONFIG[lotteryType] || null;
 }
 
-function listLotteryTypes() {
+export function listLotteryTypes(): string[] {
   return Object.keys(LOTTERY_CONFIG);
 }
 
-/**
- * 隨機抽 N 個不重複號碼。
- * @param {number} count 要抽幾個
- * @param {number} max 號碼上限(含)
- * @returns {number[]} 排序後的號碼陣列
- */
-function pickRandomNumbers(count, max) {
+/** 隨機抽 count 個不重複號碼（1..max），回傳排序後的陣列。 */
+export function pickRandomNumbers(count: number, max: number): number[] {
   if (count > max) {
     throw new Error(`pickRandomNumbers: count(${count}) > max(${max})`);
   }
-  const picked = new Set();
+  const picked = new Set<number>();
   while (picked.size < count) {
     const n = crypto.randomInt(1, max + 1);
     picked.add(n);
@@ -53,41 +62,34 @@ function pickRandomNumbers(count, max) {
   return [...picked].sort((a, b) => a - b);
 }
 
-/**
- * 驗證玩家輸入的號碼。
- * @returns {{ ok: boolean, numbers?: number[], error?: string }}
- */
-function validateNumbers(rawInput, lotteryType) {
-  const cfg = getLotteryConfig(lotteryType);
-  if (!cfg) return { ok: false, error: "玩法不存在" };
+export type ValidateNumbersResult =
+  | { ok: true; numbers: number[] }
+  | { ok: false; error: string };
 
-  if (typeof rawInput !== "string") {
-    return { ok: false, error: "號碼格式錯誤" };
-  }
+// 分隔符只有這一份：原本單組與包牌各抄一份，包牌那份把全形「，」誤寫成第二個半形逗號，
+// 玩家用全形逗號貼包牌號碼時整串切不開，會被當成一個 token 而報「不是有效號碼」。
+const TOKEN_SEPARATORS = /[\s,，、.。/\\\-+]+/;
 
-  const tokens = rawInput
-    .split(/[\s,，、.。/\\\-+]+/)
+function tokenize(rawInput: string): string[] {
+  return rawInput
+    .split(TOKEN_SEPARATORS)
     .map((t) => t.trim())
     .filter(Boolean);
+}
 
-  if (tokens.length !== cfg.pickCount) {
-    return {
-      ok: false,
-      error: `${cfg.label}需要選 ${cfg.pickCount} 個號碼,你輸入了 ${tokens.length} 個`,
-    };
-  }
-
-  const numbers = [];
+// token → 號碼，同時檢查「是整數」「在範圍內」「不重複」。
+function parseNumberTokens(
+  tokens: string[],
+  range: number
+): ValidateNumbersResult {
+  const numbers: number[] = [];
   for (const t of tokens) {
     const n = Number(t);
     if (!Number.isInteger(n)) {
       return { ok: false, error: `「${t}」不是有效號碼` };
     }
-    if (n < 1 || n > cfg.range) {
-      return {
-        ok: false,
-        error: `「${n}」超出範圍(1-${cfg.range})`,
-      };
+    if (n < 1 || n > range) {
+      return { ok: false, error: `「${n}」超出範圍(1-${range})` };
     }
     numbers.push(n);
   }
@@ -100,10 +102,11 @@ function validateNumbers(rawInput, lotteryType) {
   return { ok: true, numbers: [...unique].sort((a, b) => a - b) };
 }
 
-/**
- * 驗證包牌輸入(7-N 個號碼)。
- */
-function validateWheelingNumbers(rawInput, lotteryType, maxBaseNumbers) {
+/** 驗證玩家輸入的單組號碼。 */
+export function validateNumbers(
+  rawInput: unknown,
+  lotteryType: string
+): ValidateNumbersResult {
   const cfg = getLotteryConfig(lotteryType);
   if (!cfg) return { ok: false, error: "玩法不存在" };
 
@@ -111,10 +114,32 @@ function validateWheelingNumbers(rawInput, lotteryType, maxBaseNumbers) {
     return { ok: false, error: "號碼格式錯誤" };
   }
 
-  const tokens = rawInput
-    .split(/[\s,,、.。/\\\-+]+/)
-    .map((t) => t.trim())
-    .filter(Boolean);
+  const tokens = tokenize(rawInput);
+
+  if (tokens.length !== cfg.pickCount) {
+    return {
+      ok: false,
+      error: `${cfg.label}需要選 ${cfg.pickCount} 個號碼,你輸入了 ${tokens.length} 個`,
+    };
+  }
+
+  return parseNumberTokens(tokens, cfg.range);
+}
+
+/** 驗證包牌輸入（比 pickCount 多、但不超過 maxBaseNumbers 個號碼）。 */
+export function validateWheelingNumbers(
+  rawInput: unknown,
+  lotteryType: string,
+  maxBaseNumbers: number
+): ValidateNumbersResult {
+  const cfg = getLotteryConfig(lotteryType);
+  if (!cfg) return { ok: false, error: "玩法不存在" };
+
+  if (typeof rawInput !== "string") {
+    return { ok: false, error: "號碼格式錯誤" };
+  }
+
+  const tokens = tokenize(rawInput);
 
   if (tokens.length <= cfg.pickCount) {
     return {
@@ -129,33 +154,14 @@ function validateWheelingNumbers(rawInput, lotteryType, maxBaseNumbers) {
     };
   }
 
-  const numbers = [];
-  for (const t of tokens) {
-    const n = Number(t);
-    if (!Number.isInteger(n)) {
-      return { ok: false, error: `「${t}」不是有效號碼` };
-    }
-    if (n < 1 || n > cfg.range) {
-      return {
-        ok: false,
-        error: `「${n}」超出範圍(1-${cfg.range})`,
-      };
-    }
-    numbers.push(n);
-  }
-
-  const unique = new Set(numbers);
-  if (unique.size !== numbers.length) {
-    return { ok: false, error: "號碼不能重複" };
-  }
-
-  return { ok: true, numbers: [...unique].sort((a, b) => a - b) };
+  return parseNumberTokens(tokens, cfg.range);
 }
 
-/**
- * 比對中獎號碼數。
- */
-function countMatches(ticketNumbers, winningNumbers) {
+/** 比對中獎號碼數。 */
+export function countMatches(
+  ticketNumbers: number[],
+  winningNumbers: number[]
+): number {
   const winSet = new Set(winningNumbers);
   let matched = 0;
   for (const n of ticketNumbers) {
@@ -164,14 +170,15 @@ function countMatches(ticketNumbers, winningNumbers) {
   return matched;
 }
 
-/**
- * 包牌:把 base 號碼展開成所有 C(n, pickCount) 組合。
- */
-function generateCombinations(baseNumbers, pickCount) {
+/** 包牌:把 base 號碼展開成所有 C(n, pickCount) 組合。 */
+export function generateCombinations(
+  baseNumbers: number[],
+  pickCount: number
+): number[][] {
   const sorted = [...baseNumbers].sort((a, b) => a - b);
-  const result = [];
+  const result: number[][] = [];
 
-  function pick(start, current) {
+  function pick(start: number, current: number[]): void {
     if (current.length === pickCount) {
       result.push([...current]);
       return;
@@ -187,28 +194,28 @@ function generateCombinations(baseNumbers, pickCount) {
   return result;
 }
 
-/**
- * 該玩法是否有第二區（威力彩式雙區）。
- */
-function hasSecondZone(lotteryType) {
+/** 該玩法是否有第二區（威力彩式雙區）。 */
+export function hasSecondZone(lotteryType: string): boolean {
   return !!getLotteryConfig(lotteryType)?.special;
 }
 
-/**
- * 隨機抽第二區號碼（pickCount 為 1 時回傳單一數字）。
- */
-function pickRandomSpecial(lotteryType) {
+/** 隨機抽第二區號碼（pickCount 為 1 時回傳單一數字）。 */
+export function pickRandomSpecial(lotteryType: string): number | number[] | null {
   const cfg = getLotteryConfig(lotteryType);
   if (!cfg?.special) return null;
   const picked = pickRandomNumbers(cfg.special.pickCount, cfg.special.range);
   return cfg.special.pickCount === 1 ? picked[0] : picked;
 }
 
-/**
- * 驗證玩家輸入的第二區號碼（單一數字）。
- * @returns {{ ok: boolean, value?: number, error?: string }}
- */
-function validateSpecial(rawInput, lotteryType) {
+export type ValidateSpecialResult =
+  | { ok: true; value: number }
+  | { ok: false; error: string };
+
+/** 驗證玩家輸入的第二區號碼（單一數字）。 */
+export function validateSpecial(
+  rawInput: unknown,
+  lotteryType: string
+): ValidateSpecialResult {
   const cfg = getLotteryConfig(lotteryType);
   if (!cfg?.special) return { ok: false, error: "此玩法沒有第二區" };
   const label = cfg.special.label || "第二區";
@@ -227,7 +234,7 @@ function validateSpecial(rawInput, lotteryType) {
  * 一組號碼裡是否存在長度 ≥ minRun 的連號（連續整數）。
  * 例：[3,7,8,9,20] minRun=3 → true（7・8・9）。
  */
-function hasConsecutiveRun(numbers, minRun) {
+export function hasConsecutiveRun(numbers: number[], minRun: number): boolean {
   if (!Array.isArray(numbers) || numbers.length < minRun) return false;
   const sorted = [...new Set(numbers)].sort((a, b) => a - b);
   let run = 1;
@@ -238,10 +245,8 @@ function hasConsecutiveRun(numbers, minRun) {
   return false;
 }
 
-/**
- * 數學公式 C(n, k)。
- */
-function combinationCount(n, k) {
+/** 數學公式 C(n, k)。 */
+export function combinationCount(n: number, k: number): number {
   if (k < 0 || k > n) return 0;
   if (k === 0 || k === n) return 1;
   k = Math.min(k, n - k);
@@ -251,19 +256,3 @@ function combinationCount(n, k) {
   }
   return Math.round(result);
 }
-
-module.exports = {
-  LOTTERY_CONFIG,
-  getLotteryConfig,
-  listLotteryTypes,
-  pickRandomNumbers,
-  validateNumbers,
-  validateWheelingNumbers,
-  countMatches,
-  generateCombinations,
-  combinationCount,
-  hasConsecutiveRun,
-  hasSecondZone,
-  pickRandomSpecial,
-  validateSpecial,
-};
