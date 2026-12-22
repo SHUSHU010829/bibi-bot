@@ -1,35 +1,56 @@
 // Plinko Discord 訊息 payload 渲染。一翻定生死，只有結果畫面。
 // 主視覺是板面圖（generatePlinkoCard）；圖render失敗時退回文字版路徑/落點。
 
-const { AttachmentBuilder } = require("discord.js");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generatePlinkoCard = require("../../../utils/generatePlinkoCard");
-const generatePlinkoGif = require("../../../utils/generatePlinkoGif");
+import { AttachmentBuilder } from "discord.js";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { play } from "./engine";
+import generatePlinkoCard = require("../../../utils/generatePlinkoCard");
+import generatePlinkoGif = require("../../../utils/generatePlinkoGif");
 
-const RISK_LABEL = { low: "低風險", medium: "中風險", high: "高風險" };
+/** renderer 直接吃 engine.play() 的回傳，不經過 DB */
+type PlinkoResult = ReturnType<typeof play>;
 
-function fmtMul(x) {
+export const RISK_LABEL: Record<string, string> = {
+  low: "低風險",
+  medium: "中風險",
+  high: "高風險",
+};
+
+function fmtMul(x: number): string {
   return `${x}x`;
 }
 
 // 把落點倍率表畫成一行，標出命中的格子。
-function renderBuckets(row, bucket) {
+export function renderBuckets(row: number[], bucket: number): string {
   return row
     .map((m, i) => (i === bucket ? `【${fmtMul(m)}】` : `${fmtMul(m)}`))
     .join(" ");
 }
 
 // 用箭頭把落球路徑畫出來（左右擺動）。
-function renderPath(path) {
+function renderPath(path: ("L" | "R")[]): string {
   return path.map((d) => (d === "L" ? "↙" : "↘")).join("");
 }
 
-async function renderMessage(result, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  result: PlinkoResult,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const { bet, risk, rows, row, bucket, multiplier, payout, net, path } = result;
   const win = payout > bet;
   const breakeven = payout === bet;
-  const outcome = win ? "win" : breakeven ? "neutral" : "lose";
+  const outcome: CasinoOutcome = win ? "win" : breakeven ? "neutral" : "lose";
 
   const headline = win
     ? `🎉 **命中 ×${multiplier}！** 拿走 ${payout.toLocaleString()} credits`
@@ -37,22 +58,22 @@ async function renderMessage(result, { username, balance, userId, avatarURL } = 
       ? `➖ **打平！** 退回 ${payout.toLocaleString()} credits`
       : `💧 **命中 ×${multiplier}** ・ －${(bet - payout).toLocaleString()} credits`;
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     // 優先產 GIF（球真的掉下來）；失敗退靜態 PNG；再失敗退文字。
     const buf = await generatePlinkoGif(result, { username, balance });
     imageName = `plinko-${bucket}-${rows}.gif`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (gifErr) {
-    console.log(`[WARN] plinko GIF render failed, trying static card: ${gifErr.message}`);
+    console.log(`[WARN] plinko GIF render failed, trying static card: ${(gifErr as Error).message}`);
     try {
       const buf = await generatePlinkoCard(result, { username, balance });
       imageName = `plinko-${bucket}-${rows}.png`;
       files = [new AttachmentBuilder(buf, { name: imageName })];
     } catch (e) {
-      console.log(`[WARN] plinko card render failed, falling back to text: ${e.message}`);
+      console.log(`[WARN] plinko card render failed, falling back to text: ${(e as Error).message}`);
       fallbackLines = [
         `風險：**${RISK_LABEL[risk] || risk}**　・　排數：**${rows}**　・　落點：第 ${bucket + 1} 格`,
         "```",
@@ -82,4 +103,3 @@ async function renderMessage(result, { username, balance, userId, avatarURL } = 
   return { content: "", embeds: [embed], components, files };
 }
 
-module.exports = { renderMessage, renderBuckets, RISK_LABEL };

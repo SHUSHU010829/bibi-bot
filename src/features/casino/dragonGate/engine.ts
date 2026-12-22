@@ -1,4 +1,3 @@
-// @ts-check
 // 射龍門核心引擎（單人版）：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -20,41 +19,58 @@
 //     ⇒ m = (p_o + 2·p_h − houseEdge) / p_b
 //   floor 至兩位小數，最低 1.01。
 //
-// State：
-//   {
-//     ante,                           // 入場費（已從玩家餘額扣除）
-//     bet, lock,                      // 補注時設定；lock = 2 × bet
-//     status: "awaitingChoice"|"settled",
-//     deck: string[],                 // 剩餘牌堆
-//     gateLow, gateHigh,              // 最終有效柱（依點數小→大）
-//     pushHistory: Array<{gateLow,gateHigh,reason:"tie"|"adjacent"}>,
-//     thirdCard: string|null,
-//     houseEdge,
-//     multiplier,                     // 中間命中倍率（淨贏倍數）
-//     result: "fold"|"between"|"outside"|"hitGate"|null,
-//     payout,                         // 玩家最終取回的金額（不含 ante）
-//   }
+import { freshShuffledDeck, drawOne, rankOf, type Card } from "../blackjack/deck";
 
-const { freshShuffledDeck, drawOne, rankOf } = require("../blackjack/deck");
+/** 第三張開出來的位置；fold = 玩家沒補 */
+export type DragonGateResult = "fold" | "between" | "outside" | "hitGate";
 
-const RANK_VALUE = {
+/** 開局時被判為對柱 / 連柱而重抽掉的一組柱 */
+export interface DragonGatePush {
+  gateLow: Card;
+  gateHigh: Card;
+  reason: "tie" | "adjacent";
+}
+
+export interface DragonGateState {
+  /** 入場費，開局即扣、不論結果一律不退 */
+  ante: number;
+  /** 補注時才設定；lock = 2 × bet */
+  bet: number;
+  lock: number;
+  status: "awaitingChoice" | "settled";
+  /** 剩餘牌堆 */
+  deck: Card[];
+  /** 最終有效柱，依點數小 → 大 */
+  gateLow: Card;
+  gateHigh: Card;
+  pushHistory: DragonGatePush[];
+  thirdCard: Card | null;
+  houseEdge: number;
+  /** 中間命中的淨贏倍數 */
+  multiplier: number;
+  result: DragonGateResult | null;
+  /** 玩家最終取回的金額（不含 ante） */
+  payout: number;
+}
+
+export const RANK_VALUE: Record<string, number> = {
   A: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9,
   T: 10, J: 11, Q: 12, K: 13,
 };
 
-const DEFAULT_HOUSE_EDGE = 0.05;
-const DEFAULT_ANTE = 50;
+export const DEFAULT_HOUSE_EDGE = 0.05;
+export const DEFAULT_ANTE = 50;
 const MAX_REDRAWS = 50;
 
-function valueOf(card) {
+export function valueOf(card: Card): number {
   return RANK_VALUE[rankOf(card)];
 }
 
-function isTie(g1, g2) {
+export function isTie(g1: Card, g2: Card): boolean {
   return valueOf(g1) === valueOf(g2);
 }
 
-function isAdjacent(g1, g2) {
+export function isAdjacent(g1: Card, g2: Card): boolean {
   const v1 = valueOf(g1);
   const v2 = valueOf(g2);
   if (Math.abs(v1 - v2) === 1) return true;
@@ -65,7 +81,11 @@ function isAdjacent(g1, g2) {
   return false;
 }
 
-function classifyDeck(gateLow, gateHigh, deck) {
+export function classifyDeck(
+  gateLow: Card,
+  gateHigh: Card,
+  deck: Card[]
+): { between: number; outside: number; hit: number; total: number } {
   const lo = Math.min(valueOf(gateLow), valueOf(gateHigh));
   const hi = Math.max(valueOf(gateLow), valueOf(gateHigh));
   let between = 0;
@@ -80,7 +100,12 @@ function classifyDeck(gateLow, gateHigh, deck) {
   return { between, outside, hit, total: deck.length };
 }
 
-function calcMultiplier(gateLow, gateHigh, deck, houseEdge = DEFAULT_HOUSE_EDGE) {
+export function calcMultiplier(
+  gateLow: Card,
+  gateHigh: Card,
+  deck: Card[],
+  houseEdge = DEFAULT_HOUSE_EDGE
+): number {
   const { between, outside, hit, total } = classifyDeck(gateLow, gateHigh, deck);
   if (total <= 0 || between <= 0) return 0;
   const pB = between / total;
@@ -93,22 +118,26 @@ function calcMultiplier(gateLow, gateHigh, deck, houseEdge = DEFAULT_HOUSE_EDGE)
   return Math.max(1.01, floored);
 }
 
-function startGame({ ante = DEFAULT_ANTE, houseEdge = DEFAULT_HOUSE_EDGE } = {}) {
+export function startGame({
+  ante = DEFAULT_ANTE,
+  houseEdge = DEFAULT_HOUSE_EDGE,
+}: { ante?: number; houseEdge?: number } = {}): DragonGateState {
   let deck = freshShuffledDeck(2);
-  const pushHistory = [];
+  const pushHistory: DragonGatePush[] = [];
 
-  let g1;
-  let g2;
-  let attempts = 0;
   // 重抽直到取得有效柱（非對柱、非連柱）。
   // 理論上 2 副牌 + 12/13 點不衝突的機率夠高，幾乎不會逼近上限。
   // 為了保險仍加上 MAX_REDRAWS 與 deck 長度檢查。
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    if (deck.length < 3) break;
-    ({ card: g1, deck } = drawOne(deck));
-    ({ card: g2, deck } = drawOne(deck));
-    if (!isTie(g1, g2) && !isAdjacent(g1, g2)) break;
+  //
+  // 第一組柱先抽再進迴圈：原本寫成 `while (true) { if (deck.length < 3) break; 抽兩張 … }`，
+  // 第一圈就 break 的話 g1 / g2 還沒有值，下面的 valueOf() 會當場爆。
+  // 開局是 2 副 104 張、上限 50 次重抽，那條路實際走不到，但型別上擋不住。
+  let g1: Card;
+  let g2: Card;
+  let attempts = 0;
+  ({ card: g1, deck } = drawOne(deck));
+  ({ card: g2, deck } = drawOne(deck));
+  while (isTie(g1, g2) || isAdjacent(g1, g2)) {
     pushHistory.push({
       gateLow: valueOf(g1) <= valueOf(g2) ? g1 : g2,
       gateHigh: valueOf(g1) <= valueOf(g2) ? g2 : g1,
@@ -116,6 +145,9 @@ function startGame({ ante = DEFAULT_ANTE, houseEdge = DEFAULT_HOUSE_EDGE } = {})
     });
     attempts += 1;
     if (attempts >= MAX_REDRAWS) break;
+    if (deck.length < 3) break;
+    ({ card: g1, deck } = drawOne(deck));
+    ({ card: g2, deck } = drawOne(deck));
   }
 
   const [gateLow, gateHigh] =
@@ -141,13 +173,13 @@ function startGame({ ante = DEFAULT_ANTE, houseEdge = DEFAULT_HOUSE_EDGE } = {})
 }
 
 // 玩家「不補」：棄權，僅損失 ante。
-function fold(state) {
+export function fold(state: DragonGateState): DragonGateState {
   if (state.status !== "awaitingChoice") return state;
   return { ...state, status: "settled", result: "fold", payout: 0 };
 }
 
 // 玩家「補」：下注 bet 並開第三張結算。
-function shoot(state, bet) {
+export function shoot(state: DragonGateState, bet: number): DragonGateState {
   if (state.status !== "awaitingChoice") return state;
   if (!Number.isInteger(bet) || bet <= 0) {
     throw new Error("shoot: bet must be a positive integer");
@@ -159,8 +191,8 @@ function shoot(state, bet) {
   const v = valueOf(drawn);
   const lock = bet * 2;
 
-  let result;
-  let payout;
+  let result: DragonGateResult;
+  let payout: number;
   if (v === lo || v === hi) {
     result = "hitGate";
     payout = 0;
@@ -185,16 +217,3 @@ function shoot(state, bet) {
   };
 }
 
-module.exports = {
-  startGame,
-  fold,
-  shoot,
-  classifyDeck,
-  calcMultiplier,
-  isTie,
-  isAdjacent,
-  valueOf,
-  RANK_VALUE,
-  DEFAULT_HOUSE_EDGE,
-  DEFAULT_ANTE,
-};
