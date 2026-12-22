@@ -1,17 +1,24 @@
-const express = require("express");
-const miningLeaderboard = require("../features/leaderboard/miningLeaderboard");
-const titleLeaderboard = require("../features/leaderboard/titleLeaderboard");
-const weeklySummary = require("../features/leaderboard/weeklySummary");
-const { enrichLeaderboardRows } = require("../features/leaderboard/enrich");
+import express, { type Request, type Response, type Router } from "express";
+import type { Client } from "discord.js";
+
+import * as miningLeaderboard from "../features/leaderboard/miningLeaderboard";
+import * as titleLeaderboard from "../features/leaderboard/titleLeaderboard";
+import * as weeklySummary from "../features/leaderboard/weeklySummary";
+import { enrichLeaderboardRows } from "../features/leaderboard/enrich";
+import type { RankRow } from "../features/mining/rankService";
+import type {
+  MiningValueRow,
+  MiningDiamondRow,
+} from "../features/leaderboard/miningLeaderboard";
 
 const VALID_PERIODS = ["today", "week", "month", "all"];
 
 // 供 Dashboard（bibi-website）讀取的排行榜 API。
 // 所有端點都需要 ?guildId=<id>。
-module.exports = function createLeaderboardRouter(client) {
+function createLeaderboardRouter(client: Client): Router {
   const router = express.Router();
 
-  function requireGuild(req, res) {
+  function requireGuild(req: Request, res: Response): string | null {
     const guildId = req.query.guildId;
     if (!guildId) {
       res.status(400).json({ error: "missing guildId" });
@@ -27,10 +34,10 @@ module.exports = function createLeaderboardRouter(client) {
       if (!guildId) return;
       const type = req.query.type || "count";
       const limit = Math.min(Number(req.query.limit) || 10, 100);
-      let period = req.query.period || "week";
+      let period = String(req.query.period || "week");
       if (!VALID_PERIODS.includes(period)) period = "week";
 
-      let rows;
+      let rows: Array<RankRow | MiningValueRow | MiningDiamondRow>;
       if (type === "value") {
         rows = await miningLeaderboard.byValue(client, guildId, period, limit);
       } else if (type === "diamond") {
@@ -91,4 +98,6 @@ module.exports = function createLeaderboardRouter(client) {
   });
 
   return router;
-};
+}
+
+export = createLeaderboardRouter;

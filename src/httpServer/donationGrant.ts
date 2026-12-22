@@ -1,11 +1,14 @@
-// @ts-check
-const logger = require("../utils/logger");
-const { trackError, trackSuccess } = require("../utils/errorTracker");
-const { tierForAmount } = require("../features/donation/code");
-const grantDonationPerks = require("../features/donation/grantDonationPerks");
-const grantSkuPerks = require("../features/donation/grantSkuPerks");
-const { computePerksSummary } = require("../features/donation/perksSummary");
-const { donation } = require("../config");
+import type { Client } from "discord.js";
+import type { RequestHandler } from "express";
+import type { MongoServerError } from "mongodb";
+
+import logger = require("../utils/logger");
+import { trackError, trackSuccess } from "../utils/errorTracker";
+import { tierForAmount } from "../features/donation/code";
+import grantDonationPerks = require("../features/donation/grantDonationPerks");
+import grantSkuPerks = require("../features/donation/grantSkuPerks");
+import { computePerksSummary } from "../features/donation/perksSummary";
+import { donation } from "../config";
 
 /**
  * POST /api/donation/grant — website webhook 收到付款後呼叫
@@ -21,7 +24,7 @@ const { donation } = require("../config");
  * 3. 真實 perks 發放（金幣 / 身分組 / 道具 / 限定外觀）→ 下一個 step，目前先
  *    記錄並 log，回傳 perks 摘要供 website success 頁顯示
  */
-module.exports = function createDonationGrantHandler(client) {
+function createDonationGrantHandler(client: Client): RequestHandler {
   return async function handleDonationGrant(req, res) {
     if (!donation?.enabled) {
       return res.status(503).json({ error: "donation disabled" });
@@ -107,7 +110,8 @@ module.exports = function createDonationGrantHandler(client) {
           resolved: false,
           createdAt: new Date(),
         });
-      } catch (err) {
+      } catch (error) {
+        const err = error as MongoServerError;
         // 11000 = duplicate trade_no（webhook 重送時可能撞），忽略
         if (!(err && err.code === 11000)) {
           logger.error(
@@ -158,7 +162,8 @@ module.exports = function createDonationGrantHandler(client) {
           announced: false,
           dmSent: false,
         });
-      } catch (err) {
+      } catch (error) {
+        const err = error as MongoServerError;
         if (err && err.code === 11000) {
           const racedRecord = await records.findOne({ tradeNo }).catch(() => null);
           return res.status(200).json({
@@ -181,14 +186,14 @@ module.exports = function createDonationGrantHandler(client) {
           { sessionId: session.sessionId },
           { $set: { status: "completed", completedAt: grantedAt, tradeNo } },
         )
-        .catch((err) =>
+        .catch((err: Error) =>
           logger.error(
             { source: "donation-grant", sessionId: session.sessionId, err: err.message },
             "session update failed",
           ),
         );
 
-      let skuUpdates = {};
+      let skuUpdates: Awaited<ReturnType<typeof grantSkuPerks>> = {};
       if (meetsFloor) {
         const record = {
           tradeNo,
@@ -202,7 +207,8 @@ module.exports = function createDonationGrantHandler(client) {
         };
         try {
           skuUpdates = await grantSkuPerks(client, { record, skuDef });
-        } catch (err) {
+        } catch (error) {
+          const err = error as Error;
           logger.error(
             { source: "donation-grant", tradeNo, err: err.message, stack: err.stack },
             "grantSkuPerks threw (outer)",
@@ -219,7 +225,7 @@ module.exports = function createDonationGrantHandler(client) {
       if (Object.keys(skuUpdates).length > 0) {
         await records
           .updateOne({ tradeNo }, { $set: { ...skuUpdates, updatedAt: new Date() } })
-          .catch((err) =>
+          .catch((err: Error) =>
             logger.warn(
               { source: "donation-grant", tradeNo, err: err.message },
               "sku record flag update failed (non-fatal)",
@@ -279,7 +285,8 @@ module.exports = function createDonationGrantHandler(client) {
         announced: false,
         dmSent: false,
       });
-    } catch (err) {
+    } catch (error) {
+      const err = error as MongoServerError;
       if (err && err.code === 11000) {
         // race：另一個 webhook 已經寫了 → 走冪等回應
         const racedRecord = await records.findOne({ tradeNo }).catch(() => null);
@@ -304,9 +311,13 @@ module.exports = function createDonationGrantHandler(client) {
         { sessionId: session.sessionId },
         { $set: { status: "completed", completedAt: grantedAt, tradeNo } },
       );
-    } catch (err) {
+    } catch (error) {
       logger.error(
-        { source: "donation-grant", sessionId: session.sessionId, err: err.message },
+        {
+          source: "donation-grant",
+          sessionId: session.sessionId,
+          err: (error as Error).message,
+        },
         "session update failed",
       );
       // 不影響本次發放結果，繼續
@@ -324,10 +335,11 @@ module.exports = function createDonationGrantHandler(client) {
       patronNote,
     };
 
-    let updates = {};
+    let updates: Awaited<ReturnType<typeof grantDonationPerks>> = {};
     try {
       updates = await grantDonationPerks(client, { record, tier });
-    } catch (err) {
+    } catch (error) {
+      const err = error as Error;
       logger.error(
         { source: "donation-grant", tradeNo, err: err.message, stack: err.stack },
         "grantDonationPerks threw (outer)",
@@ -342,9 +354,9 @@ module.exports = function createDonationGrantHandler(client) {
           { tradeNo },
           { $set: { ...updates, updatedAt: new Date() } },
         );
-      } catch (err) {
+      } catch (error) {
         logger.warn(
-          { source: "donation-grant", tradeNo, err: err.message },
+          { source: "donation-grant", tradeNo, err: (error as Error).message },
           "record flag update failed (non-fatal)",
         );
       }
@@ -372,5 +384,6 @@ module.exports = function createDonationGrantHandler(client) {
       grants: updates,
     });
   };
-};
+}
 
+export = createDonationGrantHandler;

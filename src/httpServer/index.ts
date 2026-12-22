@@ -1,25 +1,27 @@
-// @ts-check
-const express = require("express");
-const createFlushChatScoreHandler = require("./flushChatScore");
-const createDonationSessionHandler = require("./donationSession");
-const createDonationGrantHandler = require("./donationGrant");
-const createLeaderboardRouter = require("./leaderboardApi");
-const createStocksRouter = require("./stocksApi");
-const createDashboardQueryRouter = require("./dashboardQueryApi");
-const createGuildClubsRouter = require("./guildClubsApi");
-const createAdminMeHandler = require("./adminMe");
-const createAdminDonationRouter = require("./adminDonationApi");
-const createAdminUsersRouter = require("./adminUsersApi");
-const createAdminCronRouter = require("./adminCronApi");
-const createAdminEconomyRouter = require("./adminEconomyApi");
-const createPublicProfileHandler = require("./publicProfileApi");
-const requireAdmin = require("./middleware/requireAdmin");
-const requireDatabase = require("./middleware/requireDatabase");
-const logger = require("../utils/logger");
-const { snapshot } = require("../utils/errorTracker");
-const eventLoopMonitor = require("../utils/eventLoopMonitor");
+import express, { type ErrorRequestHandler } from "express";
+import type { Client } from "discord.js";
+import type { Server } from "node:http";
 
-module.exports = function startHttpServer(client) {
+import createFlushChatScoreHandler = require("./flushChatScore");
+import createDonationSessionHandler = require("./donationSession");
+import createDonationGrantHandler = require("./donationGrant");
+import createLeaderboardRouter = require("./leaderboardApi");
+import createStocksRouter = require("./stocksApi");
+import createDashboardQueryRouter = require("./dashboardQueryApi");
+import createGuildClubsRouter = require("./guildClubsApi");
+import createAdminMeHandler = require("./adminMe");
+import createAdminDonationRouter = require("./adminDonationApi");
+import createAdminUsersRouter = require("./adminUsersApi");
+import createAdminCronRouter = require("./adminCronApi");
+import createAdminEconomyRouter = require("./adminEconomyApi");
+import createPublicProfileHandler = require("./publicProfileApi");
+import requireAdmin = require("./middleware/requireAdmin");
+import requireDatabase = require("./middleware/requireDatabase");
+import logger = require("../utils/logger");
+import { snapshot, type SourceSnapshot } from "../utils/errorTracker";
+import * as eventLoopMonitor from "../utils/eventLoopMonitor";
+
+function startHttpServer(client: Client): Server {
   const app = express();
 
   app.use(express.json({ limit: "1mb" }));
@@ -46,7 +48,7 @@ module.exports = function startHttpServer(client) {
           b.errorsLastWindow - a.errorsLastWindow ||
           b.errorsTotal - a.errorsTotal
       )
-      .reduce((acc, [k, v]) => {
+      .reduce<Record<string, SourceSnapshot>>((acc, [k, v]) => {
         acc[k] = v;
         return acc;
       }, {});
@@ -90,19 +92,22 @@ module.exports = function startHttpServer(client) {
   app.use("/api/v1/admin/cron", createAdminCronRouter(client));
   app.use("/api/v1/admin/economy", createAdminEconomyRouter(client));
 
-  app.use((err, _req, res, _next) => {
+  const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     logger.error({ source: "http", err: err.message, stack: err.stack }, "HTTP unhandled error");
     res.status(500).json({ error: "internal" });
-  });
+  };
+  app.use(errorHandler);
 
   const port = Number(process.env.PORT) || 8080;
   const server = app.listen(port, () => {
     logger.info({ source: "http", port }, "HTTP server listening");
   });
 
-  server.on("error", (err) => {
+  server.on("error", (err: Error) => {
     logger.error({ source: "http", err: err.message }, "HTTP server error");
   });
 
   return server;
-};
+}
+
+export = startHttpServer;

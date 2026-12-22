@@ -1,9 +1,12 @@
-// @ts-check
-const crypto = require("node:crypto");
-const logger = require("../utils/logger");
-const { trackError, trackSuccess } = require("../utils/errorTracker");
-const { generateCode } = require("../features/donation/code");
-const { donation } = require("../config");
+import crypto = require("node:crypto");
+import type { Client } from "discord.js";
+import type { RequestHandler } from "express";
+import type { MongoServerError } from "mongodb";
+
+import logger = require("../utils/logger");
+import { trackError, trackSuccess } from "../utils/errorTracker";
+import { generateCode } from "../features/donation/code";
+import { donation } from "../config";
 
 const MAX_CODE_RETRIES = 5;
 
@@ -14,7 +17,7 @@ const MAX_CODE_RETRIES = 5;
  * Auth: Bearer ${DONATION_GRANT_SECRET}
  * Resp: { ok, sessionId, code }
  */
-module.exports = function createDonationSessionHandler(client) {
+function createDonationSessionHandler(client: Client): RequestHandler {
   return async function handleDonationSession(req, res) {
     if (!donation?.enabled) {
       return res.status(503).json({ error: "donation disabled" });
@@ -70,8 +73,8 @@ module.exports = function createDonationSessionHandler(client) {
     const expiresAt = new Date(now.getTime() + ttlMin * 60 * 1000);
 
     // 撞 code 重試最多 5 次（30 億組合，30 分內幾乎不會撞，但保險）
-    let code = null;
-    let lastErr = null;
+    let code: string | null = null;
+    let lastErr: Error | null = null;
     for (let i = 0; i < MAX_CODE_RETRIES; i++) {
       const candidate = generateCode();
       try {
@@ -89,7 +92,8 @@ module.exports = function createDonationSessionHandler(client) {
         });
         code = candidate;
         break;
-      } catch (err) {
+      } catch (error) {
+        const err = error as MongoServerError;
         // 11000 = duplicate key (code 撞)
         if (err && err.code === 11000) {
           lastErr = err;
@@ -121,4 +125,6 @@ module.exports = function createDonationSessionHandler(client) {
 
     return res.status(200).json({ ok: true, sessionId, code });
   };
-};
+}
+
+export = createDonationSessionHandler;

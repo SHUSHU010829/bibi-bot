@@ -30,3 +30,5 @@ export * from "./hostedEvent";
 export * from "./worldEvent";
 export * from "./farm";
 export * from "./market";
+export * from "./work";
+export * from "./donation";

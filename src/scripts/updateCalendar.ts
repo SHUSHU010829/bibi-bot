@@ -1,7 +1,6 @@
-// @ts-check
-const fs = require('fs');
-const https = require('https');
-const path = require('path');
+import fs = require("fs");
+import https = require("https");
+import path = require("path");
 
 /**
  * 自動更新台灣行事曆資料
@@ -9,18 +8,29 @@ const path = require('path');
  * 並儲存到 src/data/calender.json
  */
 
+/** 行事曆資料的一筆（ruyut/TaiwanCalendar 的格式） */
+interface CalendarEntry {
+  date: string;
+  week: string;
+  isHoliday: boolean;
+  description: string;
+}
+
 // 獲取當前年份和下一年
 const currentYear = new Date().getFullYear();
 const nextYear = currentYear + 1;
 
 // 資料來源 URL
 const CALENDAR_URL = 'https://cdn.jsdelivr.net/gh/ruyut/TaiwanCalendar/data';
-const OUTPUT_PATH = path.join(__dirname, '../data/calender.json');
+// 寫的是「原始碼裡那一份」：建置時由 scripts/copyAssets.js 複製進 dist/data/，
+// 執行期讀的是 dist 的副本。__dirname 從 src/scripts 或 dist/scripts 往上兩層
+// 都是 repo 根目錄，所以這條路徑在兩邊都指向同一個要被 commit 的檔案。
+const OUTPUT_PATH = path.join(__dirname, '..', '..', 'src', 'data', 'calender.json');
 
 /**
  * 從指定年份的 URL 下載 JSON 資料
  */
-function fetchCalendarData(year) {
+function fetchCalendarData(year: number): Promise<CalendarEntry[]> {
   return new Promise((resolve, reject) => {
     const url = `${CALENDAR_URL}/${year}.json`;
     console.log(`正在下載 ${year} 年的行事曆資料...`);
@@ -38,11 +48,11 @@ function fetchCalendarData(year) {
 
       response.on('end', () => {
         try {
-          const jsonData = JSON.parse(data);
+          const jsonData = JSON.parse(data) as CalendarEntry[];
           console.log(`✓ 成功下載 ${year} 年的資料 (共 ${jsonData.length} 筆)`);
           resolve(jsonData);
         } catch (error) {
-          reject(new Error(`解析 ${year} 年的 JSON 資料時發生錯誤: ${error.message}`));
+          reject(new Error(`解析 ${year} 年的 JSON 資料時發生錯誤: ${(error as Error).message}`));
         }
       });
     }).on('error', (error) => {
@@ -54,11 +64,11 @@ function fetchCalendarData(year) {
 /**
  * 合併多年的行事曆資料
  */
-async function updateCalendarData() {
+async function updateCalendarData(): Promise<void> {
   try {
     console.log('開始更新行事曆資料...\n');
 
-    let allData = [];
+    let allData: CalendarEntry[] = [];
     let successCount = 0;
 
     // 下載當前年份的資料（必要）
@@ -76,7 +86,7 @@ async function updateCalendarData() {
       const nextYearData = await fetchCalendarData(nextYear);
       allData = [...allData, ...nextYearData];
       successCount++;
-    } catch (error) {
+    } catch {
       console.warn(`⚠ 無法下載 ${nextYear} 年的資料，可能尚未發布`);
       console.warn('  將只使用當前年份的資料');
     }
@@ -103,7 +113,7 @@ async function updateCalendarData() {
 
     console.log('\n更新完成！');
   } catch (error) {
-    console.error(`\n✗ 更新失敗: ${error.message}`);
+    console.error(`\n✗ 更新失敗: ${(error as Error).message}`);
     process.exit(1);
   }
 }

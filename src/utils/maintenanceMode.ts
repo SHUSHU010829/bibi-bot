@@ -32,7 +32,11 @@ function isDeveloper(userId: string | undefined) {
 const readCommands = new Set(maintenance?.readCommands || []);
 
 // 這個互動在維修模式下是否該被擋。false = 放行（照常派發給 handler）。
-function isBlockedInteraction(interaction: Interaction) {
+// 回 true 的一定是可回覆的互動（autocomplete 在下面一律放行），宣告成型別守衛
+// 讓呼叫端接著餵給 sendNotice() 時不用再 cast。
+function isBlockedInteraction(
+  interaction: Interaction,
+): interaction is RepliableInteraction {
   if (!isEnabled()) return false;
   if (isDeveloper(interaction.user?.id)) return false;
 

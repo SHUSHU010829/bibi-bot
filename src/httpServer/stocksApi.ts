@@ -1,6 +1,7 @@
-// @ts-check
-const express = require("express");
-const { stockSystem } = require("../config");
+import express, { type Request, type Response, type Router } from "express";
+import type { Client } from "discord.js";
+
+import { stockSystem } from "../config";
 
 // 供 Dashboard（bibi-website）讀取的股市唯讀 API。
 // 網站部署在 Vercel、連不到 bot 所在 Vultr 的內網 Mongo，故一律走這裡由 bot
@@ -8,7 +9,9 @@ const { stockSystem } = require("../config");
 // 彙總邏輯與原本 bibi-website src/lib/dashboard/stocks.ts 一致，只是資料源換成
 // client.stock*Collection。
 
-const PERIOD_MS = {
+type Period = "1h" | "1d" | "1w" | "1m";
+
+const PERIOD_MS: Record<Period, number> = {
   "1h": 60 * 60 * 1000,
   "1d": 24 * 60 * 60 * 1000,
   "1w": 7 * 24 * 60 * 60 * 1000,
@@ -16,7 +19,7 @@ const PERIOD_MS = {
 };
 
 // 分桶大小：1小時→每3分、1天→每30分、1週/1月→每天。K 線與量柱共用同一組桶。
-const BUCKET_MS = {
+const BUCKET_MS: Record<Period, number> = {
   "1h": 3 * 60 * 1000,
   "1d": 30 * 60 * 1000,
   "1w": 24 * 60 * 60 * 1000,
@@ -24,27 +27,51 @@ const BUCKET_MS = {
 };
 
 const LINE_MAX_POINTS = 240;
-const VALID_PERIODS = ["1h", "1d", "1w", "1m"];
+const VALID_PERIODS: string[] = ["1h", "1d", "1w", "1m"];
+
+/** config 的 pool / candidatePool 條目，這裡只用得到 symbol 與 type。 */
+interface PoolEntry {
+  symbol?: string;
+  type?: string;
+}
+
+interface Point {
+  t: number;
+  p: number;
+}
+
+interface VolumeBar {
+  t: number;
+  buy: number;
+  sell: number;
+}
+
+function configPool(): PoolEntry[] {
+  return [
+    ...((stockSystem?.pool || []) as unknown as PoolEntry[]),
+    ...((stockSystem?.candidatePool || []) as unknown as PoolEntry[]),
+  ];
+}
 
 // symbol → 型別（tech / blue / meme）：現役 + 候補 pool 為單一來源。
-function buildTypeMap() {
-  const map = new Map();
-  for (const p of [...(stockSystem?.pool || []), ...(stockSystem?.candidatePool || [])]) {
+function buildTypeMap(): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const p of configPool()) {
     if (p?.symbol && !map.has(p.symbol)) map.set(p.symbol, p.type || "");
   }
   return map;
 }
 
 // 依 config pool 的順序排（找不到的排後面），讓清單順序穩定。
-function buildOrder() {
-  const order = [];
-  for (const p of [...(stockSystem?.pool || []), ...(stockSystem?.candidatePool || [])]) {
+function buildOrder(): string[] {
+  const order: string[] = [];
+  for (const p of configPool()) {
     if (p?.symbol && !order.includes(p.symbol)) order.push(p.symbol);
   }
   return order;
 }
 
-function sampleLine(points) {
+function sampleLine(points: Point[]): Point[] {
   if (points.length <= LINE_MAX_POINTS) return points;
   const step = Math.ceil(points.length / LINE_MAX_POINTS);
   const out = points.filter((_, i) => i % step === 0);
@@ -53,8 +80,8 @@ function sampleLine(points) {
   return out;
 }
 
-function buildCandles(points, bucketMs) {
-  const byBucket = new Map();
+function buildCandles(points: Point[], bucketMs: number) {
+  const byBucket = new Map<number, Point[]>();
   for (const pt of points) {
     const key = Math.floor(pt.t / bucketMs) * bucketMs;
     const arr = byBucket.get(key);
@@ -63,7 +90,7 @@ function buildCandles(points, bucketMs) {
   }
   const keys = [...byBucket.keys()].sort((a, b) => a - b);
   return keys.map((key) => {
-    const prices = byBucket.get(key).map((p) => p.p);
+    const prices = (byBucket.get(key) as Point[]).map((p) => p.p);
     return {
       t: key,
       o: prices[0],
@@ -74,7 +101,13 @@ function buildCandles(points, bucketMs) {
   });
 }
 
-async function buildVolume(client, guildId, symbol, since, bucketMs) {
+async function buildVolume(
+  client: Client,
+  guildId: string,
+  symbol: string,
+  since: number,
+  bucketMs: number,
+): Promise<VolumeBar[]> {
   if (!client.stockTransactionsCollection) return [];
   const rows = await client.stockTransactionsCollection
     .find(
@@ -88,7 +121,7 @@ async function buildVolume(client, guildId, symbol, since, bucketMs) {
     )
     .toArray();
 
-  const byBucket = new Map();
+  const byBucket = new Map<number, VolumeBar>();
   for (const r of rows) {
     const ts = r.timestamp instanceof Date ? r.timestamp.getTime() : Number(r.timestamp);
     if (!Number.isFinite(ts)) continue;
@@ -105,7 +138,7 @@ async function buildVolume(client, guildId, symbol, since, bucketMs) {
   return [...byBucket.values()].sort((a, b) => a.t - b.t);
 }
 
-async function getQuotes(client, guildId) {
+async function getQuotes(client: Client, guildId: string) {
   if (!client.stockMarketCollection) return [];
   const docs = await client.stockMarketCollection
     .find({ guildId, enabled: { $ne: false } })
@@ -139,7 +172,12 @@ async function getQuotes(client, guildId) {
   return quotes;
 }
 
-async function getSeries(client, guildId, symbol, period) {
+async function getSeries(
+  client: Client,
+  guildId: string,
+  symbol: string,
+  period: Period,
+) {
   if (!client.stockMarketCollection) return null;
   const market = await client.stockMarketCollection.findOne({ guildId, symbol });
   if (!market) return null;
@@ -166,7 +204,13 @@ async function getSeries(client, guildId, symbol, period) {
   const candles = buildCandles(points, bucketMs);
   const volume = await buildVolume(client, guildId, symbol, since, bucketMs);
 
-  let stat = null;
+  let stat: {
+    open: number;
+    last: number;
+    high: number;
+    low: number;
+    changePct: number;
+  } | null = null;
   if (points.length > 0) {
     const prices = points.map((p) => p.p);
     const open = prices[0];
@@ -193,10 +237,10 @@ async function getSeries(client, guildId, symbol, period) {
   };
 }
 
-module.exports = function createStocksRouter(client) {
+function createStocksRouter(client: Client): Router {
   const router = express.Router();
 
-  function requireGuild(req, res) {
+  function requireGuild(req: Request, res: Response): string | null {
     const guildId = req.query.guildId;
     if (!guildId) {
       res.status(400).json({ error: "missing guildId" });
@@ -228,11 +272,16 @@ module.exports = function createStocksRouter(client) {
       }
       let period = String(req.query.period || "1d");
       if (!VALID_PERIODS.includes(period)) period = "1d";
-      res.json({ ok: true, series: await getSeries(client, guildId, symbol, period) });
+      res.json({
+        ok: true,
+        series: await getSeries(client, guildId, symbol, period as Period),
+      });
     } catch (err) {
       next(err);
     }
   });
 
   return router;
-};
+}
+
+export = createStocksRouter;

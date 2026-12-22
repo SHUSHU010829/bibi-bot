@@ -5,21 +5,32 @@
 // 不使用 Google Places API（不需要金鑰），靠 og:title / og:description
 // 以及 URL 上的 /maps/place/<name>/@lat,lng 和 !3d/!4d data 區段。
 
-require("colors");
+import "colors";
 
-const axios = require("axios");
-const cheerio = require("cheerio");
-const {
+import axios from "axios";
+import * as cheerio from "cheerio";
+import {
   isGenericPlaceName,
   looksLikeAddress,
-} = require("../utils/recommendationParser");
+} from "../utils/recommendationParser";
+import type { RecommendationMapMeta } from "../types/db";
 
 const FETCH_TIMEOUT_MS = 8_000;
 const MAX_REDIRECTS = 5;
 const USER_AGENT =
   "Mozilla/5.0 (compatible; DiscordBot/1.0; +https://discord.com/) Chrome/120 Safari/537.36";
 
-function safeDecode(s) {
+/** 從 URL 本身解析出來的資訊（og meta 不可信時的退路） */
+interface UrlPlace {
+  placeName?: string;
+  lat?: number;
+  lng?: number;
+}
+
+// 形狀的單一來源在 types/db（Recommendations 文件就是原樣存這個物件）。
+export type MapMeta = RecommendationMapMeta;
+
+function safeDecode(s: string): string {
   try {
     return decodeURIComponent(s.replace(/\+/g, " "));
   } catch {
@@ -27,9 +38,9 @@ function safeDecode(s) {
   }
 }
 
-function parseUrlPlace(url) {
+export function parseUrlPlace(url: string | null | undefined): UrlPlace {
   if (!url) return {};
-  const out = {};
+  const out: UrlPlace = {};
 
   // /maps/place/<name>/@lat,lng,zoom
   const placeMatch = url.match(/\/maps\/place\/([^/?#]+)/);
@@ -69,7 +80,7 @@ const GENERIC_TITLES = new Set([
   "구글 지도",
 ]);
 
-function isGenericTitle(title) {
+function isGenericTitle(title: string | null | undefined): boolean {
   if (!title) return true;
   const t = title.trim().toLowerCase();
   if (!t) return true;
@@ -79,7 +90,7 @@ function isGenericTitle(title) {
   return false;
 }
 
-async function fetchMapMeta(url) {
+export async function fetchMapMeta(url: string): Promise<MapMeta | null> {
   if (!url || typeof url !== "string") return null;
   try {
     const response = await axios.get(url, {
@@ -100,9 +111,9 @@ async function fetchMapMeta(url) {
     const html = typeof response.data === "string" ? response.data : "";
 
     const fromUrl = parseUrlPlace(finalUrl);
-    let ogTitle = null;
-    let ogDescription = null;
-    let ogImage = null;
+    let ogTitle: string | null = null;
+    let ogDescription: string | null = null;
+    let ogImage: string | null = null;
 
     if (html) {
       const $ = cheerio.load(html);
@@ -134,8 +145,8 @@ async function fetchMapMeta(url) {
     // - 通用值 → 全部捨棄
     // - 地址 → 放到 address 欄位，placeName 為 null
     // - 店名 → 放到 placeName
-    let placeName = null;
-    let address = null;
+    let placeName: string | null = null;
+    let address: string | null = null;
     if (rawTitle) {
       const trimmed = String(rawTitle).slice(0, 200);
       if (isGenericPlaceName(trimmed)) {
@@ -155,15 +166,15 @@ async function fetchMapMeta(url) {
         ? ogDescription.trim()
         : null;
 
-    const meta = {
+    const meta: MapMeta = {
       sourceUrl: url,
       finalUrl,
       placeName,
       address,
       description: descFromOg ? descFromOg.slice(0, 500) : null,
       image: ogImage || null,
-      lat: Number.isFinite(fromUrl.lat) ? fromUrl.lat : null,
-      lng: Number.isFinite(fromUrl.lng) ? fromUrl.lng : null,
+      lat: Number.isFinite(fromUrl.lat) ? (fromUrl.lat as number) : null,
+      lng: Number.isFinite(fromUrl.lng) ? (fromUrl.lng as number) : null,
       fetchedAt: new Date(),
     };
 
@@ -172,18 +183,26 @@ async function fetchMapMeta(url) {
     }
     return meta;
   } catch (error) {
-    const detail = error.response?.status
-      ? `HTTP ${error.response.status}`
-      : error.code || error.message;
+    const err = error as {
+      response?: { status?: number };
+      code?: string;
+      message?: string;
+    };
+    const detail = err.response?.status
+      ? `HTTP ${err.response.status}`
+      : err.code || err.message;
     console.log(`[MapMeta] 抓取失敗 ${url} → ${detail}`.yellow);
     return null;
   }
 }
 
-async function fetchMapMetaForUrls(urls, options = {}) {
+export async function fetchMapMetaForUrls(
+  urls: string[],
+  options: { delayMs?: number } = {},
+): Promise<MapMeta[]> {
   if (!Array.isArray(urls) || urls.length === 0) return [];
   const { delayMs = 200 } = options;
-  const results = [];
+  const results: MapMeta[] = [];
   for (let i = 0; i < urls.length; i++) {
     const meta = await fetchMapMeta(urls[i]);
     if (meta) results.push(meta);
@@ -194,11 +213,13 @@ async function fetchMapMetaForUrls(urls, options = {}) {
   return results;
 }
 
-function formatMapContextForPrompt(metas) {
+export function formatMapContextForPrompt(
+  metas: MapMeta[] | null | undefined,
+): string {
   if (!Array.isArray(metas) || metas.length === 0) return "";
   const blocks = metas
     .map((m) => {
-      const lines = [];
+      const lines: string[] = [];
       if (m.placeName) lines.push(`可能店名：${m.placeName}`);
       if (m.address) lines.push(`地址：${m.address}`);
       if (m.description) lines.push(`描述：${m.description}`);
@@ -210,10 +231,3 @@ function formatMapContextForPrompt(metas) {
     .filter((b) => b.length > 0);
   return blocks.join("\n---\n");
 }
-
-module.exports = {
-  fetchMapMeta,
-  fetchMapMetaForUrls,
-  formatMapContextForPrompt,
-  parseUrlPlace,
-};
