@@ -1,11 +1,19 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+
+import type { CreditTier } from "./creditService";
+
+type Limits = {
+  score: number;
+  tier: CreditTier;
+  next: CreditTier | null;
+};
 
 const COLOR = {
   red: 0xe74c3c,
@@ -15,12 +23,20 @@ const COLOR = {
   purple: 0x9b59b6,
 };
 
-function fmt(n) {
+function fmt(n: number | null | undefined): string {
   return Math.round(n || 0).toLocaleString();
 }
 
 // 統一錯誤呈現（UX #2）：標題 + 具體差距 + 解決提示。
-function errorContainer({ title, detail, hint }) {
+function errorContainer({
+  title,
+  detail,
+  hint,
+}: {
+  title: string;
+  detail?: string | null;
+  hint?: string | null;
+}) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR.red)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -38,7 +54,7 @@ function errorContainer({ title, detail, hint }) {
 const BAR = "█";
 const EMPTY = "░";
 
-function progressBar(cur, floor, ceil, width = 12) {
+function progressBar(cur: number, floor: number, ceil: number | null | undefined, width = 12): string {
   if (ceil == null || ceil <= floor) return BAR.repeat(width);
   const ratio = Math.max(0, Math.min(1, (cur - floor) / (ceil - floor)));
   const filled = Math.round(ratio * width);
@@ -46,7 +62,11 @@ function progressBar(cur, floor, ceil, width = 12) {
 }
 
 // 信用分卡片：等級、分數、下一級進度、當前額度。
-function creditCard(limits, displayName, extra = {}) {
+function creditCard(
+  limits: Limits,
+  displayName: string,
+  extra: { vaultCapacity?: number | null; unitLabel?: string } = {},
+) {
   const { score, tier, next } = limits;
   const c = new ContainerBuilder()
     .setAccentColor(COLOR.gold)
@@ -70,6 +90,9 @@ function creditCard(limits, displayName, extra = {}) {
     );
   }
 
+  // JS 的 `undefined > 0` 是 false，與 `0 > 0` 同樣走「尚未開放」，所以 `?? 0` 與原本等價。
+  const loanCap = tier.loanCap ?? 0;
+
   const vaultLine =
     extra.vaultCapacity != null
       ? `\n🪙 黃金金庫容量　**${fmt(extra.vaultCapacity)}** ${extra.unitLabel || "克"}`
@@ -82,7 +105,7 @@ function creditCard(limits, displayName, extra = {}) {
         `📅 每日轉帳額度　**${fmt(tier.dailyCap)}**\n` +
         `🔁 每日轉帳次數　**${tier.dailyCount}** 次\n` +
         `🏦 定存加開額度　**+${tier.depositSlotBonus || 0}** 筆\n` +
-        `💰 貸款額度　**${tier.loanCap > 0 ? fmt(tier.loanCap) : "尚未開放"}**` +
+        `💰 貸款額度　**${loanCap > 0 ? fmt(loanCap) : "尚未開放"}**` +
         vaultLine,
     ),
   );
@@ -96,7 +119,21 @@ function creditCard(limits, displayName, extra = {}) {
 }
 
 // 提前解約二次確認（UX #2）：會扣違約金＋信用分的動作，先讓玩家確認。
-function earlyWithdrawConfirm({ ownerId, depositId, principal, penaltyAmount, payout, creditPenalty }) {
+function earlyWithdrawConfirm({
+  ownerId,
+  depositId,
+  principal,
+  penaltyAmount,
+  payout,
+  creditPenalty,
+}: {
+  ownerId: string;
+  depositId: string;
+  principal: number;
+  penaltyAmount: number;
+  payout: number;
+  creditPenalty: number;
+}) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR.red)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("# ⚠️ 確認提前解約？"))
@@ -118,7 +155,7 @@ function earlyWithdrawConfirm({ ownerId, depositId, principal, penaltyAmount, pa
   );
 
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`bank_${ownerId}_depclaimconfirm_${depositId}`)
         .setLabel("確認提前解約")
@@ -133,4 +170,4 @@ function earlyWithdrawConfirm({ ownerId, depositId, principal, penaltyAmount, pa
   return c;
 }
 
-module.exports = { COLOR, fmt, errorContainer, progressBar, creditCard, earlyWithdrawConfirm };
+export { COLOR, fmt, errorContainer, progressBar, creditCard, earlyWithdrawConfirm };

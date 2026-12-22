@@ -52,13 +52,13 @@ async function previewClaim(
   { userId, guildId, depositId }: { userId: string; guildId: string; depositId: string },
 ) {
   const doc = await client.coinDepositsCollection.findOne({ depositId, userId, guildId });
-  if (!doc) return { ok: false, reason: "notfound" };
-  if (doc.status !== "active") return { ok: false, reason: "claimed" };
+  if (!doc) return { ok: false as const, reason: "notfound" as const };
+  if (doc.status !== "active") return { ok: false as const, reason: "claimed" as const };
 
   const matured = new Date(doc.maturesAt).getTime() <= Date.now();
   if (matured) {
     return {
-      ok: true,
+      ok: true as const,
       matured: true,
       depositId,
       principal: doc.principal,
@@ -70,7 +70,7 @@ async function previewClaim(
   }
   const penaltyAmount = earlyPenaltyAmount(doc.principal);
   return {
-    ok: true,
+    ok: true as const,
     matured: false,
     depositId,
     principal: doc.principal,
@@ -117,18 +117,18 @@ async function open(
   const c = cfg();
   const min = c.minAmount ?? 100;
   const max = c.maxAmount ?? 100000;
-  if (amount < min || amount > max) return { ok: false, reason: "range", min, max };
+  if (amount < min || amount > max) return { ok: false as const, reason: "range" as const, min, max };
 
   const rate = termRate(days);
-  if (rate == null) return { ok: false, reason: "term" };
+  if (rate == null) return { ok: false as const, reason: "term" as const };
 
   const limit = await maxActive(client, userId, guildId, member);
   const activeCount = await client.coinDepositsCollection.countDocuments({ userId, guildId, status: "active" });
-  if (activeCount >= limit) return { ok: false, reason: "slots", maxActive: limit, activeCount };
+  if (activeCount >= limit) return { ok: false as const, reason: "slots" as const, maxActive: limit, activeCount };
 
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
   const balance = before?.totalCoins || 0;
-  if (balance < amount) return { ok: false, reason: "balance", balance };
+  if (balance < amount) return { ok: false as const, reason: "balance" as const, balance };
 
   const depositId = `dep_${crypto.randomBytes(4).toString("hex")}`;
   const now = new Date();
@@ -145,7 +145,7 @@ async function open(
     member,
     meta: { depositId, days, rate, action: "open" },
   });
-  if (!debit) return { ok: false, reason: "debit" };
+  if (!debit) return { ok: false as const, reason: "debit" as const };
 
   await client.coinDepositsCollection.insertOne({
     depositId,
@@ -162,7 +162,7 @@ async function open(
   });
 
   return {
-    ok: true,
+    ok: true as const,
     depositId,
     amount,
     days,
@@ -200,8 +200,8 @@ async function claim(
   },
 ) {
   const doc = await client.coinDepositsCollection.findOne({ depositId, userId, guildId });
-  if (!doc) return { ok: false, reason: "notfound" };
-  if (doc.status !== "active") return { ok: false, reason: "claimed" };
+  if (!doc) return { ok: false as const, reason: "notfound" as const };
+  if (doc.status !== "active") return { ok: false as const, reason: "claimed" as const };
 
   const now = new Date();
   const matured = new Date(doc.maturesAt).getTime() <= now.getTime();
@@ -223,7 +223,7 @@ async function claim(
   // mongodb v6 的 findOneAndUpdate 直接回文件；沒命中（另一個請求已經領走）時是 null，
   // 舊寫法 `upd.value || upd` 會先對 null 取屬性而拋 TypeError，
   // 剛好就是這一行想處理的並發情境。
-  if (!upd) return { ok: false, reason: "race" };
+  if (!upd) return { ok: false as const, reason: "race" as const };
 
   if (doc.principal > 0) {
     await grantCoins(client, {
@@ -268,7 +268,7 @@ async function claim(
   }
 
   return {
-    ok: true,
+    ok: true as const,
     matured,
     payout,
     penaltyAmount,

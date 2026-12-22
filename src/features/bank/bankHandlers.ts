@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -10,14 +10,33 @@ const {
   StringSelectMenuOptionBuilder,
   UserSelectMenuBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
+import type { ButtonInteraction, Client, GuildMember, Interaction } from "discord.js";
 
-const { coinSystem, bank } = require("../../config");
-const creditService = require("./creditService");
-const goldService = require("./goldService");
-const loanService = require("./loanService");
-const depositService = require("./depositService");
-const { COLOR, fmt, creditCard, progressBar } = require("./bankView");
+import { coinSystem, bank } from "../../config";
+import * as creditService from "./creditService";
+import * as goldService from "./goldService";
+import * as loanService from "./loanService";
+import * as depositService from "./depositService";
+import { COLOR, fmt, creditCard, progressBar } from "./bankView";
+
+/** 各分頁共用的呼叫者資訊。page 只有定存分頁會用到。 */
+interface BankCtx {
+  userId: string;
+  guildId: string;
+  username: string;
+  displayName: string;
+  avatarHash: string | null;
+  member: GuildMember | null;
+  page?: number;
+}
+
+type VaultStatus = Awaited<ReturnType<typeof goldService.getVaultStatus>>;
+type GoldPosition = Awaited<ReturnType<typeof goldService.getPosition>>;
+type GoldPrices = Awaited<ReturnType<typeof goldService.getPrices>>;
+type ActiveLoan = Awaited<ReturnType<typeof loanService.listActive>>[number];
+type CoinDeposit = Awaited<ReturnType<typeof depositService.list>>[number];
+type GoldTerm = Awaited<ReturnType<typeof goldService.listTerms>>[number];
 
 const TABS = [
   { key: "overview", label: "總覽", emoji: "🏦" },
@@ -27,18 +46,19 @@ const TABS = [
   { key: "loan", label: "貸款", emoji: "💳" },
 ];
 
-function ctxOf(interaction) {
+function ctxOf(interaction: Interaction): BankCtx {
+  const member = interaction.member as GuildMember | null;
   return {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    username: interaction.member?.displayName || interaction.user.username,
-    displayName: interaction.member?.displayName || interaction.user.username,
+    guildId: interaction.guildId as string,
+    username: member?.displayName || interaction.user.username,
+    displayName: member?.displayName || interaction.user.username,
     avatarHash: interaction.user.avatar,
-    member: interaction.member,
+    member: interaction.member as GuildMember | null,
   };
 }
 
-function navRow(userId, active) {
+function navRow(userId: string, active: string) {
   const select = new StringSelectMenuBuilder()
     .setCustomId(`bank_${userId}_nav`)
     .setPlaceholder("前往銀行其他功能…")
@@ -51,13 +71,19 @@ function navRow(userId, active) {
           .setDefault(t.key === active),
       ),
     );
-  return new ActionRowBuilder().addComponents(select);
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
 }
 
 const U = () => bank?.gold?.unitLabel || "克";
 
 // 開啟 Modal 的按鈕（customId：bank_<uid>_open_<key>）
-function openBtn(userId, key, label, style, emoji) {
+function openBtn(
+  userId: string,
+  key: string,
+  label: string,
+  style: ButtonStyle,
+  emoji?: string,
+) {
   const b = new ButtonBuilder()
     .setCustomId(`bank_${userId}_open_${key}`)
     .setLabel(label)
@@ -67,7 +93,7 @@ function openBtn(userId, key, label, style, emoji) {
 }
 
 // ── 各分頁 Container ─────────────────────────────────────────────────────────
-async function buildOverview(client, ctx) {
+async function buildOverview(client: Client, ctx: BankCtx) {
   const { userId, guildId, displayName } = ctx;
   const [limits, wallet, goldPrices, goldVault, activeDeposits, loans] =
     await Promise.all([
@@ -80,7 +106,7 @@ async function buildOverview(client, ctx) {
         : 0,
       bank?.loan?.enabled && client.loansCollection
         ? loanService.listActive(client, userId, guildId)
-        : [],
+        : ([] as ActiveLoan[]),
     ]);
 
   const balance = wallet?.totalCoins || 0;
@@ -120,8 +146,9 @@ async function buildOverview(client, ctx) {
 
   container.addSeparatorComponents(new SeparatorBuilder());
 
-  const lines = [];
-  if (bank?.gold?.enabled) {
+  const lines: string[] = [];
+  // goldVault / goldPrices 非 null 的條件就是 bank.gold.enabled，兩者同進同出。
+  if (goldVault && goldPrices) {
     const cap = goldVault.limited
       ? `　（金庫 ${fmt(goldVault.used)}／${fmt(goldVault.capacity)} ${U()}）`
       : "";
@@ -141,7 +168,7 @@ async function buildOverview(client, ctx) {
       new TextDisplayBuilder().setContent("-# 下方選單切換功能　·　各頁用按鈕操作"),
     );
 
-  const actionRow = new ActionRowBuilder().addComponents(
+  const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`bank_${userId}_xferstart`)
       .setLabel("轉帳給玩家")
@@ -161,14 +188,14 @@ async function buildOverview(client, ctx) {
   return container;
 }
 
-async function buildTransfer(client, ctx) {
+async function buildTransfer(client: Client, ctx: BankCtx) {
   return new ContainerBuilder()
     .setAccentColor(COLOR.blue)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent("# 💸 轉帳給玩家\n-# 選擇收款人後會跳出視窗輸入金額與備註"),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
         new UserSelectMenuBuilder()
           .setCustomId(`bank_${ctx.userId}_xferuser`)
           .setPlaceholder("選擇收款人…")
@@ -178,7 +205,7 @@ async function buildTransfer(client, ctx) {
     );
 }
 
-async function buildCredit(client, ctx) {
+async function buildCredit(client: Client, ctx: BankCtx) {
   const [limits, capacity] = await Promise.all([
     creditService.getLimits(client, ctx.userId, ctx.guildId, ctx.member),
     bank?.gold?.enabled ? goldService.getCapacity(client, ctx.userId, ctx.guildId, ctx.member) : null,
@@ -189,7 +216,7 @@ async function buildCredit(client, ctx) {
   });
 }
 
-async function buildDeposit(client, ctx) {
+async function buildDeposit(client: Client, ctx: BankCtx) {
   const { userId, guildId } = ctx;
   const [docs, limit] = await Promise.all([
     depositService.list(client, userId, guildId),
@@ -207,7 +234,7 @@ async function buildDeposit(client, ctx) {
       ),
     );
 
-  const actionRow = new ActionRowBuilder().addComponents(
+  const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     openBtn(userId, "depopen", "開戶", ButtonStyle.Success, "➕"),
     openBtn(userId, "depclaimid", "提款", ButtonStyle.Primary, "📤"),
   );
@@ -229,7 +256,7 @@ async function buildDeposit(client, ctx) {
   const page = Math.min(Math.max(0, ctx.page || 0), totalPages - 1);
   const pageDocs = docs.slice(page * pageSize, page * pageSize + pageSize);
 
-  const matured = [];
+  const matured: CoinDeposit[] = [];
   for (const d of pageDocs) {
     const maturesUnix = Math.floor(new Date(d.maturesAt).getTime() / 1000);
     const isMatured = new Date(d.maturesAt).getTime() <= now;
@@ -246,7 +273,7 @@ async function buildDeposit(client, ctx) {
 
   // 本頁到期存款直接給領回按鈕（UX #1：緊貼列表；最多 5 顆一排）
   if (matured.length) {
-    const row = new ActionRowBuilder();
+    const row = new ActionRowBuilder<ButtonBuilder>();
     matured.slice(0, 5).forEach((d) =>
       row.addComponents(
         new ButtonBuilder()
@@ -267,7 +294,7 @@ async function buildDeposit(client, ctx) {
 
   if (totalPages > 1) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`bank_${userId}_deppage_${page - 1}`)
           .setLabel("上一頁")
@@ -288,7 +315,13 @@ async function buildDeposit(client, ctx) {
 }
 
 // 金庫區塊：持有量 + 估值 + 容量，若有成本資料再附上「平均成本」與「現在賣出的損益」（像股市）。
-function vaultText(holding, value, position, prices, vault) {
+function vaultText(
+  holding: number,
+  value: number,
+  position: GoldPosition,
+  prices: GoldPrices,
+  vault: VaultStatus,
+) {
   let text = `**你的金庫**\n持有 **${fmt(holding)}** ${U()}　≈ **${fmt(value)}** 幣（以賣出價估）`;
   if (vault.limited) {
     const bar = progressBar(vault.used, 0, vault.capacity);
@@ -314,7 +347,7 @@ function vaultText(holding, value, position, prices, vault) {
   return text;
 }
 
-async function buildGold(client, ctx) {
+async function buildGold(client: Client, ctx: BankCtx) {
   const { userId, guildId } = ctx;
   const [prices, position, terms, block, mineProfile, vault] = await Promise.all([
     goldService.getPrices(),
@@ -397,7 +430,7 @@ async function buildGold(client, ctx) {
   }
 
   const full = vault.free <= 0;
-  const goldRow = new ActionRowBuilder().addComponents(
+  const goldRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     openBtn(userId, "goldbuy", full ? "買進（金庫已滿）" : "買進", ButtonStyle.Success, "🟢").setDisabled(full),
     openBtn(userId, "goldsell", "賣出", ButtonStyle.Danger, "🔴"),
     openBtn(userId, "goldrefine", "精煉", ButtonStyle.Primary, "🔥").setDisabled(full),
@@ -416,7 +449,7 @@ async function buildGold(client, ctx) {
 
   if (terms.length) {
     const now = Date.now();
-    const matured = [];
+    const matured: GoldTerm[] = [];
     const lines = terms.map((d) => {
       const maturesUnix = Math.floor(new Date(d.maturesAt).getTime() / 1000);
       const isMatured = new Date(d.maturesAt).getTime() <= now;
@@ -429,7 +462,7 @@ async function buildGold(client, ctx) {
         new TextDisplayBuilder().setContent(`**黃金定存（${terms.length} 筆）**\n${lines.join("\n")}`),
       );
     if (matured.length) {
-      const row = new ActionRowBuilder();
+      const row = new ActionRowBuilder<ButtonBuilder>();
       matured.slice(0, 5).forEach((d) =>
         row.addComponents(
           new ButtonBuilder()
@@ -446,7 +479,7 @@ async function buildGold(client, ctx) {
   return container;
 }
 
-async function buildLoan(client, ctx) {
+async function buildLoan(client: Client, ctx: BankCtx) {
   const { userId, guildId } = ctx;
   const [loans, limits] = await Promise.all([
     loanService.listActive(client, userId, guildId),
@@ -474,7 +507,7 @@ async function buildLoan(client, ctx) {
     );
   }
 
-  const actionRow = new ActionRowBuilder().addComponents(
+  const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     openBtn(userId, "loantake", "借款", ButtonStyle.Success, "💵"),
     openBtn(userId, "loanrepay", "還款", ButtonStyle.Primary, "💳"),
   );
@@ -500,7 +533,7 @@ async function buildLoan(client, ctx) {
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`bank_${userId}_loanrepay_${l.loanId}`)
             .setLabel(`一鍵還清（${fmt(outstanding)}）`)
@@ -522,7 +555,12 @@ const BUILDERS = {
   loan: buildLoan,
 };
 
-async function renderTab(client, ctx, tab, note) {
+async function renderTab(
+  client: Client,
+  ctx: BankCtx,
+  tab: string,
+  note?: string | null,
+) {
   const fn = BUILDERS[tab] || buildOverview;
   const container = await fn(client, ctx);
   if (note) {
@@ -534,11 +572,11 @@ async function renderTab(client, ctx, tab, note) {
   return container;
 }
 
-function payload(container) {
+function payload(container: ContainerBuilder) {
   return {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   };
 }
 
-module.exports = { TABS, ctxOf, navRow, renderTab, payload };
+export { TABS, ctxOf, navRow, renderTab, payload };
