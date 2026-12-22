@@ -11,3 +11,4 @@ export * from "./counter";
 export * from "./marketplace";
 export * from "./theft";
 export * from "./casino";
+export * from "./shop";
