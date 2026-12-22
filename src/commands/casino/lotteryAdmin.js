@@ -205,7 +205,11 @@ module.exports = {
         }
 
         // 已派過彩,且指定「重抽」→ 收回原派彩後用全新號碼重開。
-        if (rec.reason === "already_paid" && interaction.options.getBoolean("重抽")) {
+        if (
+          rec.reason === "already_paid" &&
+          rec.drawId &&
+          interaction.options.getBoolean("重抽")
+        ) {
           const rev = await reversePayouts(client, rec.drawId);
           await client.lotteryDrawsCollection.updateOne(
             { lotteryType: t, drawId: rec.drawId, status: "drawing" },
@@ -245,17 +249,18 @@ module.exports = {
           if (!s.ok) {
             return interaction.editReply(`就地結算失敗:${s.reason}`);
           }
-          if (s.numbersRecovered) {
+          const settledDraw = s.numbersRecovered ? s.draw : null;
+          if (settledDraw) {
             await announceDrawResult(
               client,
-              { draw: s.draw, tickets: s.tickets },
+              { draw: settledDraw, tickets: s.tickets },
               { skipWinnerDm: true }
             );
           }
           return interaction.editReply(
             `✅ 已就地結算 \`${s.drawId}\`(不重付,共 ${rec.paidCount} 筆原派彩保留)。` +
-              (s.numbersRecovered
-                ? `\n中獎號碼 ${s.draw.winningNumbers.join(",")},已補發公告。`
+              (settledDraw
+                ? `\n中獎號碼 ${settledDraw.winningNumbers?.join(",")},已補發公告。`
                 : `\n中獎號碼無法還原,已標記結算但未發公告。`)
           );
         }

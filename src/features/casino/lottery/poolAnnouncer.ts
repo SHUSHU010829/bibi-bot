@@ -1,18 +1,22 @@
 // M7 里程碑播報:事件觸發,彩池跨閾值時即時播報。
 
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
-} = require("discord.js");
+  type Client,
+  type SendableChannels,
+} from "discord.js";
+import type { ObjectId, WithId } from "mongodb";
 
-const { casino } = require("../../../config");
-const { getLotteryConfig } = require("./numbers");
+import { casino } from "../../../config";
+import type { LotteryDrawDoc } from "../../../types/db/casino";
+import { getLotteryConfig } from "./numbers";
 
 // 每個玩法的播報配置：頭獎預估比例 + 購票提示。
 // emoji / 玩法名共用 numbers.js 的 LOTTERY_CONFIG，避免兩份不同步。
-const ANNOUNCE_CFG = {
+const ANNOUNCE_CFG: Record<string, { jackpotRate: number | null; buyHint: string }> = {
   "6_49": {
     jackpotRate: 0.7,
     buyHint: "`/彩券 購買` ・ `/彩券 包牌`",
@@ -30,7 +34,7 @@ const ANNOUNCE_CFG = {
 // 顏色階梯，低 → 高：teal → 橘 → 紅 → 金。
 const ACCENT_TIERS = [0x3d6f6a, 0xd94c2a, 0xc9302c, 0xd4a437];
 
-function pickAccentColor(lotteryType, milestone) {
+function pickAccentColor(lotteryType: string, milestone: number): number {
   const list = casino?.lottery?.poolMilestones?.[lotteryType] || [];
   const idx = list.indexOf(milestone);
   if (idx < 0 || list.length <= 1) return ACCENT_TIERS[0];
@@ -42,7 +46,12 @@ function pickAccentColor(lotteryType, milestone) {
   return ACCENT_TIERS[tier];
 }
 
-function buildMilestoneContent(lotteryType, milestone, pool, drawAtUnix) {
+function buildMilestoneContent(
+  lotteryType: string,
+  milestone: number,
+  pool: number,
+  drawAtUnix: number
+): string | null {
   const numCfg = getLotteryConfig(lotteryType);
   const ann = ANNOUNCE_CFG[lotteryType];
   if (!numCfg || !ann) return null;
@@ -63,10 +72,12 @@ function buildMilestoneContent(lotteryType, milestone, pool, drawAtUnix) {
 
 /**
  * 檢查彩池有沒有跨過里程碑,跨了就廣播。
- * @param {object} client
- * @param {ObjectId} drawObjectId 樂透期 _id(不是 drawId)
+ * drawObjectId 是樂透期的 _id(不是 drawId)。
  */
-async function checkAndAnnouncePoolMilestones(client, drawObjectId) {
+export async function checkAndAnnouncePoolMilestones(
+  client: Client,
+  drawObjectId: ObjectId
+): Promise<void> {
   if (!client.lotteryDrawsCollection) return;
 
   const draw = await client.lotteryDrawsCollection.findOne({ _id: drawObjectId });
@@ -83,7 +94,7 @@ async function checkAndAnnouncePoolMilestones(client, drawObjectId) {
   const toAnnounce = crossed[crossed.length - 1];
 
   // atomic claim:race condition 防護
-  const result = await client.lotteryDrawsCollection.findOneAndUpdate(
+  const updated = await client.lotteryDrawsCollection.findOneAndUpdate(
     {
       _id: drawObjectId,
       announcedMilestones: { $ne: toAnnounce },
@@ -92,7 +103,6 @@ async function checkAndAnnouncePoolMilestones(client, drawObjectId) {
     { returnDocument: "after" }
   );
 
-  const updated = result?.value || result;
   if (!updated || !updated.announcedMilestones?.includes(toAnnounce)) return;
 
   // 確認自己是這次 update 的得標者(announcedMilestones 從不含 → 含)
@@ -101,12 +111,18 @@ async function checkAndAnnouncePoolMilestones(client, drawObjectId) {
   await announcePoolMilestone(client, updated, toAnnounce);
 }
 
-async function announcePoolMilestone(client, draw, milestone) {
+async function announcePoolMilestone(
+  client: Client,
+  draw: WithId<LotteryDrawDoc>,
+  milestone: number
+): Promise<void> {
   const cfg = casino?.lottery || {};
   const channelId = cfg.poolMilestoneChannelId || cfg.announceChannelId;
   if (!channelId) return;
 
-  const channel = client.channels.cache.get(channelId);
+  const cached = client.channels.cache.get(channelId);
+  // isTextBased() 窄化的結果含 PartialGroupDMChannel，它沒有 send()
+  const channel = cached?.isTextBased() ? (cached as SendableChannels) : null;
   if (!channel) {
     console.log(`[LOTTERY] 找不到播報頻道 ${channelId}`.red);
     return;
@@ -137,7 +153,3 @@ async function announcePoolMilestone(client, draw, milestone) {
     console.log(`[ERROR] 廣播里程碑失敗:${err}`.red);
   }
 }
-
-module.exports = {
-  checkAndAnnouncePoolMilestones,
-};

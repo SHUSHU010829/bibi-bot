@@ -71,6 +71,9 @@ import type {
   BingoHallCardDoc,
   HorseRaceGameDoc,
   LotteryTicketDoc,
+  LotteryDrawDoc,
+  LotterySubscriptionDoc,
+  LotteryWheelDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -206,13 +209,13 @@ declare module "discord.js" {
     /** Loans */
     loansCollection: Collection<Document>;
     /** LotteryDraws */
-    lotteryDrawsCollection: Collection<Document>;
+    lotteryDrawsCollection: Collection<LotteryDrawDoc>;
     /** LotterySubscriptions */
-    lotterySubscriptionsCollection: Collection<Document>;
+    lotterySubscriptionsCollection: Collection<LotterySubscriptionDoc>;
     /** LotteryTickets */
     lotteryTicketsCollection: Collection<LotteryTicketDoc>;
     /** LotteryWheels */
-    lotteryWheelsCollection: Collection<Document>;
+    lotteryWheelsCollection: Collection<LotteryWheelDoc>;
     /** MarketListings */
     marketListingsCollection: Collection<MarketListing>;
     /** MarketSales */
