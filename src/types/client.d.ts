@@ -12,6 +12,12 @@
 
 import type { Collection, Db, Document } from "mongodb";
 import type {
+  RecommendationDoc,
+  FreeGamePushedDoc,
+  TwitchLiveStateDoc,
+  InviteCacheDoc,
+  InviteRecordDoc,
+  Kobo99WeekDoc,
   CooldownReminderDoc,
   NotifySettingsDoc,
   ReminderDoc,
@@ -190,7 +196,7 @@ declare module "discord.js" {
     /** FishLogs */
     fishLogsCollection: Collection<FishLog>;
     /** FreeGamesPushed */
-    freeGamesCollection: Collection<Document>;
+    freeGamesCollection: Collection<FreeGamePushedDoc>;
     /** GameRooms */
     gameRoomsCollection: Collection<Document>;
     /** GaslightPost */
@@ -226,15 +232,15 @@ declare module "discord.js" {
     /** HostedEvents */
     hostedEventsCollection: Collection<HostedEventDoc>;
     /** InviteCache */
-    inviteCacheCollection: Collection<Document>;
+    inviteCacheCollection: Collection<InviteCacheDoc>;
     /** InviteRecords */
-    inviteRecordsCollection: Collection<Document>;
+    inviteRecordsCollection: Collection<InviteRecordDoc>;
     /** JackpotPool */
     jackpotPoolCollection: Collection<JackpotPoolDoc>;
     /** KenoGames */
     kenoGamesCollection: Collection<KenoGameDoc>;
     /** Kobo99Weeks */
-    kobo99WeeksCollection: Collection<Document>;
+    kobo99WeeksCollection: Collection<Kobo99WeekDoc>;
     /** LevelRoles */
     levelRolesCollection: Collection<LevelRole>;
     /** LevelTransactions */
@@ -282,7 +288,7 @@ declare module "discord.js" {
     /** Readmoo99Weeks */
     readmoo99WeeksCollection: Collection<Document>;
     /** Recommendations */
-    recommendationsCollection: Collection<Document>;
+    recommendationsCollection: Collection<RecommendationDoc>;
     /** RedPacketGames */
     redPacketGamesCollection: Collection<RedPacketGameDoc>;
     /** ReminderJobs */
@@ -340,7 +346,7 @@ declare module "discord.js" {
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */
-    twitchLiveStateCollection: Collection<Document>;
+    twitchLiveStateCollection: Collection<TwitchLiveStateDoc>;
     /** TwitchScoreFlushes */
     twitchScoreFlushesCollection: Collection<Document>;
     /** UnmatchedDonations */
