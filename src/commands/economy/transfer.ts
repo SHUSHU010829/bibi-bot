@@ -1,24 +1,26 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+  GuildMember,
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { errorContainer } = require("../../features/bank/bankView");
-const pendingTransferService = require("../../features/economy/pendingTransferService");
-const { buildOfferContainer } = require("../../features/economy/pendingTransferView");
+import { errorContainer } from "../../features/bank/bankView";
+import pendingTransferService = require("../../features/economy/pendingTransferService");
+import { buildOfferContainer } from "../../features/economy/pendingTransferView";
+import type { Guild, InteractionEditReplyOptions } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
-function errPayload(opts) {
+function errPayload(opts: Parameters<typeof errorContainer>[0]): InteractionEditReplyOptions {
   return {
     components: [errorContainer(opts)],
     flags: MessageFlags.IsComponentsV2,
   };
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["general", "marketplace"],
   data: new SlashCommandBuilder()
     .setName("轉帳")
@@ -41,13 +43,31 @@ module.exports = {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     try {
-      const target = interaction.options.getUser("對象");
-      const amount = interaction.options.getInteger("金額");
+      const target = interaction.options.getUser("對象", true);
+      const amount = interaction.options.getInteger("金額", true);
       const note = interaction.options.getString("備註") || "";
 
-      const targetMember = await interaction.guild.members.fetch(target.id).catch(() => null);
+      const guild = interaction.guild as Guild;
+      // interaction.member 在 guild 快取沒命中時是 APIInteractionGuildMember（沒有 guild / user.id），
+      // 收款人也可能已經退出伺服器，兩邊都要拿到真的 GuildMember 才能建立待收。
+      const senderMember =
+        interaction.member instanceof GuildMember
+          ? interaction.member
+          : await guild.members.fetch(interaction.user.id).catch(() => null);
+      const targetMember = await guild.members.fetch(target.id).catch(() => null);
+      if (!senderMember || !targetMember) {
+        return interaction.editReply(
+          errPayload({
+            title: "❌ 找不到伺服器成員",
+            detail: targetMember
+              ? "讀不到你的伺服器資料，請稍後再試。"
+              : `<@${target.id}> 已經不在這個伺服器了，沒辦法轉帳給他。`,
+            hint: "對方重新加入後再試，或改用 `/贈送` 送材料。",
+          }),
+        );
+      }
       const res = await pendingTransferService.createCoinOffer(client, {
-        senderMember: interaction.member,
+        senderMember,
         targetMember,
         amount,
         note,
@@ -73,6 +93,8 @@ module.exports = {
     }
   },
 };
+
+export = command;
 
 // DM 成功 → 提示已私訊；DM 失敗 → 退回頻道公開發訊息（含寄件方取消鈕）並提示。
 async function deliverOrFallback(client, interaction, offer, notify) {

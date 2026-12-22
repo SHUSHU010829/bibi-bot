@@ -1,15 +1,21 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const {
+} from "discord.js";
+import {
   queryHistory,
   buildContainer,
-} = require("../../features/economy/coinHistory");
-const { coinHistory } = require("../../config");
+} from "../../features/economy/coinHistory";
+import { coinHistory } from "../../config";
+import { displayNameOf } from "../../utils/memberRoles";
+import type {
+  HistoryFilters,
+  HistoryPeriod,
+  HistoryDirection,
+} from "../../features/economy/coinHistory";
+import type { BibiCommand } from "../../types/command";
 
 const CATEGORY_CHOICES = [
   { name: "全部來源", value: "all" },
@@ -19,7 +25,7 @@ const CATEGORY_CHOICES = [
   })),
 ];
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("我的金流紀錄")
@@ -65,16 +71,17 @@ module.exports = {
         return interaction.editReply("🔧 金幣系統尚未啟動。");
       }
 
-      const filters = {
-        period: interaction.options.getString("期間") || "month",
-        direction: interaction.options.getString("方向") || "all",
+      // 三個欄位都是固定 choices（見上面的 addChoices），值一定落在各自的聯集裡
+      const filters: HistoryFilters = {
+        period: (interaction.options.getString("期間") || "month") as HistoryPeriod,
+        direction: (interaction.options.getString("方向") || "all") as HistoryDirection,
         category: interaction.options.getString("來源") || "all",
       };
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const displayName =
-        interaction.member?.displayName || interaction.user.username;
+        displayNameOf(interaction.member, interaction.user.username);
 
       const result = await queryHistory(client, {
         userId,
@@ -102,3 +109,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

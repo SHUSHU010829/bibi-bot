@@ -1,23 +1,23 @@
-require("colors");
-const {
+import "colors";
+import {
   InteractionContextType,
   MessageFlags,
   ApplicationCommandOptionType,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossSummon = require("../../features/boss/bossSummon");
-const bossView = require("../../features/boss/bossView");
-const bossItems = require("../../features/boss/bossItems");
-const bossPlayerStats = require("../../features/boss/bossPlayerStats");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossSummon = require("../../features/boss/bossSummon");
+import bossView = require("../../features/boss/bossView");
+import bossItems = require("../../features/boss/bossItems");
+import bossPlayerStats = require("../../features/boss/bossPlayerStats");
 
 async function runStats(client, interaction) {
-  const summary = await bossPlayerStats.playerSummary(client, interaction.guildId, interaction.user.id);
+  const summary = await bossPlayerStats.playerSummary(client, interaction.guildId as string, interaction.user.id);
   return interaction.editReply({
     components: [
       bossView.buildPlayerStatsContainer({
-        displayName: interaction.member?.displayName || interaction.user.username,
+        displayName: displayNameOf(interaction.member, interaction.user.username),
         summary,
       }),
     ],
@@ -37,9 +37,9 @@ async function runInfo(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   }
-  const info = await bossEngine.getBossInfo(client, interaction.guildId);
+  const info = await bossEngine.getBossInfo(client, interaction.guildId as string);
   if (!info.ok) {
-    const pending = await bossSummon.pendingSpawn(client, interaction.guildId);
+    const pending = await bossSummon.pendingSpawn(client, interaction.guildId as string);
     const sec = pending ? Math.floor(pending.spawn_at / 1000) : 0;
     return interaction.editReply({
       components: [
@@ -56,15 +56,15 @@ async function runInfo(client, interaction) {
   }
   const ammo = await bossEngine.sealingAmmoState(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   const items = await bossItems.inventory(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   const container = bossView.buildInfoContainer({
     userId: interaction.user.id,
-    displayName: interaction.member?.displayName || interaction.user.username,
+    displayName: displayNameOf(interaction.member, interaction.user.username),
     boss: info.boss,
     ranking: info.ranking,
     totalDamage: info.totalDamage,
@@ -83,7 +83,7 @@ async function runInfo(client, interaction) {
 async function runItems(client, interaction) {
   const inv = await bossItems.inventory(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   if (!inv.enabled) {
     return interaction.editReply({
@@ -91,7 +91,8 @@ async function runItems(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   }
-  if (!inv.boss) {
+  const boss = inv.boss;
+  if (!boss) {
     return interaction.editReply({
       components: [bossView.buildBossItemErrorContainer("no_boss", { inv })],
       flags: MessageFlags.IsComponentsV2,
@@ -101,8 +102,8 @@ async function runItems(client, interaction) {
     components: [
       bossView.buildBossItemsContainer({
         userId: interaction.user.id,
-        displayName: interaction.member?.displayName || interaction.user.username,
-        inv,
+        displayName: displayNameOf(interaction.member, interaction.user.username),
+        inv: { ...inv, boss },
       }),
     ],
     flags: MessageFlags.IsComponentsV2,
@@ -121,27 +122,31 @@ async function runSummonProgress(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   }
-  const p = await bossSummon.progress(client, interaction.guildId, interaction.user.id);
+  const p = await bossSummon.progress(client, interaction.guildId as string, interaction.user.id);
   return interaction.editReply({
     components: [bossView.buildSummonProgressContainer(p)],
     flags: MessageFlags.IsComponentsV2,
   });
 }
 
-const attackCmd = require("./attack");
+import toCommandJSON = require("../../utils/commandData");
+import attackCmd = require("./attack");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { APIApplicationCommandSubcommandOption } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
 // 把 /攻擊 的 builder 轉成 /魔王 底下的 subcommand
-function toSubcommand(mod) {
-  const json = typeof mod.data.toJSON === "function" ? mod.data.toJSON() : mod.data;
+function toSubcommand(mod: BibiCommand): APIApplicationCommandSubcommandOption {
+  const json = toCommandJSON(mod.data);
   return {
     type: ApplicationCommandOptionType.Subcommand,
     name: json.name,
     description: json.description,
-    options: json.options || [],
+    options: (json.options || []) as APIApplicationCommandSubcommandOption["options"],
   };
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: {
     name: "魔王",
     description: "BOSS 戰：攻擊與戰況 ⚔️",
@@ -206,7 +211,9 @@ module.exports = {
       });
     }
   },
+};
 
+export = Object.assign(command, {
   runInfo,
   runItems,
-};
+});

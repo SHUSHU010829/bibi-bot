@@ -1307,18 +1307,21 @@ export async function applyComboAttack(client: Client, params: Parameters<typeof
   let comboTriggered = false;
   const skillsBroken: NonNullable<AttackHit["skillBroken"]>[] = [];
 
+  if (count <= 0) return { ok: false as const, reason: "no_attack" as const };
+
   for (let i = 0; i < count; i++) {
     const r = await applyAttack(client, params);
     if (!r.ok) {
       stopReason = r.reason;
       if (hits.length === 0) {
-        return { ok: false, reason: r.reason, errorResult: r };
+        return { ok: false as const, reason: r.reason, errorResult: r };
       }
       return {
-        ok: true,
+        ok: true as const,
         hits,
         stopReason,
-        lastResult: lastOkResult,
+        // 走到這裡代表至少有一刀成功（hits 為空時上面已經回 ok: false）
+        lastResult: lastOkResult as AttackHit,
         killed,
         phaseChanged,
         comboTriggered,
@@ -1348,10 +1351,11 @@ export async function applyComboAttack(client: Client, params: Parameters<typeof
   }
 
   return {
-    ok: true,
+    ok: true as const,
     hits,
     stopReason,
-    lastResult: lastOkResult,
+    // 迴圈至少跑過一輪（count <= 0 已在上面擋掉），失敗會提前 return
+    lastResult: lastOkResult as AttackHit,
     killed,
     phaseChanged,
     comboTriggered,
@@ -1564,10 +1568,10 @@ export async function applyItemDamage(client: Client, { userId, guildId, usernam
 // 扣血走 $inc（與玩家出刀同一種原子更新，不會蓋掉同時間打進來的傷害），
 // 指定剩餘血量才用 $set。砍到 0 一樣要原子搶下 defeated，但沒有擊殺者＝不發擊殺獎。
 export async function adminAdjustHp(client: Client, { guildId, cut = null, cutPct = null, setHp = null, adminId }: { guildId: string; cut?: number | null; cutPct?: number | null; setHp?: number | null; adminId?: string }) {
-  if (!cfg().enabled) return { ok: false, reason: "disabled" };
+  if (!cfg().enabled) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_active" };
+  if (!bossDoc) return { ok: false as const, reason: "no_active" as const };
 
   const now = Date.now();
   const before = bossDoc.current_hp ?? 0;
@@ -1589,7 +1593,7 @@ export async function adminAdjustHp(client: Client, { guildId, cut = null, cutPc
     { returnDocument: "after" },
   );
   const afterDoc = resultDoc(res);
-  if (!afterDoc) return { ok: false, reason: "expired" };
+  if (!afterDoc) return { ok: false as const, reason: "expired" as const };
 
   const rawHp = afterDoc.current_hp ?? 0;
   const newHp = Math.max(0, Math.min(maxHp, rawHp));

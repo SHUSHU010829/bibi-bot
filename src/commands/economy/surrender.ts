@@ -1,20 +1,22 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { theft } = require("../../config");
-const theftService = require("../../features/theft/theftService");
-const { errorContainer, broadcast } = require("../../features/theft/theftView");
-const theftBoard = require("../../features/theft/theftBoard");
-const { COIN_EMOJI } = require("../../constants/coin");
+import { theft } from "../../config";
+import theftService = require("../../features/theft/theftService");
+import { errorContainer, broadcast } from "../../features/theft/theftView";
+import theftBoard = require("../../features/theft/theftBoard");
+import { COIN_EMOJI } from "../../constants/coin";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["theft"],
   data: new SlashCommandBuilder()
     .setName("自首")
@@ -30,9 +32,9 @@ module.exports = {
       }
 
       const result = await theftService.surrender(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: interaction.user.id,
-        username: interaction.member?.displayName || interaction.user.username,
+        username: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
       });
 
@@ -97,7 +99,7 @@ module.exports = {
           ? `本次淨拿回 **${result.refunded.toLocaleString()}** ${COIN_EMOJI}，通緝已解除。`
           : `錢包再倒扣 **${Math.abs(result.refunded).toLocaleString()}** ${COIN_EMOJI}，通緝已解除。`;
 
-      const notes = [];
+      const notes: string[] = [];
       if (result.repeatCount > 0) {
         notes.push(
           `⚠️ 近期第 ${result.repeatCount + 1} 次自首，保釋比例已加重至 ${Math.round(result.forfeitPct * 100)}%`
@@ -128,7 +130,7 @@ module.exports = {
         );
       const broadcasted = await broadcast(client, washContainer);
       if (!broadcasted) {
-        await interaction.channel
+        await (interaction.channel as SendableChannels | null)
           ?.send({ components: [washContainer], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
@@ -144,3 +146,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

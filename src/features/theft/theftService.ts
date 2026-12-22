@@ -1,7 +1,8 @@
 import "colors";
 import crypto from "crypto";
 import { DateTime } from "luxon";
-import type { Client, GuildMember } from "discord.js";
+import type { Client } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import type { Collection, WithId } from "mongodb";
 import { theft } from "../../config";
 import grantCoins from "../economy/grantCoins";
@@ -94,7 +95,7 @@ function checkTheftTitles(
   client: Client,
   userId: string,
   guildId: string,
-  member?: GuildMember | null
+  member?: MemberLike
 ): void {
   try {
     // lazy require 刻意保留：gameTitleService 會反向依賴盜賊統計，改成頂層 import 會成環
@@ -310,7 +311,7 @@ async function steal(
     actorName: string;
     targetId: string;
     targetName?: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
   }
 ): Promise<StealResult> {
   const c = cfg();
@@ -665,7 +666,7 @@ async function huntWanted(
     hunterId: string;
     hunterName?: string;
     wantedUserId: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
   }
 ): Promise<HuntResult> {
   const c = cfg();
@@ -892,7 +893,7 @@ async function surrender(
     guildId: string;
     userId: string;
     username?: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
   }
 ): Promise<SurrenderResult> {
   const c = cfg();
@@ -1077,32 +1078,32 @@ export type ReportResult =
   | { ok: false; reason: "insufficient"; fee: number; have: number; tier: ReportTier }
   | {
       ok: true;
+      kind: "no_case";
       charged: false;
       found: false;
       culprits: Culprit[];
       noCase: true;
       tier: ReportTier;
     }
+  // 壞事件：badEvent 是事件 key（arale / crooked / drunk 之外還有交給後續按鈕處理的
+  // selfheist / gambler / misid 與各偵探的專屬事件），額外欄位依事件種類擇一帶。
   | {
       ok: true;
+      kind: "bad_event";
       charged: true;
-      badEvent: "arale";
+      badEvent: string;
       fee: number;
-      araleLoss: number;
       tier: ReportTier;
+      /** badEvent === "arale" */
+      araleLoss?: number;
+      /** badEvent === "crooked" */
+      extraStolen?: number;
+      /** badEvent === "drunk" */
+      refunded?: number;
     }
   | {
       ok: true;
-      charged: true;
-      badEvent: "crooked";
-      fee: number;
-      extraStolen: number;
-      tier: ReportTier;
-    }
-  | { ok: true; charged: true; badEvent: "drunk"; fee: number; refunded: number; tier: ReportTier }
-  | { ok: true; charged: true; badEvent: string; fee: number; tier: ReportTier }
-  | {
-      ok: true;
+      kind: "good_event";
       charged: true;
       goodEvent: "fishing";
       fee: number;
@@ -1111,6 +1112,7 @@ export type ReportResult =
     }
   | {
       ok: true;
+      kind: "investigated";
       charged: true;
       found: boolean;
       culprits: Culprit[];
@@ -1167,6 +1169,7 @@ async function report(
   if (!openEvents.length) {
     return {
       ok: true as const,
+      kind: "no_case" as const,
       charged: false as const,
       found: false as const,
       culprits: [],
@@ -1217,6 +1220,7 @@ async function report(
         }
         return {
           ok: true as const,
+          kind: "bad_event" as const,
           charged: true as const,
           badEvent: "arale" as const,
           fee,
@@ -1225,7 +1229,7 @@ async function report(
         };
       }
       // 其餘專屬壞事件（如王牌偵探也會捲款跑路）走一般壞事件呈現與後續選擇
-      return { ok: true as const, charged: true as const, badEvent: sp.key, fee, tier };
+      return { ok: true as const, kind: "bad_event" as const, charged: true as const, badEvent: sp.key, fee, tier };
     }
 
     // 壞事件（互斥、優先於調查）：越菜的偵探越常出包。
@@ -1250,6 +1254,7 @@ async function report(
         }
         return {
           ok: true as const,
+          kind: "bad_event" as const,
           charged: true as const,
           badEvent: "crooked" as const,
           fee,
@@ -1272,6 +1277,7 @@ async function report(
         }
         return {
           ok: true as const,
+          kind: "bad_event" as const,
           charged: true as const,
           badEvent: "drunk" as const,
           fee,
@@ -1280,7 +1286,7 @@ async function report(
         };
       }
       // selfheist 監守自盜 / gambler 賭徒偵探 / misid 抓錯人 → 交由後續按鈕選擇處理
-      return { ok: true as const, charged: true as const, badEvent: bad, fee, tier };
+      return { ok: true as const, kind: "bad_event" as const, charged: true as const, badEvent: bad, fee, tier };
     }
   }
 
@@ -1298,6 +1304,7 @@ async function report(
     const stingLeft = upd?.sting_count ?? 1;
     return {
       ok: true as const,
+      kind: "good_event" as const,
       charged: true as const,
       goodEvent: "fishing" as const,
       fee,
@@ -1400,6 +1407,7 @@ async function report(
 
   return {
     ok: true as const,
+    kind: "investigated" as const,
     charged: true as const,
     found: culprits.length > 0,
     culprits,
@@ -1649,7 +1657,7 @@ async function revengeDuel(
     victimId: string;
     victimName?: string;
     culpritId: string;
-    member?: GuildMember | null;
+    member?: MemberLike;
   }
 ): Promise<RevengeResult> {
   const c = cfg();

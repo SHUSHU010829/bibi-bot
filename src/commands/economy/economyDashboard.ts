@@ -1,6 +1,5 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   MessageFlags,
@@ -9,11 +8,11 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { coinHistory } = require("../../config");
-const { gameLabel } = require("../../features/casino/gameLabels");
-const {
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { coinHistory } from "../../config";
+import { gameLabel } from "../../features/casino/gameLabels";
+import {
   aggregateFlow,
   getTopHolders,
   getCirculationNow,
@@ -33,7 +32,8 @@ const {
   countActivePlayers,
   getMarketPricesForDate,
   getUnclassifiedFlow,
-} = require("../../features/economy/economyDashboard");
+} from "../../features/economy/economyDashboard";
+import type { BibiCommand } from "../../types/command";
 
 const RANGE_CHOICES = [
   { name: "今日（即時）", value: 1 },
@@ -66,17 +66,17 @@ function signed(n) {
   if (n < 0) return `−${fmt(-n)}`;
   return "0";
 }
-function sourceLabel(source) {
+function sourceLabel(source: string) {
   return coinHistory?.sourceLabels?.[source] || `❓ ${source}`;
 }
 
-function topNSources(bySource, n = 5) {
+function topNSources(bySource: Record<string, number>, n = 5) {
   return Object.entries(bySource)
     .sort(([, a], [, b]) => b - a)
     .slice(0, n);
 }
 
-function formatSourceList(bySource, totalForPct, n = 5) {
+function formatSourceList(bySource: Record<string, number>, totalForPct: number, n = 5) {
   const top = topNSources(bySource, n);
   if (top.length === 0) return "（無）";
   return top
@@ -185,7 +185,7 @@ function formatMarketLine(label, m) {
   return `${label}　筆數 ${fmt(m.count)}　・流入 +${fmt(m.inflow)}　・流出 −${fmt(m.outflow)}　・總量 ${fmt(m.volume)}`;
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("economy-dashboard")
     .setDescription("[ADMIN] 經濟健康度儀表板：流通／賭場 Edge／礦魚作物流通量／股票市場／集中度 📊")
@@ -211,7 +211,7 @@ module.exports = {
       }
 
       const days = interaction.options.getInteger("range") || 7;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const fromIso = days === 1 ? todayIso() : isoDaysAgo(days - 1);
       const toIso = todayIso();
 
@@ -257,7 +257,7 @@ module.exports = {
       const peerSources = Object.entries(totals.mintedBySource)
         .concat(Object.entries(totals.burnedBySource))
         .filter(([s]) => classifySource(s) === "peer")
-        .reduce((set, [s]) => set.add(s), new Set());
+        .reduce((set, [s]) => set.add(s), new Set<string>());
       const peerNet = [...peerSources].map((s) => {
         const m = totals.mintedBySource[s] || 0;
         const b = totals.burnedBySource[s] || 0;
@@ -372,8 +372,8 @@ module.exports = {
             ),
           );
       } else {
-        const chunks = [];
-        let buf = [];
+        const chunks: string[] = [];
+        let buf: string[] = [];
         let bufLen = 0;
         for (const g of casinoEdge.games) {
           const line = formatCasinoGame(g, days);
@@ -676,3 +676,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

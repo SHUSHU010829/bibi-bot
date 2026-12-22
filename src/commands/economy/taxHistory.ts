@@ -1,8 +1,7 @@
-// @ts-check
 // /我的稅務紀錄 — 查看個人歷史財富稅紀錄（每筆扣繳金額、稅前/稅後餘額、有效稅率與累計統計）
 
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -10,13 +9,17 @@ const {
   SeparatorSpacingSize,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { DateTime } = require("luxon");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { DateTime } from "luxon";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { Filter } from "mongodb";
+import type { CoinTransaction } from "../../types/db";
+import type { BibiCommand } from "../../types/command";
 
 const MAX_LIST = 12;
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("我的稅務紀錄")
@@ -44,7 +47,7 @@ module.exports = {
 
       const period = interaction.options.getString("period") || "all";
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const dateFilter = getDateFilter(period);
 
       const rows = await client.coinTransactionsCollection
@@ -70,7 +73,7 @@ module.exports = {
         const tax = Math.abs(r.amount || 0);
         totalTaxed += tax;
         const rate = r.meta?.effectiveRate;
-        if (Number.isFinite(rate)) {
+        if (typeof rate === "number" && Number.isFinite(rate)) {
           rateSum += rate;
           rateCount += 1;
         }
@@ -79,7 +82,7 @@ module.exports = {
 
       const latest = rows[0];
       const latestTax = Math.abs(latest.amount || 0);
-      const username = interaction.member?.displayName || interaction.user.username;
+      const username = displayNameOf(interaction.member, interaction.user.username);
 
       const overall =
         `**${username}** 的稅務紀錄 ・ ${describePeriod(period)}\n\n` +
@@ -92,12 +95,14 @@ module.exports = {
         const tax = Math.abs(r.amount || 0);
         const before = r.meta?.before;
         const rate = r.meta?.effectiveRate;
-        const ratePart = Number.isFinite(rate)
-          ? ` ・ 稅率 ${(rate * 100).toFixed(2)}%`
-          : "";
-        const balancePart = Number.isFinite(before)
-          ? `（${before.toLocaleString()} → ${(before - tax).toLocaleString()}）`
-          : "";
+        const ratePart =
+          typeof rate === "number" && Number.isFinite(rate)
+            ? ` ・ 稅率 ${(rate * 100).toFixed(2)}%`
+            : "";
+        const balancePart =
+          typeof before === "number" && Number.isFinite(before)
+            ? `（${before.toLocaleString()} → ${(before - tax).toLocaleString()}）`
+            : "";
         return `\`${formatDate(r)}\` 扣 **${tax.toLocaleString()}** ${balancePart}${ratePart}`;
       });
 
@@ -139,11 +144,13 @@ module.exports = {
   },
 };
 
-function getDateFilter(period) {
+export = command;
+
+function getDateFilter(period: string): Filter<CoinTransaction> {
   const now = DateTime.now().setZone("Asia/Taipei");
   switch (period) {
     case "month":
-      return { date: { $gte: now.startOf("month").toISODate() } };
+      return { date: { $gte: now.startOf("month").toISODate() as string } };
     case "all":
     default:
       return {};

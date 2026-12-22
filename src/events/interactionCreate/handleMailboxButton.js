@@ -9,7 +9,9 @@ const {
 const { mining } = require("../../config");
 const mailbox = require("../../features/marketplace/marketplaceMailbox");
 const { getOrCreate, backpackCapacity, backpackUsed } = require("../../features/mining/miningProfile");
-const { buildMailboxView } = require("../../commands/economy/mailbox");
+// 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
+const mailboxCommand = require("../../commands/economy/mailbox");
+const { buildMailboxView } = mailboxCommand;
 const { deferReplySafe } = require("../../utils/safeAck");
 
 const CLAIM_PREFIX = "mailbox_claim_";

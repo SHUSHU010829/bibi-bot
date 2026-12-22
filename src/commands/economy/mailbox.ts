@@ -1,6 +1,5 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -11,11 +10,12 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, fishing } = require("../../config");
-const mailbox = require("../../features/marketplace/marketplaceMailbox");
-const { getOrCreate, backpackCapacity, backpackUsed } = require("../../features/mining/miningProfile");
+import { mining, fishing } from "../../config";
+import mailbox = require("../../features/marketplace/marketplaceMailbox");
+import { getOrCreate, backpackCapacity, backpackUsed } from "../../features/mining/miningProfile";
+import type { BibiCommand } from "../../types/command";
 
 function sourceLabel(source) {
   if (source === "marketplace") return "市集";
@@ -102,7 +102,7 @@ function buildMailboxView(mails, profile) {
   return { container };
 }
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("信箱")
@@ -117,7 +117,7 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       const [mails, profile] = await Promise.all([
         mailbox.listMail(client, userId, guildId),
@@ -134,6 +134,8 @@ module.exports = {
       await interaction.editReply("🔧 查看信箱失敗，請呼叫舒舒！").catch(() => {});
     }
   },
-
-  buildMailboxView,
 };
+
+export = Object.assign(command, {
+  buildMailboxView,
+});

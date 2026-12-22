@@ -1,14 +1,14 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const pendingTransferService = require("../../features/economy/pendingTransferService");
-const { buildStatusContainer } = require("../../features/economy/pendingTransferView");
+} from "discord.js";
+import pendingTransferService = require("../../features/economy/pendingTransferService");
+import { buildStatusContainer } from "../../features/economy/pendingTransferView";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["general", "marketplace", "mining"],
 
   data: new SlashCommandBuilder()
@@ -22,7 +22,7 @@ module.exports = {
     try {
       const { incoming, outgoing } = await pendingTransferService.listForUser(
         client,
-        interaction.guildId,
+        interaction.guildId as string,
         interaction.user.id
       );
 
@@ -41,3 +41,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

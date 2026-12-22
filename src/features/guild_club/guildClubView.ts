@@ -1168,7 +1168,7 @@ function buildContributionRankContainer({
   return container;
 }
 
-function buildErrorContainer({ title, body, hint }) {
+function buildErrorContainer({ title, body, hint }: { title: string; body: string; hint?: string }) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERROR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))

@@ -548,7 +548,7 @@ function buildBanquetSuccessPanel({ club, menu, banquet }) {
 }
 
 // ───────────────────── 通用錯誤 / 成功 ─────────────────────
-function buildSimpleError({ title, body, hint }) {
+function buildSimpleError({ title, body, hint }: { title: string; body: string; hint?: string }) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERROR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))

@@ -1,24 +1,25 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossView = require("../../features/boss/bossView");
-const bossBoard = require("../../features/boss/bossBoard");
-const bossAnnouncer = require("../../features/boss/bossAnnouncer");
-const { settleAndAnnounce } = require("../../features/boss/bossSettlement");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossView = require("../../features/boss/bossView");
+import bossBoard = require("../../features/boss/bossBoard");
+import bossAnnouncer = require("../../features/boss/bossAnnouncer");
+import { settleAndAnnounce } from "../../features/boss/bossSettlement";
+import type { BibiCommand } from "../../types/command";
 
 function hpLine(hp, maxHp) {
   const pct = maxHp > 0 ? Math.round(hp / maxHp * 100) : 0;
   return `${hp.toLocaleString()} / ${maxHp.toLocaleString()}（${pct}%）`;
 }
 
-module.exports = {
+const command: BibiCommand = {
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -67,7 +68,7 @@ module.exports = {
       }
 
       const res = await bossEngine.adminAdjustHp(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         cut,
         cutPct,
         setHp,
@@ -97,7 +98,7 @@ module.exports = {
           console.log(`[BOSS] settle on admin kill failed: ${e.message}`.red),
         );
       } else {
-        bossBoard.scheduleRefresh(client, interaction.guildId, true);
+        bossBoard.scheduleRefresh(client, interaction.guildId as string, true);
         if (res.barEvents?.length) {
           bossAnnouncer.announceSkillEvents(client, res.barEvents).catch(() => {});
         }
@@ -120,7 +121,7 @@ module.exports = {
           : "-# 只有戰況看板會跟著更新，不會公告是管理員改的",
       );
 
-      return interaction.editReply({ content: lines.join("\n"), flags: MessageFlags.Ephemeral });
+      return interaction.editReply(lines.join("\n"));
     } catch (e) {
       console.log(`[BOSS] /bosshp 失敗：${e.stack || e.message}`.red);
       return interaction.editReply({
@@ -135,3 +136,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

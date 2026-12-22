@@ -1,15 +1,15 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { questSystem } = require("../../config");
-const { buildQuestContainer } = require("../../features/quests/questView");
+import { questSystem } from "../../config";
+import { buildQuestContainer } from "../../features/quests/questView";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("逼幣任務")
@@ -30,7 +30,7 @@ module.exports = {
       const container = await buildQuestContainer(
         client,
         interaction.user.id,
-        interaction.guildId
+        interaction.guildId as string,
       );
 
       await interaction.editReply({
@@ -45,3 +45,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,22 +9,25 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { theft } = require("../../config");
-const theftService = require("../../features/theft/theftService");
-const {
+import { theft } from "../../config";
+import theftService = require("../../features/theft/theftService");
+import {
   errorContainer,
   infoContainer,
   broadcast,
   fleeChaseContainer,
   wantedAnnounceContainer,
   watchdogDistractionLine,
-} = require("../../features/theft/theftView");
-const theftBoard = require("../../features/theft/theftBoard");
-const { COIN_EMOJI, MONEY_EMOJI } = require("../../constants/coin");
+} from "../../features/theft/theftView";
+import theftBoard = require("../../features/theft/theftBoard");
+import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["theft"],
   data: new SlashCommandBuilder()
     .setName("偷竊")
@@ -42,7 +45,7 @@ module.exports = {
         return interaction.editReply("🔧 盜賊系統尚未啟動！");
       }
 
-      const target = interaction.options.getUser("對象");
+      const target = interaction.options.getUser("對象", true);
       if (target.bot) {
         return interaction.editReply({
           components: [errorContainer("🤖 偷不了機器人", "機器人的口袋比臉還乾淨。")],
@@ -57,9 +60,9 @@ module.exports = {
       }
 
       const result = await theftService.steal(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         actorId: interaction.user.id,
-        actorName: interaction.member?.displayName || interaction.user.username,
+        actorName: displayNameOf(interaction.member, interaction.user.username),
         targetId: target.id,
         targetName: target.username,
         member: interaction.member,
@@ -77,7 +80,7 @@ module.exports = {
         const notoLine = result.cappedByNotoriety
           ? `-# 🥷 這是肥羊！他錢包更多，但你名聲太小（惡名 ${result.notoriety}），一次只偷得走 ${result.stealCap.toLocaleString()}。多偷幾次讓惡名變高，就能偷更多（惡名每 +1、一次多偷 300，最高偷 12,000）。`
           : `-# 🥷 你的惡名 ${result.notoriety}，現在一次最多能偷 ${result.stealCap.toLocaleString()}。惡名越高偷越多（每 +1 多偷 300，最高 12,000）。`;
-        const row = new ActionRowBuilder().addComponents(
+        const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`theft_bank_${interaction.user.id}`)
             .setLabel("把錢存進銀行")
@@ -116,7 +119,7 @@ module.exports = {
 
       // 失手 → 立刻進入追逃：ephemeral 顯示逃跑畫面，甩開就清白、被逮才上通緝榜
       if (result.fleeing) {
-        const components = [];
+        const components: ContainerBuilder[] = [];
         if (result.stung) {
           components.push(
             infoContainer(0x2ecc71, `🎣 你踩到 ${target} 的偵探設下的**釣魚執法**陷阱，當場失風！`)
@@ -142,7 +145,7 @@ module.exports = {
       const announce = wantedAnnounceContainer(interaction.user.id, result.bounty, result.expiresAt);
       const broadcasted = await broadcast(client, announce);
       if (!broadcasted) {
-        await interaction.channel
+        await (interaction.channel as SendableChannels | null)
           ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
@@ -153,6 +156,8 @@ module.exports = {
     }
   },
 };
+
+export = command;
 
 function stealErrorContainer(result, target) {
   switch (result.reason) {

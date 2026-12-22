@@ -8,8 +8,8 @@
 //
 // 這樣使用者不需要再手動輸入股票代號,點按鈕就能完成買賣。
 
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   ContainerBuilder,
@@ -24,33 +24,38 @@ const {
   TextInputStyle,
   EmbedBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { stockSystem } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { checkServerTenure } = require("../../features/economy/eligibility");
-const {
+import { stockSystem } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { checkServerTenure } from "../../features/economy/eligibility";
+import {
   buyMarket,
   sellMarket,
   isMarketOpen,
-} = require("../../features/stock/tradeService");
-const triggerService = require("../../features/stock/triggerService");
-const insiderService = require("../../features/stock/insiderService");
-const portfolioService = require("../../features/stock/portfolioService");
-const shortService = require("../../features/stock/shortService");
-const leaderboardService = require("../../features/stock/leaderboardService");
-const {
+} from "../../features/stock/tradeService";
+import triggerService = require("../../features/stock/triggerService");
+import insiderService = require("../../features/stock/insiderService");
+import portfolioService = require("../../features/stock/portfolioService");
+import shortService = require("../../features/stock/shortService");
+import leaderboardService = require("../../features/stock/leaderboardService");
+import {
   buildHallContainer,
   hallButtonRow,
-} = require("../../features/stock/stockKingView");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const { buildChartContainer } = require("../../features/stock/chartView");
-const { respondSymbolOptions } = require("../../features/stock/symbolOptions");
-const { resolveSymbol } = require("../../features/stock/symbolInput");
-const { getDailyVolume, invalidate: invalidateVolume } = require("../../features/stock/volumeService");
-const {
+} from "../../features/stock/stockKingView";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { buildChartContainer } from "../../features/stock/chartView";
+import { respondSymbolOptions } from "../../features/stock/symbolOptions";
+import { resolveSymbol } from "../../features/stock/symbolInput";
+import { getDailyVolume, invalidate as invalidateVolume } from "../../features/stock/volumeService";
+import {
   buildStockHoldingsView,
-} = require("../../features/profile/views/stockHoldings");
+} from "../../features/profile/views/stockHoldings";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { DailyVolume } from "../../features/stock/volumeService";
+import type { Filter } from "mongodb";
+import type { StockTransactionDoc } from "../../types/db";
+import type { BibiCommand } from "../../types/command";
 
 const DIVIDEND_PERIOD_MS = {
   "1m": 30 * 24 * 60 * 60 * 1000,
@@ -85,7 +90,7 @@ const SYMBOL_AUTOCOMPLETE_MODE = {
   內線: "tradable",
 };
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("股市")
     .setDescription("股票市場:買賣、走勢、配息 📈")
@@ -330,10 +335,12 @@ module.exports = {
   },
 };
 
+export = command;
+
 // ─────────────────────── 股票代號輸入（含貼上整行） ───────────────────────
 // 已 defer 的互動才可呼叫；解析失敗會直接回覆錯誤 Container 並回傳 null。
 async function resolveSymbolOrReply(client, interaction, raw) {
-  const result = await resolveSymbol(client, interaction.guildId, raw);
+  const result = await resolveSymbol(client, interaction.guildId as string, raw);
   if (result.ok) return result.symbol;
   await interaction.editReply({
     components: [buildSymbolErrorContainer(result)],
@@ -392,7 +399,7 @@ async function runLeaderboard(client, interaction) {
     if (!client.stockTransactionsCollection) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     const period = interaction.options.getString("期間") || "week";
     let window;
     let periodLabel;
@@ -472,7 +479,7 @@ async function runHallOfFame(client, interaction) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
     const container = await buildHallContainer(client, {
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       viewerId: interaction.user.id,
     });
     await interaction.editReply({
@@ -499,7 +506,7 @@ async function runInsider(client, interaction) {
 
     const grade = interaction.options.getString("等級");
     const symbolOpt = interaction.options.getString("股票代號");
-    let symbol = null;
+    let symbol: string | null = null;
     if (symbolOpt) {
       symbol = await resolveSymbolOrReply(client, interaction, symbolOpt);
       if (!symbol) return;
@@ -507,8 +514,8 @@ async function runInsider(client, interaction) {
 
     const result = await insiderService.buyTip(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       grade,
@@ -650,13 +657,13 @@ async function runSetTriggers(client, interaction) {
 
     if (rawStop == null && rawTake == null) {
       const market = await client.stockMarketCollection.findOne({
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         symbol,
       });
       const position = await portfolioService.getPosition(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
         symbol,
       );
       if (!position || position.shares <= 0) {
@@ -694,12 +701,12 @@ async function runSetTriggers(client, interaction) {
       const position = await portfolioService.getPosition(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
         symbol,
       );
       if (!position) {
         const market = await client.stockMarketCollection.findOne({
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           symbol,
         });
         return interaction.editReply({
@@ -711,7 +718,7 @@ async function runSetTriggers(client, interaction) {
       }
       await triggerService.clearTriggers(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         symbol,
       });
       return interaction.editReply(`✅ 已清除 \`${symbol}\` 的停損 / 停利設定。`);
@@ -719,7 +726,7 @@ async function runSetTriggers(client, interaction) {
 
     const result = await triggerService.setTriggers(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       symbol,
       stopLoss,
       takeProfit,
@@ -770,8 +777,8 @@ async function runBuy(client, interaction) {
 
     const result = await buyMarket(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,
@@ -878,8 +885,8 @@ async function runSell(client, interaction) {
 
     const result = await sellMarket(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,
@@ -901,7 +908,7 @@ function buildSellResultContainer(result) {
   const pnlPct =
     result.avgCost > 0 ? ((result.price - result.avgCost) / result.avgCost) * 100 : 0;
 
-  const taxParts = [];
+  const taxParts: string[] = [];
   if (result.sellTax > 0) taxParts.push(`證交稅 ${result.sellTax.toLocaleString()}`);
   if (result.dayTradeTax > 0) taxParts.push(`當沖稅 ${result.dayTradeTax.toLocaleString()}`);
   const feeTaxContent =
@@ -990,8 +997,8 @@ async function runOpenShort(client, interaction) {
 
     const result = await shortService.openShort(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,
@@ -1089,8 +1096,8 @@ async function runCoverShort(client, interaction) {
 
     const result = await shortService.coverShort(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,
@@ -1159,7 +1166,7 @@ async function runHistory(client, interaction) {
     if (!client.stockMarketCollection || !client.stockPricesCollection) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     const symbol = await resolveSymbolOrReply(
       client,
       interaction,
@@ -1197,7 +1204,7 @@ async function runDividends(client, interaction) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     const period = interaction.options.getString("期間") || "1m";
     const periodMs = DIVIDEND_PERIOD_MS[period] || DIVIDEND_PERIOD_MS["1m"];
     const since = new Date(Date.now() - periodMs);
@@ -1259,7 +1266,7 @@ async function runDividends(client, interaction) {
       .setAccentColor(0x2ecc71)
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `# ${MONEY_EMOJI} ${interaction.member?.displayName || interaction.user.username} 的配息紀錄\n${summaryLines.join("\n")}`
+          `# ${MONEY_EMOJI} ${displayNameOf(interaction.member, interaction.user.username)} 的配息紀錄\n${summaryLines.join("\n")}`
         )
       )
       .addSeparatorComponents(new SeparatorBuilder())
@@ -1305,19 +1312,19 @@ async function runTradeHistory(client, interaction) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     const period = interaction.options.getString("期間") || "1m";
     const periodMs = TRADE_PERIOD_MS[period] || TRADE_PERIOD_MS["1m"];
     const since = new Date(Date.now() - periodMs);
 
     const filterSymbol = interaction.options.getString("股票代號");
-    const query = {
+    const query: Filter<StockTransactionDoc> = {
       userId,
       guildId,
       side: { $in: ["buy", "sell"] },
       timestamp: { $gte: since },
     };
-    let onlySymbol = null;
+    let onlySymbol: string | null = null;
     if (filterSymbol) {
       onlySymbol = await resolveSymbolOrReply(client, interaction, filterSymbol);
       if (!onlySymbol) return;
@@ -1393,7 +1400,7 @@ async function runTradeHistory(client, interaction) {
       .setAccentColor(realizedPnl >= 0 ? 0x2ecc71 : 0xe74c3c)
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `# 📒 ${interaction.member?.displayName || interaction.user.username} 的買賣紀錄${titleSuffix}`
+          `# 📒 ${displayNameOf(interaction.member, interaction.user.username)} 的買賣紀錄${titleSuffix}`
         )
       )
       .addSeparatorComponents(new SeparatorBuilder())
@@ -1456,7 +1463,7 @@ async function runHoldings(client, interaction) {
     const view = await buildStockHoldingsView(client, {
       target: interaction.user,
       member: interaction.member,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (!view.components || view.components.length === 0) {
@@ -1483,13 +1490,13 @@ async function runQuotePanel(client, interaction) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
 
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     let stocks = await fetchListedStocks(client, guildId);
     if (stocks.length === 0) {
       return interaction.editReply("📭 目前沒有任何上市股票。");
     }
 
-    let selected = null; // 當前選中的 symbol
+    let selected: string | null = null; // 當前選中的 symbol
     let volumeBySymbol = await fetchDailyVolumeMap(client, guildId, stocks);
 
     // 價格每分鐘 tick、下市補位隨時可能換股，面板卻活 5 分鐘：每次互動都重讀現役
@@ -1515,7 +1522,7 @@ async function runQuotePanel(client, interaction) {
         );
 
       const noPick = !selected;
-      const buttons = new ActionRowBuilder().addComponents(
+      const buttons = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId("stkq_buy")
           .setLabel("🟢 買入")
@@ -1543,7 +1550,7 @@ async function runQuotePanel(client, interaction) {
           .setDisabled(disabled || noPick)
       );
 
-      const utility = new ActionRowBuilder().addComponents(
+      const utility = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId("stkq_refresh")
           .setLabel("🔄 更新報價")
@@ -1551,7 +1558,7 @@ async function runQuotePanel(client, interaction) {
           .setDisabled(disabled)
       );
 
-      return [new ActionRowBuilder().addComponents(select), buttons, utility];
+      return [new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select), buttons, utility];
     };
 
     const message = await interaction.editReply({
@@ -1618,7 +1625,7 @@ async function runQuotePanel(client, interaction) {
             .setCustomId(`stkq_modal_${isBuy ? "buy" : "sell"}_${selected}`)
             .setTitle(`${isBuy ? "買入" : "賣出"} ${selected}`)
             .addComponents(
-              new ActionRowBuilder().addComponents(
+              new ActionRowBuilder<TextInputBuilder>().addComponents(
                 new TextInputBuilder()
                   .setCustomId("shares")
                   .setLabel(isBuy ? "買入股數" : "賣出股數(可填 all)")
@@ -1670,7 +1677,7 @@ async function runQuotePanel(client, interaction) {
               userId: interaction.user.id,
               guildId,
               username:
-                interaction.member?.displayName || interaction.user.username,
+                displayNameOf(interaction.member, interaction.user.username),
               member: interaction.member,
               symbol: selected,
               shares,
@@ -1699,7 +1706,7 @@ async function runQuotePanel(client, interaction) {
               userId: interaction.user.id,
               guildId,
               username:
-                interaction.member?.displayName || interaction.user.username,
+                displayNameOf(interaction.member, interaction.user.username),
               member: interaction.member,
               symbol: selected,
               shares,
@@ -1750,7 +1757,11 @@ async function runQuotePanel(client, interaction) {
   }
 }
 
-function buildPanelEmbed(stocks, selected, { expired = false, volumeBySymbol } = {}) {
+function buildPanelEmbed(
+  stocks,
+  selected,
+  { expired = false, volumeBySymbol }: { expired?: boolean; volumeBySymbol?: Map<string, DailyVolume> } = {},
+) {
   const open = isMarketOpen();
   const marketLabel = open ? "🟢 開盤中" : "🌙 收盤";
   const volMap = volumeBySymbol || new Map();
@@ -1821,7 +1832,7 @@ async function fetchListedStocks(client, guildId) {
 }
 
 async function fetchDailyVolumeMap(client, guildId, stocks) {
-  const map = new Map();
+  const map = new Map<string, DailyVolume>();
   await Promise.all(
     stocks.map(async (s) => {
       try {

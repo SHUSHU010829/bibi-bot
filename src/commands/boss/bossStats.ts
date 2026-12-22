@@ -1,17 +1,19 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossPlayerStats = require("../../features/boss/bossPlayerStats");
-const bossView = require("../../features/boss/bossView");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossPlayerStats = require("../../features/boss/bossPlayerStats");
+import bossView = require("../../features/boss/bossView");
+import type { BossSpawnSource } from "../../types/db";
+import type { BibiCommand } from "../../types/command";
 
-const SOURCES = ["scheduled", "summon", "manual"];
+const SOURCES: BossSpawnSource[] = ["scheduled", "summon", "manual"];
 
 function hpMultFor(source) {
   if (source === "summon") return boss?.summon?.summonHpMult ?? 1;
@@ -19,7 +21,7 @@ function hpMultFor(source) {
   return 1;
 }
 
-module.exports = {
+const command: BibiCommand = {
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -38,8 +40,9 @@ module.exports = {
   run: async (client, interaction) => {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      const source = interaction.options.getString("類型") || "scheduled";
-      const guildId = interaction.guildId;
+      // 固定 choices（SOURCES），值一定是 BossSpawnSource
+      const source = (interaction.options.getString("類型") || "scheduled") as BossSpawnSource;
+      const guildId = interaction.guildId as string;
       const scaled = await bossEngine.computeScaledHp(client, guildId, hpMultFor(source), source);
       const hits = bossEngine.baseAttackLimitFor({ spawn_source: source });
       const forecast = await bossPlayerStats.forecast(client, guildId, source, hits);
@@ -61,3 +64,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

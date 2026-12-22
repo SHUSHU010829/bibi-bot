@@ -1,18 +1,20 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossView = require("../../features/boss/bossView");
-const bossAnnouncer = require("../../features/boss/bossAnnouncer");
-const { settleAndAnnounce } = require("../../features/boss/bossSettlement");
-const bossBoard = require("../../features/boss/bossBoard");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossView = require("../../features/boss/bossView");
+import bossAnnouncer = require("../../features/boss/bossAnnouncer");
+import { settleAndAnnounce } from "../../features/boss/bossSettlement";
+import bossBoard = require("../../features/boss/bossBoard");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-async function runAttack(client, interaction, forcedCount) {
+async function runAttack(client, interaction, forcedCount?: number) {
   if (!boss?.enabled) {
     return interaction.editReply({
       components: [
@@ -29,7 +31,7 @@ async function runAttack(client, interaction, forcedCount) {
   const count = Math.max(1, Math.min(maxHits, forcedCount ?? interaction.options?.getInteger?.("次數") ?? 1));
   const params = {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     username: interaction.user.username,
     member: interaction.member,
   };
@@ -43,7 +45,7 @@ async function runAttack(client, interaction, forcedCount) {
       });
     }
     const displayName =
-      interaction.member?.displayName || interaction.user.username;
+      displayNameOf(interaction.member, interaction.user.username);
     const container = bossView.buildAttackResultContainer({
       userId: interaction.user.id,
       displayName,
@@ -55,7 +57,7 @@ async function runAttack(client, interaction, forcedCount) {
       allowedMentions: { parse: [] },
     });
     if (!result.killed) {
-      bossBoard.scheduleRefresh(client, interaction.guildId, result.phaseChanged);
+      bossBoard.scheduleRefresh(client, interaction.guildId as string, result.phaseChanged);
     }
     if (result.phaseChanged && !result.killed) {
       bossAnnouncer.announcePhase(client, result.boss, result.phaseAfter).catch(() => {});
@@ -87,7 +89,7 @@ async function runAttack(client, interaction, forcedCount) {
   }
 
   const displayName =
-    interaction.member?.displayName || interaction.user.username;
+    displayNameOf(interaction.member, interaction.user.username);
   const { container } = bossView.buildComboResultContainer({
     userId: interaction.user.id,
     displayName,
@@ -101,7 +103,7 @@ async function runAttack(client, interaction, forcedCount) {
   });
 
   if (!combo.killed) {
-    bossBoard.scheduleRefresh(client, interaction.guildId, combo.phaseChanged);
+    bossBoard.scheduleRefresh(client, interaction.guildId as string, combo.phaseChanged);
   }
   if (combo.phaseChanged && !combo.killed) {
     bossAnnouncer
@@ -177,7 +179,7 @@ function buildAttackErrorContainer(result, userId) {
   });
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("攻擊")
     .setDescription("攻擊當前出現的 BOSS！⚔️")
@@ -211,7 +213,9 @@ module.exports = {
       });
     }
   },
+};
 
+export = Object.assign(command, {
   runAttack,
   buildAttackErrorContainer,
-};
+});
