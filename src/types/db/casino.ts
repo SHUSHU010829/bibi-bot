@@ -76,3 +76,90 @@ export interface CasinoLastBetDoc {
   payload: { options?: Record<string, string | number | boolean> };
   updatedAt: Date;
 }
+
+/**
+ * PokerGames（多人共桌的德州撲克）。
+ *
+ * 和其他賭場遊戲不同，這個 doc 不是「引擎 state ＋ 綁定欄位」而已：牌桌本身有
+ * 生命週期（waiting → playing → settled → 下一局 / closed），所以桌的設定
+ * （盲注、進桌費、人數上限）與引擎每局會覆寫的欄位放在同一份 doc 裡。
+ *
+ * 籌碼存在 `players[i].chips`（桌上籌碼），只有開桌 / 進桌 / 退桌時才跟 userCoins 對接。
+ */
+export interface PokerGameDoc {
+  gameId: string;
+  guildId: string;
+  /** 開桌指令所在的文字頻道 */
+  parentChannelId: string;
+  /** 牌桌執行緒；channelId 與 threadId 目前一律相同 */
+  channelId: string;
+  threadId: string;
+  /** 桌面訊息；開桌流程會先建 doc 再回填 */
+  messageId: string | null;
+  creatorId: string;
+  status: "waiting" | "playing" | "settled" | "closed";
+  phase: PokerPhase | null;
+  bigBlind: number;
+  smallBlind: number;
+  /** 進桌費 = 大盲 × buyInMultiplier */
+  buyIn: number;
+  minPlayers: number;
+  maxPlayers: number;
+  handNumber: number;
+  /** 座位序號；-1 = 尚未指定 */
+  buttonIdx: number;
+  sbIdx: number;
+  bbIdx: number;
+  toActIdx: number;
+  currentBet: number;
+  minRaise: number;
+  lastAggressorIdx: number;
+  /** 即時顯示用；真正的底池一律由 sum(totalBet) 算出來 */
+  pot: number;
+  deck: string[];
+  community: string[];
+  players: PokerPlayer[];
+  settle: PokerSettle | null;
+  /** 現在這一手的行動倒數；沒人需要行動時為 null */
+  actionDeadline?: Date | null;
+  /** 快到期的提醒只發一次 */
+  actionWarningFired?: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date;
+}
+
+export type PokerPhase = "preflop" | "flop" | "turn" | "river" | "showdown";
+
+export interface PokerPlayer {
+  userId: string;
+  username: string;
+  /** 桌上籌碼，不含已推進池裡的 totalBet */
+  chips: number;
+  /** 本輪已下注 */
+  bet: number;
+  /** 本局累計已下注，邊池就是照這個切層 */
+  totalBet: number;
+  hasActed: boolean;
+  folded: boolean;
+  allIn: boolean;
+  busted: boolean;
+  /** 按了離桌，下一局開始時才真的帶走 */
+  leaving: boolean;
+  holeCards: string[];
+}
+
+/** 一個（邊）池的派彩明細 */
+export interface PokerPotWin {
+  amount: number;
+  splits: { userId: string; amount: number }[];
+}
+
+export interface PokerSettle {
+  /** false = 其他人全棄牌，免攤牌 */
+  showdown: boolean;
+  community: string[];
+  winners: PokerPotWin[];
+  /** 免攤牌時 score 為 null */
+  scores: { userId: string; score: number[] | null; holeCards: string[] }[];
+}

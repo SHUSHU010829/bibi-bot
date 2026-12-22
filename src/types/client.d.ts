@@ -56,6 +56,7 @@ import type {
   BlackjackGameDoc,
   CasinoHoldemGameDoc,
   CasinoLastBetDoc,
+  PokerGameDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -219,7 +220,7 @@ declare module "discord.js" {
     /** PendingTransfers */
     pendingTransfersCollection: Collection<PendingTransfer>;
     /** PokerGames */
-    pokerGamesCollection: Collection<Document>;
+    pokerGamesCollection: Collection<PokerGameDoc>;
     /** QuestAssignments */
     questAssignmentsCollection: Collection<Document>;
     /** QuestProgress */

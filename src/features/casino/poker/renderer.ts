@@ -1,37 +1,39 @@
 // 把 poker game state 渲染成 Discord message payload。
 // 公牌與動作按鈕為公開；hole cards 走 ephemeral（在按「查看手牌」時 reply）。
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { legalActions, totalPot } = require("./engine");
-const { categoryLabel, evaluate7 } = require("./hand");
-const generatePokerCard = require("../../../utils/generatePokerCard");
-const { buildCasinoEmbed } = require("../casinoEmbed");
+import { legalActions, totalPot, type PokerState } from "./engine";
+import { categoryLabel, evaluate7 } from "./hand";
+import type { Card } from "./deck";
+import type { PokerPhase, PokerPlayer } from "../../../types/db/casino";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import generatePokerCard = require("../../../utils/generatePokerCard");
 
-const SUIT_EMOJI = { S: "♠", H: "♥", D: "♦", C: "♣" };
-const RANK_LABEL = {
+const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function formatCard(card) {
+export function formatCard(card: Card | undefined): string {
   if (!card) return "[ ?? ]";
   return `[${RANK_LABEL[card[0]]}${SUIT_EMOJI[card[1]]}]`;
 }
 
-function formatCardLine(cards, expected = 0) {
+export function formatCardLine(cards: Card[], expected = 0): string {
   const out = cards.map(formatCard);
   for (let i = out.length; i < expected; i += 1) out.push("[  ]");
   return out.join(" ");
 }
 
-function phaseLabel(phase) {
+function phaseLabel(phase: PokerPhase | null): string {
   if (!phase) return "等候開始";
   return (
     {
@@ -44,8 +46,12 @@ function phaseLabel(phase) {
   );
 }
 
-function playerStatusBadge(state, p, idx) {
-  const tags = [];
+function playerStatusBadge(
+  state: PokerState,
+  p: PokerPlayer,
+  idx: number
+): string {
+  const tags: string[] = [];
   if (state.buttonIdx === idx) tags.push("🟢 D");
   if (state.sbIdx === idx) tags.push("SB");
   if (state.bbIdx === idx) tags.push("BB");
@@ -56,8 +62,8 @@ function playerStatusBadge(state, p, idx) {
   return tags.join(" · ");
 }
 
-function buildTableLines(state) {
-  const lines = [];
+function buildTableLines(state: PokerState): string {
+  const lines: string[] = [];
   const pot = totalPot(state);
   lines.push(
     `🃏 **德州撲克** ・ 第 ${state.handNumber || 0} 局 ・ ${phaseLabel(state.phase)}`
@@ -134,7 +140,10 @@ function buildTableLines(state) {
 // 計算 quick-raise 預設金額（½池 / 池 / 2×池）。
 // 回傳 [{ label, raiseTo }, ...]，已 clamp 到 [minRaiseTo, maxRaiseTo]。
 // 若全部都被 clamp 到同一個值（=可加注空間太小），回傳空陣列代表不顯示快加注。
-function computeQuickRaises(state, actor) {
+function computeQuickRaises(
+  state: PokerState,
+  actor: PokerPlayer | undefined
+): { label: string; raiseTo: number }[] {
   if (!actor) return [];
   const pot = totalPot(state);
   const toCall = Math.max(0, (state.currentBet || 0) - (actor.bet || 0));
@@ -164,12 +173,15 @@ function computeQuickRaises(state, actor) {
     .filter((p, i, arr) => arr.findIndex((x) => x.raiseTo === p.raiseTo) === i);
 }
 
-function buildActionButtons(state, viewerId) {
-  const rows = [];
+function buildActionButtons(
+  state: PokerState,
+  viewerId?: string
+): ActionRowBuilder<ButtonBuilder>[] {
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   const gameId = state.gameId;
 
   if (state.status === "waiting") {
-    const row = new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`pk_join_${gameId}`)
         .setLabel("加入")
@@ -201,15 +213,13 @@ function buildActionButtons(state, viewerId) {
   }
 
   if (state.status === "playing") {
-    const toAct = state.players[state.toActIdx];
-    const isMyTurn = !!(viewerId && toAct && toAct.userId === viewerId);
     // 動作按鈕：所有玩家都看到，但只有當前 toAct 能按（handler 內二次驗證）
-    const actor = toAct;
+    const actor = state.players[state.toActIdx];
     const acts = actor ? legalActions(state, state.toActIdx) : [];
     const toCall = actor ? Math.max(0, state.currentBet - actor.bet) : 0;
     const callLabel = toCall === 0 ? "✓ 過牌" : `跟 ${toCall.toLocaleString()}`;
 
-    const row1 = new ActionRowBuilder().addComponents(
+    const row1 = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`pk_fold_${gameId}`)
         .setLabel("棄牌")
@@ -244,7 +254,7 @@ function buildActionButtons(state, viewerId) {
     // 第 2 列：½池 / 池 / 2×池 快速加注（計算後才放入）
     const quicks = computeQuickRaises(state, actor);
     if (quicks.length && acts.includes("raise")) {
-      const quickRow = new ActionRowBuilder();
+      const quickRow = new ActionRowBuilder<ButtonBuilder>();
       for (const q of quicks) {
         quickRow.addComponents(
           new ButtonBuilder()
@@ -257,7 +267,7 @@ function buildActionButtons(state, viewerId) {
       rows.push(quickRow);
     }
 
-    const row3 = new ActionRowBuilder().addComponents(
+    const row3 = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`pk_leave_${gameId}`)
         .setLabel("離桌")
@@ -275,14 +285,11 @@ function buildActionButtons(state, viewerId) {
         .setStyle(ButtonStyle.Secondary)
     );
     rows.push(row3);
-
-    // 抑制未使用警告
-    void isMyTurn;
     return rows;
   }
 
   if (state.status === "settled") {
-    const row = new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`pk_next_${gameId}`)
         .setLabel("下一局")
@@ -318,7 +325,7 @@ function buildActionButtons(state, viewerId) {
 // 撲克是多人共桌，沒有單一「玩家輸贏」可對應到 embed 欄位。
 // 因此 embed 以「開桌者（host）」作為身分標示（author 頭像＋名稱、內文 mention/ID），
 // 牌桌全貌（公牌 / 籌碼 / 行動倒數 / 攤牌贏家）一律放進內文行；底色維持 neutral。
-function pokerOutcome(state) {
+function pokerOutcome(state: PokerState): CasinoOutcome {
   // 結算時若桌上出現贏家，用 jackpot 金色點綴一下；其餘狀態 neutral。
   if (state.status === "settled" && state.settle?.winners?.length) {
     return "jackpot";
@@ -326,7 +333,7 @@ function pokerOutcome(state) {
   return "neutral";
 }
 
-function hostIdentity(state, avatarURL) {
+function hostIdentity(state: PokerState, avatarURL?: string) {
   const host = state.players?.find((p) => p.userId === state.creatorId);
   return {
     id: state.creatorId || host?.userId,
@@ -335,15 +342,17 @@ function hostIdentity(state, avatarURL) {
   };
 }
 
-async function renderTableMessage(state, { viewerId, avatarURL } = {}) {
-  const components =
-    state.status === "abandoned" ? [] : buildActionButtons(state, viewerId);
+export async function renderTableMessage(
+  state: PokerState,
+  { viewerId, avatarURL }: { viewerId?: string; avatarURL?: string } = {}
+) {
+  const components = buildActionButtons(state, viewerId);
   // mention 玩家但不觸發通知（沿用舊行為）
   const allowedMentions = { parse: [] };
 
   const fullText = buildTableLines(state);
-  let files = [];
-  let imageName;
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
   let lines = fullText.split("\n");
   try {
     const buf = await generatePokerCard(state);
@@ -353,13 +362,13 @@ async function renderTableMessage(state, { viewerId, avatarURL } = {}) {
     const headline = lines[0]; // 🃏 德州撲克 ・ 第 N 局 ・ Phase
     const action = lines.find((l) => l.startsWith("⏳"));
     const settleLines = lines.filter((l) => l.startsWith("🏆"));
-    const blocks = [];
+    const blocks: string[] = [];
     if (action) blocks.push(action);
     blocks.push(headline);
     blocks.push(...settleLines);
     lines = blocks.filter(Boolean);
   } catch (e) {
-    console.log(`[WARN] poker card render failed, falling back to text: ${e.message}`);
+    console.log(`[WARN] poker card render failed, falling back to text: ${(e as Error).message}`);
     // 沒圖時：保留完整桌面文字行
   }
 
@@ -385,14 +394,14 @@ async function renderTableMessage(state, { viewerId, avatarURL } = {}) {
 }
 
 // 起手評估（pre-flop 沒公牌時提供簡易提示）。
-function preflopHint(holeCards) {
+function preflopHint(holeCards: Card[]): string | null {
   if (!holeCards || holeCards.length < 2) return null;
   const [a, b] = holeCards;
   const r1 = a[0];
   const r2 = b[0];
   const s1 = a[1];
   const s2 = b[1];
-  const tags = [];
+  const tags: string[] = [];
   if (r1 === r2) tags.push(`對 **${r1 === "T" ? "10" : r1}**`);
   if (s1 === s2 && r1 !== r2) tags.push("同花潛力");
   // 連張（只看 rank 距離 1 或 12=A2）
@@ -409,7 +418,7 @@ function preflopHint(holeCards) {
   return tags.join(" ・ ");
 }
 
-function renderEphemeralHand(state, userId) {
+export function renderEphemeralHand(state: PokerState, userId: string) {
   const p = state.players.find((pp) => pp.userId === userId);
   if (!p) {
     return { content: "🂠 你不在這張桌上。", flags: MessageFlags.Ephemeral };
@@ -448,7 +457,7 @@ function renderEphemeralHand(state, userId) {
   return { content: lines.join("\n"), flags: MessageFlags.Ephemeral };
 }
 
-function renderHelp() {
+export function renderHelp() {
   const lines = [
     "**❓ 德州撲克新手懶人包**",
     "",
@@ -484,10 +493,3 @@ function renderHelp() {
   return { content: lines.join("\n"), flags: MessageFlags.Ephemeral };
 }
 
-module.exports = {
-  renderTableMessage,
-  renderEphemeralHand,
-  renderHelp,
-  formatCard,
-  formatCardLine,
-};

@@ -3,45 +3,89 @@
 // 命名約定：state 指 mongo doc（含 gameId / channelId / threadId / messageId），
 // engine 純函數產出的純 state 不含 Discord 相關欄位。
 
-require("colors");
-const crypto = require("crypto");
-const { ChannelType } = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+import "colors";
+import crypto from "crypto";
+import {
+  ChannelType,
+  type ChatInputCommandInteraction,
+  type Client,
+  type PublicThreadChannel,
+  type SendableChannels,
+} from "discord.js";
 
-const { coinSystem, casino } = require("../../../config");
-const grantCoins = require("../../economy/grantCoins");
-const engine = require("./engine");
-const { renderTableMessage } = require("./renderer");
+import type { ObjectId, WithId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
 
-function getCfg() {
+import { coinSystem, casino } from "../../../config";
+import grantCoins = require("../../economy/grantCoins");
+import * as engine from "./engine";
+import { renderTableMessage } from "./renderer";
+import { categoryLabel } from "./hand";
+import type { PokerGameDoc, PokerPlayer } from "../../../types/db/casino";
+
+/** 從 mongo 讀回來的牌桌 */
+type PokerDoc = WithId<PokerGameDoc>;
+
+/** service 的失敗一律回「給玩家看的中文字串」，呼叫端直接貼出去 */
+type Fail = { error: string };
+
+/**
+ * 寫完之後把牌桌讀回來。
+ * 呼叫點都是「剛更新完同一個 _id」，讀不回來只可能是同時被整份刪掉；
+ * 那種情況原本會在後續讀 `updated.status` 時丟 TypeError，改成在這裡講清楚。
+ */
+async function reload(client: Client, id: ObjectId): Promise<PokerDoc> {
+  const doc = await client.pokerGamesCollection.findOne({ _id: id });
+  if (!doc) throw new Error(`poker: 牌桌 ${id} 在更新後消失了`);
+  return doc;
+}
+
+export function getCfg() {
   return casino?.poker || {};
 }
 
-function blindsFromBig(bb) {
+export function blindsFromBig(bb: number): {
+  smallBlind: number;
+  bigBlind: number;
+} {
   return { smallBlind: Math.max(1, Math.floor(bb / 2)), bigBlind: bb };
 }
 
-function buyInFor(bb) {
+export function buyInFor(bb: number): number {
   const cfg = getCfg();
   const mult = cfg.buyInMultiplier || 50;
   return bb * mult;
 }
 
-async function findActiveGameInChannel(client, channelId) {
+export async function findActiveGameInChannel(
+  client: Client,
+  channelId: string
+): Promise<PokerDoc | null> {
   return client.pokerGamesCollection.findOne({
     channelId,
     status: { $in: ["waiting", "playing", "settled"] },
   });
 }
 
-async function findUserActiveGame(client, userId) {
+export async function findUserActiveGame(
+  client: Client,
+  userId: string
+): Promise<PokerDoc | null> {
   return client.pokerGamesCollection.findOne({
     "players.userId": userId,
     status: { $in: ["waiting", "playing", "settled"] },
   });
 }
 
-function makeFreshPlayer({ userId, username, chips }) {
+function makeFreshPlayer({
+  userId,
+  username,
+  chips,
+}: {
+  userId: string;
+  username: string;
+  chips: number;
+}): PokerPlayer {
   return {
     userId,
     username,
@@ -57,21 +101,31 @@ function makeFreshPlayer({ userId, username, chips }) {
   };
 }
 
-function ttlExpiresAt() {
+function ttlExpiresAt(): Date {
   const sec = getCfg().gameTtlSeconds || 900;
   return new Date(Date.now() + sec * 1000);
 }
 
-function actionDeadlineNow() {
+export function actionDeadlineNow(): Date {
   const sec = getCfg().actionTimeoutSeconds || 60;
   return new Date(Date.now() + sec * 1000);
 }
 
-async function refreshTableMessage(client, doc, { viewerId, avatarURL } = {}) {
+export async function refreshTableMessage(
+  client: Client,
+  doc: PokerDoc,
+  { viewerId, avatarURL }: { viewerId?: string; avatarURL?: string } = {}
+): Promise<void> {
   try {
-    const channel = await client.channels.fetch(doc.threadId).catch(() => null);
+    const channel = (await client.channels
+      .fetch(doc.threadId)
+      .catch(() => null)) as PublicThreadChannel | null;
     if (!channel) {
       console.log(`[POKER] refresh: thread ${doc.threadId} not found`.yellow);
+      return;
+    }
+    if (!doc.messageId) {
+      console.log(`[POKER] refresh: 牌桌 ${doc.gameId} 還沒有桌面訊息`.yellow);
       return;
     }
     const msg = await channel.messages.fetch(doc.messageId).catch(() => null);
@@ -91,10 +145,17 @@ async function refreshTableMessage(client, doc, { viewerId, avatarURL } = {}) {
 }
 
 // 在 thread 內公告（會 ping 指定使用者，讓他們收到通知）
-async function postThreadAnnouncement(client, doc, content, mentionUserIds = []) {
+export async function postThreadAnnouncement(
+  client: Client,
+  doc: PokerGameDoc,
+  content: string,
+  mentionUserIds: string[] = []
+): Promise<void> {
   try {
-    const thread = await client.channels.fetch(doc.threadId).catch(() => null);
-    if (!thread) return;
+    const ch = await client.channels.fetch(doc.threadId).catch(() => null);
+    if (!ch) return;
+    // isTextBased() 窄化後含沒有 send() 的 PartialGroupDMChannel，照既有做法另存一份
+    const thread = ch as SendableChannels;
     await thread.send({
       content,
       allowedMentions: { users: mentionUserIds.filter(Boolean) },
@@ -104,14 +165,17 @@ async function postThreadAnnouncement(client, doc, content, mentionUserIds = [])
   }
 }
 
-function formatCardEmoji(c) {
+function formatCardEmoji(c: string | undefined): string {
   if (!c) return "[ ?? ]";
-  const SUIT = { S: "♠", H: "♥", D: "♦", C: "♣" };
-  const RANK = { A: "A", T: "10", J: "J", Q: "Q", K: "K" };
+  const SUIT: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+  const RANK: Record<string, string> = { A: "A", T: "10", J: "J", Q: "Q", K: "K" };
   return `[${RANK[c[0]] || c[0]}${SUIT[c[1]]}]`;
 }
 
-async function announceHandStart(client, doc) {
+export async function announceHandStart(
+  client: Client,
+  doc: PokerGameDoc
+): Promise<void> {
   console.log(
     `[POKER] announceHandStart gameId=${doc.gameId} thread=${doc.threadId} hand=${doc.handNumber}`.cyan
   );
@@ -158,7 +222,10 @@ async function announceHandStart(client, doc) {
   await announceTurnChange(client, doc);
 }
 
-async function announceTurnChange(client, doc) {
+export async function announceTurnChange(
+  client: Client,
+  doc: PokerGameDoc
+): Promise<void> {
   if (doc.status !== "playing") return;
   const actor = doc.players[doc.toActIdx];
   if (!actor) return;
@@ -178,14 +245,17 @@ async function announceTurnChange(client, doc) {
   );
 }
 
-async function announcePhaseChange(client, doc) {
+export async function announcePhaseChange(
+  client: Client,
+  doc: PokerGameDoc
+): Promise<void> {
   if (doc.status !== "playing") return;
-  const map = {
+  const map: Record<string, string> = {
     flop: "翻牌（Flop） 🌟",
     turn: "轉牌（Turn） 🔁",
     river: "河牌（River） 🌊",
   };
-  const label = map[doc.phase];
+  const label = doc.phase ? map[doc.phase] : null;
   if (!label) return;
   const cards = (doc.community || []).map(formatCardEmoji).join(" ");
   await postThreadAnnouncement(
@@ -196,11 +266,17 @@ async function announcePhaseChange(client, doc) {
   );
 }
 
-async function announceAction(client, doc, beforeDoc, idx, action, opts = {}) {
+export async function announceAction(
+  client: Client,
+  doc: PokerGameDoc,
+  beforeDoc: PokerGameDoc,
+  idx: number,
+  action: engine.PokerAction
+): Promise<void> {
   const me = doc.players[idx];
-  const beforeMe = beforeDoc.players[idx] || { totalBet: 0 };
+  const beforeMe = beforeDoc.players[idx];
   const paid = (me.totalBet || 0) - (beforeMe.totalBet || 0);
-  let line = null;
+  let line: string | null = null;
   if (action === "fold") line = `👋 **${me.username}** 棄牌（fold）`;
   else if (action === "check") line = `✓ **${me.username}** 過牌（check）`;
   else if (action === "call")
@@ -212,7 +288,10 @@ async function announceAction(client, doc, beforeDoc, idx, action, opts = {}) {
   if (line) await postThreadAnnouncement(client, doc, line, []);
 }
 
-async function announceSettlement(client, doc) {
+export async function announceSettlement(
+  client: Client,
+  doc: PokerGameDoc
+): Promise<void> {
   if (!doc.settle) return;
   // 1) 結算橫幅
   await postThreadAnnouncement(
@@ -223,14 +302,12 @@ async function announceSettlement(client, doc) {
   );
   // 2) 攤牌（如有）
   if (doc.settle.showdown && doc.settle.scores) {
-    const handLines = [];
+    const handLines: string[] = [];
     for (const s of doc.settle.scores) {
       const player = doc.players.find((p) => p.userId === s.userId);
       if (!player) continue;
       const cards = (s.holeCards || []).map(formatCardEmoji).join(" ");
-      const cat = s.score
-        ? require("./hand").categoryLabel(s.score)
-        : "";
+      const cat = s.score ? categoryLabel(s.score) : "";
       handLines.push(
         `🂠 <@${player.userId}>：${cards}${cat ? ` ・ **${cat}**` : ""}`
       );
@@ -260,7 +337,7 @@ async function announceSettlement(client, doc) {
   }
 
   // 4) 各家本局淨輸贏（before → after）
-  const stackLines = [];
+  const stackLines: string[] = [];
   for (const p of doc.players) {
     const won = (doc.settle.winners || []).reduce((sum, pot) => {
       const s = pot.splits.find((x) => x.userId === p.userId);
@@ -295,12 +372,12 @@ async function announceSettlement(client, doc) {
   const leavingNames = doc.players
     .filter((p) => p.leaving && !p.busted && (p.chips || 0) > 0)
     .map((p) => `<@${p.userId}>`);
-  const previewLines = [];
+  const previewLines: string[] = [];
   if (nextSurvivors.length >= (doc.minPlayers || 2)) {
     // 推算下一局 button：current button 之後的第一個 survivor
     const ids = doc.players.map((p) => p.userId);
     const start = (doc.buttonIdx ?? -1);
-    let nextBtnUser = null;
+    let nextBtnUser: PokerPlayer | null = null;
     for (let step = 1; step <= ids.length; step += 1) {
       const i = (start + step) % ids.length;
       const cand = doc.players[i];
@@ -345,8 +422,14 @@ async function announceSettlement(client, doc) {
 }
 
 // 把舊桌面訊息刪掉、重新發一張新的（給「重貼桌面」按鈕用）
-async function resendTableMessage(client, doc, { avatarURL } = {}) {
-  const thread = await client.channels.fetch(doc.threadId).catch(() => null);
+export async function resendTableMessage(
+  client: Client,
+  doc: PokerDoc,
+  { avatarURL }: { avatarURL?: string } = {}
+) {
+  const thread = (await client.channels
+    .fetch(doc.threadId)
+    .catch(() => null)) as PublicThreadChannel | null;
   if (!thread) return null;
   // 試著刪舊訊息
   if (doc.messageId) {
@@ -366,7 +449,11 @@ async function resendTableMessage(client, doc, { avatarURL } = {}) {
   return msg;
 }
 
-async function createTable(client, interaction, { maxPlayers, blind }) {
+export async function createTable(
+  client: Client,
+  interaction: ChatInputCommandInteraction<"cached">,
+  { maxPlayers, blind }: { maxPlayers: number; blind: number }
+): Promise<Fail | { doc: PokerGameDoc; thread: PublicThreadChannel }> {
   if (!coinSystem?.enabled) return { error: "🔧 金幣系統尚未啟動！" };
   if (!client.pokerGamesCollection || !client.userCoinsCollection) {
     return { error: "🔧 撲克系統尚未啟動，請聯絡舒舒！" };
@@ -451,7 +538,7 @@ async function createTable(client, interaction, { maxPlayers, blind }) {
   const blinds = blindsFromBig(blind);
   const gameId = crypto.randomUUID();
   const now = new Date();
-  const doc = {
+  const doc: PokerGameDoc = {
     gameId,
     guildId,
     parentChannelId: channel.id,
@@ -513,7 +600,10 @@ async function createTable(client, interaction, { maxPlayers, blind }) {
   return { doc, thread };
 }
 
-async function joinTable(client, interaction) {
+export async function joinTable(
+  client: Client,
+  interaction: ChatInputCommandInteraction<"cached">
+): Promise<Fail | { doc: PokerDoc }> {
   if (!client.pokerGamesCollection) return { error: "🔧 撲克系統未啟動。" };
   const channelId = interaction.channelId;
   const game = await findActiveGameInChannel(client, channelId);
@@ -566,13 +656,17 @@ async function joinTable(client, interaction) {
       $set: { updatedAt: new Date(), expiresAt: ttlExpiresAt() },
     }
   );
-  const updated = await client.pokerGamesCollection.findOne({ _id: game._id });
+  const updated = await reload(client, game._id);
   await refreshTableMessage(client, updated);
   return { doc: updated };
 }
 
 // 解散 / 玩家全離 → 退回桌上 chips、archive thread
-async function closeTable(client, doc, { reason = "closed" } = {}) {
+export async function closeTable(
+  client: Client,
+  doc: PokerDoc | null,
+  { reason = "closed" }: { reason?: string } = {}
+): Promise<void> {
   if (!doc) return;
   const guildId = doc.guildId;
   for (const p of doc.players) {
@@ -616,7 +710,11 @@ async function closeTable(client, doc, { reason = "closed" } = {}) {
 }
 
 // 把指定 userId 從牌桌移除（等候中），退回他桌上的 chips
-async function leaveDuringWaiting(client, doc, userId) {
+export async function leaveDuringWaiting(
+  client: Client,
+  doc: PokerDoc,
+  userId: string
+): Promise<Fail | { closed: true } | { doc: PokerDoc }> {
   const player = doc.players.find((p) => p.userId === userId);
   if (!player) return { error: "你不在這張桌上。" };
   if (player.chips > 0) {
@@ -642,14 +740,17 @@ async function leaveDuringWaiting(client, doc, userId) {
     { _id: doc._id },
     { $set: { players: remaining, updatedAt: new Date(), expiresAt: ttlExpiresAt() } }
   );
-  const updated = await client.pokerGamesCollection.findOne({ _id: doc._id });
+  const updated = await reload(client, doc._id);
   return { doc: updated };
 }
 
-async function startNextHand(client, doc) {
+export async function startNextHand(
+  client: Client,
+  doc: PokerDoc
+): Promise<{ closed: true } | { doc: PokerDoc }> {
   // 從 settled 進下一局：先把 leaving 玩家帶走、busted 玩家帶走
   const guildId = doc.guildId;
-  const survivors = [];
+  const survivors: PokerPlayer[] = [];
   for (const p of doc.players) {
     if (p.leaving || p.busted || p.chips <= 0) {
       if (p.chips > 0) {
@@ -698,12 +799,16 @@ async function startNextHand(client, doc) {
   };
   const next = engine.startHand(baseState);
   await persistEngineState(client, doc, next);
-  const updated = await client.pokerGamesCollection.findOne({ _id: doc._id });
+  const updated = await reload(client, doc._id);
   return { doc: updated };
 }
 
 // engine 跑完之後把所有變動欄位寫回 mongo
-async function persistEngineState(client, doc, next) {
+export async function persistEngineState(
+  client: Client,
+  doc: PokerDoc,
+  next: engine.PokerState
+): Promise<void> {
   const isActiveTurn =
     next.status === "playing" &&
     typeof next.toActIdx === "number" &&
@@ -738,21 +843,26 @@ async function persistEngineState(client, doc, next) {
 }
 
 // 玩家行動
-async function applyPlayerAction(client, doc, userId, action, opts = {}) {
+export async function applyPlayerAction(
+  client: Client,
+  doc: PokerDoc,
+  userId: string,
+  action: engine.PokerAction,
+  opts: { raiseTo?: number } = {}
+): Promise<Fail | { doc: PokerDoc; settled: boolean }> {
   if (doc.status !== "playing") return { error: "牌局現在不需要你行動。" };
   const idx = doc.players.findIndex((p) => p.userId === userId);
   if (idx < 0) return { error: "你不在這張桌上。" };
   if (doc.toActIdx !== idx) return { error: "現在還沒輪到你。" };
 
   const beforePhase = doc.phase;
-  const beforeStatus = doc.status;
   const result = engine.applyAction(doc, idx, action, opts);
   if (result.error) return { error: result.error };
   await persistEngineState(client, doc, result.state);
-  const updated = await client.pokerGamesCollection.findOne({ _id: doc._id });
+  const updated = await reload(client, doc._id);
 
   // 1) 動作公告
-  await announceAction(client, updated, doc, idx, action, opts);
+  await announceAction(client, updated, doc, idx, action);
   // 2) 街道換 / 結算 / 換人
   if (updated.status === "playing") {
     if (updated.phase !== beforePhase) {
@@ -761,14 +871,18 @@ async function applyPlayerAction(client, doc, userId, action, opts = {}) {
     if (updated.toActIdx >= 0) {
       await announceTurnChange(client, updated);
     }
-  } else if (updated.status === "settled" && beforeStatus !== "settled") {
+  } else if (updated.status === "settled") {
+    // 進得來就表示這一手剛結算（函式開頭已擋掉非 playing 的局）
     await announceSettlement(client, updated);
   }
   return { doc: updated, settled: updated.status === "settled" };
 }
 
 // 行動逾時：把 toActIdx 玩家自動 fold（若可 check 則自動 check，免費就過）
-async function autoActOnTimeout(client, doc) {
+export async function autoActOnTimeout(
+  client: Client,
+  doc: PokerDoc
+): Promise<PokerDoc | null> {
   if (doc.status !== "playing") return null;
   const idx = doc.toActIdx;
   if (typeof idx !== "number" || idx < 0) return null;
@@ -777,11 +891,10 @@ async function autoActOnTimeout(client, doc) {
   const toCall = Math.max(0, (doc.currentBet || 0) - (player.bet || 0));
   const action = toCall === 0 ? "check" : "fold";
   const beforePhase = doc.phase;
-  const beforeStatus = doc.status;
   const r = engine.applyAction(doc, idx, action);
   if (r.error) return null;
   await persistEngineState(client, doc, r.state);
-  const updated = await client.pokerGamesCollection.findOne({ _id: doc._id });
+  const updated = await reload(client, doc._id);
   await refreshTableMessage(client, updated);
   // 公告：逾時 + 動作 + 後續
   await postThreadAnnouncement(
@@ -797,33 +910,10 @@ async function autoActOnTimeout(client, doc) {
     if (updated.toActIdx >= 0) {
       await announceTurnChange(client, updated);
     }
-  } else if (updated.status === "settled" && beforeStatus !== "settled") {
+  } else if (updated.status === "settled") {
+    // 同上：函式開頭已擋掉非 playing 的局
     await announceSettlement(client, updated);
   }
   return updated;
 }
 
-module.exports = {
-  getCfg,
-  blindsFromBig,
-  buyInFor,
-  findActiveGameInChannel,
-  findUserActiveGame,
-  refreshTableMessage,
-  resendTableMessage,
-  createTable,
-  joinTable,
-  closeTable,
-  leaveDuringWaiting,
-  startNextHand,
-  applyPlayerAction,
-  persistEngineState,
-  autoActOnTimeout,
-  actionDeadlineNow,
-  announceHandStart,
-  announcePhaseChange,
-  announceTurnChange,
-  announceAction,
-  announceSettlement,
-  postThreadAnnouncement,
-};

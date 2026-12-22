@@ -1,15 +1,36 @@
 // 德州撲克核心引擎 — 純函數，不接觸 DB / Discord。
 // 玩家籌碼存在 state.players[i].chips（桌上籌碼），開桌 / 結算時才跟 userCoins 對接。
 //
-// State 結構見 README 註解（command / handler 註冊時填好 channelId, gameId 等）：
-//   status: "waiting" | "playing" | "settled" | "abandoned"
-//   phase: null | "preflop" | "flop" | "turn" | "river" | "showdown"
-//   players: [{ userId, username, chips, bet, totalBet, hasActed, folded, allIn, busted, holeCards }]
+// State 就是 PokerGameDoc（command / handler 開桌時填好 channelId / gameId 等綁定欄位），
+// 引擎只讀寫其中的牌局欄位，不碰 Discord 相關的部分。
 
-const { freshShuffledDeck } = require("./deck");
-const { evaluate7, compareScores } = require("./hand");
+import { freshShuffledDeck, type Card } from "./deck";
+import { evaluate7, compareScores, type HandScore } from "./hand";
+import type {
+  PokerGameDoc,
+  PokerPlayer,
+  PokerPotWin,
+  PokerSettle,
+} from "../../../types/db/casino";
 
-function activeIndices(state) {
+export type PokerState = PokerGameDoc;
+
+/** 玩家可以做的動作 */
+export type PokerAction = "fold" | "check" | "call" | "raise" | "allin";
+
+/** applyAction 的失敗原因 */
+export type PokerActionError =
+  | "ILLEGAL_ACTION"
+  | "INVALID_RAISE"
+  | "RAISE_OVER_STACK"
+  | "RAISE_BELOW_MIN"
+  | "RAISE_TOO_LOW"
+  | "NO_CHIPS";
+
+/** nextSeatFrom / activeIndices 只需要 players，別要求整份 doc */
+type SeatView = Pick<PokerState, "players">;
+
+export function activeIndices(state: SeatView): number[] {
   // 沒 fold 沒 busted 的座位（含 allIn）
   return state.players
     .map((p, i) => ({ p, i }))
@@ -17,7 +38,7 @@ function activeIndices(state) {
     .map(({ i }) => i);
 }
 
-function actableIndices(state) {
+export function actableIndices(state: SeatView): number[] {
   // 可行動者（沒 fold 沒 allIn 沒 busted）
   return state.players
     .map((p, i) => ({ p, i }))
@@ -25,7 +46,11 @@ function actableIndices(state) {
     .map(({ i }) => i);
 }
 
-function nextSeatFrom(state, fromIdx, predicate) {
+export function nextSeatFrom(
+  state: SeatView,
+  fromIdx: number,
+  predicate: (player: PokerPlayer, idx: number) => boolean
+): number {
   const n = state.players.length;
   for (let step = 1; step <= n; step += 1) {
     const idx = (fromIdx + step) % n;
@@ -35,7 +60,7 @@ function nextSeatFrom(state, fromIdx, predicate) {
 }
 
 // 起新一局：洗牌 → 推 button → 貼盲 → 發 hole cards → 設 toAct
-function startHand(state) {
+export function startHand(state: PokerState): PokerState {
   const eligible = state.players
     .map((p, i) => ({ p, i }))
     .filter(({ p }) => !p.busted && p.chips > 0);
@@ -46,7 +71,7 @@ function startHand(state) {
 
   // button 推到下一個 eligible
   const fromButton = state.buttonIdx ?? -1;
-  let buttonIdx;
+  let buttonIdx: number;
   if (fromButton < 0) {
     buttonIdx = eligible[0].i;
   } else {
@@ -66,7 +91,7 @@ function startHand(state) {
     hasActed: false,
     folded: !!p.busted, // busted 視為已退出
     allIn: false,
-    holeCards: [],
+    holeCards: [] as Card[],
   }));
 
   let deck = freshShuffledDeck();
@@ -82,7 +107,7 @@ function startHand(state) {
   const bbIdx = nextSeatFrom({ players }, sbIdx, (p, i) => eligibleNow(i));
 
   // 貼盲（不夠就 all-in）
-  const postBlind = (idx, amount) => {
+  const postBlind = (idx: number, amount: number) => {
     const p = players[idx];
     const pay = Math.min(p.chips, amount);
     p.chips -= pay;
@@ -94,7 +119,7 @@ function startHand(state) {
   postBlind(bbIdx, state.bigBlind);
 
   // 發 hole cards (2 張一輪一輪發)
-  const order = [];
+  const order: number[] = [];
   for (let step = 1; step <= eligible.length; step += 1) {
     order.push((sbIdx + step - 1) % players.length);
   }
@@ -102,12 +127,12 @@ function startHand(state) {
   const dealOrder = order.filter((i) => eligibleNow(i));
   for (let round = 0; round < 2; round += 1) {
     for (const idx of dealOrder) {
-      players[idx].holeCards.push(deck.shift());
+      players[idx].holeCards.push(deck.shift() as Card);
     }
   }
 
   // toAct：preflop 是 BB 後一位（heads-up 是 button=SB 先動）
-  let toActIdx;
+  let toActIdx: number;
   if (eligible.length === 2) {
     toActIdx = buttonIdx; // = SB
   } else {
@@ -135,11 +160,11 @@ function startHand(state) {
   };
 }
 
-function totalPot(state) {
+export function totalPot(state: SeatView): number {
   return state.players.reduce((sum, p) => sum + (p.totalBet || 0), 0);
 }
 
-function legalActions(state, idx) {
+export function legalActions(state: PokerState, idx: number): PokerAction[] {
   const p = state.players[idx];
   if (!p || p.folded || p.busted || p.allIn) return [];
   if (state.status !== "playing") return [];
@@ -147,7 +172,7 @@ function legalActions(state, idx) {
   if (idx !== state.toActIdx) return [];
 
   const toCall = Math.max(0, state.currentBet - p.bet);
-  const acts = ["fold"];
+  const acts: PokerAction[] = ["fold"];
   if (toCall === 0) acts.push("check");
   else acts.push("call");
   // bet/raise 按鈕統一叫 raise（沒 currentBet 時 = 開分）
@@ -159,7 +184,14 @@ function legalActions(state, idx) {
 // raiseTo: 玩家想把本輪 bet 拉到的「總額」（不是加多少）。
 // 合法性：raiseTo - currentBet >= minRaise，且 raiseTo - p.bet <= p.chips（含等於 = all-in）。
 // 不合法時回傳 { error }。
-function applyAction(state, idx, action, { raiseTo } = {}) {
+export function applyAction(
+  state: PokerState,
+  idx: number,
+  action: PokerAction,
+  { raiseTo }: { raiseTo?: number } = {}
+):
+  | { error: PokerActionError; state?: undefined; result?: undefined }
+  | { error?: undefined; state: PokerState; result?: "ended-folds" } {
   if (!legalActions(state, idx).includes(action)) {
     return { error: "ILLEGAL_ACTION" };
   }
@@ -259,7 +291,7 @@ function applyAction(state, idx, action, { raiseTo } = {}) {
   return { state: next };
 }
 
-function isRoundClosed(state) {
+export function isRoundClosed(state: PokerState): boolean {
   const acts = actableIndices(state);
   if (acts.length === 0) return true;
   for (const i of acts) {
@@ -271,7 +303,7 @@ function isRoundClosed(state) {
 }
 
 // 推進到下一條街；如果只剩 ≤1 可動者且還有街，自動發完所有公共牌再進攤牌。
-function advanceStreet(state) {
+export function advanceStreet(state: PokerState): PokerState {
   // 先把本輪 bet 收入 pot 概念（我們以 totalBet 為準，所以實際上 pot 就是 sum(totalBet)）
   let next = { ...state };
   next.players = next.players.map((p) => ({ ...p, bet: 0, hasActed: false }));
@@ -281,10 +313,10 @@ function advanceStreet(state) {
   // 還能行動的人 ≤ 1：直接快速發完剩餘公共牌然後進攤牌
   const fastForward = actableIndices(next).length <= 1;
 
-  const dealCommunity = (n) => {
+  const dealCommunity = (n: number) => {
     for (let i = 0; i < n; i += 1) {
       next.deck.shift(); // burn
-      next.community.push(next.deck.shift());
+      next.community.push(next.deck.shift() as Card);
     }
   };
 
@@ -305,7 +337,9 @@ function advanceStreet(state) {
 
   goNextPhase();
 
-  if (fastForward && next.phase !== "showdown") {
+  // 只剩 ≤1 人能行動：一路發到攤牌。
+  // （原本外面還包一層 `next.phase !== "showdown"`，和 while 的條件完全一樣。）
+  if (fastForward) {
     while (next.phase !== "showdown") {
       goNextPhase();
     }
@@ -333,7 +367,9 @@ function advanceStreet(state) {
 }
 
 // 計算邊池（side pots）：依 totalBet 切層
-function computeSidePots(players) {
+export function computeSidePots(
+  players: PokerPlayer[]
+): { amount: number; eligible: string[] }[] {
   const contributors = players
     .map((p) => ({ userId: p.userId, totalBet: p.totalBet || 0, folded: !!p.folded }))
     .filter((p) => p.totalBet > 0);
@@ -341,7 +377,7 @@ function computeSidePots(players) {
 
   const levels = [...new Set(contributors.map((p) => p.totalBet))].sort((a, b) => a - b);
 
-  const pots = [];
+  const pots: { amount: number; eligible: string[] }[] = [];
   let prev = 0;
   for (const lvl of levels) {
     let chips = 0;
@@ -368,12 +404,12 @@ function computeSidePots(players) {
 }
 
 // 攤牌或棄牌結算
-function settleHand(state) {
+export function settleHand(state: PokerState): PokerState {
   const stillIn = state.players.filter((p) => !p.folded && !p.busted);
   const sidePots = computeSidePots(state.players);
 
   // 對所有 stillIn 玩家評分
-  const scores = new Map();
+  const scores = new Map<string, HandScore>();
   if (stillIn.length > 1 && state.community.length === 5) {
     for (const p of stillIn) {
       scores.set(p.userId, evaluate7([...p.holeCards, ...state.community]));
@@ -382,10 +418,10 @@ function settleHand(state) {
 
   // 派彩
   const players = state.players.map((p) => ({ ...p }));
-  const winnersByPot = [];
+  const winnersByPot: PokerPotWin[] = [];
   for (const pot of sidePots) {
     if (pot.eligible.length === 0) continue;
-    let potWinners;
+    let potWinners: string[];
     if (stillIn.length === 1) {
       potWinners = pot.eligible.includes(stillIn[0].userId) ? [stillIn[0].userId] : pot.eligible;
     } else if (state.community.length < 5) {
@@ -393,8 +429,8 @@ function settleHand(state) {
       potWinners = pot.eligible;
     } else {
       // 取 pot.eligible 中分數最高者（可能多人平手）
-      let best = null;
-      let winners = [];
+      let best: HandScore | null = null;
+      let winners: string[] = [];
       for (const uid of pot.eligible) {
         const sc = scores.get(uid);
         if (!sc) continue;
@@ -411,7 +447,7 @@ function settleHand(state) {
     // 平分，餘數從 button 後第一位起發
     const share = Math.floor(pot.amount / potWinners.length);
     let remainder = pot.amount - share * potWinners.length;
-    const seatOrder = [];
+    const seatOrder: string[] = [];
     for (let step = 1; step <= players.length; step += 1) {
       const i = (state.buttonIdx + step) % players.length;
       seatOrder.push(players[i].userId);
@@ -455,16 +491,3 @@ function settleHand(state) {
   };
 }
 
-module.exports = {
-  startHand,
-  applyAction,
-  legalActions,
-  isRoundClosed,
-  advanceStreet,
-  settleHand,
-  computeSidePots,
-  totalPot,
-  activeIndices,
-  actableIndices,
-  nextSeatFrom,
-};
