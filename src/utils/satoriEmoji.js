@@ -10,6 +10,16 @@ const axios = require("axios");
 const CACHE = new Map();
 const MAX_CACHE = 256;
 
+// 這個抓取是算圖的 critical path：cardRenderer 整張卡只有 RENDER_TIMEOUT_MS
+// 的預算，所以 timeout 必須明顯小於它，否則 CDN 一慢就整張卡逾時、fallback 成
+// 純文字（玩家看到的現象是「圖突然不見」）。
+const FETCH_TIMEOUT_MS = 1200;
+
+// 失敗也要記下來：沒有負快取的話，CDN 不健康期間每一次算圖都會重打一輪，
+// 每張卡都固定付一次 timeout。短 TTL 讓 CDN 恢復後能自己回到有圖狀態。
+const FAILURE_TTL_MS = 60 * 1000;
+const FAILURES = new Map();
+
 function toCodePoint(emoji) {
   // 規範化：去掉 VS-16 (FE0F) 與 ZWJ 序列裡的 FE0F，避免找不到檔
   const codes = [];
@@ -24,6 +34,12 @@ function toCodePoint(emoji) {
 async function fetchTwemojiSvg(emoji) {
   if (CACHE.has(emoji)) return CACHE.get(emoji);
 
+  const failedAt = FAILURES.get(emoji);
+  if (failedAt !== undefined) {
+    if (Date.now() - failedAt < FAILURE_TTL_MS) return null;
+    FAILURES.delete(emoji);
+  }
+
   const code = toCodePoint(emoji);
   if (!code) return null;
 
@@ -31,7 +47,7 @@ async function fetchTwemojiSvg(emoji) {
   try {
     const res = await axios.get(url, {
       responseType: "arraybuffer",
-      timeout: 5000,
+      timeout: FETCH_TIMEOUT_MS,
     });
     const svg = Buffer.from(res.data).toString("utf8");
     const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
@@ -41,8 +57,13 @@ async function fetchTwemojiSvg(emoji) {
       CACHE.delete(firstKey);
     }
     CACHE.set(emoji, dataUri);
+    FAILURES.delete(emoji);
     return dataUri;
   } catch (e) {
+    if (FAILURES.size >= MAX_CACHE) {
+      FAILURES.delete(FAILURES.keys().next().value);
+    }
+    FAILURES.set(emoji, Date.now());
     return null;
   }
 }

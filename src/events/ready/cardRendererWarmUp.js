@@ -1,0 +1,15 @@
+// @ts-check
+require("colors");
+
+// 先把算圖 worker 與字型暖起來，不要讓第一個玩家付冷啟成本（見 utils/cardRenderer.js）。
+const { warmUp } = require("../../utils/cardRenderer");
+
+module.exports = async () => {
+  const t = Date.now();
+  try {
+    await warmUp();
+    console.log(`[READY] card render worker 已暖機（${Date.now() - t}ms）`.green);
+  } catch (e) {
+    console.log(`[WARN] card render worker 暖機失敗：${e.message}`.yellow);
+  }
+};
