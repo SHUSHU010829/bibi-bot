@@ -462,3 +462,53 @@ export interface HorseRaceGameDoc {
   expiresAt: Date;
   cancelReason?: string;
 }
+
+
+/**
+ * 樂透獎項層級。6/49 用到 jackpot~fourth，小樂透只有 jackpot / second，
+ * 威力彩雙區用到全部九個。
+ */
+export type LotteryPrizeTier =
+  | "jackpot"
+  | "second"
+  | "third"
+  | "fourth"
+  | "fifth"
+  | "sixth"
+  | "seventh"
+  | "eighth"
+  | "ninth";
+
+/**
+ * LotteryTickets（樂透票券）。
+ *
+ * 同一期、同一人、同一組號碼（含 source / subscriptionId / wheelingId / pricePaid
+ * 都相同）的票聚合成一筆 doc + quantity，再買一次只 $inc quantity。
+ * comboKey 是號碼的純量化鍵（`1-2-3#特別號`），讓合併鍵全是純量欄位、可以走一般 index。
+ * matched / prize / payoutAmount 要等開獎才寫入。
+ */
+export interface LotteryTicketDoc {
+  ticketId: string;
+  drawId: string;
+  lotteryType: string;
+  userId: string;
+  guildId: string;
+  username: string;
+  numbers: number[];
+  /** 第二區號碼；沒有第二區的玩法是 null */
+  special: number | null;
+  comboKey: string;
+  quantity: number;
+  pricePaid: number;
+  /** purchase / subscription / wheeling 等買票來源 */
+  source: string;
+  subscriptionId: string | null;
+  wheelingId: string | null;
+  matched: number;
+  specialMatched: boolean;
+  prize: LotteryPrizeTier | null;
+  payoutAmount: number;
+  bonusPayout: number;
+  createdAt: Date;
+  updatedAt?: Date;
+}

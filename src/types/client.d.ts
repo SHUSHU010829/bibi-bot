@@ -70,6 +70,7 @@ import type {
   BingoHallRoundDoc,
   BingoHallCardDoc,
   HorseRaceGameDoc,
+  LotteryTicketDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -209,7 +210,7 @@ declare module "discord.js" {
     /** LotterySubscriptions */
     lotterySubscriptionsCollection: Collection<Document>;
     /** LotteryTickets */
-    lotteryTicketsCollection: Collection<Document>;
+    lotteryTicketsCollection: Collection<LotteryTicketDoc>;
     /** LotteryWheels */
     lotteryWheelsCollection: Collection<Document>;
     /** MarketListings */
