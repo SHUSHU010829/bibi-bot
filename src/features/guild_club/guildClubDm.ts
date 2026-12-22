@@ -1,12 +1,24 @@
-// @ts-check
-require("colors");
-const { EmbedBuilder } = require("discord.js");
-const notifyPrefs = require("../reminders/notifyPrefs");
+import "colors";
+import { EmbedBuilder } from "discord.js";
+import type { Client } from "discord.js";
+import * as notifyPrefs from "../reminders/notifyPrefs";
 
-async function notifyNewApplication(
-  client,
-  { leaderId, guildId, applicantId, clubName, message }
-) {
+export async function notifyNewApplication(
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    applicantId,
+    clubName,
+    message,
+  }: {
+    leaderId: string;
+    guildId: string;
+    applicantId: string;
+    clubName: string;
+    message?: string | null;
+  },
+): Promise<void> {
   if (!leaderId || !guildId) return;
   try {
     const masterOn = await notifyPrefs.isMasterEnabled(client, leaderId, guildId);
@@ -18,9 +30,7 @@ async function notifyNewApplication(
     const embed = new EmbedBuilder()
       .setColor(0xf1c40f)
       .setTitle("📬 收到公會申請")
-      .setDescription(
-        `<@${applicantId}> 申請加入你的公會「${clubName}」`
-      )
+      .setDescription(`<@${applicantId}> 申請加入你的公會「${clubName}」`)
       .addFields({
         name: "申請理由",
         value: message ? message.slice(0, 1000) : "（未填）",
@@ -31,14 +41,26 @@ async function notifyNewApplication(
 
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(`[GUILD_CLUB] notifyNewApplication 失敗：${e.message}`.yellow);
+    console.log(
+      `[GUILD_CLUB] notifyNewApplication 失敗：${(e as Error).message}`.yellow,
+    );
   }
 }
 
-async function notifyLeaverCooldown(
-  client,
-  { leaverId, guildId, clubName, rejoinReadyAt }
-) {
+export async function notifyLeaverCooldown(
+  client: Client,
+  {
+    leaverId,
+    guildId,
+    clubName,
+    rejoinReadyAt,
+  }: {
+    leaverId: string;
+    guildId: string;
+    clubName: string;
+    rejoinReadyAt?: number | null;
+  },
+): Promise<void> {
   if (!leaverId || !guildId) return;
   try {
     const masterOn = await notifyPrefs.isMasterEnabled(client, leaverId, guildId);
@@ -56,7 +78,7 @@ async function notifyLeaverCooldown(
       embed.addFields({
         name: "🧊 加入新公會冷卻",
         value: `<t:${Math.floor(rejoinReadyAt / 1000)}:R>（<t:${Math.floor(
-          rejoinReadyAt / 1000
+          rejoinReadyAt / 1000,
         )}:F>）後才能加入或申請其他公會。`,
       });
     }
@@ -65,14 +87,26 @@ async function notifyLeaverCooldown(
 
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(`[GUILD_CLUB] notifyLeaverCooldown 失敗：${e.message}`.yellow);
+    console.log(
+      `[GUILD_CLUB] notifyLeaverCooldown 失敗：${(e as Error).message}`.yellow,
+    );
   }
 }
 
-async function notifyManagersOfLeave(
-  client,
-  { managerIds, guildId, leaverId, clubName }
-) {
+export async function notifyManagersOfLeave(
+  client: Client,
+  {
+    managerIds,
+    guildId,
+    leaverId,
+    clubName,
+  }: {
+    managerIds: string[];
+    guildId: string;
+    leaverId: string;
+    clubName: string;
+  },
+): Promise<void> {
   if (!guildId || !Array.isArray(managerIds) || managerIds.length === 0) return;
   await Promise.all(
     managerIds.map(async (managerId) => {
@@ -80,7 +114,7 @@ async function notifyManagersOfLeave(
         const masterOn = await notifyPrefs.isMasterEnabled(
           client,
           managerId,
-          guildId
+          guildId,
         );
         if (!masterOn) return;
 
@@ -98,16 +132,11 @@ async function notifyManagersOfLeave(
         await user.send({ embeds: [embed] }).catch(() => {});
       } catch (e) {
         console.log(
-          `[GUILD_CLUB] notifyManagersOfLeave 失敗（${managerId}）：${e.message}`
-            .yellow
+          `[GUILD_CLUB] notifyManagersOfLeave 失敗（${managerId}）：${
+            (e as Error).message
+          }`.yellow,
         );
       }
-    })
+    }),
   );
 }
-
-module.exports = {
-  notifyNewApplication,
-  notifyLeaverCooldown,
-  notifyManagersOfLeave,
-};

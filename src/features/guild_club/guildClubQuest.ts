@@ -1,23 +1,54 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { guildClub } = require("../../config");
-const service = require("./guildClubService");
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { guildClub } from "../../config";
+import * as service from "./guildClubService";
+import { fields } from "../../types/mongo";
+import type {
+  GuildClub,
+  GuildClubMember,
+  GuildClubRole,
+} from "../../types/db";
 
-const tz = () => guildClub?.resetTimezone || "Asia/Taipei";
+/** config/guild_club.json 的 weeklyQuests[] */
+export interface WeeklyQuestDef {
+  id: string;
+  name: string;
+  description: string;
+  /** 進度要從哪個 collection 聚合 */
+  source: string;
+  target: number;
+  reward: number;
+}
 
-const currentPeriod = () =>
+export type QuestState = "claimed" | "ready" | "in_progress";
+
+export interface QuestItem extends WeeklyQuestDef {
+  /** 夾在 target 之內的進度，供顯示 */
+  progress: number;
+  /** 未夾的實際筆數 */
+  rawProgress: number;
+  completed: boolean;
+  claimed: boolean;
+  state: QuestState;
+}
+
+const tz = (): string => guildClub?.resetTimezone || "Asia/Taipei";
+
+export const currentPeriod = (): string =>
   DateTime.now().setZone(tz()).toFormat("kkkk-'W'WW");
 
-const weekStartDate = () =>
+export const weekStartDate = (): Date =>
   DateTime.now().setZone(tz()).startOf("week").toJSDate();
 
-const aggregateProgress = async (
-  client,
-  source,
-  memberIds,
-  guildId,
-  weekStart
-) => {
+export const aggregateProgress = async (
+  client: Client,
+  source: string,
+  memberIds: string[],
+  guildId: string,
+  weekStart: Date,
+): Promise<number> => {
   if (!memberIds.length) return 0;
   if (source === "mineLogs") {
     return client.mineLogsCollection.countDocuments({
@@ -45,32 +76,50 @@ const aggregateProgress = async (
   return 0;
 };
 
-const getQuestStatus = async (client, { userId, guildId }) => {
+type QuestStatus =
+  | {
+      ok: true;
+      club: WithId<GuildClub>;
+      membership: WithId<GuildClubMember>;
+      isLeader: boolean;
+      role: GuildClubRole;
+      period: string;
+      weekStart: Date;
+      memberCount: number;
+      items: QuestItem[];
+    }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "club_missing" };
+
+export const getQuestStatus = async (
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<QuestStatus> => {
   const m = await service.getMembership(client, userId, guildId);
   if (!m) return { ok: false, reason: "not_in_club" };
-  let club = await service.getClubById(client, m.guild_club_id);
-  if (!club) return { ok: false, reason: "club_missing" };
-  club = await service.settleLockedTreasury(client, club);
+  const found = await service.getClubById(client, m.guild_club_id);
+  if (!found) return { ok: false, reason: "club_missing" };
+  const club = await service.settleLockedTreasury(client, found);
 
   const members = await service.listMembers(client, club.guild_club_id);
   const memberIds = members.map((x) => x.userId);
   const weekStart = weekStartDate();
   const period = currentPeriod();
 
-  const quests = guildClub?.weeklyQuests || [];
+  const quests: WeeklyQuestDef[] = guildClub?.weeklyQuests || [];
   const claims = await client.guildClubQuestClaimsCollection
     .find({ guild_club_id: club.guild_club_id, period })
     .toArray();
   const claimedSet = new Set(claims.map((c) => c.questId));
 
   const items = await Promise.all(
-    quests.map(async (q) => {
+    quests.map(async (q): Promise<QuestItem> => {
       const progress = await aggregateProgress(
         client,
         q.source,
         memberIds,
         guildId,
-        weekStart
+        weekStart,
       );
       const claimed = claimedSet.has(q.id);
       const completed = progress >= q.target;
@@ -82,7 +131,7 @@ const getQuestStatus = async (client, { userId, guildId }) => {
         claimed,
         state: claimed ? "claimed" : completed ? "ready" : "in_progress",
       };
-    })
+    }),
   );
 
   return {
@@ -98,7 +147,23 @@ const getQuestStatus = async (client, { userId, guildId }) => {
   };
 };
 
-const claimAllReady = async (client, { userId, guildId }) => {
+type ClaimResult =
+  | {
+      ok: true;
+      club: GuildClub;
+      claimed: QuestItem[];
+      totalReward: number;
+      levelUp: service.LevelUp | null;
+    }
+  | Exclude<QuestStatus, { ok: true }>
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "nothing_to_claim"; items: QuestItem[] }
+  | { ok: false; reason: "all_claimed_by_other" };
+
+export const claimAllReady = async (
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<ClaimResult> => {
   const status = await getQuestStatus(client, { userId, guildId });
   if (!status.ok) return status;
   if (!status.isLeader) return { ok: false, reason: "not_leader" };
@@ -109,7 +174,7 @@ const claimAllReady = async (client, { userId, guildId }) => {
 
   const period = status.period;
   const now = new Date();
-  const claimed = [];
+  const claimed: QuestItem[] = [];
 
   for (const q of ready) {
     try {
@@ -122,19 +187,20 @@ const claimAllReady = async (client, { userId, guildId }) => {
       });
       claimed.push(q);
     } catch (e) {
-      if (e?.code === 11000) continue;
-      console.log(`[GUILD_QUEST] claim insert error: ${e.message}`.red);
+      if ((e as { code?: number })?.code === 11000) continue;
+      console.log(
+        `[GUILD_QUEST] claim insert error: ${(e as Error).message}`.red,
+      );
     }
   }
 
-  if (claimed.length === 0)
-    return { ok: false, reason: "all_claimed_by_other" };
+  if (claimed.length === 0) return { ok: false, reason: "all_claimed_by_other" };
 
   // 任務獎勵進「鎖定金庫」：累積（升級判定）馬上入帳，但解散可分配池要等
   // questRewardLockHours 後才解鎖，避免任務金被即時 disband 洗走。
   const totalReward = claimed.reduce((s, q) => s + q.reward, 0);
   const lockMs = service.hoursToMs(
-    service.antiLaunderingCfg().questRewardLockHours
+    service.antiLaunderingCfg().questRewardLockHours,
   );
   const unlocksAt = new Date(now.getTime() + (lockMs || 0));
   const lockEntry = {
@@ -145,16 +211,15 @@ const claimAllReady = async (client, { userId, guildId }) => {
     questIds: claimed.map((q) => q.id),
   };
 
-  const updated = await client.guildsClubCollection.findOneAndUpdate(
+  const updatedDoc = await client.guildsClubCollection.findOneAndUpdate(
     { guild_club_id: status.club.guild_club_id, disbanded_at: null },
     {
       $inc: { treasury: totalReward, treasury_locked: totalReward },
       $push: { locked_entries: lockEntry },
-      $set: { updated_at: now },
+      $set: fields<GuildClub>({ updated_at: now }),
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const updatedDoc = updated?.value || updated;
 
   await client.guildClubLogsCollection.insertOne({
     guild_club_id: status.club.guild_club_id,
@@ -170,15 +235,15 @@ const claimAllReady = async (client, { userId, guildId }) => {
     createdAt: now,
   });
 
-  let levelUp = null;
+  let levelUp: service.LevelUp | null = null;
   if (updatedDoc) {
     const oldTreasury = (updatedDoc.treasury || 0) - totalReward;
     const oldLevel = updatedDoc.level;
     const crossedThresholds = guildClub.levels.filter(
-      (l) =>
+      (l: { level: number; threshold: number }) =>
         l.level > oldLevel &&
         l.threshold > oldTreasury &&
-        l.threshold <= (updatedDoc.treasury || 0)
+        l.threshold <= (updatedDoc.treasury || 0),
     ).length;
     levelUp = await service.checkLevelUp(client, updatedDoc, {
       crossedThresholds,
@@ -194,28 +259,21 @@ const claimAllReady = async (client, { userId, guildId }) => {
   };
 };
 
-const getLeaderboard = async (client, { guildId, limit = 10 }) => {
+export const getLeaderboard = async (
+  client: Client,
+  { guildId, limit = 10 }: { guildId: string; limit?: number },
+): Promise<Array<WithId<GuildClub> & { member_count: number }>> => {
   const clubs = await client.guildsClubCollection
     .find({ guildId, disbanded_at: null })
     .sort({ treasury: -1, created_at: 1 })
     .limit(limit)
     .toArray();
-  const enriched = await Promise.all(
+  return Promise.all(
     clubs.map(async (c) => {
       const count = await client.guildClubMembersCollection.countDocuments({
         guild_club_id: c.guild_club_id,
       });
       return { ...c, member_count: count };
-    })
+    }),
   );
-  return enriched;
-};
-
-module.exports = {
-  currentPeriod,
-  weekStartDate,
-  aggregateProgress,
-  getQuestStatus,
-  claimAllReady,
-  getLeaderboard,
 };

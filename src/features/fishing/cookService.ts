@@ -4,6 +4,7 @@ import { fishing } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
 import * as foodBag from "./foodBag";
 import * as buildingService from "../guild_club/buildingService";
+import type { BuildingBuffs } from "../guild_club/buildingService";
 import type {
   ActiveFoodBuff,
   FoodBuffCharge,
@@ -56,8 +57,6 @@ type ProfileWithFoodBuffs =
   | { active_food_buffs?: ActiveFoodBuff[] | null }
   | null
   | undefined;
-
-type BuildingBuffs = Awaited<ReturnType<typeof buildingService.getMemberBuildingBuffs>>;
 
 // config 的 JSON 推導不出 buff.type 的字面量聯集，也不保證每道食譜都有 veggies / coalBuff，
 // 所以這裡統一走一次宣告過的介面，不讓各處自己 cast。
@@ -565,7 +564,7 @@ export async function cook(
   // 公會農膳坊烹飪暴擊：每份獨立骰，命中 → 該份產 2 instance 而不是 1。
   const buildingBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const critRate = (buildingBuffs.cooking_crit_pct || 0) / 100;
 
   const now = Date.now();

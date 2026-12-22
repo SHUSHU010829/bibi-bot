@@ -18,6 +18,7 @@ import grantCoins = require("../economy/grantCoins");
 import grantActivityXp = require("../leveling/grantActivityXp");
 import { priceOf } from "./overflowConfirm";
 import * as buildingService from "../guild_club/buildingService";
+import type { BuildingBuffs } from "../guild_club/buildingService";
 import {
   EQUIP_SLOTS,
   MIN_BASE_WITH_BONUS,
@@ -47,8 +48,6 @@ type ActivateBatchPassResult =
 
 /** 修復成本：材料 key → 數量 */
 type RepairCost = Record<string, number>;
-type BuildingBuffs = Awaited<ReturnType<typeof buildingService.getMemberBuildingBuffs>>;
-
 /** craft.json 的配方（這支只讀 id / result / materials） */
 interface CraftRecipeLike {
   id?: string;
@@ -1084,7 +1083,7 @@ export async function repairPickaxeWithMaterials(
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const effMax = effectiveMaxOf(profile, "pickaxe", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.pickaxe_durability === "number" &&
@@ -1155,7 +1154,7 @@ export async function repairWeaponWithMaterials(
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const effMax = effectiveMaxOf(profile, "weapon", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.weapon_durability === "number" &&
@@ -1235,7 +1234,7 @@ export async function getRodRepairPreview(
   if (!baseCost) return { ok: false, reason: "no_recipe", tool };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0)!;
 
   const bp = profile.backpack || {};
@@ -1273,7 +1272,7 @@ export async function repairRodWithMaterials(
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const effMax = effectiveMaxOf(profile, "rod", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.rod_durability === "number" &&
@@ -1344,7 +1343,7 @@ export async function getShieldRepairPreview(
   if (!baseCost) return { ok: false, reason: "no_recipe" };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0)!;
 
   const bp = profile.backpack || {};
@@ -1376,7 +1375,7 @@ export async function repairShieldWithMaterials(
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}) as BuildingBuffs);
+    .catch((): BuildingBuffs => ({}));
   const effMax = effectiveMaxOf(profile, "shield", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.shield_durability === "number" &&

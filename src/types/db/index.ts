@@ -3,3 +3,4 @@ export * from "./economy";
 export * from "./level";
 export * from "./mining";
 export * from "./fishing";
+export * from "./guildClub";
