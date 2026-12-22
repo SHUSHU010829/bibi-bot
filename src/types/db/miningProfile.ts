@@ -177,6 +177,12 @@ export interface MiningProfile {
   dungeon_count: number;
   dungeon_auto_potion: boolean;
   dungeon_auto_potion_tier: string;
+  /**
+   * 自動喝「體力」藥水的偏好。只有 setAutoPotionPref 寫過的玩家才有這兩個欄位
+   * （defaultProfile / normalize 都沒有建），所以是選填；讀取端一律當「沒開」處理。
+   */
+  dungeon_auto_stamina?: boolean;
+  dungeon_auto_stamina_tier?: string;
   floor_unlocks: Record<DungeonKey, FloorUnlock>;
   mini_boss_kills: Record<DungeonKey, number>;
   mini_boss_encounter_seq: Record<DungeonKey, number>;

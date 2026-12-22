@@ -848,15 +848,15 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 3 第三批上半，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 3 第三批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **71** / 793 | 80 / 793 | 500 / 793 | 793 / 793 |
+| `.ts` 檔案數 / 總數 | **73** / 793 | 80 / 793 | 500 / 793 | 793 / 793 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
 | 有 `// @ts-check` 的 `.js` | **416**（轉成 `.ts` 的不再需要） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | **755**（721 行） | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **8** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 有宣告回傳 union 的 service | **26** | 30 | — | — |
+| 有宣告回傳 union 的 service | **28** | 30 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
@@ -1044,7 +1044,32 @@ export 形狀比對 19 個模組逐一對照——**這一關又抓到一個**�
 
 **刻意沒做的**：`|| {}` 防禦寫法只清掉擋住型別窄化的那幾處，其餘留著（同 economy，單軸原則）。
 
-下一步：Phase 3 第三批下半（`dungeonService` + `mineService`）。
+### Phase 3 第三批下半：`dungeonService` + `mineService`（已完成）
+
+地城與挖礦的兩支主流程，2,679 行、67 個 checkJs 錯誤，單獨一個 PR 疊在上半批之上。
+
+- **`$set` 累積物件不能直接用 `MatchKeysAndValues`**：mongodb 的這個型別是 `Readonly` 的，
+  但這兩支都是「先累積一個 `set` 物件、沿途改欄位，最後一次 `updateOne`」的寫法，
+  直接標上去會變成「不能指派給唯讀屬性」。改成用 `-readonly` 的 mapped type 脫掉唯讀。
+- **結果物件組好之後才長欄位**：`enterDungeon` / `enterDungeonHp` / `mine` 都是
+  先組一個大物件，再視情況補 `encounter`、`encounterDiamond`、`choiceEvent`、`xpGained`。
+  改成「字面量存成 `base`，再用 `typeof base & ResultExtras` 宣告 `result`」——
+  後補欄位進得去，其餘欄位仍然維持完整推論，執行期一個鍵都沒多。
+- **`ok` 要寫成 `ok: true as const`**：不然物件字面量推成 `boolean`，
+  `if (!r.ok) break` 無法收斂，連續挖礦那圈取 `r.qty` / `r.ore` 全都報「屬性不存在」。
+  `mine` 與 `enterDungeon` 的所有回傳都加上，變成真正的可辨識聯集。
+- **JSDoc `@returns` 轉檔後會失效**：`activateBatchPass` 原本靠 JSDoc 宣告三支聯集，
+  `.js` 的按鈕處理器（有 `@ts-check`）吃得到；轉成 `.ts` 之後 JSDoc 被忽略、
+  推論出的 `ok` 又是 `boolean`，處理器立刻報 `result.expiresAt` 可能是 undefined。
+  改成真正的 TS 型別 `ActivateBatchPassResult`。**轉檔時要順手檢查 `@returns` 有沒有漏接。**
+- **一處重複收斂**：四支 `getXxxRepairCost` 共用同一份配方材料換算與 `RepairCost` 型別。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 24/24、smoke 5/5、`madge --circular` 維持 2 條。
+export 形狀比對 21 個模組全數一致。行為快照比對擴充到 1,907 組
+（新增體力回復 / 體力藥水 / 玩家攻擊力 / 四種裝備修復成本 / 折扣換算 / 通行證生效判定），
+差異全部為 0。
+
+下一步：Phase 3 第四批。
 
 ---
 
