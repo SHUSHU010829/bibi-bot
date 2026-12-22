@@ -393,7 +393,7 @@ export async function donate(
   const profile = await client.miningProfilesCollection
     .findOne({ userId, guildId })
     .catch(() => null);
-  const havePersonal = profile?.[bagField]?.[itemId] || 0;
+  const havePersonal = ((profile as unknown as Record<string, Record<string, number> | undefined>)?.[bagField])?.[itemId] || 0;
 
   let takeFromPersonal = 0;
   let takeFromGuild = 0;
@@ -697,7 +697,7 @@ export async function contributionScores(
 
   const byUser = new Map<string, Omit<ContributionScore, "pct">>();
   for (const r of rows) {
-    const u = byUser.get(r._id.user) || { _id: r._id.user, byItem: {} };
+    const u: Omit<ContributionScore, "pct"> = byUser.get(r._id.user) || { _id: r._id.user, byItem: {} };
     u.byItem[r._id.item] = (u.byItem[r._id.item] || 0) + r.qty;
     byUser.set(r._id.user, u);
   }

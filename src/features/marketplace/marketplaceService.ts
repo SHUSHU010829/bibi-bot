@@ -2884,7 +2884,7 @@ export async function createFishSellListing(
   if (!limit.allowed) return { ok: false, reason: "too_many", max: limit.max };
 
   const seller = await getOrCreate(client, sellerId, guildId);
-  const have = seller.fish_bag?.[fishKey] || 0;
+  const have = (seller.fish_bag as Record<string, number>)?.[fishKey] || 0;
   if (have < qty) return { ok: false, reason: "insufficient", have, fishDef };
 
   // 託管：扣賣家魚袋
@@ -2964,7 +2964,7 @@ export async function createVeggieSellListing(
   if (!limit.allowed) return { ok: false, reason: "too_many", max: limit.max };
 
   const seller = await getOrCreate(client, sellerId, guildId);
-  const have = seller.veggie_bag?.[veggieKey] || 0;
+  const have = (seller.veggie_bag as Record<string, number>)?.[veggieKey] || 0;
   if (have < qty) return { ok: false, reason: "insufficient", have, veggieDef };
 
   await debitItem(client, {

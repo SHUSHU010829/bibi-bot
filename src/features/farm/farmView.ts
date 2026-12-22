@@ -54,7 +54,7 @@ export function plotLine(plot: FarmPlotDoc): string {
   if (!plot.crop) {
     return `**地塊 ${idx}**　🟫 空地（可種植）`;
   }
-  const cropDef = farming.crops?.[plot.crop] || {};
+  const cropDef = (farming.crops as Record<string, { name?: string; emoji?: string } | undefined>)?.[plot.crop] || {};
   const cropName = `${cropDef.emoji || "🌱"} ${cropDef.name || plot.crop}`;
   let extra = "";
   const yieldBonus = plot.yield_bonus_pct || 0;

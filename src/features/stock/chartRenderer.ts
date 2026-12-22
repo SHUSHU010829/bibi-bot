@@ -518,7 +518,7 @@ function renderCandles(
   const yPad = (maxY - minY) * 0.1;
   minY -= yPad;
   maxY += yPad;
-  const yOf = (v) => padT + (priceH * (maxY - v)) / (maxY - minY);
+  const yOf = (v: number) => padT + (priceH * (maxY - v)) / (maxY - minY);
 
   ctx.strokeStyle = "#3a3b46";
   ctx.lineWidth = 1;

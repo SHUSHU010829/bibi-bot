@@ -5,11 +5,20 @@ import { reminder as cfg } from "../../config";
 import { buildDeliveryContainer, buildGroupMessage, ts } from "./reminderView";
 import { errCode, errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels, TextChannel } from "discord.js";
+import type * as reminderService from "./reminderService";
+import type { ReminderDoc } from "../../types/db";
 
 const CANNOT_DM = 50007;
 
+/** processJob 回傳的 deliver 事件（見 reminderService.processJob） */
+type DeliveryPayload = Extract<
+  Awaited<ReturnType<typeof reminderService.processJob>>,
+  { type: "deliver" }
+>;
+type GroupMessageState = "active" | "ended" | "cancelled";
+
 // 私訊優先；對方關閉私訊時（且設定允許）退回建立提醒的頻道 @ 本人。
-export async function sendDelivery(client: Client, d) {
+export async function sendDelivery(client: Client, d: DeliveryPayload) {
   const userId = d.participant.userId;
   const guildName = client.guilds.cache.get(d.reminder.guildId)?.name;
   const user = await client.users.fetch(userId).catch(() => null);
@@ -44,7 +53,11 @@ export async function sendDelivery(client: Client, d) {
     });
 }
 
-export async function refreshGroupMessage(client: Client, rem, state = "active") {
+export async function refreshGroupMessage(
+  client: Client,
+  rem: ReminderDoc,
+  state: GroupMessageState = "active",
+) {
   if (!rem?.channelId || !rem?.messageId) return;
   const channel = (await client.channels.fetch(rem.channelId).catch(() => null)) as TextChannel | null;
   const message = await channel?.messages?.fetch(rem.messageId).catch(() => null);
@@ -59,7 +72,7 @@ export async function refreshGroupMessage(client: Client, rem, state = "active")
 }
 
 // 揪團到點時在原頻道喊一聲，@ 所有參加者（Discord 單則最多 100 個 user mention）。
-export async function announceGroup(client: Client, rem, occurrenceAt) {
+export async function announceGroup(client: Client, rem: ReminderDoc, occurrenceAt: Date) {
   if (!cfg?.groupAnnounceInChannel || !rem.channelId || !rem.participants?.length) return;
   const ch = await client.channels.fetch(rem.channelId).catch(() => null);
   if (!ch?.isTextBased?.()) return;

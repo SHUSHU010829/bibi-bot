@@ -43,7 +43,7 @@ const inferYears = (
   return { startYear, endYear };
 };
 
-export const parseDateRange = (text, pubDate, tz = "Asia/Taipei") => {
+export const parseDateRange = (text: string, pubDate: string, tz = "Asia/Taipei") => {
   const norm = normalize(text);
   const nums = matchRangeNumbers(norm);
   if (!nums) return null;

@@ -103,7 +103,7 @@ const command: BibiCommand = {
     ),
 
   run: async (client, interaction) => {
-    const input = interaction.options.getString("連結");
+    const input = interaction.options.getString("連結", true);
 
     const socialLink = parseSocialLink(input);
     if (socialLink) {

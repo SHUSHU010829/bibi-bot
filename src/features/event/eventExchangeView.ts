@@ -37,8 +37,8 @@ export function rewardLabel(reward?: EventExchangeReward | null) {
     case "title":
       return `🏅 稱號「${eventExchangeService.titleName(reward.titleId)}」`;
     case "ore": {
-      const def = eventEngine.resolveOreDef(reward.oreKey) || {};
-      return `${def.emoji || "⛏️"} ${def.name || reward.oreKey} ×${reward.qty}`;
+      const def = eventEngine.resolveOreDef(reward.oreKey);
+      return `${def?.emoji || "⛏️"} ${def?.name || reward.oreKey} ×${reward.qty}`;
     }
     case "backpackItem": {
       const def = eventExchangeService.backpackItemDef(reward.itemKey);
@@ -50,8 +50,8 @@ export function rewardLabel(reward?: EventExchangeReward | null) {
 }
 
 function itemLine(x: DecoratedExchange) {
-  const fishDef = x.costFishDef || {};
-  const fishName = `${fishDef.emoji || "🐟"} ${fishDef.name || x.cost.fish}`;
+  const fishDef = x.costFishDef;
+  const fishName = `${fishDef?.emoji || "🐟"} ${fishDef?.name || x.cost.fish}`;
   const limitText =
     x.limit > 0 ? `每人上限 ${x.limit}・已兌換 ${x.used}` : "無兌換次數限制";
   const ownedText =
@@ -101,8 +101,8 @@ function fishSpecies(items: DecoratedExchange[]): FishSpecies[] {
   for (const x of items) {
     const key = x.cost.fish;
     if (!seen.has(key)) {
-      const def = x.costFishDef || {};
-      seen.set(key, { key, name: def.name || key, emoji: def.emoji || "🐟" });
+      const def = x.costFishDef;
+      seen.set(key, { key, name: def?.name || key, emoji: def?.emoji || "🐟" });
     }
   }
   return [...seen.values()];

@@ -413,7 +413,7 @@ export async function fetchThreadsData(url: string) {
 // 擷取 Threads 連結（支援 threads.net / threads.com，含新版分享短連結）
 //   永久連結：/@user/post/<code>
 //   短連結　：/share/<code>、/t/<code>、/p/<code>
-export function extractThreadsUrl(content) {
+export function extractThreadsUrl(content: string) {
   const match = content.match(
     /https?:\/\/(?:www\.)?threads\.(?:net|com)\/(?:@[\w.]+\/post\/[\w-]+|(?:share|t|p)\/[\w-]+)/i,
   );

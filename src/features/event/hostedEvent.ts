@@ -23,6 +23,8 @@ import type {
 } from "discord.js";
 import type { Filter, WithId } from "mongodb";
 import type { HostedEventDoc, HostedEventStatus } from "../../types/db";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { MemberLike } from "../../utils/memberRoles";
 import crypto from "crypto";
 import grantCoins from "../economy/grantCoins";
 import {
@@ -355,17 +357,17 @@ export function buildManagePanel(eventDoc: HostedEventDoc) {
 }
 
 export function buildPickSelect(
-  eventDoc,
-  rank,
-  alreadyPicked,
-  participantMembers,
+  eventDoc: HostedEventDoc,
+  rank: number,
+  alreadyPicked: string[],
+  participantMembers: Map<string, MemberLike>,
 ) {
   const available = eventDoc.participants.filter(
     (id: string) => !alreadyPicked.includes(id),
   );
   const options = available.slice(0, 25).map((id: string) => {
     const member = participantMembers.get(id);
-    const label = member?.displayName || member?.user?.username || id;
+    const label = member ? displayNameOf(member, id) : id;
     return { label: label.slice(0, 100), value: id };
   });
 

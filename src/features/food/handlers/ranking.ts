@@ -1,5 +1,5 @@
 import "colors";
-import type { Filter } from "mongodb";
+import type { Filter, WithId } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
 
 import {
@@ -44,7 +44,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     );
     const medals = ["🥇", "🥈", "🥉"];
 
-    const renderRow = (food, index) => {
+    const renderRow = (food: WithId<FoodDoc>, index: number) => {
       const rank = index + 1;
       const medal = medals[index] || `**${rank}.**`;
       const drawCount = food.drawCount || 0;

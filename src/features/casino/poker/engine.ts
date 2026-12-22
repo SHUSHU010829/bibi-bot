@@ -99,7 +99,7 @@ export function startHand(state: PokerState): PokerState {
   // 找盲注座位
   // 兩人單挑：button = SB，另一位 = BB
   // 多人：button 後一位 = SB，再下一位 = BB
-  const eligibleNow = (idx) => !players[idx].busted && players[idx].chips > 0;
+  const eligibleNow = (idx: number) => !players[idx].busted && players[idx].chips > 0;
   const sbIdx =
     eligible.length === 2
       ? buttonIdx

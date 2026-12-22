@@ -9,8 +9,20 @@ import type { SteamAppData } from "./steam";
 import { isAlreadyPushed, markPushed, ensureIndexes } from "./dedupe";
 import { buildFreeGameContainer } from "./embed";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
-const isInActiveHours = (cfg) => {
+/** config/freeGames.json 的 freeGames 區塊 */
+export interface FreeGamesConfig {
+  enabled?: boolean;
+  channelId?: string;
+  cronSchedule?: string;
+  timezone?: string;
+  activeHours?: { startHour?: number; endHour?: number } | null;
+  platforms?: Record<string, boolean>;
+  apiUrl?: string;
+}
+
+const isInActiveHours = (cfg: FreeGamesConfig) => {
   if (!cfg.activeHours) return true;
   const tz = cfg.timezone || "Asia/Taipei";
   const { startHour = 9, endHour = 24 } = cfg.activeHours;
@@ -38,6 +50,13 @@ export const runFreeGamesJob = async ({
   platform,
   apiUrl,
   dryRun = false,
+}: {
+  client: Client;
+  channelId: string;
+  config: FreeGamesConfig;
+  platform: string;
+  apiUrl?: string;
+  dryRun?: boolean;
 }) => {
   const startedAt = Date.now();
   const stats = { fetched: 0, deduped: 0, pushed: 0, errors: 0 };
@@ -47,7 +66,9 @@ export const runFreeGamesJob = async ({
     return stats;
   }
 
-  const channel = dryRun ? null : client.channels.cache.get(channelId);
+  const channel = dryRun
+    ? null
+    : (client.channels.cache.get(channelId) as SendableChannels | undefined);
   if (!dryRun && !channel) {
     console.log(`[ERROR] 喜加一(${platform})：找不到頻道 ${channelId}`.red);
     return stats;
@@ -100,7 +121,7 @@ export const runFreeGamesJob = async ({
     }
 
     try {
-      await channel.send({
+      await channel!.send({
         components: [container],
         flags: MessageFlags.IsComponentsV2,
       });

@@ -7,7 +7,7 @@ import * as rankService from "../mining/rankService";
 import type { RankRow } from "../mining/rankService";
 
 export function priceOf(ore: string): number {
-  return mining?.ores?.[ore]?.price || 0;
+  return (mining?.ores as Record<string, { price?: number } | undefined>)?.[ore]?.price || 0;
 }
 
 // 依挖礦「數量」排名（包裝 rankService，支援 today/week/month/all）。

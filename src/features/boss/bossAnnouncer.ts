@@ -202,7 +202,7 @@ export async function announceSpawn(client: Client, bossDoc: BossEventDoc, opts:
 export async function announcePhase(client: Client, bossDoc: BossEventDoc, newPhase: string) {
   const ch = await resolveChannel(client, boss?.announceChannelId);
   if (!ch) return;
-  const tpl = boss?.phaseAnnouncements?.[newPhase];
+  const tpl = (boss?.phaseAnnouncements as Record<string, string | undefined>)?.[newPhase];
   if (!tpl) return;
   const text = tpl.replace(/\{name\}/g, bossDoc.name ?? "");
   await ch.send({ content: text, allowedMentions: { parse: [] } }).catch(() => {});

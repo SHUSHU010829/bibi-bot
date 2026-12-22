@@ -8,7 +8,7 @@ import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 支援訊息連結（https://discord.com/channels/<guildId>/<channelId>/<messageId>）
 // 或直接的 message ID（純數字 snowflake）
-function parseMessageRef(input, expectedGuildId) {
+function parseMessageRef(input: string, expectedGuildId: string) {
   if (!input) return { error: "請提供訊息連結或訊息 ID。" };
   const trimmed = input.trim();
 
@@ -41,7 +41,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     return;
   }
 
-  const rawRef = interaction.options.getString("訊息連結");
+  const rawRef = interaction.options.getString("訊息連結", true);
   const type = interaction.options.getString("類別");
   const name = interaction.options.getString("店名");
   const cuisine = interaction.options.getString("料理");
@@ -62,7 +62,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     -readonly [K in keyof MatchKeysAndValues<RecommendationDoc>]: MatchKeysAndValues<RecommendationDoc>[K];
   } = { updatedAt: new Date() };
   if (type) {
-    if (!TYPES[type]) {
+    if (!TYPES[type as keyof typeof TYPES]) {
       await interaction.editReply(`類型不合法：${type}`);
       return;
     }

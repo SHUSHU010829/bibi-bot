@@ -21,7 +21,7 @@ import type { Client } from "discord.js";
 const CUSTOM_ID_PREFIX = "usersettings";
 const ACTIONS = ["publicProfile"];
 
-function buildCustomId(userId: string, action) {
+function buildCustomId(userId: string, action: string) {
   return `${CUSTOM_ID_PREFIX}_${userId}_${action}`;
 }
 

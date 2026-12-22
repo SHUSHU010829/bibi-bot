@@ -21,7 +21,7 @@ import type { ProfileView, ProfileViewArgs } from "../viewTypes";
 import { displayNameOf } from "../../../utils/memberRoles";
 
 function pickaxeLabel(key: string): string {
-  const def = mining?.pickaxes?.[key] || {};
+  const def = (mining?.pickaxes as Record<string, { name?: string; emoji?: string } | undefined>)?.[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 

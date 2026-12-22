@@ -22,7 +22,7 @@ const META: Record<string, { source: string; counterField: string }> = {
 function rollActivityXp(activity: string): number {
   const cfg = levelSystem?.activityXp;
   if (!cfg?.enabled) return 0;
-  const range = cfg[activity];
+  const range = (cfg as unknown as Record<string, { minXp?: number; maxXp?: number } | undefined>)[activity];
   if (!META[activity] || !range) return 0;
   const amount = randomInt(range.minXp ?? 0, range.maxXp ?? 0);
   return amount > 0 ? amount : 0;

@@ -20,7 +20,7 @@ export function stripTracking(url: string) {
   }
 }
 
-function permalinkFrom(username: string, code) {
+function permalinkFrom(username: string, code: string) {
   return `https://www.threads.com/@${username}/post/${code}`;
 }
 
@@ -30,7 +30,7 @@ function permalinkFrom(username: string, code) {
 //   { ok: true, url, data }   data: 貼文內容，沒抓到為 null
 //   { ok: false, reason }     reason: "invalid" | "unresolved" | "unreachable"
 export async function resolveCleanThreadsUrl(
-  input,
+  input: string,
   { withPreview = false } = {},
 ) {
   const url = extractThreadsUrl(input || "");

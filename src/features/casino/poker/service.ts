@@ -514,14 +514,14 @@ export async function createTable(
   if (!debit) return { error: "🔧 扣款失敗，請稍後再試。" };
 
   // 建立 thread
-  let thread;
+  let thread: PublicThreadChannel<boolean>;
   try {
-    thread = await channel.threads.create({
+    thread = (await channel.threads.create({
       name: `🃏 德州撲克 ${blind} bb · @${username}`.slice(0, 100),
       autoArchiveDuration: 60,
       type: ChannelType.PublicThread,
       reason: "Texas Hold'em table",
-    });
+    })) as PublicThreadChannel<boolean>;
   } catch (e) {
     // 退錢
     await grantCoins(client, {

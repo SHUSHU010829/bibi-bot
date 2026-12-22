@@ -5,7 +5,7 @@ import type { Client } from "discord.js";
 // 不用 buff 存是因為 buff 會過期，旗標一旦寫入就永久生效。
 // ServerFlags 的 (guildId, key) 是 unique index。
 
-export async function isSet(client: Client, guildId: string, key) {
+export async function isSet(client: Client, guildId: string, key: string) {
   if (!client?.serverFlagsCollection) return false;
   const doc = await client.serverFlagsCollection
     .findOne({ guildId, key })
@@ -23,7 +23,7 @@ export async function allSet(client: Client, guildId: string) {
   return Object.fromEntries(docs.map((d) => [d.key, true]));
 }
 
-export async function set(client: Client, guildId: string, key) {
+export async function set(client: Client, guildId: string, key: string) {
   if (!client?.serverFlagsCollection) return { ok: false, reason: "disabled" };
   await client.serverFlagsCollection.updateOne(
     { guildId, key },

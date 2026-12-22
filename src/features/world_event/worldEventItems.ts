@@ -17,7 +17,10 @@ const CURRENCY_META = { name: "逼幣", emoji: "🪙" };
 
 function itemMeta(id: string) {
   if (id === "coins") return CURRENCY_META;
-  return guildWarehouse?.items?.[id] || fertilizerByBackpackKey(id) || null;
+  const items = guildWarehouse?.items as
+    | Record<string, { name: string; emoji: string } | undefined>
+    | undefined;
+  return items?.[id] || fertilizerByBackpackKey(id) || null;
 }
 
 export const itemLabel = (id: string) => itemMeta(id)?.name || id;

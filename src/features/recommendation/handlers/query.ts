@@ -85,7 +85,7 @@ function buildPage(
   return container;
 }
 
-function buttons(page, totalPages) {
+function buttons(page: number, totalPages: number) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("rec_first")

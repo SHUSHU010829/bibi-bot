@@ -46,7 +46,7 @@ const command: BibiCommand = {
 
     const result = await setCustomCardNumber(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       raw,
     });
 

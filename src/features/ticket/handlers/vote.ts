@@ -11,11 +11,17 @@ import {
 import { randomUUID } from "crypto";
 import * as config from "../../../config";
 import { errStack } from "../../../utils/errorInfo";
-import type { ChatInputCommandInteraction, Client, Guild, TextChannel } from "discord.js";
+import type {
+  ChatInputCommandInteraction,
+  Client,
+  Guild,
+  SendableChannels,
+  TextChannel,
+} from "discord.js";
 import type { VoteTemplate } from "../../voting/types";
 
-function getTemplateColor(templateKey) {
-  const colors = {
+function getTemplateColor(templateKey: string) {
+  const colors: Record<string, number> = {
     game_create: 0x00ff00,
     game_archive: 0xff9900,
     game_server: 0x1abc9c,
@@ -46,9 +52,10 @@ async function handleVoteCreate(client: Client, interaction: ChatInputCommandInt
       });
     }
 
-    let votingChannel;
+    let votingChannel: SendableChannels | null = null;
     if (customChannel) {
-      votingChannel = customChannel;
+      // 指令的 channel 參數可能選到分類 / 語音頻道；真的不能發時下面的 send 會丟出去被 catch
+      votingChannel = customChannel as unknown as SendableChannels;
     } else {
       const votingChannelId = config.voting.votingChannelId;
       if (!votingChannelId || votingChannelId === "YOUR_VOTING_CHANNEL_ID") {
@@ -58,7 +65,7 @@ async function handleVoteCreate(client: Client, interaction: ChatInputCommandInt
           flags: MessageFlags.Ephemeral,
         });
       }
-      votingChannel = await guild.channels.fetch(votingChannelId);
+      votingChannel = (await guild.channels.fetch(votingChannelId)) as SendableChannels | null;
     }
 
     if (!votingChannel) {
@@ -131,7 +138,7 @@ async function handleVoteCreate(client: Client, interaction: ChatInputCommandInt
     const voteId = randomUUID();
     const expiresAt = new Date(Date.now() + duration * 60 * 60 * 1000);
 
-    const votes = {};
+    const votes: Record<string, string[]> = {};
     for (const btn of template.buttons) {
       votes[btn.id] = [];
     }

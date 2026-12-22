@@ -54,9 +54,9 @@ const truncate = (text: string | null | undefined, max: number) => {
   return stripped.slice(0, max - 1) + "…";
 };
 
-const formatRemaining = (endTime) => {
+const formatRemaining = (endTime?: number | null) => {
   if (!endTime) return null;
-  const end = DateTime.fromSeconds(endTime, { zone: "Asia/Taipei" });
+  const end = DateTime.fromSeconds(endTime as number, { zone: "Asia/Taipei" });
   const now = DateTime.now().setZone("Asia/Taipei");
   const days = end.diff(now, "days").days;
   if (!Number.isFinite(days) || days <= 0) return null;

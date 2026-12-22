@@ -14,7 +14,7 @@ export function maxRankCount() {
 
 // config 沒有這個名次數的比例表時，退回「權重遞減」自動正規化（n, n-1, ... 1）。
 export function splitPercents(rankCount: number): number[] {
-  const preset = (cfg().prizeSplits || {})[String(rankCount)];
+  const preset = (cfg().prizeSplits as Record<string, number[] | undefined>)?.[String(rankCount)];
   if (Array.isArray(preset) && preset.length === rankCount) return preset;
   const weights = Array.from({ length: rankCount }, (_, i) => rankCount - i);
   const total = weights.reduce((a, b) => a + b, 0);

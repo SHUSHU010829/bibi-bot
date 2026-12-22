@@ -17,8 +17,8 @@ export function readQty(
 ): number {
   if (!profile) return 0;
   if (type === "ore") return profile.backpack?.[key] || 0;
-  if (type === "crop") return profile.veggie_bag?.[key] || 0;
-  if (type === "fish") return profile.fish_bag?.[key] || 0;
+  if (type === "crop") return (profile.veggie_bag as Record<string, number>)?.[key] || 0;
+  if (type === "fish") return (profile.fish_bag as Record<string, number>)?.[key] || 0;
   return 0;
 }
 

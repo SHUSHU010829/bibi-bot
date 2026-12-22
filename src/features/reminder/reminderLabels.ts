@@ -6,7 +6,7 @@ export function minutesText(minutes: number) {
   return `${minutes} 分鐘`;
 }
 
-export function repeatLabel(value) {
+export function repeatLabel(value: string) {
   return (cfg?.repeatChoices || []).find((c) => c.value === value)?.name || "不重複";
 }
 
@@ -15,7 +15,7 @@ export function leadLabel(minutes: number) {
   return (cfg?.leadChoices || []).find((c) => c.minutes === minutes)?.name || `提前 ${minutesText(minutes)}`;
 }
 
-export function nagLabel(minutes: number, count) {
+export function nagLabel(minutes: number, count: number) {
   if (!minutes) return "不追加";
   const base = (cfg?.nagChoices || []).find((c) => c.minutes === minutes)?.name || `每 ${minutesText(minutes)}`;
   return count ? `${base}，最多 ${count} 次` : base;

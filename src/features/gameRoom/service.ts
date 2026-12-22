@@ -62,11 +62,15 @@ async function nextRoomSeq(client: Client, guildId: string) {
   return (doc as RoomSeqCounter).seq;
 }
 
-function roomName(seq, displayName: string) {
+function roomName(seq: number, displayName: string) {
   return `${gameRoom.namePrefix}#${String(seq).padStart(3, "0")} - ${displayName}`.slice(0, 100);
 }
 
-function buildWelcomeContainer(room) {
+function buildWelcomeContainer(room: {
+  name: string;
+  ownerId: string;
+  visibility: "public" | "private";
+}) {
   const visibilityNote =
     room.visibility === "private"
       ? "這是私人房，看不到房間的人由房主 @提及 即可拉進來。"

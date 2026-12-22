@@ -227,7 +227,7 @@ export async function checkRequirements(
     }
   }
   if (req.dungeonTheme) {
-    const unlocked = (profile?.floor_unlocks?.[req.dungeonTheme]?.max_floor || 0) > 0;
+    const unlocked = ((profile?.floor_unlocks as Record<string, { max_floor?: number } | undefined>)?.[req.dungeonTheme]?.max_floor || 0) > 0;
     if (!unlocked) {
       missing.push({
         label: `地下城「${themeName(req.dungeonTheme)}」`,

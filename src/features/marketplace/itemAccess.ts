@@ -76,8 +76,8 @@ export function getInventoryQty(
   const t = normalizeType(itemType);
   if (!key) return 0;
   if (t === "ore") return profile?.backpack?.[key] || 0;
-  if (t === "fish") return profile?.fish_bag?.[key] || 0;
-  if (t === "veggie") return profile?.veggie_bag?.[key] || 0;
+  if (t === "fish") return (profile?.fish_bag as Record<string, number>)?.[key] || 0;
+  if (t === "veggie") return (profile?.veggie_bag as Record<string, number>)?.[key] || 0;
   return 0;
 }
 

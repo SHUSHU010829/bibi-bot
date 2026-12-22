@@ -18,6 +18,15 @@ const SKU_ITEM_FIELD: Record<string, string> = {
  * announce=false 可關掉頻道公告（管理員補償性發券時用），DM 收據一律照發。
  * 回傳 record updates（哪些欄位翻 true）。
  */
+/** 發放 SKU 時用得到的付款紀錄欄位 */
+interface SkuRecord {
+  userId: string;
+  guildId: string;
+  tradeNo: string;
+  amountNtd?: number;
+  platform?: string;
+}
+
 interface SkuUpdates {
   itemsGranted?: boolean;
   dmSent?: boolean;
@@ -31,7 +40,7 @@ async function grantSkuPerks(
     skuDef,
     announce = true,
   }: {
-    record: { userId: string; guildId: string; tradeNo: string };
+    record: SkuRecord;
     skuDef: DonationSku;
     announce?: boolean;
   },
@@ -100,7 +109,7 @@ async function grantSkuPerks(
   return updates;
 };
 
-async function announceSku(client: Client, record, skuDef) {
+async function announceSku(client: Client, record: SkuRecord, skuDef: DonationSku) {
   const channelId = donation.announceChannelId;
   const channel =
     client.channels.cache.get(channelId) ||
@@ -117,7 +126,7 @@ async function announceSku(client: Client, record, skuDef) {
   });
 }
 
-async function sendSkuDm(client: Client, record, skuDef) {
+async function sendSkuDm(client: Client, record: SkuRecord, skuDef: DonationSku) {
   const user =
     client.users.cache.get(record.userId) ||
     (await client.users.fetch(record.userId).catch(() => null));

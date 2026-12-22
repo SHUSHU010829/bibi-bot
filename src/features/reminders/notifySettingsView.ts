@@ -29,7 +29,7 @@ export const CUSTOM_ID_PREFIX = "notifyset";
 export const COOLDOWN_ACTIONS = ["mining", "work", "fish", "crash", "dungeon", "farm"];
 const ACTIONS = ["master", ...COOLDOWN_ACTIONS, "quest"];
 
-export function buildCustomId(action, userId: string) {
+export function buildCustomId(action: string, userId: string) {
   return `${CUSTOM_ID_PREFIX}_${action}_${userId}`;
 }
 
@@ -46,7 +46,7 @@ export function parseCustomId(customId: string) {
   return { action, userId };
 }
 
-function toggleButton(action, userId: string, enabled, label) {
+function toggleButton(action: string, userId: string, enabled: boolean, label: string) {
   return new ButtonBuilder()
     .setCustomId(buildCustomId(action, userId))
     .setLabel(`${label}：${enabled ? "開" : "關"}`)
@@ -86,7 +86,7 @@ export async function buildContainer(client: Client, userId: string, guildId: st
     quest: !!questEnabled,
   };
 
-  const onOff = (v) => (v ? "已開啟 🔔" : "已關閉 🔕");
+  const onOff = (v: boolean) => (v ? "已開啟 🔔" : "已關閉 🔕");
 
   const container = new ContainerBuilder()
     .setAccentColor(masterEnabled ? 0x57f287 : 0x99aab5)
