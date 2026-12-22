@@ -3,42 +3,105 @@
 // - ensureNextDraw: 開新一期(含 rollover、期中提醒排程)
 // - runDraw: 執行開獎(鎖期 → 抽號 → 比對 → 派彩 → 滾池 → 開新期)
 
-require("colors");
-const { DateTime } = require("luxon");
-const pLimit = require("p-limit");
+import "colors";
+import type { Client } from "discord.js";
+import { DateTime } from "luxon";
+import pLimit from "p-limit";
+import type { AnyBulkWriteOperation, WithId } from "mongodb";
 
-const { casino } = require("../../../config");
-const {
+import { casino, coinSystem } from "../../../config";
+import { requireIsoDate } from "../../../utils/isoDate";
+import type {
+  LotteryBonusFlags,
+  LotteryBonusSummary,
+  LotteryDrawDoc,
+  LotteryPayoutDoc,
+  LotteryPrizeTier,
+  LotteryTicketDoc,
+} from "../../../types/db/casino";
+import {
   generateWinningNumbers,
   generateSpecialNumber,
   generateBonusBall,
   buildDrawId,
-} = require("./draw");
-const {
+} from "./draw";
+import {
   hasConsecutiveRun,
   hasSecondZone,
-  getLotteryConfig: getNumberConfig,
-} = require("./numbers");
-const { calculatePayout } = require("./payout");
-const { generateReminderSchedule } = require("./reminderScheduler");
-const { nextDrawTime } = require("./schedule");
-const grantCoins = require("../../economy/grantCoins");
+  getLotteryConfig as getNumberConfig,
+  type LotteryTypeConfig,
+} from "./numbers";
+import { calculatePayout, type TicketAssignment } from "./payout";
+import { generateReminderSchedule } from "./reminderScheduler";
+import { nextDrawTime } from "./schedule";
+import grantCoins = require("../../economy/grantCoins");
 
 const TZ = "Asia/Taipei";
+// 金流紀錄的 date 欄位要跟 grantCoins 走同一個時區，否則同一筆收回會落到不同天。
+const COIN_TZ = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
+
+/**
+ * 結算時在記憶體裡用的票券形狀：find() 的 projection 只取結算用得到的欄位，
+ * matched / 側獎欄位由下面的掃描迴圈補上（開獎前票券上還沒有這些欄位）。
+ */
+export type SettlementTicket = Pick<
+  LotteryTicketDoc,
+  | "ticketId"
+  | "userId"
+  | "guildId"
+  | "username"
+  | "numbers"
+  | "special"
+  | "quantity"
+  | "subscriptionId"
+  | "wheelingId"
+> & {
+  matched: number;
+  specialMatched: boolean;
+  bonusPayout: number;
+  bonusFlags: LotteryBonusFlags;
+};
+
+/**
+ * 派彩交易紀錄的 meta。舊格式逐張票發獎，meta 裡有 ticketId / matched / prize；
+ * 彙總派彩之後的新格式沒有 ticketId，就地結算也只靠舊格式才能反推號碼。
+ */
+interface LotteryTxnMeta {
+  game?: string;
+  drawId?: string;
+  ticketId?: string;
+  matched?: number;
+  prize?: LotteryPrizeTier | "bonus" | null;
+  quantity?: number;
+  bonusFlags?: { bonusBall?: boolean; consecutive?: boolean };
+}
+
+interface LotteryMainTxn {
+  amount: number;
+  meta: { ticketId?: string; matched: number; prize: LotteryPrizeTier | null };
+}
+
+interface LotteryBonusTxn {
+  amount: number;
+  meta: LotteryTxnMeta;
+}
 
 function getLotteryConfig() {
   return casino?.lottery || {};
 }
 
-function getTypeConfig(lotteryType) {
+function getTypeConfig(lotteryType: string) {
   return getLotteryConfig().types?.[lotteryType] || {};
 }
 
-function formatDrawIdDate(scheduledAt) {
+function formatDrawIdDate(scheduledAt: Date): string {
   return DateTime.fromJSDate(scheduledAt).setZone(TZ).toFormat("yyyyMMdd");
 }
 
-async function getCurrentOpenDraw(client, lotteryType) {
+export async function getCurrentOpenDraw(
+  client: Client,
+  lotteryType: string
+): Promise<WithId<LotteryDrawDoc> | null> {
   if (!client.lotteryDrawsCollection) return null;
   return client.lotteryDrawsCollection.findOne({
     lotteryType,
@@ -47,15 +110,13 @@ async function getCurrentOpenDraw(client, lotteryType) {
 }
 
 /**
- * 開新一期(若尚未存在)。
- * @param {object} client
- * @param {string} lotteryType
- * @param {object} options
- * @param {number} [options.rolledOverAmount=0]
- * @param {string} [options.rolledOverFromDrawId]
- * @returns {Promise<object|null>} 新建的 draw doc (若已有 open 期則回傳該期)
+ * 開新一期(若尚未存在)。若已有 open 期則回傳該期。
  */
-async function ensureNextDraw(client, lotteryType, options = {}) {
+export async function ensureNextDraw(
+  client: Client,
+  lotteryType: string,
+  options: { rolledOverAmount?: number; rolledOverFromDrawId?: string } = {}
+): Promise<WithId<LotteryDrawDoc> | null> {
   if (!client.lotteryDrawsCollection) return null;
 
   const existing = await getCurrentOpenDraw(client, lotteryType);
@@ -114,11 +175,11 @@ async function ensureNextDraw(client, lotteryType, options = {}) {
   const milestones = casino?.lottery?.poolMilestones?.[lotteryType] || [];
   const announcedMilestones = milestones.filter((m) => initialPool >= m);
 
-  const doc = {
+  const doc: LotteryDrawDoc = {
     drawId,
     lotteryType,
     drawNumber,
-    status: "open",
+    status: "open" as const,
     scheduledAt: drawTime.toJSDate(),
     drawnAt: null,
     winningNumbers: null,
@@ -136,13 +197,12 @@ async function ensureNextDraw(client, lotteryType, options = {}) {
 
   try {
     const result = await client.lotteryDrawsCollection.insertOne(doc);
-    doc._id = result.insertedId;
     console.log(
       `[LOTTERY] 開新期 ${drawId}(底池 ${initialPool},開獎 ${drawTime.toFormat("MM-dd HH:mm")})`.green
     );
-    return doc;
+    return { ...doc, _id: result.insertedId };
   } catch (err) {
-    if (err.code === 11000) {
+    if ((err as { code?: number }).code === 11000) {
       // 別人剛好同時開了,讀回來
       return client.lotteryDrawsCollection.findOne({ drawId });
     }
@@ -156,11 +216,28 @@ const TICKET_UPDATE_CHUNK = 5000;
 // 不同玩家之間才並行，避免上百位得主變成上百次序列化 round-trip。
 const PAYOUT_CONCURRENCY = 4;
 
+/** 同一份結果的票共用的 $set */
+interface TicketResultGroup {
+  ids: string[];
+  set: {
+    matched: number;
+    specialMatched: boolean;
+    prize: LotteryPrizeTier | null;
+    payoutAmount: number;
+    bonusPayout: number;
+    bonusFlags: LotteryBonusFlags;
+    settledAt: Date;
+  };
+}
+
 /**
  * 回寫票券結果。resultGroups 已依「結果完全相同」分群，故是數十筆 updateMany 而非每張票一筆。
  */
-async function writeTicketResults(client, resultGroups) {
-  const ops = [];
+async function writeTicketResults(
+  client: Client,
+  resultGroups: Map<string, TicketResultGroup>
+): Promise<void> {
+  const ops: AnyBulkWriteOperation<LotteryTicketDoc>[] = [];
   for (const group of resultGroups.values()) {
     for (let i = 0; i < group.ids.length; i += TICKET_UPDATE_CHUNK) {
       ops.push({
@@ -176,11 +253,30 @@ async function writeTicketResults(client, resultGroups) {
   }
 }
 
+/** 派彩彙總：一位玩家該期最多兩筆入帳（主獎合計 + 側獎合計） */
+interface PayoutUser {
+  userId: string;
+  guildId: string;
+  username: string;
+  main: number;
+  bonus: number;
+  tiers: Partial<Record<LotteryPrizeTier, number>>;
+  bonusBallTickets: number;
+  consecutiveTickets: number;
+}
+
 /**
  * 派彩：一位玩家該期最多兩筆入帳（主獎合計 + 側獎合計），不再逐張票發。
  * meta 記錄各獎項的中獎張數，帳目仍可完整還原。
  */
-async function payoutWinners(client, { users, lotteryType, drawId }) {
+async function payoutWinners(
+  client: Client,
+  {
+    users,
+    lotteryType,
+    drawId,
+  }: { users: PayoutUser[]; lotteryType: string; drawId: string }
+): Promise<void> {
   const limit = pLimit(PAYOUT_CONCURRENCY);
   await Promise.all(
     users.map((u) =>
@@ -230,21 +326,31 @@ async function payoutWinners(client, { users, lotteryType, drawId }) {
   );
 }
 
+export interface RunDrawResult {
+  /** 剛開完的期：號碼一定抽出來了，所以 winningNumbers 不會是 null */
+  draw: WithId<LotteryDrawDoc> & { winningNumbers: number[] };
+  nextDraw: WithId<LotteryDrawDoc> | null;
+  tickets: SettlementTicket[];
+  ticketAssignments: TicketAssignment[];
+}
+
 /**
  * 執行開獎(冪等,只會處理 status=open 的期)。
  */
-async function runDraw(client, lotteryType) {
+export async function runDraw(
+  client: Client,
+  lotteryType: string
+): Promise<RunDrawResult | null> {
   if (!client.lotteryDrawsCollection || !client.lotteryTicketsCollection) {
     throw new Error("DB not ready");
   }
 
   // 鎖期:open → drawing(scheduledAt 已到才開,避免兩開週中誤開未到期的 draw)
-  const lockResult = await client.lotteryDrawsCollection.findOneAndUpdate(
+  const draw = await client.lotteryDrawsCollection.findOneAndUpdate(
     { lotteryType, status: "open", scheduledAt: { $lte: new Date() } },
     { $set: { status: "drawing", updatedAt: new Date() } },
     { returnDocument: "after" }
   );
-  const draw = lockResult?.value || lockResult;
   if (!draw) {
     console.log(`[LOTTERY] runDraw ${lotteryType}: 沒有 open 期可開`.yellow);
     return null;
@@ -258,7 +364,8 @@ async function runDraw(client, lotteryType) {
     ? generateSpecialNumber(lotteryType)
     : null;
   // 只取結算用得到的欄位：票券 3 萬張時完整 doc 會多吃好幾倍記憶體。
-  const tickets = await client.lotteryTicketsCollection
+  // projection 之後這些 doc 還缺 matched / 側獎欄位，由下面的掃描迴圈補上。
+  const tickets = (await client.lotteryTicketsCollection
     .find(
       { drawId: draw.drawId },
       {
@@ -276,7 +383,7 @@ async function runDraw(client, lotteryType) {
         },
       }
     )
-    .toArray();
+    .toArray()) as unknown as SettlementTicket[];
 
   const typeCfg = getTypeConfig(lotteryType);
 
@@ -295,13 +402,13 @@ async function runDraw(client, lotteryType) {
   // （分成多個平行 array 再用 .find() 互查會變 O(N²)，3 萬張票就會卡住整個 bot。）
   for (const t of tickets) {
     t.quantity = t.quantity || 1;
-    const matchedNumbers = [];
+    const matchedNumbers: number[] = [];
     for (const n of t.numbers) if (winSet.has(n)) matchedNumbers.push(n);
     t.matched = matchedNumbers.length;
     t.specialMatched = winningSpecial != null && t.special === winningSpecial;
 
     let bonusAmount = 0;
-    const bonusFlags = { bonusBall: false, consecutive: false };
+    const bonusFlags: LotteryBonusFlags = { bonusBall: false, consecutive: false };
     if (bonusBall != null && t.numbers.includes(bonusBall)) {
       bonusAmount += bonusBallCfg.prize;
       bonusFlags.bonusBall = true;
@@ -325,7 +432,7 @@ async function runDraw(client, lotteryType) {
   // 票券結果完全由（命中數・第二區・獎項・每張金額・側獎旗標）決定，相同結果的票共用
   // 同一份 $set → 不論幾萬張票，回寫都只會是數十筆 updateMany。
   const settledAt = new Date();
-  const resultGroups = new Map();
+  const resultGroups = new Map<string, TicketResultGroup>();
   for (const t of tickets) {
     const a = assignmentById.get(t.ticketId);
     const prize = a?.prize ?? null;
@@ -356,7 +463,7 @@ async function runDraw(client, lotteryType) {
   await writeTicketResults(client, resultGroups);
 
   // 彙總：派彩以「玩家」為單位、包牌以 wheelingId、訂閱以 subscriptionId，同一次掃描完成。
-  const bonusSummary = {
+  const bonusSummary: LotteryBonusSummary = {
     bonusBall,
     bonusBallPrize: bonusBallCfg.prize || 0,
     consecutivePrize: consecutiveCfg.prize || 0,
@@ -365,10 +472,18 @@ async function runDraw(client, lotteryType) {
     consecutiveWinners: 0,
     totalBonusPaid: 0,
   };
-  const payoutByUser = new Map();
-  const wheelTotals = new Map();
-  const subscriptionTotals = new Map();
-  const prizeRank = { jackpot: 4, second: 3, third: 2, fourth: 1 };
+  const payoutByUser = new Map<string, PayoutUser>();
+  const wheelTotals = new Map<
+    string,
+    { totalWon: number; bestPrize: LotteryPrizeTier | null }
+  >();
+  const subscriptionTotals = new Map<string, number>();
+  const prizeRank: Partial<Record<LotteryPrizeTier, number>> = {
+    jackpot: 4,
+    second: 3,
+    third: 2,
+    fourth: 1,
+  };
 
   for (const t of tickets) {
     const a = assignmentById.get(t.ticketId);
@@ -397,7 +512,9 @@ async function runDraw(client, lotteryType) {
       }
       acc.main += mainWon;
       acc.bonus += bonusWon;
-      if (mainWon > 0) acc.tiers[a.prize] = (acc.tiers[a.prize] || 0) + t.quantity;
+      if (mainWon > 0 && a?.prize) {
+        acc.tiers[a.prize] = (acc.tiers[a.prize] || 0) + t.quantity;
+      }
       if (t.bonusFlags.bonusBall) acc.bonusBallTickets += t.quantity;
       if (t.bonusFlags.consecutive) acc.consecutiveTickets += t.quantity;
     }
@@ -409,7 +526,10 @@ async function runDraw(client, lotteryType) {
         wheelTotals.set(t.wheelingId, w);
       }
       w.totalWon += (a?.payoutAmount || 0) * t.quantity;
-      if (a?.prize && (!w.bestPrize || prizeRank[a.prize] > prizeRank[w.bestPrize])) {
+      if (
+        a?.prize &&
+        (!w.bestPrize || (prizeRank[a.prize] ?? 0) > (prizeRank[w.bestPrize] ?? 0))
+      ) {
         w.bestPrize = a.prize;
       }
     }
@@ -454,15 +574,14 @@ async function runDraw(client, lotteryType) {
   const rolledOverAmount = prizes.rolledOver?.amount || 0;
   // 通用組裝：複製所有獎項層級（6/49 有 jackpot~fourth，威力彩有 jackpot~ninth），
   // 再補 rolledOver / bonus，並保留 third/fourth 的 null 後備（圖卡相容）。
-  const payoutDoc = {};
-  for (const [k, v] of Object.entries(prizes)) {
-    if (k !== "rolledOver") payoutDoc[k] = v;
-  }
-  if (payoutDoc.third === undefined) payoutDoc.third = null;
-  if (payoutDoc.fourth === undefined) payoutDoc.fourth = null;
-  payoutDoc.rolledOver = { amount: rolledOverAmount, toDrawId: null };
-  payoutDoc.bonus =
-    bonusBall != null || bonusSummary.totalBonusPaid > 0 ? bonusSummary : null;
+  const { rolledOver: _rolledOver, ...tierEntries } = prizes;
+  const payoutDoc: LotteryPayoutDoc = {
+    ...tierEntries,
+    third: tierEntries.third ?? null,
+    fourth: tierEntries.fourth ?? null,
+    rolledOver: { amount: rolledOverAmount, toDrawId: null },
+    bonus: bonusBall != null || bonusSummary.totalBonusPaid > 0 ? bonusSummary : null,
+  };
 
   await client.lotteryDrawsCollection.updateOne(
     { _id: draw._id },
@@ -502,7 +621,7 @@ async function runDraw(client, lotteryType) {
       specialNumber: winningSpecial,
       bonusBall,
       payout: payoutDoc,
-      status: "settled",
+      status: "settled" as const,
       drawnAt: new Date(),
     },
     nextDraw: newDraw,
@@ -512,12 +631,27 @@ async function runDraw(client, lotteryType) {
 }
 
 /**
+ * 救援結果。欄位刻意全選填（而不是拆成聯集）：呼叫端是用 `reason` 逐一分支、
+ * 在同一條訊息裡混讀 drawId / paidCount，拆聯集只會讓每個分支都要再窄化一次。
+ * reason 只在沒救援成功時有值。
+ */
+export interface RecoverStuckDrawResult {
+  recovered: boolean;
+  reason?: "db_not_ready" | "no_stuck" | "already_paid";
+  drawId?: string;
+  paidCount?: number;
+}
+
+/**
  * 救援卡在 status="drawing" 的期(開獎鎖期後、結算前被中斷,例如維修/重啟)。
  * 開獎的中獎號碼只在結算時才落地,中斷的期沒有結果可續跑,只能重置回 open 由 runDraw 重抽。
  * 為避免重複派彩:若該期已有 payout 交易紀錄,預設拒絕重置(force 才強制)。
- * @returns {Promise<{recovered:boolean, reason?:string, drawId?:string, paidCount?:number}>}
  */
-async function recoverStuckDraw(client, lotteryType, { force = false } = {}) {
+export async function recoverStuckDraw(
+  client: Client,
+  lotteryType: string,
+  { force = false }: { force?: boolean } = {}
+): Promise<RecoverStuckDrawResult> {
   if (!client.lotteryDrawsCollection) return { recovered: false, reason: "db_not_ready" };
 
   const stuck = await client.lotteryDrawsCollection.findOne({
@@ -554,9 +688,13 @@ async function recoverStuckDraw(client, lotteryType, { force = false } = {}) {
  * 票量夠大(尤其有大量 matched=0 的落選票)時 S 可被唯一決定;無法決定則回 null。
  * 只會在「被票券證明」時斷定,故重建結果必與所有票券一致,不會給出錯的號碼。
  */
-function reconstructWinningNumbers(tickets, range, pickCount) {
-  const inS = new Set();
-  const notIn = new Set();
+function reconstructWinningNumbers(
+  tickets: { numbers: number[]; matched?: number }[],
+  range: number,
+  pickCount: number
+): number[] | null {
+  const inS = new Set<number>();
+  const notIn = new Set<number>();
   for (const t of tickets) {
     const m = t.matched || 0;
     if (m === 0) t.numbers.forEach((n) => notIn.add(n));
@@ -582,15 +720,15 @@ function reconstructWinningNumbers(tickets, range, pickCount) {
   }
   if (inS.size === pickCount) return [...inS].sort((a, b) => a - b);
   // 後備:1..range 中未被排除者恰好 pickCount 個,即為 S
-  const remaining = [];
+  const remaining: number[] = [];
   for (let n = 1; n <= range; n++) if (!notIn.has(n)) remaining.push(n);
   if (remaining.length === pickCount) return remaining.sort((a, b) => a - b);
   return null;
 }
 
-function combinations(arr, k) {
-  const res = [];
-  const rec = (start, combo) => {
+function combinations(arr: number[], k: number): number[][] {
+  const res: number[][] = [];
+  const rec = (start: number, combo: number[]): void => {
     if (combo.length === k) {
       res.push(combo.slice());
       return;
@@ -613,7 +751,12 @@ const SOLVER_CANDIDATE_CAP = 800000;
  * 候選,再要求「每張中獎票 ∩ S === 其命中數」且「每張落選票 ∩ S < 最低得獎門檻」。
  * 唯一通過者即 S;否則(資訊不足以決定或候選超上限)回 null。驗證保證不會給出錯號碼。
  */
-function solveWinningNumbersFromWinners(winners, losers, range, pickCount) {
+function solveWinningNumbersFromWinners(
+  winners: { numbers: number[]; matched: number }[],
+  losers: { numbers: number[] }[],
+  range: number,
+  pickCount: number
+): number[] | null {
   if (!winners.length) return null;
   let anchor = winners[0];
   for (const w of winners) if (w.matched > anchor.matched) anchor = w;
@@ -621,13 +764,13 @@ function solveWinningNumbersFromWinners(winners, losers, range, pickCount) {
   if (m <= 0 || m > pickCount) return null;
   const minWin = Math.min(...winners.map((w) => w.matched));
   const anchorSet = new Set(anchor.numbers);
-  const outPool = [];
+  const outPool: number[] = [];
   for (let n = 1; n <= range; n++) if (!anchorSet.has(n)) outPool.push(n);
   const inCombos = combinations(anchor.numbers, m);
   const outCombos = combinations(outPool, pickCount - m);
   if (inCombos.length * outCombos.length > SOLVER_CANDIDATE_CAP) return null;
 
-  let found = null;
+  let found: number[] | null = null;
   let count = 0;
   for (const inPart of inCombos) {
     for (const outPart of outCombos) {
@@ -658,16 +801,27 @@ function solveWinningNumbersFromWinners(winners, losers, range, pickCount) {
       }
     }
   }
-  return count === 1 ? found.sort((a, b) => a - b) : null;
+  return count === 1 && found ? found.sort((a, b) => a - b) : null;
 }
 
 /**
  * 威力彩第二區號碼反推:試 1..specialRange,挑出讓每張中獎票重算獎項層級與交易紀錄
  * (meta.prize)完全一致的那個號碼;不唯一則回 null。
  */
-function solveSpecialNumber(lotteryType, tickets, matchedByTicket, mainTxns, typeCfg, pool, specialRange) {
-  const prizeByTicket = new Map(mainTxns.map((x) => [x.meta.ticketId, x.meta.prize]));
-  let hit = null;
+function solveSpecialNumber(
+  lotteryType: string,
+  tickets: WithId<LotteryTicketDoc>[],
+  matchedByTicket: Map<string, number>,
+  mainTxns: LotteryMainTxn[],
+  typeCfg: ReturnType<typeof getTypeConfig>,
+  pool: number,
+  specialRange: number
+): number | null {
+  // ticketId 可能不在 meta 裡（彙總派彩之後的新格式），key 型別要容得下 undefined
+  const prizeByTicket = new Map<string | undefined, LotteryPrizeTier | null>(
+    mainTxns.map((x) => [x.meta.ticketId, x.meta.prize])
+  );
+  let hit: number | null = null;
   let count = 0;
   for (let s = 1; s <= specialRange; s++) {
     const tm = tickets.map((t) => ({
@@ -677,7 +831,9 @@ function solveSpecialNumber(lotteryType, tickets, matchedByTicket, mainTxns, typ
       specialMatched: t.special === s,
     }));
     const { ticketAssignments } = calculatePayout({ lotteryType, pool, tickets: tm, config: typeCfg });
-    const assigned = new Map(ticketAssignments.map((a) => [a.ticketId, a.prize]));
+    const assigned = new Map<string | undefined, LotteryPrizeTier | null>(
+      ticketAssignments.map((a) => [a.ticketId, a.prize])
+    );
     let ok = true;
     for (const [tid, pr] of prizeByTicket) {
       if (assigned.get(tid) !== pr) {
@@ -701,9 +857,29 @@ function solveSpecialNumber(lotteryType, tickets, matchedByTicket, mainTxns, typ
  *   B. 票券沒寫回(bulkWrite 前就中斷)→ 用 CoinTransactions 每筆 meta(ticketId/matched/prize)
  *      反推中獎號碼,再用號碼重算全體並回填票券(修好被中斷的 bulkWrite)。
  * 全程不呼叫 grantCoins。
- * @returns {Promise<{ok:boolean, reason?:string, drawId?:string, draw?:object, tickets?:object[], numbersRecovered?:boolean, payoutMatches?:boolean}>}
  */
-async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers = false } = {}) {
+/** 就地結算結果。同樣全選填，理由見 RecoverStuckDrawResult。 */
+export interface SettleStuckDrawResult {
+  ok: boolean;
+  reason?:
+    | "db_not_ready"
+    | "no_stuck"
+    | "no_ticket_results"
+    | "numbers_unrecoverable"
+    | "status_changed";
+  drawId?: string;
+  /** 結算後重讀的期；號碼無法還原時 winningNumbers 仍是 null */
+  draw?: WithId<LotteryDrawDoc> | null;
+  tickets?: WithId<LotteryTicketDoc>[];
+  numbersRecovered?: boolean;
+  payoutMatches?: boolean;
+}
+
+export async function settleStuckDrawInPlace(
+  client: Client,
+  lotteryType: string,
+  { allowMissingNumbers = false }: { allowMissingNumbers?: boolean } = {}
+): Promise<SettleStuckDrawResult> {
   if (!client.lotteryDrawsCollection || !client.lotteryTicketsCollection) {
     return { ok: false, reason: "db_not_ready" };
   }
@@ -716,9 +892,13 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   const tickets = await client.lotteryTicketsCollection
     .find({ drawId: draw.drawId })
     .toArray();
-  const ticketById = new Map(tickets.map((t) => [t.ticketId, t]));
+  // 交易紀錄的 meta.ticketId 可能不存在，key 型別要容得下 undefined
+  const ticketById = new Map<string | undefined, WithId<LotteryTicketDoc>>(
+    tickets.map((t) => [t.ticketId, t])
+  );
   const typeCfg = getTypeConfig(lotteryType);
-  const numCfg = getNumberConfig(lotteryType) || {};
+  // 這期存在就代表這個玩法有設定（期數本來就是依設定開的），所以 config 一定查得到。
+  const numCfg = getNumberConfig(lotteryType) as LotteryTypeConfig;
   const range = numCfg.range;
   const pickCount = numCfg.pickCount;
 
@@ -728,10 +908,10 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
     (t) => t.settledAt || (t.matched || 0) > 0 || t.prize != null
   );
 
-  let winningNumbers = null;
-  const matchedByTicket = new Map();
-  let mainTxns = [];
-  let bonusTxns = [];
+  let winningNumbers: number[] | null = null;
+  const matchedByTicket = new Map<string, number>();
+  let mainTxns: LotteryMainTxn[] = [];
+  let bonusTxns: LotteryBonusTxn[] = [];
   let repairTickets = false;
 
   if (resultsWritten) {
@@ -745,15 +925,27 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
     const txns = await client.coinTransactionsCollection
       .find({ source: "payout", "meta.game": "lottery", "meta.drawId": draw.drawId })
       .toArray();
-    mainTxns = txns.filter(
-      (x) => x.meta && x.meta.prize !== "bonus" && typeof x.meta.matched === "number"
-    );
-    bonusTxns = txns.filter((x) => x.meta && x.meta.prize === "bonus");
+    for (const x of txns) {
+      const meta = x.meta as LotteryTxnMeta | undefined;
+      if (!meta) continue;
+      if (meta.prize === "bonus") {
+        bonusTxns.push({ amount: x.amount, meta });
+      } else if (typeof meta.matched === "number") {
+        mainTxns.push({
+          amount: x.amount,
+          meta: {
+            ticketId: meta.ticketId,
+            matched: meta.matched,
+            prize: (meta.prize ?? null) as LotteryPrizeTier | null,
+          },
+        });
+      }
+    }
     if (!mainTxns.length) {
       return { ok: false, reason: "no_ticket_results", drawId: draw.drawId };
     }
-    const winnerIds = new Set();
-    const winners = [];
+    const winnerIds = new Set<string | undefined>();
+    const winners: { numbers: number[]; matched: number }[] = [];
     for (const x of mainTxns) {
       const tk = ticketById.get(x.meta.ticketId);
       if (!tk) continue;
@@ -774,7 +966,9 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
     } else {
       // 沒解出號碼:退而用交易紀錄的中獎票命中數,落選票視為 0(獎項仍正確,只缺號碼)。
       for (const t of tickets) matchedByTicket.set(t.ticketId, 0);
-      for (const x of mainTxns) matchedByTicket.set(x.meta.ticketId, x.meta.matched);
+      for (const x of mainTxns) {
+        if (x.meta.ticketId) matchedByTicket.set(x.meta.ticketId, x.meta.matched);
+      }
     }
     repairTickets = true;
   }
@@ -784,7 +978,7 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   }
 
   // 第二區(威力彩):有號碼且是 txn 來源就重算 special;A 來源沿用票券已寫回的 specialMatched。
-  let specialNumber = null;
+  let specialNumber: number | null = null;
   if (hasSecondZone(lotteryType)) {
     if (winningNumbers && mainTxns.length) {
       specialNumber = solveSpecialNumber(
@@ -801,7 +995,7 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
     }
   }
 
-  const specialMatchedOf = (t) =>
+  const specialMatchedOf = (t: WithId<LotteryTicketDoc>): boolean =>
     specialNumber != null ? t.special === specialNumber : !!t.specialMatched;
 
   const ticketMatched = tickets.map((t) => ({
@@ -833,7 +1027,10 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   let bonusBallWinners = 0;
   let consecutiveWinners = 0;
   let totalBonusPaid = 0;
-  const bonusByTicket = new Map();
+  const bonusByTicket = new Map<
+    string | undefined,
+    { amount: number; flags: LotteryBonusFlags }
+  >();
   if (bonusTxns.length) {
     for (const x of bonusTxns) {
       const q = x.meta.quantity || 1;
@@ -858,7 +1055,7 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   }
   const bonusBallCfg = typeCfg.bonusBall || {};
   const consecutiveCfg = typeCfg.consecutiveBonus || {};
-  const bonusSummary =
+  const bonusSummary: LotteryBonusSummary | null =
     totalBonusPaid > 0
       ? {
           bonusBall: null,
@@ -874,7 +1071,7 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   // 回填票券結果(修好被中斷的 bulkWrite),讓 /彩券 歷史 顯示正確;不派彩。
   if (repairTickets) {
     const smOf = new Map(ticketMatched.map((tm) => [tm.ticketId, tm.specialMatched]));
-    const ops = ticketAssignments.map((a) => {
+    const ops: AnyBulkWriteOperation<LotteryTicketDoc>[] = ticketAssignments.map((a) => {
       const bonus = bonusByTicket.get(a.ticketId);
       return {
         updateOne: {
@@ -898,14 +1095,14 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
   }
 
   const rolledOverAmount = prizes.rolledOver?.amount || 0;
-  const payoutDoc = {};
-  for (const [k, v] of Object.entries(prizes)) {
-    if (k !== "rolledOver") payoutDoc[k] = v;
-  }
-  if (payoutDoc.third === undefined) payoutDoc.third = null;
-  if (payoutDoc.fourth === undefined) payoutDoc.fourth = null;
-  payoutDoc.rolledOver = { amount: rolledOverAmount, toDrawId: null };
-  payoutDoc.bonus = bonusSummary;
+  const { rolledOver: _rolled, ...tierEntries } = prizes;
+  const payoutDoc: LotteryPayoutDoc = {
+    ...tierEntries,
+    third: tierEntries.third ?? null,
+    fourth: tierEntries.fourth ?? null,
+    rolledOver: { amount: rolledOverAmount, toDrawId: null },
+    bonus: bonusSummary,
+  };
 
   const updateRes = await client.lotteryDrawsCollection.updateOne(
     { _id: draw._id, status: "drawing" },
@@ -959,9 +1156,16 @@ async function settleStuckDrawInPlace(client, lotteryType, { allowMissingNumbers
  * 反轉某一期的所有派彩(主獎 + 側獎),把已發獎金收回,供「反轉後重開」使用。
  * 精確反轉原本 grantCoins 對餘額的影響(totalCoins / coinsFrom_payout / lifetimeCoins),
  * 並寫一筆 payout_reversal 交易留痕。已反轉過(存在 payout_reversal 紀錄)則跳過,避免重複收回。
- * @returns {Promise<{reversed:number, users:number, total:number, alreadyReversed?:boolean}>}
  */
-async function reversePayouts(client, drawId) {
+export async function reversePayouts(
+  client: Client,
+  drawId: string
+): Promise<{
+  reversed: number;
+  users: number;
+  total: number;
+  alreadyReversed?: boolean;
+}> {
   if (!client.coinTransactionsCollection || !client.userCoinsCollection) {
     return { reversed: 0, users: 0, total: 0 };
   }
@@ -975,7 +1179,7 @@ async function reversePayouts(client, drawId) {
     .find({ source: "payout", "meta.game": "lottery", "meta.drawId": drawId })
     .toArray();
 
-  const byUser = new Map();
+  const byUser = new Map<string, number>();
   for (const p of payouts) {
     const key = `${p.userId}\0${p.guildId}`;
     byUser.set(key, (byUser.get(key) || 0) + (p.amount || 0));
@@ -998,18 +1202,11 @@ async function reversePayouts(client, drawId) {
       amount: -amt,
       source: "payout_reversal",
       meta: { game: "lottery", drawId, reason: "maintenance_redraw" },
+      // 每日上限的聚合是以 date 分群的，少了這個欄位這筆收回就不會被算進當天的金流。
+      date: requireIsoDate(DateTime.now().setZone(COIN_TZ)),
       createdAt: new Date(),
     });
     total += amt;
   }
   return { reversed: payouts.length, users: byUser.size, total };
 }
-
-module.exports = {
-  getCurrentOpenDraw,
-  ensureNextDraw,
-  runDraw,
-  recoverStuckDraw,
-  settleStuckDrawInPlace,
-  reversePayouts,
-};

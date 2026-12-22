@@ -1,13 +1,23 @@
 // 期中提醒排程生成。為新一期生成 1-2 個提醒時間點。
 
-const crypto = require("crypto");
-const { DateTime } = require("luxon");
+import crypto from "crypto";
+import { DateTime } from "luxon";
 
-const { casino } = require("../../../config");
+import { casino } from "../../../config";
+import type { LotteryReminderEntry } from "../../../types/db/casino";
 
 const TZ = "Asia/Taipei";
 
-function getReminderConfig() {
+export interface ReminderConfig {
+  enabled: boolean;
+  countRange: number[];
+  earliestAfterOpenHours: number;
+  latestBeforeDrawHours: number;
+  minIntervalHours: number;
+  daytimeWindow: { startHour: number; endHour: number };
+}
+
+export function getReminderConfig(): ReminderConfig {
   const cfg = casino?.lottery?.reminders || {};
   return {
     enabled: cfg.enabled !== false,
@@ -19,12 +29,10 @@ function getReminderConfig() {
   };
 }
 
-/**
- * 為新一期生成期中提醒時間點。
- * @param {Date} drawScheduledAt 開獎時間
- * @returns {Array<{ fireAt: Date, fired: false, firedAt: null }>}
- */
-function generateReminderSchedule(drawScheduledAt) {
+/** 為新一期生成期中提醒時間點。 */
+export function generateReminderSchedule(
+  drawScheduledAt: Date
+): LotteryReminderEntry[] {
   const cfg = getReminderConfig();
   if (!cfg.enabled) return [];
 
@@ -50,7 +58,7 @@ function generateReminderSchedule(drawScheduledAt) {
     targetCount = 1;
   }
 
-  const reminders = [];
+  const reminders: LotteryReminderEntry[] = [];
   let attempts = 0;
   const maxAttempts = 80;
   const windowMinutes = Math.floor(windowHours * 60);
@@ -89,8 +97,3 @@ function generateReminderSchedule(drawScheduledAt) {
 
   return reminders;
 }
-
-module.exports = {
-  generateReminderSchedule,
-  getReminderConfig,
-};

@@ -46,7 +46,7 @@ module.exports = (client) => {
             console.log(
               `[LOTTERY] 就地結算已派彩但卡住的期 ${s.drawId}${s.numbersRecovered ? "" : "(號碼無法還原)"}`.green
             );
-            if (s.numbersRecovered) {
+            if (s.numbersRecovered && s.draw) {
               await announceDrawResult(client, { draw: s.draw, tickets: s.tickets }, { skipWinnerDm: true });
             }
           } else {

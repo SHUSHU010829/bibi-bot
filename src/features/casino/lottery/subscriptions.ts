@@ -1,14 +1,17 @@
 // 訂閱買票:每期前 30 分鐘逐期扣款。
 
-require("colors");
+import "colors";
+import type { Client } from "discord.js";
+import type { Filter, WithId } from "mongodb";
 
-const { casino } = require("../../../config");
-const grantCoins = require("../../economy/grantCoins");
-const { getCurrentOpenDraw } = require("./runDraw");
-const { checkAndAnnouncePoolMilestones } = require("./poolAnnouncer");
-const { addTickets } = require("./ticketStore");
+import { casino } from "../../../config";
+import type { LotterySubscriptionDoc } from "../../../types/db/casino";
+import grantCoins = require("../../economy/grantCoins");
+import { getCurrentOpenDraw } from "./runDraw";
+import { checkAndAnnouncePoolMilestones } from "./poolAnnouncer";
+import { addTickets } from "./ticketStore";
 
-function getTypeConfig(lotteryType) {
+function getTypeConfig(lotteryType: string) {
   return casino?.lottery?.types?.[lotteryType] || {};
 }
 
@@ -16,11 +19,18 @@ function getSubConfig() {
   return casino?.lottery?.subscription || {};
 }
 
-/**
- * 為單一訂閱嘗試扣款買當期票。
- * @returns {Promise<{ status, charged?, ticketIds? }>}
- */
-async function processSubscription(client, sub) {
+export type ProcessSubscriptionResult =
+  | { status: "no_open_draw" }
+  | { status: "already_charged" }
+  | { status: "insufficient"; failures: number }
+  | { status: "charge_failed" }
+  | { status: "charged"; charged: number; ticketIds: string[] };
+
+/** 為單一訂閱嘗試扣款買當期票。 */
+export async function processSubscription(
+  client: Client,
+  sub: WithId<LotterySubscriptionDoc>
+): Promise<ProcessSubscriptionResult | null> {
   if (!client.userCoinsCollection || !client.lotteryTicketsCollection) return null;
 
   const draw = await getCurrentOpenDraw(client, sub.lotteryType);
@@ -42,7 +52,7 @@ async function processSubscription(client, sub) {
   if (balance < cost) {
     const failures = (sub.consecutiveFailures || 0) + 1;
     const threshold = getSubConfig().consecutiveFailureThreshold || 2;
-    const newStatus = failures >= threshold ? "cancelled" : "active";
+    const newStatus = failures >= threshold ? ("cancelled" as const) : ("active" as const);
 
     await client.lotterySubscriptionsCollection.updateOne(
       { subscriptionId: sub.subscriptionId },
@@ -99,7 +109,7 @@ async function processSubscription(client, sub) {
   });
 
   // 更新 draw 統計
-  const updatedDraw = await client.lotteryDrawsCollection.findOneAndUpdate(
+  const drawDoc = await client.lotteryDrawsCollection.findOneAndUpdate(
     { _id: draw._id },
     {
       $inc: {
@@ -114,7 +124,7 @@ async function processSubscription(client, sub) {
 
   // 訂閱統計
   const drawsRemaining = (sub.drawsRemaining || 1) - 1;
-  const newStatus = drawsRemaining <= 0 ? "completed" : "active";
+  const newStatus = drawsRemaining <= 0 ? ("completed" as const) : ("active" as const);
   await client.lotterySubscriptionsCollection.updateOne(
     { subscriptionId: sub.subscriptionId },
     {
@@ -122,7 +132,7 @@ async function processSubscription(client, sub) {
         consecutiveFailures: 0,
         drawsRemaining,
         status: newStatus,
-        nextDrawId: newStatus === "active" ? null : null,
+        nextDrawId: null,
         lastChargedDrawId: draw.drawId,
         updatedAt: new Date(),
       },
@@ -134,7 +144,6 @@ async function processSubscription(client, sub) {
   );
 
   // 觸發里程碑檢查
-  const drawDoc = updatedDraw?.value || updatedDraw;
   if (drawDoc) {
     await checkAndAnnouncePoolMilestones(client, drawDoc._id);
   }
@@ -146,9 +155,12 @@ async function processSubscription(client, sub) {
   };
 }
 
-async function processAllSubscriptions(client, options = {}) {
+export async function processAllSubscriptions(
+  client: Client,
+  options: { lotteryType?: string } = {}
+): Promise<void> {
   if (!client.lotterySubscriptionsCollection) return;
-  const filter = { status: "active" };
+  const filter: Filter<LotterySubscriptionDoc> = { status: "active" };
   if (options.lotteryType) filter.lotteryType = options.lotteryType;
   const subs = await client.lotterySubscriptionsCollection.find(filter).toArray();
   let successCount = 0;
@@ -159,7 +171,9 @@ async function processAllSubscriptions(client, options = {}) {
       if (r?.status === "charged") successCount++;
       else if (r?.status === "insufficient") failCount++;
     } catch (err) {
-      console.log(`[LOTTERY] 訂閱處理失敗 ${sub.subscriptionId}:${err.message}`.red);
+      console.log(
+        `[LOTTERY] 訂閱處理失敗 ${sub.subscriptionId}:${(err as Error).message}`.red
+      );
       failCount++;
     }
   }
@@ -168,8 +182,3 @@ async function processAllSubscriptions(client, options = {}) {
     `[LOTTERY] ${tag}訂閱排程完成。成功 ${successCount} / 失敗 ${failCount} / 總計 ${subs.length}`.cyan
   );
 }
-
-module.exports = {
-  processSubscription,
-  processAllSubscriptions,
-};

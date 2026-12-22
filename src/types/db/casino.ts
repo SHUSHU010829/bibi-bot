@@ -509,6 +509,127 @@ export interface LotteryTicketDoc {
   prize: LotteryPrizeTier | null;
   payoutAmount: number;
   bonusPayout: number;
+  /** 側獎命中旗標；開獎前沒有這個欄位 */
+  bonusFlags?: LotteryBonusFlags;
+  /** 開獎結果回寫的時間戳；有值就代表這張票已結算（即使全部落選） */
+  settledAt?: Date;
   createdAt: Date;
   updatedAt?: Date;
+}
+
+/** 側獎（加碼球 / 連號）命中旗標 */
+export interface LotteryBonusFlags {
+  bonusBall: boolean;
+  consecutive: boolean;
+}
+
+/** draw.payout 裡的單一獎項。ticketIds 只有彩池分配的獎項才有（固定獎額的不留樣本） */
+export interface LotteryPrizeEntry {
+  amount: number;
+  winnerCount: number;
+  perWinner: number;
+  ticketIds?: string[];
+}
+
+/** draw.payout.bonus：側獎彙總。就地結算時加碼球號碼已遺失，記 null */
+export interface LotteryBonusSummary {
+  bonusBall: number | null;
+  bonusBallPrize: number;
+  consecutivePrize: number;
+  consecutiveMinRun: number;
+  bonusBallWinners: number;
+  consecutiveWinners: number;
+  totalBonusPaid: number;
+}
+
+/**
+ * draw.payout。獎項層級依玩法而異（6/49 是 jackpot~fourth，威力彩到 ninth），
+ * third / fourth 即使該玩法沒有也會補 null（開獎圖卡相容）。
+ */
+export type LotteryPayoutDoc = Partial<
+  Record<LotteryPrizeTier, LotteryPrizeEntry | null>
+> & {
+  rolledOver: { amount: number; toDrawId: string | null };
+  bonus: LotteryBonusSummary | null;
+};
+
+/** 期中提醒的排程項目 */
+export interface LotteryReminderEntry {
+  fireAt: Date;
+  fired: boolean;
+  firedAt: Date | null;
+}
+
+/**
+ * LotteryDraws（樂透期數）。
+ *
+ * status：open（售票中）→ drawing（開獎流程進行中的鎖）→ settled（已結算）。
+ * drawing 是中斷點：recoverStuckDraw 會把它退回 open 重抽，
+ * settleStuckDrawInPlace 則在已派彩的情況下就地補結算。
+ */
+export interface LotteryDrawDoc {
+  drawId: string;
+  lotteryType: string;
+  drawNumber: number;
+  status: "open" | "drawing" | "settled";
+  scheduledAt: Date;
+  drawnAt: Date | null;
+  winningNumbers: number[] | null;
+  /** 第二區；pickCount 為 1 的玩法是單一數字，沒有第二區的玩法沒有這個欄位 */
+  specialNumber?: number | number[] | null;
+  /** 加碼球；沒開或無法還原時是 null */
+  bonusBall?: number | null;
+  pool: number;
+  systemSeedAmount: number;
+  rolledOverFrom: string | null;
+  announcedMilestones: number[];
+  scheduledReminders: LotteryReminderEntry[];
+  payout: LotteryPayoutDoc | null;
+  totalTickets: number;
+  totalRevenue: number;
+  /** 就地結算（不重抽、不重付）補標記的期 */
+  reconciled?: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/**
+ * LotterySubscriptions（樂透訂閱）。每期開獎前 30 分鐘扣款買同一組號碼。
+ * status：active → completed（期數用完）/ cancelled（連續扣款失敗或玩家關閉）。
+ */
+export interface LotterySubscriptionDoc {
+  subscriptionId: string;
+  userId: string;
+  guildId: string;
+  username: string;
+  lotteryType: string;
+  numbers: number[];
+  ticketsPerDraw: number;
+  totalDraws: number;
+  drawsRemaining: number;
+  status: "active" | "completed" | "cancelled";
+  consecutiveFailures: number;
+  nextDrawId: string | null;
+  lastChargedDrawId: string | null;
+  totalTicketsBought: number;
+  totalSpent: number;
+  totalWon: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** LotteryWheels（包牌）。一次包牌買下 baseNumbers 的所有組合，開獎後回填 totalWon / bestPrize。 */
+export interface LotteryWheelDoc {
+  wheelingId: string;
+  drawId: string;
+  lotteryType: string;
+  userId: string;
+  guildId: string;
+  username: string;
+  baseNumbers: number[];
+  combinationCount: number;
+  pricePaid: number;
+  totalWon: number;
+  bestPrize: LotteryPrizeTier | null;
+  createdAt: Date;
 }

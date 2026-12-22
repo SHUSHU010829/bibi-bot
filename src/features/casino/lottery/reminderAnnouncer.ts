@@ -1,18 +1,22 @@
 // M8 期中提醒廣播。
 
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
-} = require("discord.js");
+  type Client,
+  type SendableChannels,
+} from "discord.js";
+import type { WithId } from "mongodb";
 
-const { casino } = require("../../../config");
-const { getLotteryConfig } = require("./numbers");
+import { casino } from "../../../config";
+import type { LotteryDrawDoc } from "../../../types/db/casino";
+import { getLotteryConfig } from "./numbers";
 
 // 玩法名 / emoji 共用 numbers.js 的 LOTTERY_CONFIG,避免兩份不同步。
 // jackpotRate: 頭獎預估比例(null = 不顯示,固定獎額玩法);buyHint: 購票提示。
-const REMINDER_CFG = {
+const REMINDER_CFG: Record<string, { jackpotRate: number | null; buyHint: string }> = {
   "6_49": {
     jackpotRate: 0.7,
     buyHint: "`/彩券 購買` ・ `/彩券 包牌` ・ `/彩券 訂閱 開啟`",
@@ -27,7 +31,9 @@ const REMINDER_CFG = {
   },
 };
 
-function buildReminderContent(draw) {
+function buildReminderContent(
+  draw: LotteryDrawDoc
+): { content: string; accentColor: number } | null {
   const numCfg = getLotteryConfig(draw.lotteryType);
   const cfg = REMINDER_CFG[draw.lotteryType];
   if (!numCfg || !cfg) return null;
@@ -52,11 +58,16 @@ function buildReminderContent(draw) {
   return { content: lines.join("\n"), accentColor: 0x3d6f6a };
 }
 
-async function announceReminder(client, draw) {
+export async function announceReminder(
+  client: Client,
+  draw: LotteryDrawDoc
+): Promise<void> {
   const cfg = casino?.lottery || {};
   const channelId = cfg.poolMilestoneChannelId || cfg.announceChannelId;
   if (!channelId) return;
-  const channel = client.channels.cache.get(channelId);
+  const cached = client.channels.cache.get(channelId);
+  // isTextBased() 窄化的結果含 PartialGroupDMChannel，它沒有 send()
+  const channel = cached?.isTextBased() ? (cached as SendableChannels) : null;
   if (!channel) return;
 
   const built = buildReminderContent(draw);
@@ -80,10 +91,8 @@ async function announceReminder(client, draw) {
   }
 }
 
-/**
- * 掃所有 open 期,把該觸發的 reminder 觸發掉。
- */
-async function processReminders(client) {
+/** 掃所有 open 期,把該觸發的 reminder 觸發掉。 */
+export async function processReminders(client: Client): Promise<void> {
   if (!client.lotteryDrawsCollection) return;
   const now = new Date();
 
@@ -103,7 +112,7 @@ async function processReminders(client) {
       if (!r || r.fired) continue;
       if (new Date(r.fireAt) > now) continue;
 
-      const result = await client.lotteryDrawsCollection.findOneAndUpdate(
+      const updated = await client.lotteryDrawsCollection.findOneAndUpdate(
         {
           _id: draw._id,
           [`scheduledReminders.${i}.fired`]: false,
@@ -117,7 +126,6 @@ async function processReminders(client) {
         { returnDocument: "after" }
       );
 
-      const updated = result?.value || result;
       if (!updated) continue;
 
       // 重新讀最新彩池(中間幾分鐘可能有人買票)
@@ -129,8 +137,3 @@ async function processReminders(client) {
     }
   }
 }
-
-module.exports = {
-  announceReminder,
-  processReminders,
-};
