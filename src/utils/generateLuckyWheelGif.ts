@@ -1,7 +1,24 @@
-// @ts-check
-const path = require('path');
-const { createCanvas, registerFont } = require('canvas');
-const GIFEncoder = require('gif-encoder-2');
+import path = require("path");
+import { createCanvas, registerFont, CanvasRenderingContext2D } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
+
+
+interface WheelSegment {
+  mult?: number;
+  label?: string;
+  emoji?: string;
+}
+
+interface LuckyWheelGifData {
+  segments: WheelSegment[];
+  winningIndex: number;
+  bet: number;
+  payout: number;
+  mult: number;
+  label?: string;
+  username?: string;
+  balance?: number;
+}
 
 const FONT_DIR = path.join(__dirname, '../../fonts');
 let fontsLoaded = false;
@@ -51,21 +68,21 @@ const WEDGE_COLORS = [
   '#E08A2F', '#16A085', '#3F51A8', '#C0398A',
 ];
 
-function wedgeColor(seg, i) {
+function wedgeColor(seg: WheelSegment | undefined, i: number) {
   const mult = Number(seg?.mult) || 0;
   if (mult >= 50) return C.goldBright;
   if (mult < 1) return C.dim; // < 1（少賠）：暖灰
   return WEDGE_COLORS[i % WEDGE_COLORS.length];
 }
 
-function wedgeLabel(seg) {
+function wedgeLabel(seg: WheelSegment | undefined) {
   const mult = Number(seg?.mult) || 0;
   if (mult === 0) return seg?.label || '槓龜';
   return `×${mult}`;
 }
 
 // ─── Math helpers ────────────────────────────────────────────────────────────
-function easeOut4(t) { return 1 - Math.pow(1 - t, 4); }
+function easeOut4(t: number) { return 1 - Math.pow(1 - t, 4); }
 
 // Final wheel rotation so the winning wedge CENTER sits under the top pointer.
 //
@@ -75,14 +92,14 @@ function easeOut4(t) { return 1 - Math.pow(1 - t, 4); }
 // from the top. To bring that center to the pointer (top), we must rotate the
 // wheel backwards by localCenter, i.e. by (2π − localCenter), plus N full turns
 // for drama.
-function landingAngle(winningIndex, segmentCount, fullTurns = 5) {
+function landingAngle(winningIndex: number, segmentCount: number, fullTurns = 5) {
   const step = (2 * Math.PI) / segmentCount;
   const localCenter = (winningIndex + 0.5) * step;
   return fullTurns * 2 * Math.PI + (2 * Math.PI - localCenter);
 }
 
 // ─── Frame drawing ───────────────────────────────────────────────────────────
-function clearFrame(ctx) {
+function clearFrame(ctx: CanvasRenderingContext2D) {
   const bg = ctx.createRadialGradient(CX, CY, 80, CX, CY, 520);
   bg.addColorStop(0, C.bgCenter);
   bg.addColorStop(1, C.bgEdge);
@@ -97,7 +114,11 @@ function clearFrame(ctx) {
   ctx.strokeRect(18, 18, W - 36, H - 36);
 }
 
-function drawWheel(ctx, segments, wheelAngle) {
+function drawWheel(
+  ctx: CanvasRenderingContext2D,
+  segments: WheelSegment[],
+  wheelAngle: number,
+) {
   const N = segments.length;
   const step = (2 * Math.PI) / N;
 
@@ -192,7 +213,7 @@ function drawWheel(ctx, segments, wheelAngle) {
 }
 
 // Fixed pointer at the top, pointing down into the wheel.
-function drawPointer(ctx) {
+function drawPointer(ctx: CanvasRenderingContext2D) {
   const tipY = CY - R_SECTOR + 6;
   const baseY = CY - R_RIM - 18;
   ctx.beginPath();
@@ -207,7 +228,20 @@ function drawPointer(ctx) {
   ctx.stroke();
 }
 
-function drawInfoPanel(ctx, { phase, segments, winningIndex, bet, payout, mult, label, username, balance }) {
+function drawInfoPanel(
+  ctx: CanvasRenderingContext2D,
+  {
+    phase,
+    segments,
+    winningIndex,
+    bet,
+    payout,
+    mult,
+    label,
+    username,
+    balance,
+  }: LuckyWheelGifData & { phase: string; segments: WheelSegment[] },
+) {
   const px = 532;
   const gx = px + 22;
   let ty = 38;
@@ -334,7 +368,7 @@ function drawInfoPanel(ctx, { phase, segments, winningIndex, bet, payout, mult, 
 
 // 底部品牌小字（取代右側面板，讓輪盤當主體）。
 // 以輪盤底緣為基準往下排，確保與輪圈之間留有間距、不會黏在一起。
-function drawBrand(ctx, name) {
+function drawBrand(ctx: CanvasRenderingContext2D, name: string) {
   const wheelBottom = CY + R_RIM;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -360,7 +394,16 @@ function drawBrand(ctx, name) {
  * @param {number}  data.balance
  * @returns {Promise<Buffer>} GIF binary
  */
-async function generateLuckyWheelGif({ segments, winningIndex, bet, payout, mult, label, username, balance }) {
+async function generateLuckyWheelGif({
+  segments,
+  winningIndex,
+  bet,
+  payout,
+  mult,
+  label,
+  username,
+  balance,
+}: LuckyWheelGifData) {
   ensureFonts();
 
   const list = Array.isArray(segments) && segments.length ? segments : [];
@@ -423,5 +466,4 @@ async function generateLuckyWheelGif({ segments, winningIndex, bet, payout, mult
   return encoder.out.getData();
 }
 
-module.exports = generateLuckyWheelGif;
-module.exports.landingAngle = landingAngle;
+export = Object.assign(generateLuckyWheelGif, { landingAngle });

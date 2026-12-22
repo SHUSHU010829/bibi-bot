@@ -1,7 +1,23 @@
-// @ts-check
-const path = require('path');
-const { createCanvas, registerFont } = require('canvas');
-const GIFEncoder = require('gif-encoder-2');
+import path = require("path");
+import { createCanvas, registerFont, CanvasRenderingContext2D } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
+
+
+interface WheelSegment {
+  mult?: number;
+  label?: string;
+  emoji?: string;
+}
+
+interface MultiplierWheelGifData {
+  segments: WheelSegment[];
+  winningIndex: number;
+  choice: number;
+  bet: number;
+  payout: number;
+  username?: string;
+  balance?: number;
+}
 
 const FONT_DIR = path.join(__dirname, '../../fonts');
 let fontsLoaded = false;
@@ -46,39 +62,39 @@ const C = {
 };
 
 // 倍率→底色：×2 藍、×5 紫、×10 琥珀，0（沒中）暖灰。
-const MULT_COLORS = {
+const MULT_COLORS: Record<number, string> = {
   2: '#2980B9',
   5: '#8E44AD',
   10: '#E08A2F',
 };
 
-function wedgeColor(seg) {
+function wedgeColor(seg: WheelSegment | undefined) {
   const mult = Number(seg?.mult) || 0;
   if (mult === 0) return C.dim;
   return MULT_COLORS[mult] || '#2980B9';
 }
 
-function wedgeLabel(seg) {
+function wedgeLabel(seg: WheelSegment | undefined) {
   const mult = Number(seg?.mult) || 0;
   if (mult === 0) return '0';
   return `×${mult}`;
 }
 
 // ─── Math helpers ────────────────────────────────────────────────────────────
-function easeOut4(t) { return 1 - Math.pow(1 - t, 4); }
+function easeOut4(t: number) { return 1 - Math.pow(1 - t, 4); }
 
 // Final wheel rotation so the winning wedge CENTER sits under the top pointer.
 // Wedges are drawn starting at -π/2 (top, pointer) and laid clockwise. Wedge i
 // centre is at (i + 0.5)·step clockwise from the top; rotate backwards by that
 // amount plus N full turns for drama.
-function landingAngle(winningIndex, segmentCount, fullTurns = 5) {
+function landingAngle(winningIndex: number, segmentCount: number, fullTurns = 5) {
   const step = (2 * Math.PI) / segmentCount;
   const localCenter = (winningIndex + 0.5) * step;
   return fullTurns * 2 * Math.PI + (2 * Math.PI - localCenter);
 }
 
 // ─── Frame drawing ───────────────────────────────────────────────────────────
-function clearFrame(ctx) {
+function clearFrame(ctx: CanvasRenderingContext2D) {
   const bg = ctx.createRadialGradient(CX, CY, 80, CX, CY, 520);
   bg.addColorStop(0, C.bgCenter);
   bg.addColorStop(1, C.bgEdge);
@@ -93,7 +109,12 @@ function clearFrame(ctx) {
   ctx.strokeRect(18, 18, W - 36, H - 36);
 }
 
-function drawWheel(ctx, segments, wheelAngle, choice) {
+function drawWheel(
+  ctx: CanvasRenderingContext2D,
+  segments: WheelSegment[],
+  wheelAngle: number,
+  choice: number,
+) {
   const N = segments.length;
   const step = (2 * Math.PI) / N;
 
@@ -196,7 +217,7 @@ function drawWheel(ctx, segments, wheelAngle, choice) {
 }
 
 // Fixed pointer at the top, pointing down into the wheel.
-function drawPointer(ctx) {
+function drawPointer(ctx: CanvasRenderingContext2D) {
   const tipY = CY - R_SECTOR + 6;
   const baseY = CY - R_RIM - 18;
   ctx.beginPath();
@@ -211,7 +232,19 @@ function drawPointer(ctx) {
   ctx.stroke();
 }
 
-function drawInfoPanel(ctx, { phase, segments, winningIndex, bet, payout, choice, username, balance }) {
+function drawInfoPanel(
+  ctx: CanvasRenderingContext2D,
+  {
+    phase,
+    segments,
+    winningIndex,
+    bet,
+    payout,
+    choice,
+    username,
+    balance,
+  }: MultiplierWheelGifData & { phase: string; segments: WheelSegment[] },
+) {
   const px = 532;
   const gx = px + 22;
   let ty = 38;
@@ -342,7 +375,7 @@ function drawInfoPanel(ctx, { phase, segments, winningIndex, bet, payout, choice
 
 // 底部品牌小字（取代右側面板，讓輪盤當主體）。
 // 以輪盤底緣為基準往下排，確保與輪圈之間留有間距、不會黏在一起。
-function drawBrand(ctx, name) {
+function drawBrand(ctx: CanvasRenderingContext2D, name: string) {
   const wheelBottom = CY + R_RIM;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
@@ -367,7 +400,15 @@ function drawBrand(ctx, name) {
  * @param {number}  data.balance
  * @returns {Promise<Buffer>} GIF binary
  */
-async function generateMultiplierWheelGif({ segments, winningIndex, choice, bet, payout, username, balance }) {
+async function generateMultiplierWheelGif({
+  segments,
+  winningIndex,
+  choice,
+  bet,
+  payout,
+  username,
+  balance,
+}: MultiplierWheelGifData) {
   ensureFonts();
 
   const list = Array.isArray(segments) && segments.length ? segments : [];
@@ -429,5 +470,4 @@ async function generateMultiplierWheelGif({ segments, winningIndex, choice, bet,
   return encoder.out.getData();
 }
 
-module.exports = generateMultiplierWheelGif;
-module.exports.landingAngle = landingAngle;
+export = Object.assign(generateMultiplierWheelGif, { landingAngle });

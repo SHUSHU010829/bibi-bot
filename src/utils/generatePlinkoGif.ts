@@ -1,11 +1,13 @@
-// @ts-check
 // 彈珠台（Plinko）結果 GIF：球從頂端逐排掉落，碰到釘子就往縫隙偏折（拋物線
 // 彈跳，不是直線），拖金色軌跡、彈進命中格後停住。
 // canvas 2D + gif-encoder-2（與輪盤／拉霸 GIF 同套）。播一次就停。
 
-const path = require("path");
-const { createCanvas, registerFont } = require("canvas");
-const GIFEncoder = require("gif-encoder-2");
+import path = require("path");
+import { createCanvas, registerFont } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
+import type { play } from "../features/casino/plinko/engine";
+
+type PlinkoResult = ReturnType<typeof play>;
 
 const FONT_DIR = path.join(__dirname, "../../fonts");
 let fontsLoaded = false;
@@ -31,7 +33,7 @@ const DROP_FRAMES = 34;
 const SETTLE_FRAMES = 4;
 const STILL_FRAMES = 8;
 
-function palette(win) {
+function palette(win: boolean) {
   return {
     bg: "#0E1A1C",
     ink: "#F4ECD8",
@@ -44,18 +46,23 @@ function palette(win) {
     result: win ? "#5BD68A" : "#FF6E7A",
   };
 }
-function bucketColor(m) {
+function bucketColor(m: number) {
   if (m >= 5) return "#C9302C";
   if (m >= 2) return "#E08A2B";
   if (m >= 1) return "#3D6F6A";
   return "#3A3A44";
 }
-function bucketFg(m) {
+function bucketFg(m: number) {
   return m >= 2 ? "#FFF4E0" : m >= 1 ? "#F4ECD8" : "#B8B8C4";
 }
 
 // 二次貝茲：A→B，控制點 C。
-function bezier(A, C, B, t) {
+function bezier(
+  A: number[],
+  C: number[],
+  B: number[],
+  t: number,
+) {
   const u = 1 - t;
   return [
     u * u * A[0] + 2 * u * t * C[0] + t * t * B[0],
@@ -63,7 +70,10 @@ function bezier(A, C, B, t) {
   ];
 }
 
-async function generatePlinkoGif(result, opts = {}) {
+async function generatePlinkoGif(
+  result: PlinkoResult,
+  opts: { username?: string; balance?: number } = {},
+) {
   ensureFonts();
   const { username, balance } = opts;
   const win = result.payout > result.bet;
@@ -85,8 +95,8 @@ async function generatePlinkoGif(result, opts = {}) {
   const PEG_R = 4;
   const BALL_R = 12;
 
-  const nodeX = (j, p) => boardCx + (2 * p - j) * (cw / 2);
-  const nodeY = (j) => boardTop + j * sy;
+  const nodeX = (j: number, p: number) => boardCx + (2 * p - j) * (cw / 2);
+  const nodeY = (j: number) => boardTop + j * sy;
 
   // 落球各層的釘點。
   let rights = 0;
@@ -121,7 +131,11 @@ async function generatePlinkoGif(result, opts = {}) {
   encoder.setQuality(20);
   encoder.start();
 
-  function drawFrame(ballXY, trailPts, showResult) {
+  function drawFrame(
+    ballXY: number[],
+    trailPts: number[][],
+    showResult: boolean,
+  ) {
     ctx.fillStyle = P.bg;
     ctx.fillRect(0, 0, W, H);
 
@@ -269,4 +283,4 @@ async function generatePlinkoGif(result, opts = {}) {
   return encoder.out.getData();
 }
 
-module.exports = generatePlinkoGif;
+export = generatePlinkoGif;

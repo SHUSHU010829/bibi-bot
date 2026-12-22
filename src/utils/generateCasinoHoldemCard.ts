@@ -2,8 +2,34 @@
 // 取材自 generatePokerCard 的 satori 風格與卡牌繪製基本元件，
 // 採用 heads-up 版面：莊家列 / 公共牌 / 玩家列。
 
-const { categoryLabel } = require("../features/casino/poker/hand");
-const { renderCard: renderCardToPng } = require("./cardRenderer");
+import { categoryLabel } from "../features/casino/poker/hand";
+import { renderCard as renderCardToPng } from "./cardRenderer";
+import type { Card } from "../features/casino/poker/deck";
+import type { HandScore } from "../features/casino/poker/hand";
+
+// 畫面上真的會讀到的欄位。不直接用 CasinoHoldemGameDoc：那是判別聯集，
+// 每個欄位都要先 narrow 才能插進樣板字串，而這裡每一處都已經用 isSettled /
+// folded 自己判過了。
+interface HoldemCardState {
+  status: string;
+  ante: number;
+  callBet?: number;
+  player?: Card[];
+  dealer?: Card[];
+  community?: Card[];
+  folded?: boolean;
+  payout?: number;
+  result?: string;
+  playerScore?: HandScore | null;
+  dealerScore?: HandScore | null;
+  dealerQualified?: boolean | null;
+}
+
+interface CardSlotOptions {
+  width?: number;
+  height?: number;
+  placeholderText?: string;
+}
 
 const PALETTE = {
   card: "#F4ECD8",
@@ -19,28 +45,28 @@ const PALETTE = {
   backDark: "#5C1614",
 };
 
-const RANK_LABEL = {
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-const SUIT_PATHS = {
+const SUIT_PATHS: Record<string, string> = {
   S: "M50 5 C32 28 8 42 8 58 C8 72 20 80 32 80 C40 80 46 75 49 68 L42 95 L58 95 L51 68 C54 75 60 80 68 80 C80 80 92 72 92 58 C92 42 68 28 50 5 Z",
   H: "M50 90 C20 65 5 50 5 30 C5 16 16 5 30 5 C40 5 47 11 50 18 C53 11 60 5 70 5 C84 5 95 16 95 30 C95 50 80 65 50 90 Z",
   D: "M50 5 L92 50 L50 95 L8 50 Z",
   C: "M50 5 C40 5 32 13 32 23 C32 28 34 32 37 35 C26 33 8 38 8 52 C8 64 20 72 34 72 C42 72 48 68 50 62 C52 68 58 72 66 72 C80 72 92 64 92 52 C92 38 74 33 63 35 C66 32 68 28 68 23 C68 13 60 5 50 5 Z M40 92 L60 92 L55 72 L45 72 Z",
 };
 
-function isRedSuit(suit) {
+function isRedSuit(suit: string) {
   return suit === "H" || suit === "D";
 }
 
-function renderSuitSvg(suit, size, color) {
+function renderSuitSvg(suit: string, size: number, color: string) {
   const p = SUIT_PATHS[suit];
   return `<svg width="${size}" height="${size}" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="${p}" fill="${color}"/></svg>`;
 }
 
-function renderCard(card, opts = {}) {
+function renderCard(card: Card | null | undefined, opts: CardSlotOptions = {}) {
   const w = opts.width || 96;
   const h = opts.height || 138;
   if (!card) {
@@ -70,7 +96,7 @@ function renderCard(card, opts = {}) {
 }
 
 // 牌背（暗牌）：菱格紋的紅色背面，用於莊家底牌與尚未揭露的公共牌。
-function renderCardBack(opts = {}) {
+function renderCardBack(opts: CardSlotOptions = {}) {
   const w = opts.width || 96;
   const h = opts.height || 138;
   return `
@@ -82,7 +108,7 @@ function renderCardBack(opts = {}) {
   `;
 }
 
-const RESULT_BANNER = {
+const RESULT_BANNER: Record<string, { text: string; color: string }> = {
   win: { text: "你贏了！", color: PALETTE.teal },
   lose: { text: "莊家贏了", color: PALETTE.red },
   push: { text: "平手 · 退回本金", color: PALETTE.neutral },
@@ -90,7 +116,7 @@ const RESULT_BANNER = {
   fold: { text: "你蓋牌了", color: PALETTE.neutral },
 };
 
-function infoChip(label, value, valueColor) {
+function infoChip(label: string, value: string, valueColor?: string) {
   return `
     <div style="display:flex;align-items:flex-end;margin:0 24px;">
       <div style="display:flex;font-family:'SpaceMono';font-size:13px;letter-spacing:4px;color:${PALETTE.muted};line-height:1;padding-right:4px;">${label}</div>
@@ -99,13 +125,13 @@ function infoChip(label, value, valueColor) {
   `;
 }
 
-function handLabelTag(score, won) {
+function handLabelTag(score: HandScore | null | undefined, won: boolean) {
   if (!score) return "";
   const color = won ? PALETTE.gold : PALETTE.neutral;
   return `<div style="display:flex;margin-left:14px;padding:4px 12px;background:${color};color:${PALETTE.cardWhite};font-family:'NotoSansTC';font-weight:900;font-size:16px;letter-spacing:1px;line-height:1.4;">${categoryLabel(score)}</div>`;
 }
 
-function rowLabel(zh, en, color) {
+function rowLabel(zh: string, en: string, color: string) {
   return `
     <div style="display:flex;align-items:center;width:170px;">
       <div style="display:flex;font-family:'NotoSansTC';font-weight:900;font-size:24px;color:${color};letter-spacing:2px;padding-right:3px;">${zh}</div>
@@ -114,7 +140,10 @@ function rowLabel(zh, en, color) {
   `;
 }
 
-function buildMarkup(state, { username } = {}) {
+function buildMarkup(
+  state: HoldemCardState,
+  { username }: { username?: string; balance?: number; net?: number } = {},
+) {
   const isSettled = state.status === "settled";
   const folded = isSettled && state.folded;
   const revealed = isSettled && !folded; // 跟注結算：全揭露
@@ -151,7 +180,9 @@ function buildMarkup(state, { username } = {}) {
   const pot = stake * 2;
 
   // 結果橫幅
-  const banner = isSettled ? RESULT_BANNER[state.result] || RESULT_BANNER.lose : null;
+  const banner = isSettled
+    ? RESULT_BANNER[state.result ?? ""] || RESULT_BANNER.lose
+    : null;
 
   const playerNameColor = playerWon && revealed ? PALETTE.gold : PALETTE.ink;
   const dealerHandTag = revealed ? handLabelTag(state.dealerScore, !playerWon) : "";
@@ -244,11 +275,15 @@ function buildMarkup(state, { username } = {}) {
   `;
 }
 
-async function generateCasinoHoldemCard(state, { username, balance, net } = {}) {
+async function generateCasinoHoldemCard(
+  state: HoldemCardState,
+  { username, balance, net }: { username?: string; balance?: number; net?: number } = {},
+) {
   const markup = buildMarkup(state, { username, balance, net });
   return renderCardToPng({ markup, width: 1080, height: 880 });
 }
 
-module.exports = generateCasinoHoldemCard;
-module.exports.generateCasinoHoldemCard = generateCasinoHoldemCard;
-module.exports.buildMarkup = buildMarkup;
+export = Object.assign(generateCasinoHoldemCard, {
+  generateCasinoHoldemCard,
+  buildMarkup,
+});

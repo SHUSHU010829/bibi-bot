@@ -1,14 +1,39 @@
-const path = require('path');
-const axios = require('axios');
-const { createCanvas, loadImage, registerFont } = require('canvas');
-const GIFEncoder = require('gif-encoder-2');
-const { Resvg } = require('@resvg/resvg-js');
+import path = require("path");
+import axios from "axios";
+import { createCanvas, loadImage, registerFont, CanvasRenderingContext2D } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
+import { Resvg } from "@resvg/resvg-js";
 
-const {
-  SYMBOLS,
-  SYMBOL_BY_ID,
-  PAYLINES,
-} = require('../features/casino/slot/paytable');
+import { SYMBOLS, SYMBOL_BY_ID, PAYLINES, } from "../features/casino/slot/paytable";
+import type { SlotSymbol } from "../features/casino/slot/paytable";
+import type { SlotLineResult } from "../features/casino/slot/slotMachine";
+
+interface SlotGifData {
+  userId?: string;
+  username?: string;
+  /** 3×3，外層是列（row），每格是盤面上的符號 */
+  grid: SlotSymbol[][];
+  lines?: SlotLineResult[];
+  matchType: string;
+  matchedSymbol?: string | null;
+  bet: number;
+  payout: number;
+  multiplier: number;
+  balance: number;
+  jackpotPool?: number | null;
+  jackpotBust?: number;
+}
+
+interface ReelPlan {
+  strip: SlotSymbol[];
+  targetIdx: number;
+  spinFrames: number;
+  settleStart: number;
+  settleEnd: number;
+  startOffset: number;
+  spinEndOffset: number;
+  finalOffset: number;
+}
 
 // ─── Fonts ───────────────────────────────────────────────────────────────────
 const FONT_DIR = path.join(__dirname, '../../fonts');
@@ -21,21 +46,24 @@ function ensureFonts() {
 }
 
 // ─── Emoji rasterizer (twemoji SVG → PNG → canvas Image) ─────────────────────
-const EMOJI_IMG_CACHE = new Map();
+const EMOJI_IMG_CACHE = new Map<
+  string,
+  Awaited<ReturnType<typeof loadImage>> | null
+>();
 const TWEMOJI_VERSION = '14.0.2';
 const EMOJI_RENDER_PX = 256;
 
-function toCodePoint(emoji) {
-  const codes = [];
+function toCodePoint(emoji: string) {
+  const codes: string[] = [];
   for (const ch of emoji) {
-    const cp = ch.codePointAt(0);
+    const cp = ch.codePointAt(0)!;
     if (cp === 0xfe0f) continue;
     codes.push(cp.toString(16));
   }
   return codes.join('-');
 }
 
-async function getEmojiImage(emoji) {
+async function getEmojiImage(emoji: string) {
   if (EMOJI_IMG_CACHE.has(emoji)) return EMOJI_IMG_CACHE.get(emoji);
   const code = toCodePoint(emoji);
   if (!code) return null;
@@ -85,7 +113,7 @@ const PALETTE = {
   gridDiv: '#C9BFA3',
 };
 
-function pickAccent(matchType) {
+function pickAccent(matchType: string) {
   switch (matchType) {
     case 'jackpot':       return PALETTE.gold;
     case 'triple':
@@ -95,7 +123,7 @@ function pickAccent(matchType) {
   }
 }
 
-function buildHeadline(matchType, winLineCount) {
+function buildHeadline(matchType: string, winLineCount: number) {
   switch (matchType) {
     case 'jackpot':       return { left: '🎉', text: 'JACKPOT',  right: '🎉' };
     case 'triple':        return { left: '🎊', text: `三連線 ×${winLineCount || 1}`, right: null };
@@ -106,12 +134,12 @@ function buildHeadline(matchType, winLineCount) {
 }
 
 // ─── Math helpers ────────────────────────────────────────────────────────────
-function easeOut3(t) { return 1 - Math.pow(1 - t, 3); }
-function clamp01(t)  { return Math.max(0, Math.min(1, t)); }
-function mod(n, m)   { return ((n % m) + m) % m; }
+function easeOut3(t: number) { return 1 - Math.pow(1 - t, 3); }
+function clamp01(t: number)  { return Math.max(0, Math.min(1, t)); }
+function mod(n: number, m: number)   { return ((n % m) + m) % m; }
 
 // ─── Drawing primitives ──────────────────────────────────────────────────────
-function roundRect(ctx, x, y, w, h, r) {
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   const rr = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
   ctx.moveTo(x + rr, y);
@@ -126,7 +154,7 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function dashedLine(ctx, x1, y1, x2, y2, color, dash = [5, 5]) {
+function dashedLine(ctx: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, color: string, dash = [5, 5]) {
   ctx.save();
   ctx.setLineDash(dash);
   ctx.beginPath();
@@ -138,7 +166,7 @@ function dashedLine(ctx, x1, y1, x2, y2, color, dash = [5, 5]) {
   ctx.restore();
 }
 
-const EMOJI_FALLBACK = {
+const EMOJI_FALLBACK: Record<string, { bg: string; label: string }> = {
   '🍒': { bg: '#C9302C', label: 'CH' },
   '🍋': { bg: '#E0B53D', label: 'LM' },
   '🍉': { bg: '#3D8C5C', label: 'WM' },
@@ -152,7 +180,7 @@ const EMOJI_FALLBACK = {
   '💰': { bg: '#D4A437', label: '$' },
 };
 
-function drawEmoji(ctx, emoji, cx, cy, size) {
+function drawEmoji(ctx: CanvasRenderingContext2D, emoji: string, cx: number, cy: number, size: number) {
   const img = EMOJI_IMG_CACHE.get(emoji);
   if (img) {
     ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
@@ -174,12 +202,12 @@ function drawEmoji(ctx, emoji, cx, cy, size) {
 }
 
 // ─── Static frame chrome ─────────────────────────────────────────────────────
-function drawBackground(ctx) {
+function drawBackground(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = PALETTE.card;
   ctx.fillRect(0, 0, W, H);
 }
 
-function drawCardFrame(ctx) {
+function drawCardFrame(ctx: CanvasRenderingContext2D) {
   const x = 24, y = 24, w = W - 48, h = H - 48;
   ctx.fillStyle = PALETTE.card;
   ctx.fillRect(x, y, w, h);
@@ -188,7 +216,7 @@ function drawCardFrame(ctx) {
   ctx.strokeRect(x + 1.5, y + 1.5, w - 3, h - 3);
 }
 
-function drawHeader(ctx, accent) {
+function drawHeader(ctx: CanvasRenderingContext2D, accent: string) {
   const x = 71, y = 59;
   ctx.fillStyle = accent;
   ctx.fillRect(x, y, 64, 64);
@@ -223,7 +251,12 @@ function drawHeader(ctx, accent) {
   ctx.fillText(chipText, chipX + chipW / 2, chipY + chipH / 2 + 1);
 }
 
-function drawJackpotBanner(ctx, jackpotPool, jackpotBust, isBust) {
+function drawJackpotBanner(
+  ctx: CanvasRenderingContext2D,
+  jackpotPool: number,
+  jackpotBust: number,
+  isBust: boolean,
+) {
   const x = 71, y = 158, w = W - 71 * 2, h = 52;
   const bg = isBust ? PALETTE.gold : PALETTE.reelBg;
 
@@ -255,7 +288,16 @@ function drawJackpotBanner(ctx, jackpotPool, jackpotBust, isBust) {
   ctx.fillText(amount, x + w - 18, y + h / 2 + 1);
 }
 
-function drawReelBox(ctx, rx, ry, offset, columnStrip, accent, highlightRows, pulse) {
+function drawReelBox(
+  ctx: CanvasRenderingContext2D,
+  rx: number,
+  ry: number,
+  offset: number,
+  columnStrip: SlotSymbol[],
+  accent: string,
+  highlightRows: Set<number> | null,
+  pulse: number,
+) {
   // viewport: CELL wide × VIEW_ROWS*CELL tall
   ctx.fillStyle = PALETTE.reelBg;
   ctx.fillRect(rx, ry, CELL, REELS_TOTAL_H);
@@ -304,7 +346,19 @@ function drawReelBox(ctx, rx, ry, offset, columnStrip, accent, highlightRows, pu
   }
 }
 
-function measureHeadline(ctx, headline, size, weight = '900', gap = 12) {
+interface Headline {
+  text: string;
+  left?: string | null;
+  right?: string | null;
+}
+
+function measureHeadline(
+  ctx: CanvasRenderingContext2D,
+  headline: Headline,
+  size: number,
+  weight = '900',
+  gap = 12,
+) {
   ctx.font = `${weight} ${size}px NotoSans`;
   const textW = ctx.measureText(headline.text).width + (size * 0.05) * (headline.text.length - 1);
   const emojiSize = Math.round(size * 1.05);
@@ -313,7 +367,16 @@ function measureHeadline(ctx, headline, size, weight = '900', gap = 12) {
   return leftW + textW + rightW;
 }
 
-function drawHeadline(ctx, headline, color, cx, cy, size, weight, gap = 12) {
+function drawHeadline(
+  ctx: CanvasRenderingContext2D,
+  headline: Headline,
+  color: string,
+  cx: number,
+  cy: number,
+  size: number,
+  weight: string,
+  gap = 12,
+) {
   ctx.textBaseline = 'middle';
   ctx.font = `${weight} ${size}px NotoSans`;
   const textW = ctx.measureText(headline.text).width + (size * 0.05) * (headline.text.length - 1);
@@ -338,7 +401,18 @@ function drawHeadline(ctx, headline, color, cx, cy, size, weight, gap = 12) {
   }
 }
 
-function drawResultPanel(ctx, opts) {
+function drawResultPanel(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    phase: string;
+    matchType: string;
+    payout: number;
+    accent: string;
+    areaY: number;
+    areaH: number;
+    winLineCount: number;
+  },
+) {
   const { phase, matchType, payout, accent, areaY, areaH, winLineCount } = opts;
   const cx = W / 2;
 
@@ -385,7 +459,16 @@ function drawResultPanel(ctx, opts) {
   }
 }
 
-function drawFooter(ctx, opts) {
+function drawFooter(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    bet: number;
+    balance: number;
+    multiplier: number;
+    won: boolean;
+    username?: string;
+  },
+) {
   const { bet, balance, multiplier, won, username } = opts;
   const y = FOOTER_Y;
 
@@ -461,10 +544,10 @@ function drawFooter(ctx, opts) {
 
 // 為每一欄建一條 6 格 strip：把 grid 該欄的 top/mid/bot 放在連續 3 格，
 // 剩餘 3 格用 SYMBOLS 補（轉動時當填料），這樣滾到目標時剛好對齊 3 列。
-function buildColumnStrip(gridCol) {
+function buildColumnStrip(gridCol: SlotSymbol[]) {
   const N = STRIP_LEN;
   const T = 1 + Math.floor(Math.random() * (N - 3)); // 1..N-3 → top visible index
-  const strip = new Array(N).fill(null);
+  const strip: SlotSymbol[] = new Array(N).fill(null);
   strip[T]     = SYMBOL_BY_ID[gridCol[0].id];
   strip[T + 1] = SYMBOL_BY_ID[gridCol[1].id];
   strip[T + 2] = SYMBOL_BY_ID[gridCol[2].id];
@@ -476,13 +559,13 @@ function buildColumnStrip(gridCol) {
   return { strip, targetIdx: T };
 }
 
-function buildReelPlan({ grid }) {
+function buildReelPlan({ grid }: { grid: SlotSymbol[][] }) {
   const SPIN_BASE   = 4;
   const SPIN_DELTA  = 2;
   const SETTLE_LEN  = 3;
   const SPIN_SPEED  = 220;
 
-  const plans = [];
+  const plans: ReelPlan[] = [];
   for (let c = 0; c < VIEW_COLS; c++) {
     const gridCol = [grid[0][c], grid[1][c], grid[2][c]];
     const { strip, targetIdx } = buildColumnStrip(gridCol);
@@ -512,7 +595,7 @@ function buildReelPlan({ grid }) {
   return { plans, spinSpeed: SPIN_SPEED, revealStart };
 }
 
-function reelOffsetAtFrame(plan, f, spinSpeed) {
+function reelOffsetAtFrame(plan: ReelPlan, f: number, spinSpeed: number) {
   if (f < plan.settleStart) {
     return plan.startOffset + f * spinSpeed;
   }
@@ -525,8 +608,8 @@ function reelOffsetAtFrame(plan, f, spinSpeed) {
 }
 
 // 把所有中獎 payline 的 cells 攤平成「每欄該亮哪幾列」。
-function buildHighlightSets(lines) {
-  const perCol = Array.from({ length: VIEW_COLS }, () => new Set());
+function buildHighlightSets(lines: SlotLineResult[]) {
+  const perCol = Array.from({ length: VIEW_COLS }, () => new Set<number>());
   for (const ln of lines) {
     if (!ln || ln.payout <= 0) continue;
     for (const [r, c] of ln.cells) {
@@ -553,7 +636,7 @@ function buildHighlightSets(lines) {
  * @param {number} [data.jackpotBust]
  * @returns {Promise<Buffer>}
  */
-async function generateSlotGif(data) {
+async function generateSlotGif(data: SlotGifData) {
   ensureFonts();
 
   const emojisNeeded = new Set([
@@ -565,12 +648,13 @@ async function generateSlotGif(data) {
 
   const accent = pickAccent(data.matchType);
   const won = data.payout > 0;
-  const winLines = (data.lines || []).filter((l) => l.payout > 0);
+  const winLines = (data.lines || []).filter((l: SlotLineResult) => l.payout > 0);
   const winLineCount = winLines.length;
   const isBust = data.matchType === 'jackpot' && (data.jackpotBust || 0) > 0;
-  const showJackpotBanner = data.jackpotPool != null;
+  // 用 pool 本身判空（而不是另記一個 flag），讀取端才窄得掉 null。
+  const jackpotPool = data.jackpotPool ?? null;
 
-  const reelsY0 = showJackpotBanner ? 226 : 174;
+  const reelsY0 = jackpotPool !== null ? 226 : 174;
   const reelsX0 = (W - REELS_TOTAL_W) / 2;
   const reelsEndY = reelsY0 + REELS_TOTAL_H;
 
@@ -588,8 +672,8 @@ async function generateSlotGif(data) {
   drawCardFrame(sctx);
   drawHeader(sctx, accent);
   dashedLine(sctx, 71, 141, W - 71, 141, PALETTE.muted, [5, 5]);
-  if (showJackpotBanner && !isBust) {
-    drawJackpotBanner(sctx, data.jackpotPool, data.jackpotBust || 0, false);
+  if (jackpotPool !== null && !isBust) {
+    drawJackpotBanner(sctx, jackpotPool, data.jackpotBust || 0, false);
   }
   drawFooter(sctx, {
     bet: data.bet,
@@ -628,8 +712,8 @@ async function generateSlotGif(data) {
     ctx.drawImage(staticCanvas, 0, 0);
     ctx.restore();
 
-    if (showJackpotBanner && isBust) {
-      drawJackpotBanner(ctx, data.jackpotPool, data.jackpotBust || 0, inReveal);
+    if (jackpotPool !== null && isBust) {
+      drawJackpotBanner(ctx, jackpotPool, data.jackpotBust || 0, inReveal);
     }
 
     const revealLocal = inReveal ? f - revealStart : 0;
@@ -672,4 +756,4 @@ async function generateSlotGif(data) {
   return encoder.out.getData();
 }
 
-module.exports = generateSlotGif;
+export = generateSlotGif;

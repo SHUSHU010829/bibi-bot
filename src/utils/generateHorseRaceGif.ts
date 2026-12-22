@@ -1,13 +1,13 @@
-// @ts-check
 // 賽馬比賽動畫 GIF。米色配色，與 generateHorseRaceResultCard 同調。
 // 把 simulateRace 的 keyframes 線性插值成 30 幀平滑動畫，再加 4 幀定格收尾。
 // 尺寸刻意壓在 Discord 8 MB 上限內：640×400, 34 frames, octree quality 20。
 
-const path = require("path");
-const { createCanvas, registerFont } = require("canvas");
-const GIFEncoder = require("gif-encoder-2");
+import path = require("path");
+import { createCanvas, registerFont, CanvasRenderingContext2D } from "canvas";
+import GIFEncoder = require("gif-encoder-2");
+import type { Horse } from "../features/casino/horseRacing/engine";
 
-const { HORSES, TRACK_LENGTH } = require("../features/casino/horseRacing/engine");
+import { HORSES, TRACK_LENGTH } from "../features/casino/horseRacing/engine";
 
 const FONT_DIR = path.join(__dirname, "../../fonts");
 let fontsLoaded = false;
@@ -40,7 +40,7 @@ const PALETTE = {
 };
 
 // 每匹馬一個固定色，方便玩家在動畫中分辨。
-const HORSE_COLORS = {
+const HORSE_COLORS: Record<number, string> = {
   1: PALETTE.gold,
   2: PALETTE.ink,
   3: PALETTE.bronze,
@@ -57,7 +57,7 @@ const TRACK_X1 = W - 30;
 const TRACK_W = TRACK_X1 - TRACK_X0;
 const HORSE_RADIUS = 13;
 
-function drawBackground(ctx) {
+function drawBackground(ctx: CanvasRenderingContext2D) {
   ctx.fillStyle = PALETTE.card;
   ctx.fillRect(0, 0, W, H);
 
@@ -66,7 +66,14 @@ function drawBackground(ctx) {
   ctx.strokeRect(10, 10, W - 20, H - 20);
 }
 
-function drawHeader(ctx, { gameId, pool, betsCount }) {
+function drawHeader(
+  ctx: CanvasRenderingContext2D,
+  {
+    gameId,
+    pool,
+    betsCount,
+  }: { gameId: string; pool: number; betsCount: number },
+) {
   // 金色「馬」字 logo，呼應結果卡
   ctx.fillStyle = PALETTE.gold;
   ctx.fillRect(22, 22, 38, 38);
@@ -115,7 +122,7 @@ function drawHeader(ctx, { gameId, pool, betsCount }) {
   ctx.restore();
 }
 
-function drawFinishLine(ctx, x, top, height) {
+function drawFinishLine(ctx: CanvasRenderingContext2D, x: number, top: number, height: number) {
   // 黑白格旗：每格 4px 高
   const cell = 4;
   const w = 10;
@@ -132,7 +139,14 @@ function drawFinishLine(ctx, x, top, height) {
   ctx.strokeRect(x, top, w, rows * cell);
 }
 
-function drawLane(ctx, idx, horse, position, trackLength, isLeader) {
+function drawLane(
+  ctx: CanvasRenderingContext2D,
+  idx: number,
+  horse: Horse,
+  position: number,
+  trackLength: number,
+  isLeader: boolean,
+) {
   const top = LANE_TOP + idx * LANE_HEIGHT;
   const cy = top + LANE_HEIGHT / 2;
   const railTop = cy - 11;
@@ -221,7 +235,7 @@ function drawLane(ctx, idx, horse, position, trackLength, isLeader) {
   ctx.fillText(String(horse.id), hx, cy + 1);
 }
 
-function drawFooter(ctx) {
+function drawFooter(ctx: CanvasRenderingContext2D) {
   const y = H - 22;
   ctx.save();
   ctx.setLineDash([3, 4]);
@@ -246,12 +260,12 @@ function drawFooter(ctx) {
 }
 
 // 把 keyframes（每個是 6 個位置）等距內插成 totalFrames 幀。
-function interpolateFrames(keyframes, totalFrames) {
+function interpolateFrames(keyframes: number[][], totalFrames: number) {
   if (keyframes.length === 0) return [];
   if (keyframes.length === 1 || totalFrames <= 1) {
     return Array.from({ length: totalFrames }, () => keyframes[0].slice());
   }
-  const out = [];
+  const out: number[][] = [];
   for (let i = 0; i < totalFrames; i++) {
     const t = i / (totalFrames - 1);
     const segPos = t * (keyframes.length - 1);
@@ -260,13 +274,13 @@ function interpolateFrames(keyframes, totalFrames) {
     const frac = segPos - lo;
     const a = keyframes[lo];
     const b = keyframes[hi];
-    out.push(a.map((v, idx) => v + (b[idx] - v) * frac));
+    out.push(a.map((v: number, idx: number) => v + (b[idx] - v) * frac));
   }
   return out;
 }
 
 // 以最終位置決定當前領先者（第一名）的索引。
-function pickLeaderIdx(positions) {
+function pickLeaderIdx(positions: number[]) {
   let best = -1;
   let bestVal = -Infinity;
   for (let i = 0; i < positions.length; i++) {
@@ -284,6 +298,12 @@ async function generateHorseRaceGif({
   pool,
   betsCount,
   trackLength = TRACK_LENGTH,
+}: {
+  gameId: string;
+  frames: number[][];
+  pool: number;
+  betsCount: number;
+  trackLength?: number;
 }) {
   ensureFonts();
 
@@ -332,4 +352,4 @@ async function generateHorseRaceGif({
   };
 }
 
-module.exports = generateHorseRaceGif;
+export = generateHorseRaceGif;

@@ -1,12 +1,25 @@
-// @ts-check
-const LruCache = require("./lruCache");
-const { renderCard } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { renderCard } from "./cardRenderer";
 
-const sicboCardCache = new LruCache(64);
+interface SicboCardData {
+  userId?: string;
+  username?: string;
+  dice: number[];
+  sum: number;
+  betLabel?: string;
+  betAmount: number;
+  won?: boolean;
+  isTriple?: boolean;
+  payout: number;
+  multiplier?: number;
+  balance: number;
+}
+
+const sicboCardCache = new LruCache<string, Buffer>(64);
 
 // 骰面點點位置（0-1 比例座標），200×200 之骰子可直接乘出實際 px。
-function pipPositions(rank) {
-  const map = {
+function pipPositions(rank: number) {
+  const map: Record<number, number[][]> = {
     1: [[0.5, 0.5]],
     2: [[0.25, 0.25], [0.75, 0.75]],
     3: [[0.25, 0.25], [0.5, 0.5], [0.75, 0.75]],
@@ -35,11 +48,16 @@ function pipPositions(rank) {
   return map[rank] || [];
 }
 
-function renderDie(rank, size, frameColor, frameWidth) {
+function renderDie(
+  rank: number,
+  size: number,
+  frameColor: string,
+  frameWidth: number,
+) {
   const pips = pipPositions(rank);
   const pipSize = Math.round(size * 0.13);
   const pipNodes = pips
-    .map((p) => {
+    .map((p: number[]) => {
       const left = Math.round(p[0] * size - pipSize / 2);
       const top = Math.round(p[1] * size - pipSize / 2);
       return `<div style="position:absolute;left:${left}px;top:${top}px;width:${pipSize}px;height:${pipSize}px;background:#2A2420;border-radius:9999px;display:flex;"></div>`;
@@ -53,7 +71,7 @@ function renderDie(rank, size, frameColor, frameWidth) {
   `;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: SicboCardData) {
   const {
     username,
     dice,
@@ -145,7 +163,7 @@ function buildMarkup(data) {
   `;
 }
 
-function buildCacheKey(data) {
+function buildCacheKey(data: SicboCardData) {
   return [
     data.userId || "",
     data.dice?.join(",") || "",
@@ -159,7 +177,7 @@ function buildCacheKey(data) {
   ].join("|");
 }
 
-async function generateSicboCard(data) {
+async function generateSicboCard(data: SicboCardData) {
   const cacheKey = buildCacheKey(data);
   const cached = sicboCardCache.get(cacheKey);
   if (cached) return cached;
@@ -170,4 +188,4 @@ async function generateSicboCard(data) {
   return buf;
 }
 
-module.exports = generateSicboCard;
+export = generateSicboCard;

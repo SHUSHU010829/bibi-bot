@@ -1,10 +1,12 @@
-// @ts-check
 // 彈珠台（Plinko）結果圖：用 satori（HTML/CSS flex）+ 內嵌 SVG 畫板面。
 //   - 釘板與落球路徑用一張絕對定位的 SVG 畫（circle 釘、path 路徑、circle 球）。
 //   - 底部落點格倍率用 HTML flex 排版（satori 對文字最穩），命中格高亮。
 // 與 generateCrashCard 同套渲染管線（renderCard → worker → resvg → PNG）。
 
-const { renderCard } = require("./cardRenderer");
+import { renderCard } from "./cardRenderer";
+import type { play } from "../features/casino/plinko/engine";
+
+type PlinkoResult = ReturnType<typeof play>;
 
 const PAL_WIN = {
   bg: "#0B1F1A",
@@ -28,7 +30,7 @@ const PAL_LOSE = {
 };
 
 // 落點倍率著色：高倍暖色、打平藍、賠錢灰。
-function bucketColor(mult) {
+function bucketColor(mult: number) {
   if (mult >= 5) return { bg: "#C9302C", fg: "#FFF4E0" };
   if (mult >= 2) return { bg: "#E08A2B", fg: "#1A1208" };
   if (mult >= 1) return { bg: "#3D6F6A", fg: "#F4ECD8" };
@@ -44,20 +46,20 @@ const BORDER = 3; // 白框線寬
 
 // 第 j 層（0..R）、索引 p（0..j，= 目前往右次數）的釘 / 球座標。
 // 設計成 x(R,p) 剛好對齊底部第 p 個落點格中心。
-function nodeX(j, p, buckets) {
+function nodeX(j: number, p: number, buckets: number) {
   return (CW / 2) * (buckets + 2 * p - j);
 }
-function nodeY(j) {
+function nodeY(j: number) {
   return PEG_TOP + j * SY;
 }
 
-function buildBoardSvg(result, P) {
+function buildBoardSvg(result: PlinkoResult, P: typeof PAL_WIN) {
   const R = result.rows;
   const buckets = R + 1;
   const boardW = CW * buckets;
   const boardH = PEG_TOP + R * SY + 28;
 
-  const parts = [];
+  const parts: string[] = [];
 
   // 釘：第 1..R 層的格點（最頂的投球點不畫釘）。
   for (let j = 1; j <= R; j += 1) {
@@ -89,9 +91,9 @@ function buildBoardSvg(result, P) {
   return `<svg width="${boardW}" height="${boardH}" viewBox="0 0 ${boardW} ${boardH}" xmlns="http://www.w3.org/2000/svg" style="position:absolute;left:0;top:0;">${parts.join("")}</svg>`;
 }
 
-function bucketRow(result) {
+function bucketRow(result: PlinkoResult) {
   const cells = result.row
-    .map((m, i) => {
+    .map((m: number, i: number) => {
       const c = bucketColor(m);
       const hit = i === result.bucket;
       const border = hit ? "border:4px solid #FFD84D;" : "border:3px solid rgba(0,0,0,0.25);";
@@ -101,7 +103,10 @@ function bucketRow(result) {
   return `<div style="display:flex;flex-direction:row;width:${CW * result.row.length}px;">${cells}</div>`;
 }
 
-function buildMarkup(result, opts) {
+function buildMarkup(
+  result: PlinkoResult,
+  opts: { username?: string; balance?: number; cardW: number; cardH: number },
+) {
   const { username, balance, cardW, cardH } = opts;
   const win = result.payout > result.bet;
   const P = win ? PAL_WIN : PAL_LOSE;
@@ -169,7 +174,10 @@ function buildMarkup(result, opts) {
   `;
 }
 
-async function generatePlinkoCard(result, opts = {}) {
+async function generatePlinkoCard(
+  result: PlinkoResult,
+  opts: { username?: string; balance?: number } = {},
+) {
   const R = result.rows;
   const boardW = CW * (R + 1);
   // 卡寬要含：白框外留白 + 白框線 + 白框內留白，板面才不會頂到白框。
@@ -180,4 +188,4 @@ async function generatePlinkoCard(result, opts = {}) {
   return renderCard({ markup, width: cardW, height: cardH });
 }
 
-module.exports = generatePlinkoCard;
+export = generatePlinkoCard;
