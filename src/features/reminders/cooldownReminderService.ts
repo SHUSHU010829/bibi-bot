@@ -1,4 +1,3 @@
-// @ts-check
 // 打工 / 挖礦「到點通知」訂閱服務。
 //
 // 玩家在 /打工、/挖礦 結果訊息下方的按鈕可開關通知。開啟後一旦該活動的冷卻
@@ -7,16 +6,16 @@
 // 資料存於 CooldownReminders：{ userId, guildId, type, enabled, readyAt, notified }
 // 以 (userId, guildId, type) 唯一。readyAt 為冷卻結束的 epoch ms；notified 防重複 DM。
 
-require("colors");
-const {
+import "colors";
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   EmbedBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { casino, commandChannels, normalChannelId } = require("../../config");
-const notifyPrefs = require("./notifyPrefs");
+import { casino, commandChannels, normalChannelId } from "../../config";
+import * as notifyPrefs from "./notifyPrefs";
 
 const CUSTOM_ID_PREFIX = "cdnotify";
 
@@ -27,7 +26,7 @@ const CUSTOM_ID_PREFIX = "cdnotify";
 // 未指定時預設為「冷卻結束」。
 // channelKey：對應 server.json commandChannels 的分類，DM 用來附上前往該頻道的連結。
 // channelId：直接指定連結頻道，優先於 channelKey（用於活動有專屬頻道的情況）。
-const TYPE_META = {
+export const TYPE_META = {
   work: { label: "打工", emoji: "💼", command: "/打工", channelKey: "mining" },
   mining: { label: "挖礦", emoji: "⛏️", command: "/挖礦", channelKey: "mining" },
   fish: { label: "釣魚", emoji: "🎣", command: "/釣魚", channelKey: "fishing" },
@@ -70,12 +69,12 @@ function coll(client) {
   return client.cooldownRemindersCollection || null;
 }
 
-function buildCustomId(type, ownerId) {
+export function buildCustomId(type, ownerId) {
   return `${CUSTOM_ID_PREFIX}_${type}_${ownerId}`;
 }
 
 // 解析 cdnotify_<type>_<ownerId>。ownerId 為純數字 Discord ID，不含底線。
-function parseCustomId(customId) {
+export function parseCustomId(customId) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -88,16 +87,16 @@ function parseCustomId(customId) {
 }
 
 // 產生通知開關按鈕。enabled 決定外觀（開＝綠燈鈴鐺，關＝灰色靜音）。
-function buildButtonRow({ type, ownerId, enabled }) {
+export function buildButtonRow({ type, ownerId, enabled }) {
   const button = new ButtonBuilder()
     .setCustomId(buildCustomId(type, ownerId))
     .setLabel(enabled ? "到點通知：開" : "到點通知：關")
     .setEmoji(enabled ? "🔔" : "🔕")
     .setStyle(enabled ? ButtonStyle.Success : ButtonStyle.Secondary);
-  return new ActionRowBuilder().addComponents(button);
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(button);
 }
 
-async function getState(client, { userId, guildId, type }) {
+export async function getState(client, { userId, guildId, type }) {
   const c = coll(client);
   if (!c) return null;
   return c.findOne({ userId, guildId, type }).catch(() => null);
@@ -119,7 +118,7 @@ async function fetchGuildMember(client, guildId, userId) {
 }
 
 // 讀取目前冷卻結束時間（epoch ms）。沒有資料或已結束回 0。
-async function currentCooldownAt(client, { userId, guildId, type }) {
+export async function currentCooldownAt(client, { userId, guildId, type }) {
   if (type === "work") {
     const p = await client.workProfilesCollection
       ?.findOne({ userId, guildId })
@@ -165,7 +164,7 @@ async function currentCooldownAt(client, { userId, guildId, type }) {
 
 // 切換開/關。開啟時記錄本次冷卻結束時間並重置 notified；若冷卻已結束則直接標記
 // notified（無需提醒）。回傳新的 enabled 狀態。
-async function toggle(client, { userId, guildId, type, readyAt }) {
+export async function toggle(client, { userId, guildId, type, readyAt }) {
   const c = coll(client);
   if (!c) return { ok: false };
 
@@ -207,7 +206,7 @@ async function toggle(client, { userId, guildId, type, readyAt }) {
 // 套用同樣的保留邏輯會吃掉下一輪通知——cron 把舊 pending claim 成 notified=true 後
 // readyAt 還停在舊值，新的下次冷卻就永遠不會被掃到（玩家會「沒通知到」）。所以這些
 // 類型一律直接覆蓋成最新冷卻；舊的「冷卻結束」DM 對剛動作完的玩家本來就沒意義。
-async function refreshIfEnabled(client, { userId, guildId, type, readyAt }) {
+export async function refreshIfEnabled(client, { userId, guildId, type, readyAt }) {
   const c = coll(client);
   if (!c) return;
   const now = Date.now();
@@ -298,7 +297,7 @@ async function advanceAfterNotify(client, { userId, guildId, type }) {
 }
 
 // 掃描所有到點且尚未通知的訂閱，DM 提醒。先原子標記 notified 再 DM，避免重複洗版。
-async function scanAndNotify(client) {
+export async function scanAndNotify(client) {
   const c = coll(client);
   if (!c) return;
 
@@ -352,11 +351,11 @@ async function scanAndNotify(client) {
         .setTitle(`${meta.emoji} ${meta.label}提醒`)
         .setDescription(desc);
 
-      const components = [];
+      const components: ActionRowBuilder<ButtonBuilder>[] = [];
       const link = channelLink(r.guildId, meta);
       if (link) {
         components.push(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setStyle(ButtonStyle.Link)
               .setLabel(`前往頻道使用 ${meta.command}`)
@@ -374,15 +373,3 @@ async function scanAndNotify(client) {
     }
   }
 }
-
-module.exports = {
-  TYPE_META,
-  buildCustomId,
-  parseCustomId,
-  buildButtonRow,
-  getState,
-  currentCooldownAt,
-  toggle,
-  refreshIfEnabled,
-  scanAndNotify,
-};

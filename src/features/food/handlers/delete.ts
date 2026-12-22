@@ -1,14 +1,16 @@
-require("colors");
-const { MessageFlags } = require("discord.js");
+import "colors";
+import type { Filter } from "mongodb";
+import type { FoodDoc } from "../../../types/db";
+import { MessageFlags } from "discord.js";
 
-const autocompleteBeverageStore = require("../../../utils/autocompleteBeverageStore");
-const autocompleteFoodName = require("../../../utils/autocompleteFoodName");
-const { CATEGORY_LABEL } = require("../../../constants/foodCategories");
-const { resolveChoice } = require("../../../utils/choiceInput");
-const { buildChoiceErrorContainer } = require("../../../utils/choiceErrorContainer");
-const { foodNameChoices, FOOD_NAME_STRIP } = require("../foodNameChoices");
+import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
+import autocompleteFoodName from "../../../utils/autocompleteFoodName";
+import { CATEGORY_LABEL } from "../../../constants/foodCategories";
+import { resolveChoice } from "../../../utils/choiceInput";
+import { buildChoiceErrorContainer } from "../../../utils/choiceErrorContainer";
+import { foodNameChoices, FOOD_NAME_STRIP } from "../foodNameChoices";
 
-async function autocomplete(client, interaction) {
+export async function autocomplete(client, interaction) {
   const focused = interaction.options.getFocused(true);
   if (focused.name === "飲料店") {
     return autocompleteBeverageStore(client, interaction);
@@ -19,7 +21,7 @@ async function autocomplete(client, interaction) {
   return interaction.respond([]).catch(() => {});
 }
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const { options } = interaction;
   const category = options.getString("類別");
   const beverageStore = options.getString("飲料店")?.trim() || null;
@@ -37,13 +39,13 @@ async function run(client, interaction) {
     );
     if (!picked.ok) {
       return interaction.editReply({
-        components: [buildChoiceErrorContainer(picked, { what: "食物" })],
+        components: [buildChoiceErrorContainer(picked, { what: "食物", hint: null })],
         flags: MessageFlags.IsComponentsV2,
       });
     }
     const foodToDelete = picked.value;
 
-    let deleteQuery = { name: foodToDelete };
+    const deleteQuery: Filter<FoodDoc> = { name: foodToDelete };
 
     if (category) {
       deleteQuery.category = category;
@@ -99,5 +101,3 @@ async function run(client, interaction) {
     );
   }
 }
-
-module.exports = { run, autocomplete };

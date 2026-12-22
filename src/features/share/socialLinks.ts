@@ -1,5 +1,4 @@
-// @ts-check
-const { share } = require("../../config");
+import { share } from "../../config";
 
 // X / Twitter 與 IG 不抓頁面，只把網址整理成乾淨的永久連結（丟掉 ?s= / ?t= / ?igsh= 這類追蹤碼），
 // 預覽交給 previewHosts 設定的 embed 代理（fxtwitter / kkinstagram）產生。
@@ -37,8 +36,6 @@ function parseInstagram(input) {
 }
 
 // 回傳 { platform, url, previewUrl, ... }，認不得回 null
-function parseSocialLink(input) {
+export function parseSocialLink(input) {
   return parseTwitter(input || "") || parseInstagram(input || "");
 }
-
-module.exports = { parseSocialLink };

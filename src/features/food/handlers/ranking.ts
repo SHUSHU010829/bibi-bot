@@ -1,17 +1,18 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { Filter } from "mongodb";
+import type { FoodDoc } from "../../../types/db";
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   SeparatorSpacingSize,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { CATEGORY_DISPLAY } = require("../../../constants/foodCategories");
+import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const collection = client.collection;
   const category = interaction.options.getString("類別");
   const limit = interaction.options.getInteger("數量") || 10;
@@ -19,7 +20,7 @@ async function run(client, interaction) {
   await interaction.deferReply();
 
   try {
-    const query = { drawCount: { $gt: 0 } };
+    const query: Filter<FoodDoc> = { drawCount: { $gt: 0 } };
     if (category) query.category = category;
 
     const topFoods = await collection
@@ -105,5 +106,3 @@ async function run(client, interaction) {
     );
   }
 }
-
-module.exports = { run };

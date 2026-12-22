@@ -1,14 +1,30 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import { DateTime } from "luxon";
 
-const { reminder: cfg } = require("../../config");
+import { reminder as cfg } from "../../config";
 
-const TZ = () => cfg?.timezone || "Asia/Taipei";
+export interface TimeOfDay {
+  hour: number;
+  minute: number;
+}
 
-const CN_DIGIT = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-const WEEKDAY = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
-const DAY_WORDS = { 今天: 0, 今日: 0, 明天: 1, 明日: 1, 後天: 2, 大後天: 3 };
-const REL_UNITS = {
+/** parseDatePart 的結果：invalid 代表日期寫得出來但不合法（例如 2 月 30 日）。 */
+type DatePart =
+  | { invalid: true; date?: undefined; rest?: undefined }
+  | {
+      invalid?: undefined;
+      date: DateTime;
+      rest: string;
+      explicit?: boolean;
+      yearless?: boolean;
+      weekday?: boolean;
+    };
+
+export const TZ = () => cfg?.timezone || "Asia/Taipei";
+
+const CN_DIGIT: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+const WEEKDAY: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7 };
+const DAY_WORDS: Record<string, number> = { 今天: 0, 今日: 0, 明天: 1, 明日: 1, 後天: 2, 大後天: 3 };
+const REL_UNITS: Record<string, string[]> = {
   minutes: ["分鐘", "分", "minutes", "minute", "mins", "min", "m"],
   hours: ["個小時", "個鐘頭", "小時", "鐘頭", "hours", "hour", "hrs", "hr", "h"],
   days: ["天", "days", "day", "d"],
@@ -23,7 +39,7 @@ const REL_TOKEN = new RegExp(
 );
 
 // 一～九十九的中文數字（「十二」「二十」「三十五」）
-function cnNumber(s) {
+function cnNumber(s: string): number | null {
   if (/^\d+$/.test(s)) return +s;
   if (s in CN_DIGIT) return CN_DIGIT[s];
   const m = /^([一二兩三四五六七八九])?十([一二三四五六七八九])?$/.exec(s);
@@ -31,7 +47,7 @@ function cnNumber(s) {
   return null;
 }
 
-function normalize(raw) {
+function normalize(raw: unknown) {
   return String(raw ?? "")
     .normalize("NFKC")
     .toLowerCase()
@@ -41,12 +57,12 @@ function normalize(raw) {
 }
 
 // 「1h30m」「1小時30分鐘後」「半小時後」「兩個半小時」「90 分鐘」
-function parseRelative(text, now) {
+function parseRelative(text: string, now: DateTime) {
   let s = text.replace(/\s+/g, "").replace(/(之後|以後|後)$/, "");
   if (!s) return null;
   s = s.replace(/^半(個)?(小時|鐘頭)$/, "30分").replace(/個?(半(個)?(小時|鐘頭)|(小時|鐘頭)半)$/, "小時30分");
 
-  const parts = {};
+  const parts: Record<string, number> = {};
   let pos = 0;
   REL_TOKEN.lastIndex = 0;
   let m;
@@ -63,11 +79,11 @@ function parseRelative(text, now) {
 }
 
 // 回傳 { hour, minute } 或 null。接受 20:00 / 8:05pm / 晚上8點 / 下午三點半 / 早上9點15分 / 9pm
-function parseTimeOfDay(text) {
+export function parseTimeOfDay(text: string): TimeOfDay | null {
   let s = text.replace(/\s+/g, "");
   if (!s) return null;
 
-  let period = null;
+  let period: string | null = null;
   const p = /^(凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜晚|半夜|今晚)/.exec(s);
   if (p) {
     period = p[1];
@@ -79,8 +95,8 @@ function parseTimeOfDay(text) {
     s = s.slice(0, -ap[1].length);
   }
 
-  let hour = null;
-  let minute = 0;
+  let hour: number | null = null;
+  let minute: number | null = 0;
   let m;
   if ((m = /^(\d{1,2}):(\d{2})$/.exec(s))) {
     hour = +m[1];
@@ -107,7 +123,7 @@ function parseTimeOfDay(text) {
 }
 
 // 回傳 { date: DateTime(startOf day), weekdayOnly: boolean } 或 null；剩下的字串一併回傳
-function parseDatePart(text, now) {
+function parseDatePart(text: string, now: DateTime): DatePart | null {
   const s = text.trim();
   let m;
 
@@ -137,7 +153,7 @@ function parseDatePart(text, now) {
 }
 
 // 解析玩家輸入的提醒時間。回傳 { ok: true, at: Date } 或 { ok: false, reason: "empty" | "invalid" | "past" }
-function parseWhen(raw, now = new Date()) {
+export function parseWhen(raw: unknown, now = new Date()) {
   const text = normalize(raw);
   if (!text) return { ok: false, reason: "empty" };
   const nowDt = DateTime.fromJSDate(now, { zone: TZ() });
@@ -149,7 +165,7 @@ function parseWhen(raw, now = new Date()) {
   if (datePart?.invalid) return { ok: false, reason: "invalid" };
   const timeText = (datePart ? datePart.rest : text).trim();
 
-  let tod = null;
+  let tod: TimeOfDay | null = null;
   if (timeText) {
     tod = parseTimeOfDay(timeText);
     if (!tod) return { ok: false, reason: "invalid" };
@@ -176,5 +192,3 @@ function parseWhen(raw, now = new Date()) {
   }
   return { ok: true, at: at.toJSDate() };
 }
-
-module.exports = { parseWhen, parseTimeOfDay, TZ };

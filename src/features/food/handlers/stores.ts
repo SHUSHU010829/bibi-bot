@@ -1,14 +1,13 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-async function run(client, interaction) {
+export async function run(client, interaction) {
   const collection = client.collection;
 
   await interaction.deferReply();
@@ -62,5 +61,3 @@ async function run(client, interaction) {
     );
   }
 }
-
-module.exports = { run };

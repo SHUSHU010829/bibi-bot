@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -6,13 +6,28 @@ const {
   ButtonBuilder,
   ButtonStyle,
   StringSelectMenuBuilder,
-} = require("discord.js");
-const { DateTime } = require("luxon");
+} from "discord.js";
+import { DateTime } from "luxon";
 
-const { reminder: cfg } = require("../../config");
-const { TZ } = require("./timeParser");
-const service = require("./reminderService");
-const { repeatLabel, leadLabel, nagLabel, snoozeLabel } = require("./reminderLabels");
+import { reminder as cfg } from "../../config";
+import { TZ } from "./timeParser";
+import * as service from "./reminderService";
+import { repeatLabel, leadLabel, nagLabel, snoozeLabel } from "./reminderLabels";
+import type { ReminderDoc, ReminderParticipant } from "../../types/db";
+
+/**
+ * processJob 回傳的 deliver 物件。按鈕 handler 也會自己組一個最小版本
+ * （參加者可能已退出揪團，只剩 userId），所以這裡只要求畫面真的會用到的欄位。
+ */
+export interface Delivery {
+  reminder: ReminderDoc;
+  participant: Pick<ReminderParticipant, "userId">;
+  kind: "lead" | "due" | "nag";
+  occurrenceAt: Date;
+  nagIndex: number;
+  nagTotal: number;
+  snoozed?: boolean;
+}
 
 const COLORS = () => cfg?.colors || {};
 const MENTION_LIMIT = 30;
@@ -20,16 +35,18 @@ const LIST_LIMIT = 25;
 // 25 行 × 標題上限 100 字會超過 TextDisplay 的 4000 字，列表裡的標題要截短
 const LIST_TITLE_MAX = 40;
 
-const unix = (d) => Math.floor(new Date(d).getTime() / 1000);
-const ts = (d, style = "F") => `<t:${unix(d)}:${style}>`;
-const occKey = (d) => new Date(d).getTime().toString(36);
-const text = (s) => new TextDisplayBuilder().setContent(s);
+type DateLike = Date | string | number;
 
-function plainTime(d) {
+const unix = (d: DateLike) => Math.floor(new Date(d).getTime() / 1000);
+export const ts = (d: DateLike, style = "F") => `<t:${unix(d)}:${style}>`;
+const occKey = (d: DateLike) => new Date(d).getTime().toString(36);
+const text = (s: string) => new TextDisplayBuilder().setContent(s);
+
+function plainTime(d: DateLike) {
   return DateTime.fromJSDate(new Date(d), { zone: TZ() }).setLocale("zh-TW").toFormat("M/d（ccc）HH:mm");
 }
 
-function errorContainer(title, detail, hint) {
+export function errorContainer(title: string, detail: string, hint?: string) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(text(`# ${title}`))
@@ -39,7 +56,7 @@ function errorContainer(title, detail, hint) {
   return c;
 }
 
-function scheduleLines(rem) {
+function scheduleLines(rem: ReminderDoc) {
   const lines = [`🕒 時間：${ts(rem.dueAt)}（${ts(rem.dueAt, "R")}）`];
   if (service.isRepeating(rem)) {
     lines.push(`🔁 重複：${repeatLabel(rem.repeat)}${rem.repeatUntil ? `（到 ${ts(rem.repeatUntil, "D")}）` : ""}`);
@@ -47,11 +64,15 @@ function scheduleLines(rem) {
   return lines;
 }
 
-function participantLines(p) {
-  return [`⏰ 提前提醒：${leadLabel(p.leadMinutes)}`, `📣 追加提醒：${nagLabel(p.nagMinutes, p.nagMinutes ? p.nagCount : 0)}`];
+function participantLines(p: ReminderParticipant | null) {
+  if (!p) return [];
+  return [
+    `⏰ 提前提醒：${leadLabel(p.leadMinutes)}`,
+    `📣 追加提醒：${nagLabel(p.nagMinutes, p.nagMinutes ? p.nagCount : 0)}`,
+  ];
 }
 
-function listButton(userId) {
+function listButton(userId: string) {
   return new ButtonBuilder()
     .setCustomId(`rmd_list_${userId}`)
     .setLabel("我的提醒")
@@ -59,7 +80,7 @@ function listButton(userId) {
     .setStyle(ButtonStyle.Secondary);
 }
 
-function buildCreatedContainer(rem, userId) {
+export function buildCreatedContainer(rem: ReminderDoc, userId: string) {
   const p = service.participantOf(rem, userId);
   const c = new ContainerBuilder()
     .setAccentColor(COLORS().personal ?? 0x3498db)
@@ -70,7 +91,7 @@ function buildCreatedContainer(rem, userId) {
     )
     .addTextDisplayComponents(text("-# 時間到了我會私訊你。若沒收到，請確認已開啟本伺服器的「允許私人訊息」。"))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`rmd_cfg_${userId}_${rem._id}`)
           .setLabel("調整設定")
@@ -82,7 +103,7 @@ function buildCreatedContainer(rem, userId) {
   return c;
 }
 
-function buildGroupMessage(rem, state = "active") {
+export function buildGroupMessage(rem: ReminderDoc, state = "active") {
   const participants = rem.participants || [];
   const mentions = participants.slice(0, MENTION_LIMIT).map((p) => `<@${p.userId}>`).join(" ");
   const more = participants.length > MENTION_LIMIT ? ` …等 ${participants.length} 人` : "";
@@ -114,7 +135,7 @@ function buildGroupMessage(rem, state = "active") {
       text("-# 按「加入提醒」，時間到我會私訊你；「我的設定」可以調整自己的提前時間與追加提醒。"),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`rmdg_join_${rem._id}`)
           .setLabel("加入提醒")
@@ -139,8 +160,13 @@ function buildGroupMessage(rem, state = "active") {
     );
 }
 
-function selectRow(customId, placeholder, choices, current) {
-  return new ActionRowBuilder().addComponents(
+function selectRow(
+  customId: string,
+  placeholder: string,
+  choices: { label: string; value: number }[],
+  current: number,
+) {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(customId)
       .setPlaceholder(placeholder)
@@ -150,7 +176,7 @@ function selectRow(customId, placeholder, choices, current) {
   );
 }
 
-function buildSettingsPanel(rem, userId, notice) {
+export function buildSettingsPanel(rem: ReminderDoc, userId: string, notice?: string) {
   const p = service.participantOf(rem, userId);
   const isGroup = rem.kind === service.KIND_GROUP;
   const c = new ContainerBuilder().setAccentColor(
@@ -203,7 +229,7 @@ function buildSettingsPanel(rem, userId, notice) {
     c.addTextDisplayComponents(text("-# 你還沒加入這個揪團提醒，按揪團訊息上的「加入提醒」就能加入。"));
   }
 
-  const buttons = [];
+  const buttons: ButtonBuilder[] = [];
   if (!isGroup) {
     buttons.push(
       new ButtonBuilder()
@@ -233,10 +259,10 @@ function buildSettingsPanel(rem, userId, notice) {
     }
   }
   buttons.push(listButton(userId));
-  return c.addActionRowComponents(new ActionRowBuilder().addComponents(...buttons));
+  return c.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
 }
 
-function buildListContainer(rems, userId) {
+export function buildListContainer(rems: ReminderDoc[], userId: string) {
   const c = new ContainerBuilder().setAccentColor(COLORS().personal ?? 0x3498db);
   if (!rems.length) {
     return c
@@ -264,7 +290,7 @@ function buildListContainer(rems, userId) {
   return c
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`rmd_pick_${userId}`)
           .setPlaceholder("選一個提醒來調整 / 刪除 / 退出")
@@ -283,7 +309,7 @@ function buildListContainer(rems, userId) {
     .addTextDisplayComponents(text("-# 🔔 個人提醒・📢 揪團提醒"));
 }
 
-function deliveryTitle(d) {
+function deliveryTitle(d: Delivery) {
   if (d.kind === "lead") return `# ⏰ 即將到來：${d.reminder.title}`;
   if (d.kind === "nag") return `# 🔔 追加提醒（${d.nagIndex}/${d.nagTotal}）：${d.reminder.title}`;
   return `# 🔔 ${d.snoozed ? "延後提醒" : "提醒"}：${d.reminder.title}`;
@@ -291,7 +317,14 @@ function deliveryTitle(d) {
 
 // d：reminderService.processJob 回傳的 deliver 物件。
 // status 有值 → 已處理（完成 / 延後…），拿掉按鈕只留狀態列。
-function buildDeliveryContainer(d, { status, fallback, guildName } = {}) {
+export function buildDeliveryContainer(
+  d: Delivery,
+  {
+    status,
+    fallback,
+    guildName,
+  }: { status?: string; fallback?: boolean; guildName?: string } = {},
+) {
   const rem = d.reminder;
   const userId = d.participant.userId;
   const color =
@@ -316,7 +349,7 @@ function buildDeliveryContainer(d, { status, fallback, guildName } = {}) {
   if (status) return c.addTextDisplayComponents(text(`-# ${status}`));
 
   const key = `${userId}_${rem._id}_${occKey(d.occurrenceAt)}`;
-  const buttons = [];
+  const buttons: ButtonBuilder[] = [];
   if (d.kind === "lead") {
     buttons.push(
       new ButtonBuilder()
@@ -353,15 +386,5 @@ function buildDeliveryContainer(d, { status, fallback, guildName } = {}) {
   if (d.nagTotal > 0 && d.kind !== "lead" && d.nagIndex < d.nagTotal) {
     c.addTextDisplayComponents(text("-# 按「完成」之前我會繼續追加提醒你。"));
   }
-  return c.addActionRowComponents(new ActionRowBuilder().addComponents(...buttons));
+  return c.addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
 }
-
-module.exports = {
-  errorContainer,
-  buildCreatedContainer,
-  buildGroupMessage,
-  buildSettingsPanel,
-  buildListContainer,
-  buildDeliveryContainer,
-  ts,
-};

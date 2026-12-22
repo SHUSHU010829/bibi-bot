@@ -12,6 +12,12 @@
 
 import type { Collection, Db, Document } from "mongodb";
 import type {
+  CooldownReminderDoc,
+  NotifySettingsDoc,
+  ReminderDoc,
+  ReminderJobDoc,
+  UserSettingsDoc,
+  FoodDoc,
   QuizGameDoc,
   CountdownDoc,
   EventFundDonationDoc,
@@ -142,11 +148,11 @@ declare module "discord.js" {
     /** CoinTransactions */
     coinTransactionsCollection: Collection<CoinTransaction>;
     /** FoodList */
-    collection: Collection<Document>;
+    collection: Collection<FoodDoc>;
     /** CommandStats */
     commandStatsCollection: Collection<Document>;
     /** CooldownReminders */
-    cooldownRemindersCollection: Collection<Document>;
+    cooldownRemindersCollection: Collection<CooldownReminderDoc>;
     /** Countdowns */
     countdownsCollection: Collection<CountdownDoc>;
     /** Counters */
@@ -258,7 +264,7 @@ declare module "discord.js" {
     /** MiningProfiles */
     miningProfilesCollection: Collection<MiningProfileDoc>;
     /** NotifySettings */
-    notifySettingsCollection: Collection<Document>;
+    notifySettingsCollection: Collection<NotifySettingsDoc>;
     /** OreMarketPrices */
     oreMarketPricesCollection: Collection<OreMarketPriceDoc>;
     /** PendingTransfers */
@@ -280,9 +286,9 @@ declare module "discord.js" {
     /** RedPacketGames */
     redPacketGamesCollection: Collection<RedPacketGameDoc>;
     /** ReminderJobs */
-    reminderJobsCollection: Collection<Document>;
+    reminderJobsCollection: Collection<ReminderJobDoc>;
     /** Reminders */
-    remindersCollection: Collection<Document>;
+    remindersCollection: Collection<ReminderDoc>;
     /** RolePanels */
     rolePanelsCollection: Collection<Document>;
     /** RouletteGames */
@@ -348,7 +354,7 @@ declare module "discord.js" {
     /** UserPortfolio */
     userPortfolioCollection: Collection<UserPortfolioDoc>;
     /** UserSettings */
-    userSettingsCollection: Collection<Document>;
+    userSettingsCollection: Collection<UserSettingsDoc>;
     /** VoiceSessions */
     voiceSessionsCollection: Collection<Document>;
     /** VoiceStats */

@@ -1,18 +1,24 @@
-// @ts-check
-const { buildChoices } = require("../../utils/choiceInput");
+import type { Client } from "discord.js";
+import type { AutocompleteInteraction } from "discord.js";
+import type { Filter } from "mongodb";
+import type { FoodCategory, FoodDoc } from "../../types/db";
+import { buildChoices } from "../../utils/choiceInput";
 
 // 食物名稱的選項來源：autocomplete 清單與「刪除」的輸入解析共用同一份。
 // 同名分屬不同飲料店時顯示會加上店名，但 value 一定是食物名稱本身（依名稱刪除）。
-const FOOD_NAME_STRIP = [/\([^)]*\)/g];
+export const FOOD_NAME_STRIP = [/\([^)]*\)/g];
 
-async function foodNameChoices(client, interaction) {
+export async function foodNameChoices(
+  client: Client,
+  interaction: AutocompleteInteraction,
+) {
   const collection = client.collection;
   if (!collection) return [];
 
-  const category = interaction.options.getString("類別");
+  const category = interaction.options.getString("類別") as FoodCategory | null;
   const beverageStore = interaction.options.getString("飲料店");
 
-  const filter = {};
+  const filter: Filter<FoodDoc> = {};
   if (category) filter.category = category;
   if (category === "beverage" && beverageStore) filter.beverageStore = beverageStore;
 
@@ -21,8 +27,8 @@ async function foodNameChoices(client, interaction) {
     .limit(200)
     .toArray();
 
-  const seen = new Set();
-  const items = [];
+  const seen = new Set<string>();
+  const items: { label: string; name: string }[] = [];
   for (const doc of docs) {
     if (!doc.name) continue;
     const label =
@@ -37,5 +43,3 @@ async function foodNameChoices(client, interaction) {
 
   return buildChoices(items, (it) => ({ name: it.label, value: it.name, search: it.name }));
 }
-
-module.exports = { foodNameChoices, FOOD_NAME_STRIP };
