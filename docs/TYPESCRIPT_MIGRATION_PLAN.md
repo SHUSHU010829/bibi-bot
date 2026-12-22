@@ -113,7 +113,7 @@ client.stockMarketCollection       79 次
 
 **對遷移的意義**：可以安全地**由下而上**轉換（utils → features → views → commands/handlers），每一層轉完都能獨立驗收。
 
-### 2.6 循環依賴：盤點時 4 條，現在剩 2 條
+### 2.6 循環依賴：盤點時 4 條，現在剩 1 條
 
 盤點當時：
 
@@ -124,17 +124,18 @@ client.stockMarketCollection       79 次
 4) features/barter/barterService.js > features/barter/barterView.js
 ```
 
-**第 2、3 條已於 #827 解掉**（見 §10），現在 `madge --circular src` 只剩第 1、4 條。
+**第 2、3 條已於 #827 解掉**，**第 1 條已於 #844 解掉**（都見 §10），現在
+`madge --circular src` 只剩第 4 條。
 
 以 347 個 feature 檔的規模來說這極低。TS 本身能處理循環 `require`（型別層不受影響），但第 2、3 條牽涉到 `grantCoins`（被 103 個檔案 import，全專案第二熱），轉換時型別推導會比較難看，所以在轉 `features/economy` 之前先用「把 quest hook 改成 eventBus 訂閱」的方式解掉了。
 
-剩下的兩條**都是同一個形狀**，而且跟 #827 解掉的那兩條一樣：一邊頂層 `require`，另一邊
-用延遲 `require` 繞過去。
+這四條**都是同一個形狀**：一邊頂層 `require`，另一邊用延遲 `require` 繞過去。
 
-- `bossBars` 頂層 require `bossSkills`（取 `skillDef`），`bossSkills` 則在函式裡
-  `return require("./bossBars")`，檔案裡還留著註解明說「避免 ... 的循環」。兩支都是
-  純邏輯模組（`bossBars` 檔頭寫明「本模組不碰 Discord」），轉 Phase 3 的 boss 模組時
-  一併處理。
+- ~~`bossBars` 頂層 require `bossSkills`（取 `skillDef`），`bossSkills` 則在函式裡
+  `return require("./bossBars")`。~~ **#844 已解**：把純 config 查詢
+  （`scfg` / `skillDef` / `castableSkills`）抽成 `bossSkillDefs.ts`，兩邊都只依賴它；
+  `rallyLabel` 則從 `bossSkills` 移到真正讀血條狀態的 `bossBars`。`bossSkills` 仍然
+  re-export 原本那幾個名字，呼叫端一行都不用改。
 - `barterService` 在函式裡 require `barterView` 的 `buildSoldDmMessage`，`barterView`
   則頂層 require `barterService` 的 `computeFee` / `cfg` —— 這條是 service 去抓 view
   的訊息組裝函式造成的，等 Phase 4 轉 view 層時把方向擺正（view 依賴 service，
@@ -439,12 +440,12 @@ async function h() {}; export = h;     →  typeof = function                   
 ```
 1. features/buff/*          ✅ 第一批（#826）
 2. features/economy/*       ✅ 第二批（#827 解循環 + #829 轉 15 檔）
-3. features/mining/*        ← 下一個（miningProfile / equipDurability / craftMaterials）
-4. features/fishing/*
+3. features/mining/*        ✅ 第三批（上半 17 檔資料層 + 下半 dungeonService / mineService）
+4. features/fishing/*       ✅ 第四批（6 檔）
 5. features/guild_club/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
 6. features/stock/*        ✅ 第六批（#841 service 17 檔 + view 3 檔）
-7. features/boss/*、features/dungeon/*  ← 下一個
-8. features/marketplace/*、features/theft/*（錯誤最多，放最後）
+7. features/boss/*、features/dungeon/*  ✅ 第七批（#843 dungeon 6 檔 + #844 boss service 10 檔 + #845 boss view 4 檔）
+8. features/marketplace/*、features/theft/*  ← 下一個（錯誤最多，放最後）
 ```
 
 **每個模組的收尾動作**：補齊它用到的 collection document interface（Phase 1 只寫了前 10 名）。
@@ -1265,7 +1266,73 @@ interface，`client.d.ts` 原本的 11 個 `Collection<Document>` 全部收斂�
 國庫稅金 / 排行榜與名人堂 / autocomplete 選單 / K 線與走勢圖），差異只有上面第 2 點
 刻意改掉的 2 行 `cleanupInput` 輸出。
 
-下一步：Phase 3 第七批（`features/boss/*`、`features/dungeon/*`）。
+### 第七批：地下城與魔王（已完成）
+
+**PR**：#843（`features/dungeon` 6 檔）→ #844（`features/boss` service 10 檔）→
+#845（`features/boss` view 4 檔）。boss 拆成兩個 PR 是因為 service 層自己就能 `tsc` 零錯，
+view 層則是 1,460 行的 `bossView` 一支占掉大半，分開比較好看。
+
+**#843 `features/dungeon`（6 檔）**：`battleEngine`（444 行，純戰鬥引擎）/ `floorService` /
+`hpService` / `choiceEventService` / `swordBreakService` / `equipDurabilityView`。
+新增 `src/types/db/dungeon.ts`（`SwordBreakDoc`），`MiningProfile` 補上
+`AutoPotionTierPref`、`legendary_sword_breaks`、`active_undead_buff`。
+
+**#844 `features/boss` service（10 檔）**：`bossEngine`（1,549 行）/ `bossSummon` /
+`bossItems` / `bossBars` / `bossSkills` / `bossPlayerStats` / `bossRewards` /
+`bossSettlement` / `bossPlayerEvents` / `bossSpawnWindow`。新增
+`src/types/db/boss.ts`，涵蓋 BossEvents / BossDamageLogs / BossPlayerStats /
+BossSummonState 四個 collection。順便抽出三支共用模組：`bossText`（第 4 份重複的 `fmt`）、
+`bossSkillDefs`（解循環用）、`bossTypes`（結算型別放在 `bossEngine` 之外，下游不用反向
+import 上游），以及 `src/utils/mongoDoc.ts` 的 `resultDoc`（driver v6 的
+`findOneAndUpdate` 相容轉換原本散在九個地方）。
+
+**#845 `features/boss` view（4 檔）**：`bossView`（1,460 行）/ `bossTreasure` /
+`bossAnnouncer` / `bossBoard`。新增 `BossTreasure` 與 `CounterDoc` 兩個 document 型別。
+
+**這一批學到的**：
+
+- **`.catch(() => [])` 會污染整條鏈的元素型別**。裸的 `[]` 推成 `never[]`，
+  `WithId<T>[] | never[]` 讓元素存取變成 `never`，而且錯誤訊息完全不提 `catch`。
+  `bossPlayerStats` 7 處、`bossEngine` 5 處都要寫成 `.catch(() => [] as WithId<T>[])`。
+- **MongoDB 的 `$type: "number"` 驅動型別吃不下**。它是 int / long / double 的別名，
+  驅動的 `BSONType` 只列個別名稱。要 `as unknown as Filter<T>["欄位"]` 並寫明原因。
+- **`{ $in: [0, null] }` 打在必填欄位上也是同一招**。這種條件是為了相容「功能上線前、
+  沒有這個欄位」的舊文件，型別上卻是 `number`。
+- **物件字面量的 `ok` 在 return 位置會被放寬成 `boolean`**。`applyAttack` 這種回傳好幾種
+  成功 / 失敗形狀的函式，`Extract<R, { ok: true }>` 會直接變成 `never`。每一條 return
+  的 `ok` 都要寫 `ok: true as const` / `ok: false as const`。
+- **窄化不會傳遞到「屬性存取」**。`if ((p.status.poison?.turns ?? 0) > 0)` 之後
+  `p.status.poison.turns -= 1` 還是會報錯，而且 `?? 0` 其實改掉了語意
+  （`undefined <= 0` 在 JS 是 `false`）。一律 hoist 成 local const 再判斷。
+- **行為快照的假資料要對著真正的查詢條件做**。`forecast` 的 `windowRows` 查詢帶
+  `user_id: { $ne: null }`，我的假 collection 不管 filter，於是「補上 `user_id == null`
+  的防衛」在快照裡看起來像行為變了。假文件要補齊真查詢會過濾掉的欄位。
+
+**附帶修正**：
+
+1. **置頂「魔王即時戰況看板」從來沒有成功畫出來過（#845）**。`bossBoard.render()` 呼叫
+   `hpBar(...)`，但這個檔案 import 進來的是 `hpBlock`，模組裡根本沒有 `hpBar` 這個名字。
+   每次重繪都丟 `ReferenceError`，被 `doRefresh` 最外層的 `try/catch` 吞掉，只在 log
+   留下一行 `[BOSS] board refresh failed: hpBar is not defined`。改成呼叫原本就 import
+   進來的 `hpBlock(b)`。**這是 .js 時期不可能被 `tsc` 以外的東西抓到的錯**——
+   語法合法、執行到才爆、而且爆了還被吞。
+2. **`/工坊` 在沒裝備盾牌時印出 `🛡️ null`（#843）**。`workshopView` 自己複製了一份
+   `weaponLabel` / `shieldLabel`，其中 `shieldLabel` 的 fallback 漏寫。改成共用
+   `equipDurabilityView` 的那一份（fallback 回 `—`）。這正是 CLAUDE.md UX #9
+   「名稱表只能有一份」那條反覆出現的 bug。
+3. **`BossSummonStateDoc.pending_spawn` 的欄位名跟程式對不上（#844）**。型別寫
+   `noticed`，程式寫的是 `notified`，而且還多一個 `contributor_count`。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 33/33、smoke 5/5、`madge --circular` **2 → 1**。
+export 形狀逐一比對：#843 只多了刻意新增的兩個 export，#844 只有 `rallyLabel`
+從 `bossSkills` 內部移到 `bossBars` 匯出，#845 完全相同。行為快照：#843 共 43,176 行
+（108 場模擬戰鬥 × 盾 / 寵物 / mini-BOSS / HP 組合、所有樓層解鎖組合、耐久警示文案、
+週界邊界、選擇事件）逐字相同；#844 共 158 組（血條數學、技能狀態與決戰階段、出沒時段、
+道具、戰力預測、破條與號角結算）逐字相同；#845 共 82 組 `ContainerBuilder.toJSON()`
+（攻擊 13 種分支、連擊 5 種中斷原因、戰況面板 5 種組合、體力藥水、討伐道具、封魔彈藥、
+結算 4 種勝敗組合、個人戰績、戰力報告、召喚進度 11 種狀態）逐字相同。
+
+下一步：Phase 3 第八批（`features/marketplace/*`、`features/theft/*`）。
 
 ---
 
