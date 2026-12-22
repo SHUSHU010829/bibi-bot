@@ -1,19 +1,18 @@
-// @ts-check
-const {
-  ContainerBuilder,
-  TextDisplayBuilder,
-  SeparatorBuilder,
-} = require("discord.js");
+import { ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } from "discord.js";
+import type { Choice, ResolveResult } from "./choiceInput";
 
 // autocomplete 欄位解析失敗的統一錯誤訊息（CLAUDE.md UX 檢查 #2 / #10）：
 // 一定要寫出玩家「實際輸入了什麼」+ 有哪些可選項目，只回「找不到 XXX」等於沒講。
 const LIST_LIMIT = 10;
 
-function optionLines(options) {
+function optionLines(options: Choice[]) {
   return options.slice(0, LIST_LIMIT).map((o) => `・${o.name}`);
 }
 
-function buildChoiceErrorContainer(result, { what, hint }) {
+function buildChoiceErrorContainer(
+  result: Extract<ResolveResult, { ok: false }>,
+  { what, hint }: { what: string; hint?: string | null },
+) {
   const container = new ContainerBuilder().setAccentColor(0xe74c3c);
 
   if (result.reason === "ambiguous") {
@@ -56,4 +55,4 @@ function buildChoiceErrorContainer(result, { what, hint }) {
   );
 }
 
-module.exports = { buildChoiceErrorContainer };
+export { buildChoiceErrorContainer };

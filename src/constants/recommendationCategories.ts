@@ -59,7 +59,7 @@ export const CUISINES = [
 ];
 
 // 餐廳關鍵字 → cuisine 標籤（順序代表優先級，先匹配先勝出）
-export const CUISINE_KEYWORDS = [
+export const CUISINE_KEYWORDS: [string, string[]][] = [
   ["早午餐", ["早午餐", "brunch", "輕食"]],
   ["拉麵", ["拉麵", "ラーメン", "ramen", "沾麵", "つけ麺"]],
   ["壽司", ["壽司", "鮨", "sushi", "握壽司"]],
@@ -191,7 +191,7 @@ export const ENTERTAINMENT_KEYWORDS = [
 ];
 
 // 用餐時段關鍵字
-export const MEAL_TIME_KEYWORDS = [
+export const MEAL_TIME_KEYWORDS: [string, string[]][] = [
   ["breakfast", ["早餐", "早午餐", "brunch"]],
   ["lunch", ["午餐", "午間", "中午"]],
   ["dinner", ["晚餐", "晚間", "晚上"]],

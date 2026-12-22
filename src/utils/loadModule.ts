@@ -1,4 +1,3 @@
-// @ts-check
 // 動態載入「一個檔案 = 一個 handler / 一個指令」的模組。
 //
 // 遷移到 TypeScript 時，`export default handler` 編譯出來是 `{ __esModule: true,
@@ -9,8 +8,10 @@
 //
 // 慣例仍是 `export =`（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §4.5）；這支只是安全網。
 
-module.exports = function loadModule(filePath) {
+function loadModule(filePath: string) {
   const mod = require(filePath);
   if (mod && mod.__esModule && mod.default !== undefined) return mod.default;
   return mod;
-};
+}
+
+export = loadModule;

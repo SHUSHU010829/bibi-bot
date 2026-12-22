@@ -41,3 +41,23 @@ export interface ChannelActivity {
   /** TTL 索引的依據欄位。 */
   lastActivityAt?: Date;
 }
+
+/** 指令使用量（每 10 分鐘由 commandUsageTracker 批次 flush）。唯一鍵是 name。 */
+export interface CommandStat {
+  name: string;
+  count?: number;
+  firstUsedAt?: Date;
+  lastUsedAt?: Date;
+}
+
+/** 目前還在語音頻道裡的連線，重啟後用來接回原本的 joinedAt。唯一鍵是 (userId, guildId)。 */
+export interface VoiceSession {
+  userId: string;
+  guildId: string;
+  channelId?: string;
+  username?: string;
+  /** 毫秒 timestamp（Date.now()），不是 Date。 */
+  joinedAt?: number;
+  createdAt?: Date;
+  updatedAt?: Date;
+}

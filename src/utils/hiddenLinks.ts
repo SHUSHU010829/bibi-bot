@@ -1,4 +1,3 @@
-// @ts-check
 // ============================================================
 // 隱藏連結遮蔽
 // 使用者用 <網址>、||防雷||、程式碼區塊把連結藏起來時，就是不想要預覽，
@@ -14,16 +13,16 @@ const HIDDEN_PATTERNS = [
   /<[^<>\s]+>/g, // <網址>：Discord 原生的「不要預覽」寫法
 ];
 
-function maskHiddenSegments(content) {
+function maskHiddenSegments(content: string | null | undefined) {
   if (!content) return "";
 
   let masked = content;
   for (const pattern of HIDDEN_PATTERNS) {
-    masked = masked.replace(pattern, (segment) =>
+    masked = masked.replace(pattern, (segment: string) =>
       segment.replace(/[^\n]/g, " "),
     );
   }
   return masked;
 }
 
-module.exports = { maskHiddenSegments };
+export { maskHiddenSegments };

@@ -1,29 +1,39 @@
-// @ts-check
 // Persistent store for dynamic voice channel ownership.
 // Survives redeploys via the data volume so we can reconcile orphan empty
 // channels and keep owner permissions consistent after restarts.
 
-const fs = require("fs");
-const { getDataFile } = require("./dataPaths");
-require("colors");
+import fs = require("fs");
+import { getDataFile } from "./dataPaths";
+import "colors";
 
 const STORE_FILE = getDataFile("dynamic-voice-channels.json");
 
+export interface DynamicChannelInfo {
+  ownerId: string;
+  guildId: string;
+  parentId: string | null;
+  createdAt: number;
+  /** 啟動時 reconcile 認養的孤兒頻道（原本的建立者紀錄已經遺失） */
+  adopted?: boolean;
+}
+
 // In-memory state. Loaded once on first access.
-let cache = null;
+let cache: Map<string, DynamicChannelInfo> | null = null;
 
 function load() {
   if (cache) return cache;
   try {
     if (fs.existsSync(STORE_FILE)) {
       const raw = JSON.parse(fs.readFileSync(STORE_FILE, "utf8"));
-      cache = new Map(Object.entries(raw.channels || {}));
+      cache = new Map<string, DynamicChannelInfo>(
+        Object.entries(raw.channels || {}) as [string, DynamicChannelInfo][],
+      );
       return cache;
     }
   } catch (error) {
     console.log(`[ERROR] 讀取 dynamic-voice-channels.json 失敗：${error}`.red);
   }
-  cache = new Map();
+  cache = new Map<string, DynamicChannelInfo>();
   return cache;
 }
 
@@ -36,20 +46,20 @@ function persist() {
   }
 }
 
-function get(channelId) {
+function get(channelId: string) {
   return load().get(channelId);
 }
 
-function has(channelId) {
+function has(channelId: string) {
   return load().has(channelId);
 }
 
-function set(channelId, info) {
+function set(channelId: string, info: DynamicChannelInfo) {
   load().set(channelId, info);
   persist();
 }
 
-function remove(channelId) {
+function remove(channelId: string) {
   const removed = load().delete(channelId);
   if (removed) persist();
   return removed;
@@ -59,4 +69,4 @@ function entries() {
   return load().entries();
 }
 
-module.exports = { get, has, set, remove, entries };
+export { get, has, set, remove, entries };

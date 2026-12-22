@@ -1,16 +1,15 @@
-// @ts-check
 // 量測主執行緒 event loop delay：用 perf_hooks.monitorEventLoopDelay
 // 取得直方圖，每次取樣後 reset，可以看到最近一段時間內主執行緒被阻塞多嚴重。
 //
 // 用途：暴露在 /diagnostics，異常飆高（例如 max > 1000ms）通常代表有同步 CPU
 // 工作在主執行緒（生圖、JSON 大解析、巨大 array 操作）阻塞 gateway。
 
-const { monitorEventLoopDelay } = require("perf_hooks");
+import { monitorEventLoopDelay } from "perf_hooks";
 
 const histogram = monitorEventLoopDelay({ resolution: 20 });
 histogram.enable();
 
-function nsToMs(ns) {
+function nsToMs(ns: number) {
   return Number(ns) / 1e6;
 }
 
@@ -30,4 +29,4 @@ function snapshot() {
   return data;
 }
 
-module.exports = { snapshot };
+export { snapshot };

@@ -1,7 +1,7 @@
-require("colors");
-const axios = require("axios");
+import "colors";
+import axios from "axios";
 
-module.exports = async () => {
+async function getPoem() {
   const apiUrl = "https://v1.jinrishici.com/all.json";
 
   try {
@@ -11,9 +11,9 @@ module.exports = async () => {
     }
     return response.data;
   } catch (error) {
-    console.log(
-      `[ERROR] An error occurred inside the poem data:\n${error}`.red
-    );
+    console.log(`[ERROR] An error occurred inside the poem data:\n${error}`.red);
     return null;
   }
-};
+}
+
+export = getPoem;
