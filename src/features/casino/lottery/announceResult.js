@@ -52,22 +52,33 @@ async function announceDrawResult(client, drawResult, options = {}) {
     ),
   ];
 
-  const buf = await generateLotteryResultCard({
-    lotteryType: draw.lotteryType,
-    drawId: draw.drawId,
-    drawNumber: draw.drawNumber,
-    drawnAtLabel,
-    winningNumbers: draw.winningNumbers,
-    specialNumber: draw.specialNumber,
-    pool: draw.pool,
-    payout: draw.payout,
-    totalTickets: totalTicketLines,
-    jackpotWinners,
-  });
-
-  const attachment = new AttachmentBuilder(buf, {
-    name: `lottery-${draw.drawId}.png`,
-  });
+  // 算圖失敗不能把整則公告一起拖掉：號碼與獎金在內文裡，圖只是好看。
+  // 以前這裡沒有 try/catch，算圖一失敗（例如 emoji CDN 慢到吃掉算圖預算）整則
+  // 公告就發不出去，啟動補開獎那條路徑還會連 ensureNextDraw 一起跳過。
+  let files = [];
+  let cardFailed = false;
+  try {
+    const buf = await generateLotteryResultCard({
+      lotteryType: draw.lotteryType,
+      drawId: draw.drawId,
+      drawNumber: draw.drawNumber,
+      drawnAtLabel,
+      winningNumbers: draw.winningNumbers,
+      specialNumber: draw.specialNumber,
+      pool: draw.pool,
+      payout: draw.payout,
+      totalTickets: totalTicketLines,
+      jackpotWinners,
+    });
+    files = [
+      new AttachmentBuilder(buf, { name: `lottery-${draw.drawId}.png` }),
+    ];
+  } catch (e) {
+    cardFailed = true;
+    console.log(
+      `[LOTTERY] 開獎圖算圖失敗 ${draw.drawId},改發純文字公告:${e.message}`.yellow
+    );
+  }
 
   const winnerLine = (() => {
     const j = draw.payout?.jackpot;
@@ -97,13 +108,20 @@ async function announceDrawResult(client, drawResult, options = {}) {
       ? `\n🔗 連號加碼:**${bonus.consecutiveWinners}** 張中獎號碼含連號,每張 +${(bonus.consecutivePrize || 0).toLocaleString()}`
       : "";
 
+  // 沒有圖的時候補上本來只畫在圖卡裡的彩池與總張數，資訊量不要縮水。
+  const textOnlyLines = cardFailed
+    ? `\n彩池:**${(draw.pool || 0).toLocaleString()}** credits` +
+      `・本期總張數:**${totalTicketLines.toLocaleString()}**` +
+      `\n-# 本期結果圖暫時畫不出來,號碼與獎金以本則公告為準`
+    : "";
+
   await channel.send({
     content:
       `# ${emoji} ${label} 第 ${draw.drawNumber} 期 開獎\n` +
       `中獎號碼:**${draw.winningNumbers.join(" ・ ")}**${specialZoneLine}\n` +
-      `${winnerLine}${rolloverLine}${bonusBallLine}${consecutiveLine}\n\n` +
+      `${winnerLine}${rolloverLine}${bonusBallLine}${consecutiveLine}${textOnlyLines}\n\n` +
       `查詢個人結果:\`/彩券 歷史\``,
-    files: [attachment],
+    files,
   });
 
   // DM 通知頭獎得主(補發時略過,避免重複私訊)

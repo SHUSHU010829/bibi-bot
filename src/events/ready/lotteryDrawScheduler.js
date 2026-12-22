@@ -65,9 +65,16 @@ module.exports = (client) => {
           console.log(`[LOTTERY] 補開維修期間錯過的開獎 ${missed.draw.drawId}`.green);
           await announceDrawResult(client, missed);
         }
+      } catch (err) {
+        console.log(`[LOTTERY] 啟動補開 [${t}] 失敗:${err}`.red);
+      }
+
+      // 補建當期要獨立於補開獎：上面任何一步失敗（例如公告發不出去）都不該讓
+      // 玩家整個期數沒得買票。
+      try {
         await ensureNextDraw(client, t);
       } catch (err) {
-        console.log(`[LOTTERY] 啟動補開/補建期數 [${t}] 失敗:${err}`.red);
+        console.log(`[LOTTERY] 補建期數 [${t}] 失敗:${err}`.red);
       }
     }
   }, 5000);
