@@ -38,6 +38,7 @@ import type {
   CoinTransaction,
   CoinDepositDoc,
   CreditProfileDoc,
+  CreditFlagDoc,
   GoldDepositDoc,
   GoldHoldingDoc,
   LoanDoc,
@@ -170,7 +171,7 @@ declare module "discord.js" {
     /** CrashGames */
     crashGamesCollection: Collection<CrashGameDoc>;
     /** CreditFlags */
-    creditFlagsCollection: Collection<Document>;
+    creditFlagsCollection: Collection<CreditFlagDoc>;
     /** CreditProfiles */
     creditProfilesCollection: Collection<CreditProfileDoc>;
     /** CronJobLog */

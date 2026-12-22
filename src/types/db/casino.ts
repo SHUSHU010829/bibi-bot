@@ -81,7 +81,11 @@ export interface CasinoLastBetDoc {
   userId: string;
   guildId: string;
   game: string;
-  payload: { options?: Record<string, string | number | boolean> };
+  /**
+   * options 的值可以是 null：crash 的「自動收手」沒填時就是 null，
+   * handleCasinoReplayButton 的假 options 也把缺值一律回 null。
+   */
+  payload: { options?: Record<string, string | number | boolean | null> };
   updatedAt: Date;
 }
 

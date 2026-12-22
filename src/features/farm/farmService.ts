@@ -221,7 +221,9 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
   const now = Date.now();
   const ready_at = now + (crop.growMs - buildingReductionMs);
   const expires_at = ready_at + crop.rotMs;
-  const plotDoc: FarmPlotDoc = {
+  // ready_at / expires_at 在這裡一定寫得出來（FarmPlotDoc 上是選填，是為了相容
+  // status: "empty" 的空地塊文件），呼叫端要讀成熟時間，所以這裡收斂成必填。
+  const plotDoc: FarmPlotDoc & Required<Pick<FarmPlotDoc, "ready_at" | "expires_at">> = {
     userId, guildId, plotIndex,
     crop: cropKey,
     planted_at: now,
@@ -335,7 +337,8 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
     };
   }
 
-  const planted: FarmPlotDoc[] = plantedIndexes.map((plotIndex) => ({
+  const planted: Array<FarmPlotDoc & Required<Pick<FarmPlotDoc, "ready_at" | "expires_at">>>
+    = plantedIndexes.map((plotIndex) => ({
     userId, guildId, plotIndex,
     crop: cropKey,
     planted_at: now,
@@ -903,7 +906,11 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
 // 一鍵施肥：對所有 growing 地塊各施 1 份；材料用完即停。
 // excludePlotIndex：用在「對其他成長中地塊也施一份」的快捷按鈕，跳過剛剛已處理的那塊。
 // profile / plots / 材料一次讀，逐塊在記憶體結算單份施用，最後批次寫地塊 + 一次扣材料。
-export async function fertilizeAll(client, { userId, guildId, fertilizerKey, excludePlotIndex = null }) {
+export async function fertilizeAll(
+  client,
+  { userId, guildId, fertilizerKey, excludePlotIndex = null }
+    : { userId: string; guildId: string; fertilizerKey: string; excludePlotIndex?: number | null },
+) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 

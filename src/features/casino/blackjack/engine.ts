@@ -74,11 +74,13 @@ export const FIVE_CARD_THRESHOLD = 5;
 export const FIVE_CARD_PAYOUT_MULTIPLIER = 2;
 
 // 把舊版（沒有 hands 欄位）的 state/doc 補成新結構，方便升級當下還在進行的局正常 resume。
-export function ensureHandsShape(
-  state: LegacyBlackjackState | BlackjackState
-): BlackjackState {
+// 泛型是為了讓 doc 自己的欄位（_id / userId / guildId / username）跟著傳出去：
+// 呼叫端讀的是 blackjackGamesCollection 的文件，固定回 BlackjackState 會把那些欄位吃掉。
+export function ensureHandsShape<T extends LegacyBlackjackState | BlackjackState>(
+  state: T,
+): T & Pick<BlackjackState, "hands" | "activeIndex" | "isSplit"> {
   if (Array.isArray(state.hands) && state.hands.length > 0) {
-    return state as BlackjackState;
+    return state as T & Pick<BlackjackState, "hands" | "activeIndex" | "isSplit">;
   }
   const hand: BlackjackHand = {
     cards: state.playerHand,

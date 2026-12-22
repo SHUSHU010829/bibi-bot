@@ -10,18 +10,12 @@ import {
 } from "discord.js";
 import { coinSystem, bank } from "../../config";
 import * as creditService from "../bank/creditService";
+import type { CreditFlagDoc, SuspicionField, SuspicionKind } from "../../types/db";
 
 // 可疑金流告警：扣涉事者信用分、記錄可復原的 flag、發 embed + 「誤報復原」按鈕。
 // 三種來源（雙向對敲 pair / 圈狀 ring / 市集溢價 market）共用。
-
-export type SuspicionKind = "pair" | "ring" | "market";
-
-/** 告警欄位，與 EmbedBuilder.addFields 的形狀一致 */
-export interface SuspicionField {
-  name: string;
-  value: string;
-  inline?: boolean;
-}
+// SuspicionKind / SuspicionField / CreditFlagDoc 放在 types/db/bank，讓 client.d.ts
+// 也能替 creditFlagsCollection 標上文件型別。
 
 export interface RaiseSuspicionOpts {
   guildId: string;
@@ -29,19 +23,6 @@ export interface RaiseSuspicionOpts {
   users: string[];
   description: string;
   fields?: SuspicionField[];
-}
-
-/** CreditFlags collection 的文件：扣分可由「誤報復原」按鈕還原，所以欄位要留得住 */
-export interface CreditFlag {
-  flagId: string;
-  guildId: string;
-  kind: SuspicionKind;
-  description: string;
-  fields: SuspicionField[];
-  /** userId → 本次實際扣掉的分（負數） */
-  deltas: Record<string, number>;
-  restored: boolean;
-  createdAt: Date;
 }
 
 const KIND_META: Record<SuspicionKind, { title: string; color: number }> = {
@@ -80,7 +61,7 @@ export async function raiseSuspicion(
   }
 
   const flagId = `flag_${crypto.randomBytes(5).toString("hex")}`;
-  const flag: CreditFlag = { flagId, guildId, kind, description, fields: fields || [], deltas, restored: false, createdAt: new Date() };
+  const flag: CreditFlagDoc = { flagId, guildId, kind, description, fields: fields || [], deltas, restored: false, createdAt: new Date() };
   if (client.creditFlagsCollection) {
     await client.creditFlagsCollection.insertOne(flag).catch(() => {});
   }
@@ -98,7 +79,7 @@ export async function raiseSuspicion(
 }
 
 // 由 flag 紀錄重建告警 embed + 復原按鈕（即時告警與每日日報共用）。
-export function buildFlagMessage(flag: CreditFlag): {
+export function buildFlagMessage(flag: CreditFlagDoc): {
   embed: EmbedBuilder;
   row: ActionRowBuilder<ButtonBuilder>;
 } {

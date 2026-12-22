@@ -383,7 +383,9 @@ function buildCooldownView({
   cdTicketUsedToday,
   cdTicketDailyLimit,
   cdTicketReductionMs,
-  freeFishLimit,
+  // 只有 fishService 回報「冷卻中且訂閱免冷卻次數已用完」時才會帶值；
+  // 從 CD 縮短券／切換地點兩個快捷路徑進來的冷卻畫面沒有這個資訊，維持不顯示那一行。
+  freeFishLimit = 0,
   notifyEnabled,
   rodKey,
   rodDurability,
