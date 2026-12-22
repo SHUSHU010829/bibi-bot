@@ -1,13 +1,17 @@
-// @ts-check
-require("colors");
-const { EmbedBuilder, MessageFlags } = require("discord.js");
-const questRewards = require("./questRewards");
-const questNotifyPref = require("./questNotifyPref");
-const notifyPrefs = require("../reminders/notifyPrefs");
+import "colors";
+import { EmbedBuilder, MessageFlags } from "discord.js";
+import type { Client } from "discord.js";
+import * as questRewards from "./questRewards";
+import * as questNotifyPref from "./questNotifyPref";
+import * as notifyPrefs from "../reminders/notifyPrefs";
+import type { QuestHookCtx, QuestNotifyPayload } from "./types";
 
 // 任務剛達標（state: in_progress → ready）時的通知。
 // 跟 notifyQuestClaim 不同：這時候錢還沒入帳，要請玩家自己到 /逼幣任務 按「💰 領取」。
-const buildReadyEmbed = (quest, { optOut = false } = {}) => {
+const buildReadyEmbed = (
+  quest: QuestNotifyPayload,
+  { optOut = false }: { optOut?: boolean } = {},
+): EmbedBuilder => {
   const tag = quest.period === "weekly" ? "📅 週常" : "🌞 每日";
   const embed = new EmbedBuilder()
     .setColor(0xffa726)
@@ -23,7 +27,11 @@ const buildReadyEmbed = (quest, { optOut = false } = {}) => {
   return embed;
 };
 
-module.exports = async (client, ctx, quest) => {
+async function notifyQuestReady(
+  client: Client,
+  ctx: QuestHookCtx | null | undefined,
+  quest: QuestNotifyPayload | null | undefined,
+): Promise<void> {
   if (!quest) return;
 
   try {
@@ -56,4 +64,6 @@ module.exports = async (client, ctx, quest) => {
   } catch (e) {
     console.log(`[ERROR] notifyQuestReady: ${e}`.red);
   }
-};
+}
+
+export = notifyQuestReady;

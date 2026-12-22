@@ -1,4 +1,3 @@
-// @ts-check
 // 任務指派 / 重抽時，從現有活動 log 回填當期 (daily / weekly) 進度。
 //
 // 為什麼需要：新個人化指派系統上線時（或玩家用重抽抽到新任務時），
@@ -8,27 +7,37 @@
 // 不是所有任務都能回填（地下城、合成、人氣、農場目前沒有可查的 log），
 // 對應 questId 不在 BACKFILL_MAP 裡 → 就跳過、維持 0。
 
-require("colors");
-const { DateTime } = require("luxon");
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import type { MatchKeysAndValues, WithId } from "mongodb";
 
-const { questSystem } = require("../../config");
-const { getQuestById } = require("./questDefinitions");
+import { questSystem } from "../../config";
+import { getQuestById } from "./questDefinitions";
+import type { MessageStat, QuestProgress, VoiceStat } from "../../types/db";
 
-const TZ = () => questSystem?.resetTimezone || "Asia/Taipei";
+const TZ = (): string => questSystem?.resetTimezone || "Asia/Taipei";
 
-function todayDateKey() {
-  return DateTime.now().setZone(TZ()).toISODate();
+function todayDateKey(): string {
+  return DateTime.now().setZone(TZ()).toISODate() as string;
 }
 
-function weekDateKeys() {
+function weekDateKeys(): string[] {
   const now = DateTime.now().setZone(TZ());
   const weekStart = now.startOf("week"); // luxon: 週一
-  const out = [];
-  for (let i = 0; i < 7; i += 1) out.push(weekStart.plus({ days: i }).toISODate());
+  const out: string[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    out.push(weekStart.plus({ days: i }).toISODate() as string);
+  }
   return out;
 }
 
-function weekTsRange() {
+interface TsRange {
+  start: Date;
+  end: Date;
+}
+
+function weekTsRange(): TsRange {
   const now = DateTime.now().setZone(TZ());
   return {
     start: now.startOf("week").toJSDate(),
@@ -36,7 +45,7 @@ function weekTsRange() {
   };
 }
 
-function todayTsRange() {
+function todayTsRange(): TsRange {
   const now = DateTime.now().setZone(TZ());
   return {
     start: now.startOf("day").toJSDate(),
@@ -46,15 +55,27 @@ function todayTsRange() {
 
 const RARE_ORES = new Set(["iron", "gold", "diamond"]);
 
+/** 回填結果：progress 是當期累積值，meta 是累計型任務要寫回的 meta 欄位。 */
+interface BackfillResult {
+  progress: number;
+  meta?: Record<string, number>;
+}
+
+type BackfillFn = (
+  client: Client,
+  userId: string,
+  guildId: string,
+) => Promise<BackfillResult | null>;
+
 // 各任務的回填函式：回傳 { progress, meta? } 或 null（無法回填則 null）
-const BACKFILL_MAP = {
+const BACKFILL_MAP: Record<string, BackfillFn> = {
   // ── 訊息 ─────────────────────────────────────────────
   daily_messages: async (client, userId, guildId) => {
     if (!client.messageStatsCollection) return null;
     const rows = await client.messageStatsCollection
       .find({ userId, guildId, date: todayDateKey() })
       .toArray()
-      .catch(() => []);
+      .catch(() => [] as WithId<MessageStat>[]);
     const total = rows.reduce((s, r) => s + (r.messageCount || 0), 0);
     return { progress: total };
   },
@@ -63,7 +84,7 @@ const BACKFILL_MAP = {
     const rows = await client.messageStatsCollection
       .find({ userId, guildId, date: { $in: weekDateKeys() } })
       .toArray()
-      .catch(() => []);
+      .catch(() => [] as WithId<MessageStat>[]);
     const total = rows.reduce((s, r) => s + (r.messageCount || 0), 0);
     return { progress: total };
   },
@@ -74,7 +95,7 @@ const BACKFILL_MAP = {
     const rows = await client.voiceStatsCollection
       .find({ userId, guildId, date: todayDateKey() })
       .toArray()
-      .catch(() => []);
+      .catch(() => [] as WithId<VoiceStat>[]);
     const mins = rows.reduce((s, r) => s + (r.durationMinutes || 0), 0);
     return { progress: mins };
   },
@@ -83,7 +104,7 @@ const BACKFILL_MAP = {
     const rows = await client.voiceStatsCollection
       .find({ userId, guildId, date: todayDateKey() })
       .toArray()
-      .catch(() => []);
+      .catch(() => [] as WithId<VoiceStat>[]);
     const mins = rows.reduce((s, r) => s + (r.durationMinutes || 0), 0);
     return { progress: mins };
   },
@@ -176,7 +197,7 @@ const BACKFILL_MAP = {
   },
   weekly_sell_value: async (client, userId, guildId) => {
     if (!client.coinTransactionsCollection) return null;
-    const cursor = client.coinTransactionsCollection.aggregate([
+    const cursor = client.coinTransactionsCollection.aggregate<{ total: number }>([
       {
         $match: {
           userId,
@@ -187,7 +208,7 @@ const BACKFILL_MAP = {
       },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
-    const rows = await cursor.toArray().catch(() => []);
+    const rows = await cursor.toArray().catch(() => [] as { total: number }[]);
     const total = rows[0]?.total || 0;
     return { progress: total, meta: { sellValue: total } };
   },
@@ -226,11 +247,11 @@ const BACKFILL_MAP = {
   },
 };
 
-function periodKeyFor(period) {
+function periodKeyFor(period: string | undefined): string {
   if (period === "weekly") {
     return DateTime.now().setZone(TZ()).toFormat("kkkk-'W'WW");
   }
-  return DateTime.now().setZone(TZ()).toISODate();
+  return DateTime.now().setZone(TZ()).toISODate() as string;
 }
 
 // 主要入口：對一個 quest 跑回填。
@@ -239,18 +260,25 @@ function periodKeyFor(period) {
 //   - 否則：progress = max(existing.progress, backfilled)
 //           completed = existing.completed || newProgress >= target
 //   - 沒有對應 BACKFILL_MAP → 直接 noop
-module.exports = async function backfillQuestProgress(client, userId, guildId, questId) {
+async function backfillQuestProgress(
+  client: Client,
+  userId: string,
+  guildId: string,
+  questId: string,
+): Promise<void> {
   if (!client?.questProgressCollection) return;
   const fn = BACKFILL_MAP[questId];
   if (!fn) return;
   const def = getQuestById(questId);
   if (!def) return;
 
-  let result = null;
+  let result: BackfillResult | null = null;
   try {
     result = await fn(client, userId, guildId);
   } catch (e) {
-    console.log(`[WARN] quest backfill ${questId} failed: ${e?.message || e}`.yellow);
+    console.log(
+      `[WARN] quest backfill ${questId} failed: ${(e as Error)?.message || e}`.yellow,
+    );
     return;
   }
   if (!result) return;
@@ -274,7 +302,9 @@ module.exports = async function backfillQuestProgress(client, userId, guildId, q
     return;
   }
 
-  const set = {
+  // $set 要同時帶具名欄位與 `meta.<key>` 點記法，驅動的 MatchKeysAndValues 是 Readonly，
+  // 所以先組成可寫的物件再轉型。
+  const set: Record<string, unknown> = {
     progress: newProgress,
     completed,
     updatedAt: new Date(),
@@ -289,7 +319,7 @@ module.exports = async function backfillQuestProgress(client, userId, guildId, q
     .updateOne(
       { userId, guildId, questId, period },
       {
-        $set: set,
+        $set: set as MatchKeysAndValues<QuestProgress>,
         $setOnInsert: {
           userId,
           guildId,
@@ -301,5 +331,11 @@ module.exports = async function backfillQuestProgress(client, userId, guildId, q
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[WARN] backfill upsert ${questId}: ${e?.message || e}`.yellow));
-};
+    .catch((e) =>
+      console.log(
+        `[WARN] backfill upsert ${questId}: ${(e as Error)?.message || e}`.yellow,
+      ),
+    );
+}
+
+export = backfillQuestProgress;

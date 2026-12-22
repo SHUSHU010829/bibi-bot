@@ -21,7 +21,6 @@ const { getFishingProfile } = require("../../features/fishing/fishService");
 const { buildBackpackView } = require("../../features/shop/backpackView");
 const grantCoins = require("../../features/economy/grantCoins");
 const { deferReplySafe } = require("../../utils/safeAck");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
 const { COIN_EMOJI } = require("../../constants/coin");
 const SELL_PREFIX = "fish_sell_";
 const BAG_PREFIX  = "fish_bag_";
@@ -104,7 +103,6 @@ module.exports = async (client, interaction) => {
         flags: MessageFlags.IsComponentsV2,
       });
 
-      applyQuestHooks(client, { userId, guildId, type: "fish_sell_coins", value: total }).catch(() => {});
     } catch (err) {
       console.log(`[ERROR] fish_sell button:\n${err}`.red);
       await interaction.editReply("🔧 賣魚失敗，請稍後再試。").catch(() => {});

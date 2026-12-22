@@ -1,19 +1,23 @@
-// @ts-check
-require("colors");
-const { EmbedBuilder, MessageFlags } = require("discord.js");
-const questRewards = require("./questRewards");
-const questNotifyPref = require("./questNotifyPref");
-const notifyPrefs = require("../reminders/notifyPrefs");
+import "colors";
+import { EmbedBuilder, MessageFlags } from "discord.js";
+import type { Client } from "discord.js";
+import * as questRewards from "./questRewards";
+import * as questNotifyPref from "./questNotifyPref";
+import * as notifyPrefs from "../reminders/notifyPrefs";
+import type { QuestHookCtx, QuestNotifyPayload } from "./types";
 
 // 獎勵文字（金幣 + 道具）走 questRewards.rewardText；標題／footer 用 🪙 文字。
 // optOut：被動任務的 DM 才附「如何關閉提醒」的 footer；ephemeral 私人回覆不附。
-const buildClaimEmbed = (claimed, { optOut = false } = {}) => {
+const buildClaimEmbed = (
+  claimed: QuestNotifyPayload,
+  { optOut = false }: { optOut?: boolean } = {},
+): EmbedBuilder => {
   const tag = claimed.period === "weekly" ? "📅 週常" : "🌞 每日";
   const embed = new EmbedBuilder()
     .setColor(0xfee75c)
     .setTitle("🪙 任務完成！")
     .setDescription(
-      `${tag} ・ **${claimed.name}**\n自動入帳 ${questRewards.rewardText(claimed)}`
+      `${tag} ・ **${claimed.name}**\n自動入帳 ${questRewards.rewardText(claimed)}`,
     );
   if (optOut) {
     embed.setFooter({ text: "不想再收到提醒？用 /通知設定 即可關閉" });
@@ -21,7 +25,11 @@ const buildClaimEmbed = (claimed, { optOut = false } = {}) => {
   return embed;
 };
 
-module.exports = async (client, ctx, claimed) => {
+async function notifyQuestClaim(
+  client: Client,
+  ctx: QuestHookCtx | null | undefined,
+  claimed: QuestNotifyPayload | null | undefined,
+): Promise<void> {
   if (!claimed) return;
 
   try {
@@ -58,4 +66,6 @@ module.exports = async (client, ctx, claimed) => {
   } catch (e) {
     console.log(`[ERROR] notifyQuestClaim: ${e}`.red);
   }
-};
+}
+
+export = notifyQuestClaim;

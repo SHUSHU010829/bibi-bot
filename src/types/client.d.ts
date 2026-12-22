@@ -54,6 +54,9 @@ import type {
   StockInsiderTipDoc,
   StockKingHistoryDoc,
   SwordBreakDoc,
+  QuestProgress,
+  QuestAssignment,
+  QuestSettings,
   MessageStat,
   VoiceStat,
   ChannelActivity,
@@ -250,11 +253,11 @@ declare module "discord.js" {
     /** PokerGames */
     pokerGamesCollection: Collection<PokerGameDoc>;
     /** QuestAssignments */
-    questAssignmentsCollection: Collection<Document>;
+    questAssignmentsCollection: Collection<QuestAssignment>;
     /** QuestProgress */
-    questProgressCollection: Collection<Document>;
+    questProgressCollection: Collection<QuestProgress>;
     /** QuestSettings */
-    questSettingsCollection: Collection<Document>;
+    questSettingsCollection: Collection<QuestSettings>;
     /** QuizGames */
     quizGamesCollection: Collection<Document>;
     /** Readmoo99Weeks */

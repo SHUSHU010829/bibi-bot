@@ -1,31 +1,40 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { questSystem } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const {
+import "colors";
+import { DateTime } from "luxon";
+import type { Client, GuildMember, RepliableInteraction } from "discord.js";
+import type { WithId } from "mongodb";
+import { questSystem } from "../../config";
+import {
   getQuestById,
   dailyQuests,
   weeklyQuests,
   eventQuests,
   isEnabled,
-} = require("./questDefinitions");
-const questAssignmentService = require("./questAssignmentService");
-const questRewards = require("./questRewards");
-const notifyQuestReady = require("./notifyQuestReady");
+} from "./questDefinitions";
+import type { QuestDef } from "./questDefinitions";
+import * as questAssignmentService from "./questAssignmentService";
+import * as questRewards from "./questRewards";
+import type { GrantedItem, RewardItems } from "./questRewards";
+import type { QuestAssignment, QuestProgress, QuestTier } from "../../types/db";
+import grantCoins = require("../economy/grantCoins");
+import notifyQuestReady = require("./notifyQuestReady");
+
+/** 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。 */
+export interface ClaimCtx {
+  member?: GuildMember | null;
+  username?: string;
+  interaction?: RepliableInteraction | null;
+}
+
+type ProgressDoc = WithId<QuestProgress>;
 
 // 進度更新後判定「剛從未達標 → 達標」就觸發通知（非阻塞）。
-/**
- * 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。
- * @typedef {{
- *   member?: import("discord.js").GuildMember | null;
- *   username?: string;
- *   interaction?: import("discord.js").RepliableInteraction | null;
- * }} ClaimCtx
- */
-
-/** @param {ClaimCtx | null} [claimCtx] */
-function fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx) {
+function fireReadyNotifyIfFlipped(
+  client: Client,
+  quest: QuestDef,
+  existing: ProgressDoc | null,
+  doc: ProgressDoc | null,
+  claimCtx?: ClaimCtx | null,
+): void {
   if (!doc?.completed) return;
   if (existing?.completed) return;
   if (doc?.claimed) return;
@@ -44,38 +53,51 @@ function fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx) {
   }).catch(() => {});
 }
 
-const getTz = () => questSystem?.resetTimezone || "Asia/Taipei";
+const getTz = (): string => questSystem?.resetTimezone || "Asia/Taipei";
 
-const isEventPeriod = (period) =>
+const isEventPeriod = (period: string | undefined): boolean =>
   typeof period === "string" && period.startsWith("evt-");
 
-const periodKey = (period, tz = getTz()) => {
+export const periodKey = (period: string | undefined, tz: string = getTz()): string => {
   if (period === "weekly") {
     // ISO 週：YYYY-Www（例：2026-W19）
     return DateTime.now().setZone(tz).toFormat("kkkk-'W'WW");
   }
   // 限時活動任務：period 本身即週期 token（`evt-<id>`），以活動實例為界。
-  if (isEventPeriod(period)) return period;
-  return DateTime.now().setZone(tz).toISODate(); // daily → YYYY-MM-DD
+  if (isEventPeriod(period)) return period as string;
+  return DateTime.now().setZone(tz).toISODate() as string; // daily → YYYY-MM-DD
 };
 
-const grantSourceFor = (period) => {
+const grantSourceFor = (period: string | undefined): string => {
   if (period === "weekly") return "quest_weekly";
   if (isEventPeriod(period)) return "quest_event";
   return "quest_daily";
 };
 
 // ── 任務里程碑：完成 N 個當期任務額外送 CD 券（每期每個里程碑只發一次）──
-const milestonesFor = (tier) => {
+/** config/quests.json 的里程碑條目：完成 count 個當期任務就送 rewardItems。 */
+interface MilestoneDef {
+  id: string;
+  name: string;
+  count: number;
+  rewardItems?: Record<string, number>;
+}
+
+const milestonesFor = (tier: QuestTier): MilestoneDef[] => {
   const list = questSystem?.milestones?.[tier];
   return Array.isArray(list) ? list : [];
 };
 
-const tierQuestIds = (tier) =>
+const tierQuestIds = (tier: QuestTier): string[] =>
   (tier === "weekly" ? weeklyQuests() : dailyQuests()).map((q) => q.id);
 
 // 當期（daily/weekly）已領取的任務數（只算正式任務，里程碑 doc 不在 tierQuestIds 內）。
-const countClaimedQuests = async (client, userId, guildId, tier) => {
+const countClaimedQuests = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  tier: QuestTier,
+): Promise<number> => {
   const ids = tierQuestIds(tier);
   if (!ids.length) return 0;
   const period = periodKey(tier);
@@ -84,13 +106,28 @@ const countClaimedQuests = async (client, userId, guildId, tier) => {
     .catch(() => 0);
 };
 
-// 檢查並發放本次新達成的里程碑。回傳 [{ id, name, count, rewardItems, grantedItems, tier }]。
-const grantTierMilestones = async (client, userId, guildId, tier) => {
+/** 本次新達成並已發放的里程碑。 */
+export interface GrantedMilestone {
+  id: string;
+  name: string;
+  count: number;
+  rewardItems: Record<string, number> | null;
+  grantedItems: GrantedItem[];
+  tier: QuestTier;
+}
+
+// 檢查並發放本次新達成的里程碑。
+const grantTierMilestones = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  tier: QuestTier,
+): Promise<GrantedMilestone[]> => {
   const milestones = milestonesFor(tier);
   if (!milestones.length) return [];
   const claimedCount = await countClaimedQuests(client, userId, guildId, tier);
   const period = periodKey(tier);
-  const out = [];
+  const out: GrantedMilestone[] = [];
   for (const ms of milestones) {
     if (claimedCount < ms.count) continue;
     const existing = await client.questProgressCollection
@@ -98,7 +135,7 @@ const grantTierMilestones = async (client, userId, guildId, tier) => {
       .catch(() => null);
     if (existing?.claimed) continue;
 
-    let after = null;
+    let after: ProgressDoc | null = null;
     try {
       const upd = await client.questProgressCollection.findOneAndUpdate(
         { userId, guildId, questId: ms.id, period, claimed: { $ne: true } },
@@ -115,14 +152,14 @@ const grantTierMilestones = async (client, userId, guildId, tier) => {
         },
         { upsert: true, returnDocument: "after" }
       );
-      after = upd?.value || upd;
-    } catch (e) {
+      after = upd;
+    } catch {
       // 併發：另一路徑已搶先標記 → upsert 撞 unique index，視為已領略過
       continue;
     }
     if (!after) continue;
 
-    let grantedItems = [];
+    let grantedItems: GrantedItem[] = [];
     try {
       grantedItems = await questRewards.grantQuestItems(
         client,
@@ -152,15 +189,25 @@ const grantTierMilestones = async (client, userId, guildId, tier) => {
   return out;
 };
 
-// 原子標 claimed + 發幣。成功 → { id, name, reward, period }；已 claimed → null
+/** 單一任務領取成功的結果。 */
+export interface ClaimedQuestResult {
+  id: string;
+  name: string;
+  reward: number;
+  rewardItems: RewardItems;
+  grantedItems: GrantedItem[];
+  period?: string;
+}
+
+// 原子標 claimed + 發幣。成功 → ClaimedQuestResult；已 claimed → null
 const tryClaimOne = async (
-  client,
-  userId,
-  guildId,
-  questDef,
-  member,
-  username
-) => {
+  client: Client,
+  userId: string,
+  guildId: string,
+  questDef: QuestDef | null,
+  member?: GuildMember | null,
+  username?: string | null,
+): Promise<ClaimedQuestResult | null> => {
   if (!questDef) return null;
   const period = periodKey(questDef.period);
 
@@ -182,7 +229,7 @@ const tryClaimOne = async (
     },
     { returnDocument: "after" }
   );
-  const after = update?.value || update;
+  const after = update;
   if (!after) return null;
 
   const rollbackClaim = () =>
@@ -198,7 +245,7 @@ const tryClaimOne = async (
     const grantResult = await grantCoins(client, {
       userId,
       guildId,
-      username,
+      username: username ?? undefined,
       amount: questDef.reward,
       source: grantSourceFor(questDef.period),
       member,
@@ -213,7 +260,7 @@ const tryClaimOne = async (
 
   // 道具獎勵（如 CD 縮短券）：發到 miningProfiles。純道具任務若發放失敗就還原
   // claimed 讓玩家可重領；已入帳金幣的任務則只記 log（金幣無法回滾）。
-  let grantedItems = [];
+  let grantedItems: GrantedItem[] = [];
   if (questRewards.hasItemRewards(questDef.rewardItems)) {
     try {
       grantedItems = await questRewards.grantQuestItems(
@@ -240,14 +287,20 @@ const tryClaimOne = async (
   };
 };
 
-const incrementProgress = async (
-  client,
-  userId,
-  guildId,
-  questId,
+/** 進度更新的回傳。autoClaimed 目前一律為 null（自動入帳改在 claimAll / cron 做）。 */
+export interface ProgressUpdate {
+  doc: ProgressDoc | null;
+  autoClaimed: ClaimedQuestResult | null;
+}
+
+export const incrementProgress = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  questId: string,
   delta = 1,
-  /** @type {ClaimCtx | null} */ claimCtx = null
-) => {
+  claimCtx: ClaimCtx | null = null,
+): Promise<ProgressUpdate | null> => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
   const quest = getQuestById(questId);
@@ -295,7 +348,7 @@ const incrementProgress = async (
     },
     { upsert: true, returnDocument: "after" }
   );
-  const doc = update?.value || update;
+  const doc = update;
   fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx);
 
   return { doc, autoClaimed: null };
@@ -303,15 +356,15 @@ const incrementProgress = async (
 
 // 累計型任務：把 delta 累加到 meta[key]，並以累計值對比 target 判定完成。
 // 用於「金額」「分鐘數」等非次數型條件（例：weekly_sell_value 累計賣礦收入）。
-const addMetaValue = async (
-  client,
-  userId,
-  guildId,
-  questId,
-  key,
+export const addMetaValue = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  questId: string,
+  key: string,
   delta = 0,
-  /** @type {ClaimCtx | null} */ claimCtx = null
-) => {
+  claimCtx: ClaimCtx | null = null,
+): Promise<ProgressUpdate | null> => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
   if (!key || !(delta > 0)) return null;
@@ -360,19 +413,19 @@ const addMetaValue = async (
     },
     { upsert: true, returnDocument: "after" }
   );
-  const doc = update?.value || update;
+  const doc = update;
   fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx);
 
   return { doc, autoClaimed: null };
 };
 
-const markCompleted = async (
-  client,
-  userId,
-  guildId,
-  questId,
-  /** @type {ClaimCtx | null} */ claimCtx = null
-) => {
+export const markCompleted = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  questId: string,
+  claimCtx: ClaimCtx | null = null,
+): Promise<ProgressUpdate | null> => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
   const quest = getQuestById(questId);
@@ -415,13 +468,61 @@ const markCompleted = async (
     },
     { upsert: true, returnDocument: "after" }
   );
-  const doc = update?.value || update;
+  const doc = update;
   fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx);
 
   return { doc, autoClaimed: null };
 };
 
-const getStatus = async (client, userId, guildId) => {
+/** 面板上的一列任務。state 由 claimed / completed / progress 推出來。 */
+export interface QuestStatusRow {
+  id: string;
+  name: string;
+  description: string;
+  reward: number;
+  rewardItems: Record<string, number> | null;
+  target: number;
+  progress: number;
+  completed: boolean;
+  claimed: boolean;
+  state: QuestState;
+  eventName?: string;
+}
+
+export type QuestState = "pending" | "in_progress" | "ready" | "claimed";
+
+/** 面板上的一列里程碑。 */
+export interface MilestoneStatusRow {
+  id: string;
+  name: string;
+  count: number;
+  rewardItems: Record<string, number> | null;
+  tier: QuestTier;
+  claimedCount: number;
+  reached: boolean;
+  claimed: boolean;
+}
+
+export interface QuestStatus {
+  daily: QuestStatusRow[];
+  weekly: QuestStatusRow[];
+  event: QuestStatusRow[];
+  assignment: {
+    daily: WithId<QuestAssignment> | null;
+    weekly: WithId<QuestAssignment> | null;
+  } | null;
+  /** 沒有 questProgressCollection 的退化分支不帶里程碑。 */
+  milestones?: {
+    daily: MilestoneStatusRow[];
+    weekly: MilestoneStatusRow[];
+  };
+}
+
+export const getStatus = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<QuestStatus> => {
   if (!client.questProgressCollection) {
     return { daily: [], weekly: [], event: [], assignment: null };
   }
@@ -432,8 +533,8 @@ const getStatus = async (client, userId, guildId) => {
   const dailyPeriod = periodKey("daily");
   const weeklyPeriod = periodKey("weekly");
 
-  let dailyAssignment = null;
-  let weeklyAssignment = null;
+  let dailyAssignment: WithId<QuestAssignment> | null = null;
+  let weeklyAssignment: WithId<QuestAssignment> | null = null;
   if (questAssignmentService.isEnabled()) {
     [dailyAssignment, weeklyAssignment] = await Promise.all([
       questAssignmentService.getOrCreateAssignment(client, userId, guildId, "daily"),
@@ -441,14 +542,17 @@ const getStatus = async (client, userId, guildId) => {
     ]);
   }
 
-  const filterByAssignment = (defs, assignment) => {
+  const filterByAssignment = (
+    defs: QuestDef[],
+    assignment: WithId<QuestAssignment> | null,
+  ): QuestDef[] => {
     if (!assignment) return defs;
     const order = assignment.quests || [];
     const skipped = new Set(assignment.skipped || []);
     const byId = new Map(defs.map((q) => [q.id, q]));
     return order
       .filter((id) => byId.has(id) && !skipped.has(id))
-      .map((id) => byId.get(id));
+      .map((id) => byId.get(id) as QuestDef);
   };
 
   const dailyDefs = filterByAssignment(dailyDefsAll, dailyAssignment);
@@ -470,16 +574,16 @@ const getStatus = async (client, userId, guildId) => {
         .toArray()
     : [];
 
-  const byKey = new Map();
+  const byKey = new Map<string, ProgressDoc>();
   for (const d of docs) byKey.set(`${d.questId}|${d.period}`, d);
 
-  const enrich = (def, period) => {
+  const enrich = (def: QuestDef, period: string | undefined): QuestStatusRow => {
     const doc = byKey.get(`${def.id}|${period}`);
     const rawProgress = doc?.progress || 0;
     const target = def.target || 1;
     const completed = doc?.completed || rawProgress >= target;
     const claimed = !!doc?.claimed;
-    let state = "pending";
+    let state: QuestState = "pending";
     if (claimed) state = "claimed";
     else if (completed) state = "ready";
     else if (rawProgress > 0) state = "in_progress";
@@ -507,18 +611,18 @@ const getStatus = async (client, userId, guildId) => {
   const msSpecs = [
     ...milestonesFor("daily").map((m) => ({
       ...m,
-      tier: "daily",
+      tier: "daily" as const,
       period: dailyPeriod,
       claimedCount: dailyRows.filter((q) => q.state === "claimed").length,
     })),
     ...milestonesFor("weekly").map((m) => ({
       ...m,
-      tier: "weekly",
+      tier: "weekly" as const,
       period: weeklyPeriod,
       claimedCount: weeklyRows.filter((q) => q.state === "claimed").length,
     })),
   ];
-  let msDocs = [];
+  let msDocs: ProgressDoc[] = [];
   if (msSpecs.length) {
     msDocs = await client.questProgressCollection
       .find({
@@ -527,12 +631,12 @@ const getStatus = async (client, userId, guildId) => {
         $or: msSpecs.map((m) => ({ questId: m.id, period: m.period })),
       })
       .toArray()
-      .catch(() => []);
+      .catch(() => [] as ProgressDoc[]);
   }
   const msClaimed = new Set(
     msDocs.filter((d) => d.claimed).map((d) => `${d.questId}|${d.period}`)
   );
-  const milestoneRow = (m) => ({
+  const milestoneRow = (m: (typeof msSpecs)[number]): MilestoneStatusRow => ({
     id: m.id,
     name: m.name,
     count: m.count,
@@ -558,8 +662,22 @@ const getStatus = async (client, userId, guildId) => {
   };
 };
 
+export type ClaimSingleResult =
+  | {
+      ok: false;
+      reason: "disabled" | "not_found" | "not_ready" | "already_claimed" | "stale";
+    }
+  | { ok: true; claimed: ClaimedQuestResult; milestones: GrantedMilestone[] };
+
 // 領取單個 ready 任務（玩家點按鈕觸發）
-const claimSingle = async (client, userId, guildId, questId, member, username) => {
+export const claimSingle = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  questId: string,
+  member?: GuildMember | null,
+  username?: string | null,
+): Promise<ClaimSingleResult> => {
   if (!isEnabled()) return { ok: false, reason: "disabled" };
   if (!client.questProgressCollection) return { ok: false, reason: "disabled" };
 
@@ -586,8 +704,22 @@ const claimSingle = async (client, userId, guildId, questId, member, username) =
   return { ok: true, claimed: result, milestones };
 };
 
+export interface ClaimAllResult {
+  claimed: ClaimedQuestResult[];
+  total: number;
+  /** 道具獎勵的合計（含里程碑）。沒有任務系統的退化分支不帶。 */
+  itemTotals?: Record<string, number>;
+  milestones?: GrantedMilestone[];
+}
+
 // 一鍵領取：掃出 ready 的任務，依「獎勵高 → 低」順序逐一領取
-const claimAll = async (client, userId, guildId, member, username) => {
+export const claimAll = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+  username?: string | null,
+): Promise<ClaimAllResult> => {
   if (!isEnabled()) return { claimed: [], total: 0 };
   if (!client.questProgressCollection) return { claimed: [], total: 0 };
 
@@ -600,8 +732,8 @@ const claimAll = async (client, userId, guildId, member, username) => {
     .filter((q) => q.state === "ready")
     .sort((a, b) => (b.reward || 0) - (a.reward || 0));
 
-  const claimedList = [];
-  const itemTotals = {};
+  const claimedList: ClaimedQuestResult[] = [];
+  const itemTotals: Record<string, number> = {};
   let total = 0;
   for (const quest of ready) {
     const questDef = getQuestById(quest.id);
@@ -611,7 +743,7 @@ const claimAll = async (client, userId, guildId, member, username) => {
       guildId,
       questDef,
       member,
-      username
+      username,
     );
     if (!result) continue;
     claimedList.push(result);
@@ -622,11 +754,11 @@ const claimAll = async (client, userId, guildId, member, username) => {
   }
 
   // 領完後結算里程碑（完成 N 個任務額外送 CD 券），把獎勵併進 itemTotals。
-  const milestones = [];
+  const milestones: GrantedMilestone[] = [];
   if (claimedList.length > 0) {
-    for (const tier of ["daily", "weekly"]) {
+    for (const tier of ["daily", "weekly"] as const) {
       const reached = await grantTierMilestones(client, userId, guildId, tier).catch(
-        () => []
+        () => [] as GrantedMilestone[],
       );
       for (const ms of reached) {
         milestones.push(ms);
@@ -642,12 +774,14 @@ const claimAll = async (client, userId, guildId, member, username) => {
 
 // 每日 23:50 cron 用：掃出所有「completed=true, claimed=false」的玩家，逐一 claimAll
 // 把忘了領的當期任務全部結算入帳，避免跨期作廢。
-const autoFlushAllReady = async (client) => {
+export const autoFlushAllReady = async (
+  client: Client,
+): Promise<{ users: number; total: number }> => {
   if (!isEnabled()) return { users: 0, total: 0 };
   if (!client.questProgressCollection) return { users: 0, total: 0 };
 
   const rows = await client.questProgressCollection
-    .aggregate([
+    .aggregate<{ _id: { userId: string; guildId: string } }>([
       { $match: { completed: true, claimed: { $ne: true } } },
       { $group: { _id: { userId: "$userId", guildId: "$guildId" } } },
     ])
@@ -661,8 +795,7 @@ const autoFlushAllReady = async (client) => {
     if (!guild) continue;
     const member = await guild.members.fetch(userId).catch(() => null);
     const username = member?.user?.username || null;
-    const res = await module.exports
-      .claimAll(client, userId, guildId, member, username)
+    const res = await claimAll(client, userId, guildId, member, username)
       .catch((e) => {
         console.log(`[QUEST] autoFlush user ${userId}: ${e}`.red);
         return null;
@@ -673,15 +806,4 @@ const autoFlushAllReady = async (client) => {
     }
   }
   return { users, total };
-};
-
-module.exports = {
-  periodKey,
-  incrementProgress,
-  addMetaValue,
-  markCompleted,
-  getStatus,
-  claimSingle,
-  claimAll,
-  autoFlushAllReady,
 };

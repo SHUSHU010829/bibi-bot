@@ -1,23 +1,20 @@
-// @ts-check
 // /逼幣任務 介面下方「領錢」按鈕。
 //
 // 點擊後補領所有「待入帳」的任務獎勵。
 // customId = questclaim_<userId>，僅本人可操作（見 handleQuestClaimButton.js）。
 
-const {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-} = require("discord.js");
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
-const CUSTOM_ID_PREFIX = "questclaim";
+export const CUSTOM_ID_PREFIX = "questclaim";
 
-function buildCustomId(userId) {
+export function buildCustomId(userId: string): string {
   return `${CUSTOM_ID_PREFIX}_${userId}`;
 }
 
 // 解析 questclaim_<userId>。userId 為純數字 Discord ID。
-function parseCustomId(customId) {
+export function parseCustomId(
+  customId: string | null | undefined,
+): { userId: string } | null {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const userId = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -25,8 +22,13 @@ function parseCustomId(customId) {
   return { userId };
 }
 
+export interface ClaimButtonOpts {
+  userId: string;
+  hasReady: boolean;
+}
+
 // 產生「一鍵領取」按鈕。hasReady 時亮綠燈強調，否則灰色。
-function buildButton({ userId, hasReady }) {
+export function buildButton({ userId, hasReady }: ClaimButtonOpts): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(buildCustomId(userId))
     .setLabel("一鍵領取")
@@ -35,14 +37,11 @@ function buildButton({ userId, hasReady }) {
 }
 
 // 單獨成列（如需與其他按鈕同列，直接用 buildButton）。
-function buildButtonRow({ userId, hasReady }) {
-  return new ActionRowBuilder().addComponents(buildButton({ userId, hasReady }));
+export function buildButtonRow({
+  userId,
+  hasReady,
+}: ClaimButtonOpts): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    buildButton({ userId, hasReady }),
+  );
 }
-
-module.exports = {
-  CUSTOM_ID_PREFIX,
-  buildCustomId,
-  parseCustomId,
-  buildButton,
-  buildButtonRow,
-};

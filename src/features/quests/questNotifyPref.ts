@@ -1,4 +1,3 @@
-// @ts-check
 // 任務「完成 DM 通知」開關。
 //
 // 指令觸發的任務（挖礦／賣礦／打工／合成／簽到）一律以 ephemeral 私人回覆呈現，
@@ -8,13 +7,18 @@
 // 預設開啟；玩家可在 /通知設定 介面用按鈕自行關閉。
 // 資料存於 QuestSettings：{ userId, guildId, dmNotify } 以 (userId, guildId) 唯一。
 
-require("colors");
+import "colors";
+import type { Client } from "discord.js";
 
-function coll(client) {
+function coll(client: Client) {
   return client.questSettingsCollection || null;
 }
 
-async function isDmEnabled(client, userId, guildId) {
+export async function isDmEnabled(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<boolean> {
   const c = coll(client);
   if (!c) return true;
   const doc = await c.findOne({ userId, guildId }).catch(() => null);
@@ -22,8 +26,12 @@ async function isDmEnabled(client, userId, guildId) {
   return doc?.dmNotify !== false;
 }
 
-// 切換開/關，回傳新的狀態 { ok, enabled }。
-async function toggle(client, userId, guildId) {
+// 切換開/關，回傳新的狀態。
+export async function toggle(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<{ ok: false } | { ok: true; enabled: boolean }> {
   const c = coll(client);
   if (!c) return { ok: false };
 
@@ -38,14 +46,9 @@ async function toggle(client, userId, guildId) {
         $set: { dmNotify: nextEnabled, updatedAt: new Date() },
         $setOnInsert: { userId, guildId, createdAt: new Date() },
       },
-      { upsert: true }
+      { upsert: true },
     )
     .catch(() => {});
 
   return { ok: true, enabled: nextEnabled };
 }
-
-module.exports = {
-  isDmEnabled,
-  toggle,
-};

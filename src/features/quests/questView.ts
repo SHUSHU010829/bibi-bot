@@ -1,30 +1,37 @@
 // /逼幣任務 介面的 Components V2 容器建構（指令與按鈕共用）。
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SectionBuilder,
   ActionRowBuilder,
-} = require("discord.js");
+} from "discord.js";
+import type { ButtonBuilder, Client } from "discord.js";
+import type { WithId } from "mongodb";
 
-const { DateTime } = require("luxon");
-const { questSystem } = require("../../config");
-const questService = require("./questService");
-const questClaimButton = require("./questClaimButton");
-const questManageButton = require("./questManageButton");
-const questAssignmentService = require("./questAssignmentService");
-const questRewards = require("./questRewards");
-const { COIN_EMOJI } = require("../../constants/coin");
+import { DateTime } from "luxon";
+import { questSystem } from "../../config";
+import * as questService from "./questService";
+import type {
+  MilestoneStatusRow,
+  QuestStatusRow,
+} from "./questService";
+import * as questClaimButton from "./questClaimButton";
+import * as questManageButton from "./questManageButton";
+import * as questAssignmentService from "./questAssignmentService";
+import * as questRewards from "./questRewards";
+import { COIN_EMOJI } from "../../constants/coin";
+import type { QuestAssignment, QuestTier } from "../../types/db";
 
-const TZ = () => questSystem?.resetTimezone || "Asia/Taipei";
+const TZ = (): string => questSystem?.resetTimezone || "Asia/Taipei";
 
-function nextDailyResetUnix() {
+function nextDailyResetUnix(): number {
   return Math.floor(
     DateTime.now().setZone(TZ()).plus({ days: 1 }).startOf("day").toSeconds(),
   );
 }
 
-function nextWeeklyResetUnix() {
+function nextWeeklyResetUnix(): number {
   // ISO 週：週一 00:00 為下一週的開始
   const now = DateTime.now().setZone(TZ());
   const daysUntilMon = ((8 - now.weekday) % 7) || 7;
@@ -35,20 +42,24 @@ const PROGRESS_BAR_LEN = 8;
 const BAR_FILLED = "🟩";
 const BAR_FILLED_CLAIMED = "🟦";
 const BAR_EMPTY = "⬛";
-const STATE_EMOJI = {
+const STATE_EMOJI: Record<questService.QuestState, string> = {
   pending: "⬜",
   in_progress: "🟡",
   ready: "✅",
   claimed: COIN_EMOJI,
 };
-const STATE_LABEL = {
+const STATE_LABEL: Record<questService.QuestState, string> = {
   pending: "未開始",
   in_progress: "進行中",
   ready: "待入帳",
   claimed: "已領取",
 };
 
-const renderBar = (progress, target, claimed) => {
+const renderBar = (
+  progress: number,
+  target: number,
+  claimed: boolean,
+): string => {
   const ratio = target > 0 ? Math.min(1, progress / target) : 0;
   let filled = Math.round(ratio * PROGRESS_BAR_LEN);
   if (filled === 0 && progress > 0) filled = 1;
@@ -56,7 +67,7 @@ const renderBar = (progress, target, claimed) => {
   return fillEmoji.repeat(filled) + BAR_EMPTY.repeat(PROGRESS_BAR_LEN - filled);
 };
 
-const renderQuestLine = (q) => {
+const renderQuestLine = (q: QuestStatusRow): string => {
   const bar = renderBar(q.progress, q.target, q.state === "claimed");
   return [
     `${STATE_EMOJI[q.state]} **${q.name}** ・ ${STATE_LABEL[q.state]}`,
@@ -65,7 +76,11 @@ const renderQuestLine = (q) => {
   ].join("\n");
 };
 
-function appendMilestones(container, header, milestones) {
+function appendMilestones(
+  container: ContainerBuilder,
+  header: string,
+  milestones: MilestoneStatusRow[] | undefined,
+): void {
   if (!Array.isArray(milestones) || milestones.length === 0) return;
   const lines = milestones.map((m) => {
     const reward = questRewards.rewardText({ rewardItems: m.rewardItems });
@@ -83,7 +98,14 @@ function appendMilestones(container, header, milestones) {
   );
 }
 
-function appendQuestList(container, header, quests, userId, tier, assignment) {
+function appendQuestList(
+  container: ContainerBuilder,
+  header: string,
+  quests: QuestStatusRow[],
+  userId: string,
+  tier: QuestTier | null,
+  assignment: WithId<QuestAssignment> | null | undefined,
+): void {
   const showButtons =
     !!tier && questAssignmentService.isEnabled() && !!assignment;
   const rerollCost = tier ? questAssignmentService.rerollCostFor(tier) : 0;
@@ -123,7 +145,7 @@ function appendQuestList(container, header, quests, userId, tier, assignment) {
       continue;
     }
 
-    let accessory = null;
+    let accessory: ButtonBuilder | null = null;
     if (q.state === "ready") {
       accessory = questManageButton.buildClaimButton({
         userId,
@@ -154,7 +176,11 @@ function appendQuestList(container, header, quests, userId, tier, assignment) {
   }
 }
 
-async function buildQuestContainer(client, userId, guildId) {
+export async function buildQuestContainer(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<ContainerBuilder> {
   const status = await questService.getStatus(client, userId, guildId);
 
   const eventQuestList = status.event || [];
@@ -210,12 +236,10 @@ async function buildQuestContainer(client, userId, guildId) {
   );
 
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       questClaimButton.buildButton({ userId, hasReady: readyCount > 0 }),
     ),
   );
 
   return container;
 }
-
-module.exports = { buildQuestContainer };

@@ -14,3 +14,4 @@ export * from "./casino";
 export * from "./shop";
 export * from "./bank";
 export * from "./stats";
+export * from "./quest";

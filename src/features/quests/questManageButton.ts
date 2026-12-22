@@ -2,22 +2,27 @@
 // customId 格式：qrr_<userId>_<questId> / qcl_<userId>_<questId>
 // questId 可能含有底線（例：daily_messages），所以解析時取「第二個底線之後的全部」當 questId。
 
-const { ButtonBuilder, ButtonStyle } = require("discord.js");
-const questRewards = require("./questRewards");
+import { ButtonBuilder, ButtonStyle } from "discord.js";
+import * as questRewards from "./questRewards";
+import type { RewardItems } from "./questRewards";
 
-const REROLL_PREFIX = "qrr";
-const CLAIM_PREFIX = "qcl";
+export const REROLL_PREFIX = "qrr";
+export const CLAIM_PREFIX = "qcl";
 
-const PREFIX_TO_ACTION = {
+export type QuestButtonAction = "reroll" | "claim";
+
+const PREFIX_TO_ACTION: Record<string, QuestButtonAction> = {
   [REROLL_PREFIX]: "reroll",
   [CLAIM_PREFIX]: "claim",
 };
 
-function buildCustomId(prefix, userId, questId) {
+function buildCustomId(prefix: string, userId: string, questId: string): string {
   return `${prefix}_${userId}_${questId}`;
 }
 
-function parseCustomId(customId) {
+export function parseCustomId(
+  customId: string | null | undefined,
+): { action: QuestButtonAction; userId: string; questId: string } | null {
   if (typeof customId !== "string") return null;
   const dash1 = customId.indexOf("_");
   if (dash1 < 0) return null;
@@ -33,7 +38,19 @@ function parseCustomId(customId) {
 }
 
 // Section 側邊配件用：單顆「領取」按鈕（state === ready）
-function buildClaimButton({ userId, questId, reward, rewardItems, disabled }) {
+export function buildClaimButton({
+  userId,
+  questId,
+  reward,
+  rewardItems,
+  disabled,
+}: {
+  userId: string;
+  questId: string;
+  reward?: number;
+  rewardItems?: RewardItems;
+  disabled?: boolean;
+}): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(buildCustomId(CLAIM_PREFIX, userId, questId))
     .setLabel(questRewards.claimButtonLabel({ reward, rewardItems }))
@@ -43,7 +60,17 @@ function buildClaimButton({ userId, questId, reward, rewardItems, disabled }) {
 }
 
 // Section 側邊配件用：單顆「重抽」按鈕（pending/in_progress）
-function buildRerollButton({ userId, questId, rerollCost, disabled }) {
+export function buildRerollButton({
+  userId,
+  questId,
+  rerollCost,
+  disabled,
+}: {
+  userId: string;
+  questId: string;
+  rerollCost: number;
+  disabled?: boolean;
+}): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(buildCustomId(REROLL_PREFIX, userId, questId))
     .setLabel(`重抽 (-${rerollCost})`)
@@ -51,11 +78,3 @@ function buildRerollButton({ userId, questId, rerollCost, disabled }) {
     .setStyle(ButtonStyle.Secondary)
     .setDisabled(!!disabled);
 }
-
-module.exports = {
-  REROLL_PREFIX,
-  CLAIM_PREFIX,
-  parseCustomId,
-  buildClaimButton,
-  buildRerollButton,
-};
