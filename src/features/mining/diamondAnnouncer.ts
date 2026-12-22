@@ -1,12 +1,15 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
-const { mining } = require("../../config");
-const rankService = require("./rankService");
+  type Client,
+  type User,
+} from "discord.js";
+import { mining } from "../../config";
+import * as rankService from "./rankService";
+import type { OreDef } from "./dropTable";
 
 const DEFAULT_FLAVORS = [
   "礦坑深處震動了一下，傳說又多一筆。",
@@ -18,14 +21,30 @@ const DEFAULT_FLAVORS = [
   "BGM 自動切到「Diamonds」(Rihanna)。",
 ];
 
-const SOURCE_VERBS = {
+export type DiamondSource = "mine" | "appraise" | "dungeon" | "encounter";
+
+const SOURCE_VERBS: Record<DiamondSource, string> = {
   mine: "透過 `/挖礦` 挖到了",
   appraise: "透過 賭石 開出了",
   dungeon: "在地下城找到了",
   encounter: "在挖礦奇遇中拾獲了",
 };
 
-function pickFlavor({ userDiamonds, rank, todayCount, source }) {
+interface DiamondStats {
+  userDiamonds: number;
+  userTodayCount: number;
+  todayCount: number;
+  serverTotal: number;
+  hunters: number;
+  rank: number | null;
+}
+
+function pickFlavor({
+  userDiamonds,
+  rank,
+  todayCount,
+  source,
+}: Pick<DiamondStats, "userDiamonds" | "rank" | "todayCount"> & { source?: string }): string {
   if (userDiamonds === 1) return "🎉 人生第一顆鑽石！這手感是不是癢起來想再挖一把？";
   if (rank === 1) return "👑 目前坐穩全服鑽石榜首！";
   if (rank && rank <= 3) return `🏆 一舉躍上鑽石獵人榜 第 ${rank} 名！`;
@@ -40,7 +59,10 @@ function pickFlavor({ userDiamonds, rank, todayCount, source }) {
   return DEFAULT_FLAVORS[Math.floor(Math.random() * DEFAULT_FLAVORS.length)];
 }
 
-async function fetchStats(client, { userId, guildId }) {
+async function fetchStats(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<DiamondStats> {
   const { start, end } = rankService.periodWindow("today");
   const [profile, todayCount, userTodayCount, totalRow] = await Promise.all([
     client.miningProfilesCollection
@@ -50,7 +72,7 @@ async function fetchStats(client, { userId, guildId }) {
       )
       .catch(() => null),
     client.mineLogsCollection
-      .aggregate([
+      .aggregate<{ _id: null; total: number }>([
         {
           $match: {
             guild_id: guildId,
@@ -64,7 +86,7 @@ async function fetchStats(client, { userId, guildId }) {
       .catch(() => [])
       .then((rows) => rows[0]?.total || 0),
     client.mineLogsCollection
-      .aggregate([
+      .aggregate<{ _id: null; total: number }>([
         {
           $match: {
             guild_id: guildId,
@@ -79,7 +101,7 @@ async function fetchStats(client, { userId, guildId }) {
       .catch(() => [])
       .then((rows) => rows[0]?.total || 0),
     client.miningProfilesCollection
-      .aggregate([
+      .aggregate<{ _id: null; total: number; hunters: number }>([
         { $match: { guildId, "lifetime_ore.diamond": { $gt: 0 } } },
         {
           $group: {
@@ -95,7 +117,7 @@ async function fetchStats(client, { userId, guildId }) {
   ]);
 
   const userDiamonds = profile?.lifetime_ore?.diamond || 0;
-  let rank = null;
+  let rank: number | null = null;
   if (userDiamonds > 0) {
     const higher = await client.miningProfilesCollection
       .countDocuments({
@@ -116,11 +138,28 @@ async function fetchStats(client, { userId, guildId }) {
   };
 }
 
-async function announceDiamond(client, { user, guildId, source = "mine", qty = 1, fallbackChannel } = {}) {
+/** 文字頻道的最低需求：能 send、能自報 isTextBased。沿用呼叫端傳什麼就吃什麼。 */
+interface SendableChannel {
+  isTextBased?: () => boolean;
+  send: (payload: unknown) => Promise<unknown>;
+}
+
+export interface AnnounceDiamondArgs {
+  user?: User | { id: string } | null;
+  guildId?: string | null;
+  source?: DiamondSource | string;
+  qty?: number;
+  fallbackChannel?: SendableChannel | null;
+}
+
+export async function announceDiamond(
+  client: Client,
+  { user, guildId, source = "mine", qty = 1, fallbackChannel }: AnnounceDiamondArgs = {},
+): Promise<void> {
   if (!user || !guildId) return;
   if (!client.miningProfilesCollection || !client.mineLogsCollection) return;
 
-  const diamondDef = mining?.ores?.diamond || {};
+  const diamondDef: Partial<OreDef> = (mining.ores as Record<string, OreDef>).diamond || {};
   const diamondEmoji = diamondDef.emoji || "💎";
 
   // 只有 /挖礦 會在 mineService 把鑽石寫進 mineLogs；賭石 / 地下城 / 突發事件 只更新
@@ -137,18 +176,18 @@ async function announceDiamond(client, { user, guildId, source = "mine", qty = 1
         ts: new Date(),
         source,
       })
-      .catch((e) => console.log(`[WARN] 鑽石寫入 mineLogs 失敗：${e.message}`.yellow));
+      .catch((e: Error) => console.log(`[WARN] 鑽石寫入 mineLogs 失敗：${e.message}`.yellow));
   }
 
-  let stats;
+  let stats: DiamondStats;
   try {
     stats = await fetchStats(client, { userId: user.id, guildId });
   } catch (e) {
-    console.log(`[WARN] 鑽石播報統計失敗：${e.message}`.yellow);
+    console.log(`[WARN] 鑽石播報統計失敗：${(e as Error).message}`.yellow);
     stats = { userDiamonds: 0, userTodayCount: 0, todayCount: 0, serverTotal: 0, hunters: 0, rank: null };
   }
 
-  const verb = SOURCE_VERBS[source] || SOURCE_VERBS.mine;
+  const verb = SOURCE_VERBS[source as DiamondSource] || SOURCE_VERBS.mine;
   const flavor = pickFlavor({ ...stats, source });
   const rankLine = stats.rank
     ? `第 **${stats.rank}** / ${stats.hunters} 名`
@@ -181,13 +220,13 @@ async function announceDiamond(client, { user, guildId, source = "mine", qty = 1
   const payload = {
     components: [container],
     flags: MessageFlags.IsComponentsV2,
-    allowedMentions: { parse: [] },
+    allowedMentions: { parse: [] as never[] },
   };
 
   try {
-    const channelId = mining?.diamondAnnounceChannelId || mining?.announceChannelId;
+    const channelId = mining.diamondAnnounceChannelId || mining.announceChannelId;
     if (channelId) {
-      const ch = await client.channels.fetch(channelId).catch(() => null);
+      const ch = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannel | null;
       if (ch?.isTextBased?.()) {
         await ch.send(payload);
         return;
@@ -197,8 +236,6 @@ async function announceDiamond(client, { user, guildId, source = "mine", qty = 1
       await fallbackChannel.send(payload);
     }
   } catch (e) {
-    console.log(`[WARN] 鑽石公告送出失敗：${e.message}`.yellow);
+    console.log(`[WARN] 鑽石公告送出失敗：${(e as Error).message}`.yellow);
   }
 }
-
-module.exports = { announceDiamond };

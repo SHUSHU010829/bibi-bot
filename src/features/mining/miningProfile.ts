@@ -1,17 +1,14 @@
-// @ts-check
 // 集中管理 MiningProfiles 的預設欄位與讀取，避免 schema 預設散落各處。
-const { mining, fishing, farming, dungeon } = require("../../config");
-const { EQUIP_SLOTS } = require("./equipDurability");
+import type { Client } from "discord.js";
+import { mining, fishing, farming, dungeon } from "../../config";
+import { EQUIP_SLOTS, type EquipDef } from "./equipDurability";
+import type { MiningProfile, MiningProfileDoc, DungeonKey } from "../../types/db";
 
 /**
  * 這支是 MiningProfiles 的 schema 來源。型別契約在 src/types/db/miningProfile.ts，
  * 由 tsc 檢查兩邊一致：這裡少給一個欄位就會編譯失敗。
- *
- * @param {string} userId
- * @param {string} guildId
- * @returns {import("../../types/db").MiningProfile}
  */
-function defaultProfile(userId, guildId) {
+export function defaultProfile(userId: string, guildId: string): MiningProfile {
   return {
     userId,
     guildId,
@@ -83,8 +80,8 @@ function defaultProfile(userId, guildId) {
     rod_max_durability_bonus: 0,
     active_food_buffs: [],
     food_bag: [],
-    hp_max: dungeon?.hp?.baseMax ?? 100,
-    hp_current: dungeon?.hp?.baseMax ?? 100,
+    hp_max: dungeon.hp?.baseMax ?? 100,
+    hp_current: dungeon.hp?.baseMax ?? 100,
     hp_updated_at: 0,
     def: 0,
     shield: null,
@@ -112,11 +109,7 @@ function defaultProfile(userId, guildId) {
 //
 // 這支是兩層型別的邊界：進來的是 DB 原樣（欄位可能缺），出去的是欄位保證齊全的
 // 領域型別，業務邏輯拿到的都是後者（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §6.1）。
-/**
- * @param {import("../../types/db").MiningProfileDoc} doc
- * @returns {import("../../types/db").MiningProfile}
- */
-function normalize(doc) {
+export function normalize(doc: MiningProfileDoc): MiningProfile {
   doc.backpack = { stone: 0, coal: 0, iron: 0, gold: 0, diamond: 0, compost: 0, monster_slime: 0, moonlight_dew: 0, ...(doc.backpack || {}) };
   doc.lifetime_ore = { stone: 0, coal: 0, iron: 0, gold: 0, diamond: 0, ...(doc.lifetime_ore || {}) };
   doc.seed_bag = { seed_carrot: 0, seed_corn: 0, seed_strawberry: 0, seed_black_rose: 0, ...(doc.seed_bag || {}) };
@@ -147,7 +140,7 @@ function normalize(doc) {
   // 避免劣質磨石「補滿到 max=null」把鎬子變磚。
   if (doc.pickaxe_max_durability === undefined || doc.pickaxe_max_durability === null) {
     if (doc.pickaxe && doc.pickaxe !== "wood" && typeof doc.pickaxe_durability === "number") {
-      const configMax = mining?.pickaxes?.[doc.pickaxe]?.durability ?? null;
+      const configMax = (mining.pickaxes as Record<string, EquipDef>)[doc.pickaxe]?.durability ?? null;
       doc.pickaxe_max_durability = configMax != null
         ? Math.max(doc.pickaxe_durability, configMax)
         : null;
@@ -160,7 +153,7 @@ function normalize(doc) {
   // 回填 weapon_max_durability：舊文件若持有非 fist 但缺此欄位，從設定補齊（比照鎬子）
   if (doc.weapon_max_durability === undefined || doc.weapon_max_durability === null) {
     if (doc.weapon && doc.weapon !== "fist" && typeof doc.weapon_durability === "number") {
-      const configMax = dungeon?.weapons?.[doc.weapon]?.durability ?? null;
+      const configMax = (dungeon.weapons as Record<string, EquipDef>)[doc.weapon]?.durability ?? null;
       doc.weapon_max_durability = configMax != null
         ? Math.max(doc.weapon_durability, configMax)
         : null;
@@ -196,7 +189,7 @@ function normalize(doc) {
   doc.gift_count ??= 0;
   doc.fish_cooldown_at ??= 0;
   doc.fish_count_total ??= 0;
-  if (!doc.last_fish_location || !fishing?.locations?.[doc.last_fish_location]) {
+  if (!doc.last_fish_location || !(fishing.locations as Record<string, unknown>)[doc.last_fish_location]) {
     doc.last_fish_location = "stream";
   }
   doc.fish_bag = { small_fish: 0, crucian: 0, shark: 0, octopus: 0, lava_fish: 0, ...(doc.fish_bag || {}) };
@@ -205,7 +198,7 @@ function normalize(doc) {
   // 回填 rod_max_durability：舊文件若持有非竹竿但缺此欄位，從設定補齊（比照鎬子）
   if (doc.rod_max_durability === undefined || doc.rod_max_durability === null) {
     if (doc.fishing_rod && doc.fishing_rod !== "bamboo" && typeof doc.rod_durability === "number") {
-      const configMax = fishing?.rods?.[doc.fishing_rod]?.durability ?? null;
+      const configMax = (fishing.rods as Record<string, EquipDef>)[doc.fishing_rod]?.durability ?? null;
       doc.rod_max_durability = configMax != null
         ? Math.max(doc.rod_durability, configMax)
         : null;
@@ -217,7 +210,7 @@ function normalize(doc) {
   if (!Array.isArray(doc.food_bag)) doc.food_bag = [];
 
   // Phase H+ 地下城進階：HP / DEF / 盾 / 樓層解鎖
-  const hpBase = dungeon?.hp?.baseMax ?? 100;
+  const hpBase = dungeon.hp?.baseMax ?? 100;
   if (typeof doc.hp_max !== "number") doc.hp_max = hpBase;
   if (typeof doc.hp_current !== "number") doc.hp_current = doc.hp_max;
   doc.hp_updated_at ??= 0;
@@ -226,7 +219,7 @@ function normalize(doc) {
   if (doc.shield_durability === undefined) doc.shield_durability = null;
   if (doc.shield_max_durability === undefined || doc.shield_max_durability === null) {
     if (doc.shield && typeof doc.shield_durability === "number") {
-      const configMax = dungeon?.shields?.[doc.shield]?.durability ?? null;
+      const configMax = (dungeon.shields as Record<string, EquipDef>)[doc.shield]?.durability ?? null;
       doc.shield_max_durability = configMax != null
         ? Math.max(doc.shield_durability, configMax)
         : null;
@@ -242,8 +235,9 @@ function normalize(doc) {
     if (typeof doc[spec.bonusField] === "number") continue;
     const equippedId = doc[spec.idField];
     const configMax = equippedId ? spec.defs()[equippedId]?.durability ?? null : null;
-    if (configMax != null && typeof doc[spec.maxField] === "number") {
-      doc[spec.bonusField] = doc[spec.maxField] - configMax;
+    const curMax = doc[spec.maxField];
+    if (configMax != null && typeof curMax === "number") {
+      doc[spec.bonusField] = curMax - configMax;
       doc[spec.maxField] = configMax;
     } else {
       doc[spec.bonusField] = 0;
@@ -258,7 +252,7 @@ function normalize(doc) {
     ruins: { max_floor: 0, clears: {}, mini_boss_claimed_clears: 0, ...(doc.floor_unlocks?.ruins || {}) },
     ice:   { max_floor: 0, clears: {}, mini_boss_claimed_clears: 0, ...(doc.floor_unlocks?.ice || {}) },
   };
-  for (const theme of ["mine", "ruins", "ice"]) {
+  for (const theme of ["mine", "ruins", "ice"] as DungeonKey[]) {
     if (!doc.floor_unlocks[theme].clears || typeof doc.floor_unlocks[theme].clears !== "object") {
       doc.floor_unlocks[theme].clears = {};
     }
@@ -275,16 +269,14 @@ function normalize(doc) {
   }
 
   // 兩層型別的唯一轉型點：上面逐欄補齊後，doc 已符合 MiningProfile 的全必填約定。
-  return /** @type {import("../../types/db").MiningProfile} */ (doc);
+  return doc as MiningProfile;
 }
 
-/**
- * @param {import("discord.js").Client} client
- * @param {string} userId
- * @param {string} guildId
- * @returns {Promise<import("../../types/db").MiningProfile>}
- */
-async function getOrCreate(client, userId, guildId) {
+export async function getOrCreate(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<MiningProfile> {
   const now = new Date();
   const res = await client.miningProfilesCollection.findOneAndUpdate(
     { userId, guildId },
@@ -295,71 +287,68 @@ async function getOrCreate(client, userId, guildId) {
     { upsert: true, returnDocument: "after" }
   );
   // upsert + returnDocument: "after" 保證拿得到文件
-  return normalize(/** @type {import("../../types/db").MiningProfileDoc} */ (res));
+  return normalize(res as MiningProfileDoc);
 }
 
 // 三袋共用的擴充上限。已超出上限的舊帳號不動 DB、也不沒收既有物品：
 // 容量夾在上限 → used 仍大於 cap → 各 service 的 space 算出 0，只是塞不進新的，
 // 玩家自己賣掉降到上限以下就恢復正常。
-function capAtMax(total) {
-  const max = mining?.backpackExpansion?.maxSlots;
+function capAtMax(total: number): number {
+  const max = mining.backpackExpansion?.maxSlots;
   return max > 0 ? Math.min(total, max) : total;
 }
 
+type BagProfile = Pick<MiningProfile, "backpack_bonus_slots"> | null | undefined;
+
 // 背包總容量（基礎 + 擴充）
-function backpackCapacity(profile, miningCfg = mining) {
+export function backpackCapacity(
+  profile: BagProfile,
+  miningCfg: { backpackBaseSlots?: number } = mining,
+): number {
   const base = miningCfg?.backpackBaseSlots ?? 100;
   return capAtMax(base + (profile?.backpack_bonus_slots || 0));
 }
 
 // 背包目前使用量（只計礦石，肥料類道具不占容量）
-const ORE_KEYS = ["stone", "coal", "iron", "gold", "diamond", "magic_crystal"];
-function backpackUsed(profile) {
+export const ORE_KEYS = ["stone", "coal", "iron", "gold", "diamond", "magic_crystal"];
+export function backpackUsed(profile: { backpack?: Record<string, number> } | null | undefined): number {
   const bp = profile?.backpack || {};
   return ORE_KEYS.reduce((sum, k) => sum + (bp[k] || 0), 0);
 }
 
 // 魚袋容量（基礎 + 擴充）。只計魚，非魚漁獲不入袋故不占容量。
 // 擴充共用 backpack_bonus_slots：「背包擴充」道具一次同步擴三袋，故三袋加成永遠相等。
-const FISH_KEYS = ["small_fish", "crucian", "shark", "octopus", "lava_fish"];
-function fishBagCapacity(profile, fishingCfg = fishing) {
+export const FISH_KEYS = ["small_fish", "crucian", "shark", "octopus", "lava_fish"];
+export function fishBagCapacity(
+  profile: BagProfile,
+  fishingCfg: { fishBagBaseSlots?: number } = fishing,
+): number {
   const base = fishingCfg?.fishBagBaseSlots ?? 100;
   return capAtMax(base + (profile?.backpack_bonus_slots || 0));
 }
-function fishBagUsed(profile) {
+export function fishBagUsed(profile: { fish_bag?: Record<string, number> } | null | undefined): number {
   const bag = profile?.fish_bag || {};
   return FISH_KEYS.reduce((sum, k) => sum + (bag[k] || 0), 0);
 }
 
 // 菜籃容量（基礎 + 擴充）。只計收成作物，種子與肥料不占容量。共用 backpack_bonus_slots（同上）。
-const VEGGIE_KEYS = ["carrot", "corn", "strawberry", "black_rose"];
-function veggieBagCapacity(profile, farmingCfg = farming) {
+export const VEGGIE_KEYS = ["carrot", "corn", "strawberry", "black_rose"];
+export function veggieBagCapacity(
+  profile: BagProfile,
+  farmingCfg: { veggieBagBaseSlots?: number } = farming,
+): number {
   const base = farmingCfg?.veggieBagBaseSlots ?? 100;
   return capAtMax(base + (profile?.backpack_bonus_slots || 0));
 }
-function veggieBagUsed(profile) {
+export function veggieBagUsed(profile: { veggie_bag?: Record<string, number> } | null | undefined): number {
   const bag = profile?.veggie_bag || {};
   return VEGGIE_KEYS.reduce((sum, k) => sum + (bag[k] || 0), 0);
 }
 
 // 連續通行證：付費啟用後於 expires_at 前無視挖礦／釣魚的批次解鎖等級門檻。
 // 挖礦與釣魚共用同一份 MiningProfiles 文件與同一個到期時間，用時即時判定。
-function isBatchPassActive(profile) {
+export function isBatchPassActive(
+  profile: { batch_pass_expires_at?: number } | null | undefined,
+): boolean {
   return (profile?.batch_pass_expires_at || 0) > Date.now();
 }
-
-module.exports = {
-  defaultProfile,
-  normalize,
-  isBatchPassActive,
-  getOrCreate,
-  backpackCapacity,
-  backpackUsed,
-  ORE_KEYS,
-  fishBagCapacity,
-  fishBagUsed,
-  FISH_KEYS,
-  veggieBagCapacity,
-  veggieBagUsed,
-  VEGGIE_KEYS,
-};

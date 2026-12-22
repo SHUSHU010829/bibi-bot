@@ -49,8 +49,19 @@ export type DungeonKey = "mine" | "ruins" | "ice";
 /** 會佔用背包容量的礦石（= features/mining/miningProfile.js 的 ORE_KEYS） */
 export type OreKey = "stone" | "coal" | "iron" | "gold" | "diamond" | "magic_crystal";
 
-/** 修理工具等級（defaultProfile 的 repair_tools 固定這 6 種） */
-export type RepairToolKey = "iron" | "steel" | "gold" | "mythril" | "diamond" | "legendary";
+/**
+ * 修理工具等級。defaultProfile 的 repair_tools 只建了前 6 種，但 craft.repairTools
+ * 另有 magic，且 craftService 是用 `repair_tools.${tier}` 動態 $inc，所以魔晶工具
+ * 會以新欄位的形式長出來——型別要涵蓋它，否則讀取端會以為這個 key 不存在。
+ */
+export type RepairToolKey =
+  | "iron"
+  | "steel"
+  | "gold"
+  | "mythril"
+  | "diamond"
+  | "legendary"
+  | "magic";
 
 /** 魚種（config/fishing.json 的 fish 定義） */
 export type FishKey = "small_fish" | "crucian" | "shark" | "octopus" | "lava_fish";
@@ -102,7 +113,7 @@ export interface MiningProfile {
   // 消耗品
   luck_potion_uses: number;
   whetstone_inferior_count: number;
-  repair_tools: Record<RepairToolKey, number>;
+  repair_tools: Record<Exclude<RepairToolKey, "magic">, number> & { magic?: number };
   stamina_potion_count: number;
   stamina_potion_medium_count: number;
   stamina_potion_large_count: number;
@@ -175,7 +186,17 @@ export interface MiningProfile {
   treasure_map_fragments: number;
   treasure_maps: number;
   legendary_fragments: number;
-  pending_appraisal: { qty: number; ts: number } | null;
+  /**
+   * 賭石的待處理狀態。synthetic = 碎石合成觸發（不扣背包石頭）、
+   * quality 決定吃哪張產出表（normal / low / high），兩者都是後來才加的欄位，
+   * 舊的 pending 文件沒有，所以是選填。
+   */
+  pending_appraisal: {
+    qty: number;
+    ts: number;
+    synthetic?: boolean;
+    quality?: "normal" | "low" | "high";
+  } | null;
   gift_date: string | null;
   gift_count: number;
 

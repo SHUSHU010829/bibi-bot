@@ -1,27 +1,49 @@
-require("colors");
-const { mining } = require("../../config");
-const { getOrCreate, backpackCapacity, backpackUsed, ORE_KEYS } = require("./miningProfile");
-const { weightedRandom } = require("./weightedRandom");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const serverFlags = require("../serverFlags");
-const bus = require("../eventBus");
+import "colors";
+import type { Client } from "discord.js";
+import { mining } from "../../config";
+import { getOrCreate, backpackCapacity, backpackUsed, ORE_KEYS } from "./miningProfile";
+import { weightedRandom } from "./weightedRandom";
+import grantActivityXp = require("../leveling/grantActivityXp");
+import * as serverFlags from "../serverFlags";
+import * as bus from "../eventBus";
+import type { OreDef } from "./dropTable";
+import type { MiningProfile } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
 
 const UNLOCK_FLAG = "deep_vein_unlocked";
 
-const cfg = () => mining?.deepVein || {};
-const isEnabled = () => !!cfg().enabled;
+interface DeepVeinConfig {
+  enabled?: boolean;
+  staminaMax?: number;
+  staminaRegenMs?: number;
+  staminaCost?: number;
+  unlockLevel?: number;
+  dropTable?: Record<string, number>;
+}
+
+const cfg = (): DeepVeinConfig => mining.deepVein || {};
+export const isEnabled = (): boolean => !!cfg().enabled;
 
 // 深層礦脈用自己的體力池，與地下城互不干擾。回復採和地下城相同的惰性換算
 // （不排程、用到時才依經過時間補；滿了把 updated_at 設 0 停錶），但
 // dungeonService.resolveStamina 的欄位名是寫死的，沒辦法直接套用另一組欄位。
-const STAMINA_FIELD = "deep_stamina";
-const STAMINA_AT_FIELD = "deep_stamina_updated_at";
+export const STAMINA_FIELD = "deep_stamina";
+export const STAMINA_AT_FIELD = "deep_stamina_updated_at";
 
-function staminaMax() {
+export function staminaMax(): number {
   return cfg().staminaMax ?? 10;
 }
 
-function resolveDeepStamina(profile) {
+export interface DeepStaminaState {
+  stamina: number;
+  max: number;
+  nextRegenAt: number | null;
+  regened?: number;
+}
+
+export function resolveDeepStamina(
+  profile: Partial<MiningProfile> | null | undefined,
+): DeepStaminaState {
   const max = staminaMax();
   const regenMs = cfg().staminaRegenMs ?? 10800000;
   const cur = profile?.[STAMINA_FIELD];
@@ -44,9 +66,14 @@ function resolveDeepStamina(profile) {
 // 都 ×3，鑽石通膨最嚴重。這裡只認礦石自身的 minQty/maxQty。
 // luckPct（魔晶熬煮宴的 deep_mining_luck_pct）只放大稀有礦的權重，
 // 比照舊礦坑 dropTable 的 luckFactor 做法，不是全表等比放大。
-const DEEP_LUCK_FACTOR = { magic_crystal: 1, diamond: 2, gold: 1.5, iron: 0 };
+const DEEP_LUCK_FACTOR: Record<string, number> = {
+  magic_crystal: 1,
+  diamond: 2,
+  gold: 1.5,
+  iron: 0,
+};
 
-function rollDeep(luckPct = 0) {
+export function rollDeep(luckPct = 0): { ore: string; qty: number } | null {
   const base = cfg().dropTable || {};
   const luck = (Number(luckPct) || 0) / 100;
   const table = luck > 0
@@ -56,17 +83,46 @@ function rollDeep(luckPct = 0) {
     : base;
   const ore = weightedRandom(table);
   if (!ore) return null;
-  const def = mining?.ores?.[ore] || {};
+  const def: Partial<OreDef> = (mining.ores as Record<string, OreDef>)[ore] || {};
   const min = def.minQty ?? 1;
   const max = def.maxQty ?? min;
   return { ore, qty: Math.floor(Math.random() * (max - min + 1)) + min };
 }
 
 // 全服是否已解鎖（主線活動達標後寫入的永久旗標，不是會過期的 buff）
-const isUnlocked = (client, guildId) => serverFlags.isSet(client, guildId, UNLOCK_FLAG);
-const unlock = (client, guildId) => serverFlags.set(client, guildId, UNLOCK_FLAG);
+export const isUnlocked = (client: Client, guildId: string): Promise<boolean> =>
+  serverFlags.isSet(client, guildId, UNLOCK_FLAG);
+export const unlock = (client: Client, guildId: string): Promise<unknown> =>
+  serverFlags.set(client, guildId, UNLOCK_FLAG);
 
-async function deepMine(client, { userId, guildId, member, username }) {
+export type DeepMineResult =
+  | {
+      ok: true;
+      ore: string;
+      qty: number;
+      oreDef: Partial<OreDef>;
+      stamina: number;
+      staminaMax: number;
+      nextRegenAt: number | null;
+      xpGained: unknown;
+      deepLuck: number;
+      backpackUsed: number;
+      backpackCap: number;
+    }
+  | { ok: false; reason: "disabled" | "locked_server" | "no_drop" }
+  | { ok: false; reason: "locked_level"; need: number; have: number }
+  | { ok: false; reason: "no_stamina"; stamina: number; max: number; nextRegenAt: number | null }
+  | { ok: false; reason: "backpack_full"; used: number; cap: number };
+
+export async function deepMine(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+  }: { userId: string; guildId: string; member?: MemberLike; username?: string },
+): Promise<DeepMineResult> {
   if (!isEnabled() || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -93,9 +149,12 @@ async function deepMine(client, { userId, guildId, member, username }) {
   const used = backpackUsed(profile);
   if (used >= cap) return { ok: false, reason: "backpack_full", used, cap };
 
-  const gc = await require("../buff/buffResolver")
+  // 這支 require 刻意留在函式裡：buff/buffResolver 在模組載入時就會拉進
+  // dungeonService 與 miningProfile，改成頂層 import 會把載入順序綁死。
+  const buffResolver = require("../buff/buffResolver") as typeof import("../buff/buffResolver");
+  const gc = await buffResolver
     .getGuildClubBuffs(client, userId, guildId)
-    .catch(() => ({ buffsByType: {} }));
+    .catch(() => ({ buffsByType: {} as Record<string, number> }));
   const deepLuck = gc?.buffsByType?.deep_mining_luck_pct || 0;
   const drop = rollDeep(deepLuck);
   if (!drop) return { ok: false, reason: "no_drop" };
@@ -128,7 +187,7 @@ async function deepMine(client, { userId, guildId, member, username }) {
     ok: true,
     ore: drop.ore,
     qty,
-    oreDef: mining?.ores?.[drop.ore] || {},
+    oreDef: (mining.ores as Record<string, OreDef>)[drop.ore] || {},
     stamina: after,
     staminaMax: max,
     nextRegenAt: after >= max ? null : Date.now() + (cfg().staminaRegenMs ?? 10800000),
@@ -138,15 +197,3 @@ async function deepMine(client, { userId, guildId, member, username }) {
     backpackCap: cap,
   };
 }
-
-module.exports = {
-  isEnabled,
-  isUnlocked,
-  unlock,
-  resolveDeepStamina,
-  rollDeep,
-  deepMine,
-  staminaMax,
-  STAMINA_FIELD,
-  STAMINA_AT_FIELD,
-};

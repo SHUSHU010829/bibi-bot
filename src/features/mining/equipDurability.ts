@@ -1,35 +1,71 @@
-// @ts-check
-require("colors");
-const { mining, dungeon, fishing } = require("../../config");
-const buildingService = require("../guild_club/buildingService");
+import "colors";
+import type { Client } from "discord.js";
+import { mining, dungeon, fishing } from "../../config";
+import * as buildingService from "../guild_club/buildingService";
+import type { MiningProfile } from "../../types/db";
+
+export type EquipSlot = "pickaxe" | "weapon" | "shield" | "rod";
+
+/** 裝備 config 的共同形狀。只有 durability 是這支在意的，其餘交給各自的模組。 */
+export interface EquipDef {
+  durability?: number | null;
+  [key: string]: unknown;
+}
+
+export interface EquipSlotSpec {
+  label: string;
+  emoji: string;
+  /** 「等於沒裝」的哨兵值（盾沒有預設款，用 null） */
+  none: string | null;
+  reason: string;
+  idField: "pickaxe" | "weapon" | "shield" | "fishing_rod";
+  maxField:
+    | "pickaxe_max_durability"
+    | "weapon_max_durability"
+    | "shield_max_durability"
+    | "rod_max_durability";
+  duraField:
+    | "pickaxe_durability"
+    | "weapon_durability"
+    | "shield_durability"
+    | "rod_durability";
+  bonusField:
+    | "pickaxe_max_durability_bonus"
+    | "weapon_max_durability_bonus"
+    | "shield_max_durability_bonus"
+    | "rod_max_durability_bonus";
+  defs: () => Record<string, EquipDef>;
+}
+
+type ProfileLike = Partial<MiningProfile> | null | undefined;
 
 // 四種有耐久的裝備欄位。none = 「等於沒裝」的哨兵值（盾沒有預設款，用 null）。
 // 只有這份是唯一來源：修復、磨石、維修工具、各種畫面都從這裡取欄位名與有效上限，
 // 避免某條路徑漏吃鐵匠鋪加成而算出跟畫面不一致的數字。
-const EQUIP_SLOTS = {
+export const EQUIP_SLOTS: Record<EquipSlot, EquipSlotSpec> = {
   pickaxe: {
     label: "鎬子", emoji: "⛏️", none: "wood", reason: "no_pickaxe",
     idField: "pickaxe", maxField: "pickaxe_max_durability", duraField: "pickaxe_durability",
     bonusField: "pickaxe_max_durability_bonus",
-    defs: () => mining?.pickaxes || {},
+    defs: () => mining.pickaxes || {},
   },
   weapon: {
     label: "武器", emoji: "⚔️", none: "fist", reason: "no_weapon",
     idField: "weapon", maxField: "weapon_max_durability", duraField: "weapon_durability",
     bonusField: "weapon_max_durability_bonus",
-    defs: () => dungeon?.weapons || {},
+    defs: () => dungeon.weapons || {},
   },
   shield: {
     label: "盾牌", emoji: "🛡️", none: null, reason: "no_shield",
     idField: "shield", maxField: "shield_max_durability", duraField: "shield_durability",
     bonusField: "shield_max_durability_bonus",
-    defs: () => dungeon?.shields || {},
+    defs: () => dungeon.shields || {},
   },
   rod: {
     label: "釣竿", emoji: "🪝", none: "bamboo", reason: "no_rod",
     idField: "fishing_rod", maxField: "rod_max_durability", duraField: "rod_durability",
     bonusField: "rod_max_durability_bonus",
-    defs: () => fishing?.rods || {},
+    defs: () => fishing.rods || {},
   },
 };
 
@@ -40,9 +76,9 @@ const EQUIP_SLOTS = {
 //                            重新打造一把（非升級配方 / 商店買新竿）則是全新裝備，歸零。
 // 有效上限 = floor(base ×(1+鐵匠鋪%)) + bonus：鐵匠鋪只加成裝備本身的原始耐久，
 // 不對維修工具補上來的部分再乘一次。
-const MIN_BASE_WITH_BONUS = 10;
+export const MIN_BASE_WITH_BONUS = 10;
 
-const bonusOf = (profile, slot) => {
+export const bonusOf = (profile: ProfileLike, slot: EquipSlot): number => {
   const spec = EQUIP_SLOTS[slot];
   if (!spec) return 0;
   const v = profile?.[spec.bonusField];
@@ -51,7 +87,7 @@ const bonusOf = (profile, slot) => {
 
 // 未吃鐵匠鋪加成的上限（base + bonus）。所有「不得低於 10 / 低於 20 不給用」這類
 // 門檻判定都用這個值，跟公會狀態無關。
-const baseWithBonus = (profile, slot) => {
+export const baseWithBonus = (profile: ProfileLike, slot: EquipSlot): number | null => {
   const spec = EQUIP_SLOTS[slot];
   if (!spec) return null;
   const base = profile?.[spec.maxField];
@@ -59,7 +95,11 @@ const baseWithBonus = (profile, slot) => {
   return base + bonusOf(profile, slot);
 };
 
-const effectiveMaxOf = (profile, slot, pct) => {
+export const effectiveMaxOf = (
+  profile: ProfileLike,
+  slot: EquipSlot,
+  pct: number,
+): number | null => {
   const spec = EQUIP_SLOTS[slot];
   if (!spec) return null;
   const base = profile?.[spec.maxField];
@@ -68,23 +108,38 @@ const effectiveMaxOf = (profile, slot, pct) => {
 };
 
 // 預覽「bonus 變動 delta 之後」的有效上限，給維修工具 / 磨石的確認畫面與結果訊息用。
-const effectiveMaxWithBonusDelta = (profile, slot, pct, delta) => {
+export const effectiveMaxWithBonusDelta = (
+  profile: ProfileLike,
+  slot: EquipSlot,
+  pct: number,
+  delta: number,
+): number | null => {
   const eff = effectiveMaxOf(profile, slot, pct);
   return typeof eff === "number" ? eff + delta : eff;
 };
 
-const equipMaxPct = (client, userId, guildId) =>
+export const equipMaxPct = (client: Client, userId: string, guildId: string): Promise<number> =>
   buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
 
+export type EffectiveMaxes = { pct: number } & Record<EquipSlot, number | null>;
+
 // 一次算好四件裝備的有效上限，給要同時顯示多欄位的畫面用。
-async function effectiveMaxes(client, { userId, guildId, profile }) {
+export async function effectiveMaxes(
+  client: Client,
+  { userId, guildId, profile }: { userId: string; guildId: string; profile: ProfileLike },
+): Promise<EffectiveMaxes> {
   const pct = await equipMaxPct(client, userId, guildId);
-  const out = { pct };
-  for (const slot of Object.keys(EQUIP_SLOTS)) out[slot] = effectiveMaxOf(profile, slot, pct);
-  return out;
+  const slots = Object.keys(EQUIP_SLOTS) as EquipSlot[];
+  return {
+    pct,
+    ...(Object.fromEntries(slots.map((slot) => [slot, effectiveMaxOf(profile, slot, pct)])) as Record<
+      EquipSlot,
+      number | null
+    >),
+  };
 }
 
-const slotEquipped = (profile, slot) => {
+export const slotEquipped = (profile: ProfileLike, slot: EquipSlot): boolean => {
   const spec = EQUIP_SLOTS[slot];
   if (!spec) return false;
   const id = profile?.[spec.idField];
@@ -93,16 +148,28 @@ const slotEquipped = (profile, slot) => {
 };
 
 // 顯示用：耐久後面補一句 bonus 來源，讓玩家看得出「為什麼跟圖鑑寫的不一樣」。
-const bonusSuffix = (profile, slot) => {
+export const bonusSuffix = (profile: ProfileLike, slot: EquipSlot): string => {
   const bonus = bonusOf(profile, slot);
   if (!bonus) return "";
   return bonus > 0 ? `（含維修工具 +${bonus}）` : `（含磨損 ${bonus}）`;
 };
 
+export interface BonusTransferArgs {
+  isUpgrade?: boolean;
+  bonusBefore?: number;
+  bonusAfter?: number;
+  pending?: boolean;
+}
+
 // 說明 bonus 去向的一行小字（沒有 bonus 可講就回空字串）。四個合成畫面
 //（/合成 與工坊的確認框 + 成功訊息）共用同一份文案，避免其中一份漏更新。
 // pending=true 用在還沒送出的確認框，講「會怎樣」；否則講「已經怎樣」。
-const bonusTransferNote = ({ isUpgrade, bonusBefore = 0, bonusAfter = 0, pending = false }) => {
+export const bonusTransferNote = ({
+  isUpgrade,
+  bonusBefore = 0,
+  bonusAfter = 0,
+  pending = false,
+}: BonusTransferArgs): string => {
   if (isUpgrade) {
     const carried = pending ? bonusBefore : bonusAfter;
     if (!carried) return "";
@@ -118,18 +185,4 @@ const bonusTransferNote = ({ isUpgrade, bonusBefore = 0, bonusAfter = 0, pending
   return pending
     ? `-# 重打一把是全新裝備，累積的上限磨損 **${bonusBefore}** 會一起洗掉`
     : `-# 這是全新一把，先前累積的上限磨損 **${bonusBefore}** 已歸零`;
-};
-
-module.exports = {
-  EQUIP_SLOTS,
-  MIN_BASE_WITH_BONUS,
-  bonusOf,
-  baseWithBonus,
-  bonusSuffix,
-  bonusTransferNote,
-  effectiveMaxOf,
-  effectiveMaxWithBonusDelta,
-  effectiveMaxes,
-  equipMaxPct,
-  slotEquipped,
 };

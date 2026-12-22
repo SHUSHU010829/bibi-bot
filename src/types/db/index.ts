@@ -1,3 +1,4 @@
 export * from "./miningProfile";
 export * from "./economy";
 export * from "./level";
+export * from "./mining";

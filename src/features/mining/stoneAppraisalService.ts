@@ -1,17 +1,44 @@
-require("colors");
-const { mining } = require("../../config");
-const {
-  getOrCreate,
-  backpackCapacity,
-  backpackUsed,
-} = require("./miningProfile");
-const { weightedRandom } = require("./weightedRandom");
-const { priceOf } = require("./overflowConfirm");
-const serverFlags = require("../serverFlags");
-const grantCoins = require("../economy/grantCoins");
+import "colors";
+import type { Client } from "discord.js";
+import type { UpdateFilter, Filter } from "mongodb";
+import { mining } from "../../config";
+import { getOrCreate, backpackCapacity, backpackUsed } from "./miningProfile";
+import { weightedRandom } from "./weightedRandom";
+import { priceOf } from "./overflowConfirm";
+import * as serverFlags from "../serverFlags";
+import grantCoins = require("../economy/grantCoins");
+import type { MiningProfileDoc } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
 
-function cfg() {
-  return mining?.stoneAppraisal || {};
+export type AppraisalQuality = "normal" | "low" | "high";
+
+/** config 的賭石產出表一列。requiresFlag 未開時權重視為 0。 */
+interface AppraisalOutcome {
+  ore?: string;
+  weight?: number;
+  minQty?: number;
+  maxQty?: number;
+  requiresFlag?: string;
+}
+
+interface StoneAppraisalConfig {
+  enabled?: boolean;
+  feePerStone?: number;
+  windowMs?: number;
+  outcomes?: AppraisalOutcome[];
+  outcomesLow?: AppraisalOutcome[];
+  outcomesHigh?: AppraisalOutcome[];
+}
+
+function cfg(): StoneAppraisalConfig {
+  return mining.stoneAppraisal || {};
+}
+
+export interface RollOutcomesResult {
+  /** ore -> qty */
+  winnings: Record<string, number>;
+  /** 每顆：{ ore, qty } 或 null（碎掉） */
+  rolls: ({ ore: string; qty: number } | null)[];
 }
 
 // 逐顆開石頭（純函式，不碰 DB）。回傳贏得礦石總表與每顆結果（供呈現）。
@@ -19,7 +46,11 @@ function cfg() {
 // low 原本沒有自己的表而落到 normal，導致「劣質賭石限定」的產物會從一般石頭開出來。
 // flags：全服解鎖旗標集合。帶 requiresFlag 的產物在旗標未開之前權重視為 0
 // （魔晶礦要等主線活動達標才會從賭石開出，不能在活動前就外流）。
-function rollOutcomes(count, quality = "normal", flags = {}) {
+export function rollOutcomes(
+  count: number,
+  quality: AppraisalQuality = "normal",
+  flags: Record<string, unknown> = {},
+): RollOutcomesResult {
   const c = cfg();
   const table =
     quality === "high" && Array.isArray(c.outcomesHigh)
@@ -28,14 +59,14 @@ function rollOutcomes(count, quality = "normal", flags = {}) {
         ? c.outcomesLow
         : c.outcomes;
   const outcomes = Array.isArray(table) ? table : [];
-  const weights = {};
+  const weights: Record<string, number> = {};
   outcomes.forEach((o, i) => {
     const locked = o.requiresFlag && !flags[o.requiresFlag];
     weights[String(i)] = locked ? 0 : o.weight || 0;
   });
 
-  const winnings = {}; // ore -> qty
-  const rolls = []; // 每顆：{ ore, qty } 或 null（碎掉）
+  const winnings: Record<string, number> = {};
+  const rolls: RollOutcomesResult["rolls"] = [];
   for (let i = 0; i < count; i++) {
     const idx = weightedRandom(weights);
     const o = idx != null ? outcomes[Number(idx)] : null;
@@ -52,12 +83,47 @@ function rollOutcomes(count, quality = "normal", flags = {}) {
   return { winnings, rolls };
 }
 
+export interface AppraiseArgs {
+  userId: string;
+  guildId: string;
+  member?: MemberLike;
+  username?: string;
+  ts?: number;
+  allowOverflow?: boolean;
+  requestedCount?: number | null;
+}
+
+export type AppraiseResult =
+  | {
+      ok: true;
+      count: number;
+      fee: number;
+      winnings: Record<string, number>;
+      acceptedWinnings: Record<string, number>;
+      foldedWinnings: Record<string, number>;
+      overflowCoins: number;
+      rolls: RollOutcomesResult["rolls"];
+      gainedDiamond: boolean;
+      balanceAfter: number;
+      synthetic: boolean;
+      quality: AppraisalQuality;
+    }
+  | {
+      ok: false;
+      reason: "disabled" | "no_pending" | "stale" | "expired" | "no_stone" | "charge_failed";
+    }
+  | { ok: false; reason: "no_coins"; fee: number; balance: number }
+  | { ok: false; reason: "backpack_full"; used: number; cap: number };
+
 // 賭石：把「剛挖到那一次」的石頭付費逐顆開出，有機率變成別種礦。
 // ts 為按鈕帶上的挖礦時間戳，必須與 DB 中 pending_appraisal.ts 相符（單次性 + 只認最新一次挖礦）。
 // allowOverflow=true：開出的礦背包放不下時，依系統收購價依序折最低價礦為金幣（保留高價礦）。
-async function appraise(client, { userId, guildId, member, username, ts, allowOverflow = false, requestedCount = null }) {
+export async function appraise(
+  client: Client,
+  { userId, guildId, member, username, ts, allowOverflow = false, requestedCount = null }: AppraiseArgs,
+): Promise<AppraiseResult> {
   const c = cfg();
-  if (!mining?.enabled || !c.enabled) return { ok: false, reason: "disabled" };
+  if (!mining.enabled || !c.enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection || !client.userCoinsCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -87,9 +153,8 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
     count = Math.min(count, Math.max(0, Math.floor(requestedCount)));
   }
   if (count <= 0) return { ok: false, reason: "no_stone" };
-  const quality = pending.quality === "high" || pending.quality === "low"
-    ? pending.quality
-    : "normal";
+  const quality: AppraisalQuality =
+    pending.quality === "high" || pending.quality === "low" ? pending.quality : "normal";
 
   const feePerStone = Math.max(0, Math.floor(c.feePerStone || 0));
   const fee = feePerStone * count;
@@ -112,8 +177,8 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
   const freeAfterConsume = synthetic ? cap - used : cap - (used - count);
 
   // 算出哪些 winnings 進背包、哪些折金幣
-  const acceptedWinnings = { ...winnings };
-  const foldedWinnings = {};
+  const acceptedWinnings: Record<string, number> = { ...winnings };
+  const foldedWinnings: Record<string, number> = {};
   let overflowCoins = 0;
   if (gained > freeAfterConsume) {
     if (!allowOverflow) {
@@ -138,7 +203,7 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
 
   // 原子更新：條件鎖 pending_appraisal.ts（保證單次）與石頭庫存，扣石頭 + 加礦 + 清 pending
   // synthetic 不扣 backpack.stone（沒有實體石頭來源）
-  const inc = {};
+  const inc: Record<string, number> = {};
   if (!synthetic) inc["backpack.stone"] = -count;
   for (const [ore, q] of Object.entries(acceptedWinnings)) {
     if (q > 0) inc[`backpack.${ore}`] = (inc[`backpack.${ore}`] || 0) + q;
@@ -147,13 +212,15 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
   for (const [ore, q] of Object.entries(winnings)) {
     if (q > 0) inc[`lifetime_ore.${ore}`] = (inc[`lifetime_ore.${ore}`] || 0) + q;
   }
-  const filter = {
+  const filter: Filter<MiningProfileDoc> = {
     userId,
     guildId,
     "pending_appraisal.ts": pending.ts,
   };
   if (!synthetic) filter["backpack.stone"] = { $gte: count };
-  const update = { $set: { pending_appraisal: null, updatedAt: new Date() } };
+  const update: UpdateFilter<MiningProfileDoc> = {
+    $set: { pending_appraisal: null, updatedAt: new Date() },
+  };
   if (Object.keys(inc).length > 0) update.$inc = inc;
   const res = await client.miningProfilesCollection.updateOne(filter, update);
   // 沒改到：pending 已被用掉（重複點）或石頭已不足
@@ -170,7 +237,7 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
     meta: { count, winnings },
   });
   if (!grant) {
-    const rollback = {};
+    const rollback: Record<string, number> = {};
     if (!synthetic) rollback["backpack.stone"] = count;
     for (const [ore, q] of Object.entries(acceptedWinnings)) {
       if (q > 0) rollback[`backpack.${ore}`] = -q;
@@ -217,5 +284,3 @@ async function appraise(client, { userId, guildId, member, username, ts, allowOv
     quality,
   };
 }
-
-module.exports = { appraise, rollOutcomes };
