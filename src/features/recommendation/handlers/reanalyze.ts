@@ -3,8 +3,9 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import { analyzeRecommendation } from "../../../services/recommendationClassifier";
 import { TYPE_LABEL } from "../../../constants/recommendationCategories";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.recommendationsCollection;
   if (!collection) {
     await interaction.reply({
@@ -14,13 +15,13 @@ export async function run(client, interaction) {
     return;
   }
 
-  const messageId = interaction.options.getString("message_id");
+  const messageId = interaction.options.getString("message_id", true);
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
     const doc = await collection.findOne({
       messageId,
-      guildId: interaction.guild.id,
+      guildId: interaction.guildId as string,
     });
     if (!doc) {
       await interaction.editReply(`找不到 messageId=${messageId} 的推薦紀錄。`);

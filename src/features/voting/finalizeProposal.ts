@@ -10,11 +10,28 @@ import {
   calculateVoteResult,
   createResultContainer,
 } from "./calculateResult";
+import type { Client, TextChannel } from "discord.js";
+import type { WithId } from "mongodb";
+import type { VotingProposalDoc, VoteResult } from "../../types/db";
+import type { VoteTemplate } from "./types";
 
 const TICKET_AUTOCLOSE_MS = 5 * 60 * 1000;
 
+type ResultOpts = {
+  reason?: string;
+  endedBy?: string | null;
+  passed?: boolean;
+};
+
+/** Components v2 的元件樹是巢狀的 raw JSON，這裡只在意 type 與 components */
+interface RawComponent {
+  type: number;
+  components?: RawComponent[];
+  [key: string]: unknown;
+}
+
 // 遞迴走訪 Components v2 元件樹，把所有按鈕（type 2）設為 disabled
-function disableButtons(component) {
+function disableButtons(component: RawComponent): RawComponent {
   if (component.type === 2) {
     return { ...component, disabled: true };
   }
@@ -30,14 +47,18 @@ function disableButtons(component) {
 // 統一的投票結算入口：給定 proposal 和原因，更新訊息、通知 ticket、寫 DB、排程關 ticket。
 // reason: "expired" | "manual_end" | "cancelled"
 export async function finalizeProposal(
-  client,
-  proposal,
+  client: Client,
+  proposal: WithId<VotingProposalDoc>,
   opts: { reason?: string; endedBy?: string | null } = {},
 ) {
   const reason = opts.reason || "expired";
   const endedBy = opts.endedBy || null;
 
-  const template = config.voting.templates[proposal.templateKey];
+  const templates = config.voting.templates as unknown as Record<
+    string,
+    VoteTemplate | undefined
+  >;
+  const template = templates[proposal.templateKey];
   if (!template) {
     console.log(
       `[ERROR] finalizeProposal 找不到模板：${proposal.templateKey}（voteId=${proposal.voteId}）`
@@ -60,9 +81,10 @@ export async function finalizeProposal(
   const passed = reason === "cancelled" ? false : result.passed;
 
   // 更新投票訊息：取消 → 換成取消通知；正常結束 → 保留原內容、僅停用按鈕（結果由 embed 公告）
-  const votingChannel = await guild.channels
+  // 投票一定發在文字頻道（proposal.channelId 來自發起當下的 votingChannel）
+  const votingChannel = (await guild.channels
     .fetch(proposal.channelId)
-    .catch(() => null);
+    .catch(() => null)) as TextChannel | null;
   if (votingChannel) {
     try {
       const voteMessage = await votingChannel.messages.fetch(proposal.messageId);
@@ -76,7 +98,7 @@ export async function finalizeProposal(
         });
       } else {
         const disabledComponents = voteMessage.components.map((c) =>
-          disableButtons(c.toJSON()),
+          disableButtons(c.toJSON() as unknown as RawComponent),
         );
         await voteMessage.edit({
           components: disabledComponents,
@@ -89,11 +111,10 @@ export async function finalizeProposal(
   }
 
   // 通知票務頻道
-  const ticketChannel = proposal.ticketChannelId
-    ? await guild.channels
-        .fetch(proposal.ticketChannelId)
-        .catch(() => null)
-    : null;
+  // 票務頻道同樣一定是文字頻道（由票務系統自己建立）
+  const ticketChannel = (proposal.ticketChannelId
+    ? await guild.channels.fetch(proposal.ticketChannelId).catch(() => null)
+    : null) as TextChannel | null;
 
   if (ticketChannel) {
     try {
@@ -155,14 +176,21 @@ export async function finalizeProposal(
   return { passed, result };
 }
 
-async function notifyTicketChannel(client, ticketChannel, proposal, template, result, opts) {
+async function notifyTicketChannel(
+  client: Client,
+  ticketChannel: TextChannel,
+  proposal: VotingProposalDoc,
+  template: VoteTemplate,
+  result: VoteResult,
+  opts: ResultOpts,
+) {
   const { reason, passed } = opts;
   const proposer = await client.users.fetch(proposal.proposerId).catch(() => null);
   const proposerMention = proposer ? `<@${proposal.proposerId}>` : "提案人";
   const title = proposal.title || proposal.gameName || "提案";
   const nowEpoch = Math.floor(Date.now() / 1000);
 
-  let container;
+  let container: ContainerBuilder;
 
   if (reason === "cancelled") {
     container = new ContainerBuilder()
@@ -196,7 +224,7 @@ async function notifyTicketChannel(client, ticketChannel, proposal, template, re
     );
     if (
       highInterestBtn &&
-      proposal.votes?.[highInterestBtn.id]?.length > 0
+      (proposal.votes?.[highInterestBtn.id]?.length ?? 0) > 0
     ) {
       const participantMentions = proposal.votes[highInterestBtn.id]
         .map((id) => `<@${id}>`)
@@ -239,7 +267,7 @@ async function notifyTicketChannel(client, ticketChannel, proposal, template, re
   });
 }
 
-function scheduleTicketClose(ticketChannel) {
+function scheduleTicketClose(ticketChannel: TextChannel) {
   const t = setTimeout(async () => {
     try {
       const channelExists = await ticketChannel.guild.channels
@@ -282,7 +310,13 @@ function scheduleTicketClose(ticketChannel) {
   t.unref?.();
 }
 
-async function announceResult(votingChannel, proposal, template, result, opts) {
+async function announceResult(
+  votingChannel: TextChannel,
+  proposal: VotingProposalDoc,
+  template: VoteTemplate,
+  result: VoteResult,
+  opts: ResultOpts,
+) {
   const { reason, endedBy, passed } = opts;
   const title = proposal.title || proposal.gameName || "提案";
   const suffix = reason === "manual_end" ? "（管理員提早結束）" : "";
@@ -318,7 +352,7 @@ async function announceResult(votingChannel, proposal, template, result, opts) {
     const highInterestBtn = template.buttons.find(
       (btn) => (btn.weight || 0) === maxWeight,
     );
-    if (highInterestBtn && proposal.votes?.[highInterestBtn.id]?.length > 0) {
+    if (highInterestBtn && (proposal.votes?.[highInterestBtn.id]?.length ?? 0) > 0) {
       const mentions = proposal.votes[highInterestBtn.id]
         .map((id) => `<@${id}>`)
         .join("、");

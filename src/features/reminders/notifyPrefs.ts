@@ -1,3 +1,4 @@
+import type { Client } from "discord.js";
 // 通知總開關（master switch）服務。
 //
 // 玩家可在 /通知設定 面板用「通知總開關」一次靜音／開啟所有私訊提醒。
@@ -10,12 +11,12 @@
 //
 // 資料存於 NotifySettings：{ userId, guildId, masterEnabled } 以 (userId, guildId) 唯一。
 
-function coll(client) {
+function coll(client: Client) {
   return client.notifySettingsCollection || null;
 }
 
 // 讀取總開關。沒有資料 → 預設開啟（true）。
-export async function isMasterEnabled(client, userId, guildId) {
+export async function isMasterEnabled(client: Client, userId: string, guildId: string) {
   const c = coll(client);
   if (!c) return true;
   const doc = await c.findOne({ userId, guildId }).catch(() => null);
@@ -24,7 +25,7 @@ export async function isMasterEnabled(client, userId, guildId) {
 }
 
 // 切換總開關，回傳新的狀態 { ok, enabled }。
-export async function toggleMaster(client, userId, guildId) {
+export async function toggleMaster(client: Client, userId: string, guildId: string) {
   const c = coll(client);
   if (!c) return { ok: false };
 

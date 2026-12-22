@@ -13,9 +13,11 @@ import {
 
 import { guildWarehouse } from "../../../config";
 import { COIN_EMOJI } from "../../../constants/coin";
-import type { InventoryEntry } from "./warehouseService";
+import type { InventoryEntry, WarehouseSummary } from "./warehouseService";
 import type { WarehouseItem } from "./warehouseSettings";
-import type { GuildClub } from "../../../types/db";
+import type { GuildClub, GuildWarehouseLog } from "../../../types/db";
+import type { CreateListingResult } from "./guildWarehouseListingService";
+import type { GuildSellListing } from "./guildWarehouseListingService";
 import {
   itemDef,
   allItemIds,
@@ -32,37 +34,59 @@ const COLOR_ERROR = 0xe74c3c;
 const COLOR_INFO = 0x3498db;
 
 const KIND_LABEL = { backpack: "礦石 / 作物", fish_bag: "魚類" };
-const KIND_ORDER = ["backpack_mining", "backpack_farming", "fish_bag", "guild_only"];
+type GroupKey =
+  | "backpack_mining"
+  | "backpack_farming"
+  | "fish_bag"
+  | "guild_only";
+const KIND_ORDER: GroupKey[] = [
+  "backpack_mining",
+  "backpack_farming",
+  "fish_bag",
+  "guild_only",
+];
 
-const groupKey = (id, def) => {
+const groupKey = (id: string, def: WarehouseItem): GroupKey => {
   if (def.kind === "fish_bag") return "fish_bag";
   if (def.kind === "veggie_bag") return "backpack_farming";
   if (def.kind === "guild_only") return "guild_only";
   return "backpack_mining";
 };
-const GROUP_TITLE = {
+const GROUP_TITLE: Record<GroupKey, string> = {
   backpack_mining: "⛏️ 礦石",
   backpack_farming: "🌾 作物",
   fish_bag: "🎣 魚類",
   guild_only: "🧱 公會加工品",
 };
-const GROUP_SHORT = {
+const GROUP_SHORT: Record<GroupKey, string> = {
   backpack_mining: "礦石",
   backpack_farming: "作物",
   fish_bag: "魚類",
   guild_only: "加工品",
 };
-const GROUP_EMOJI = {
+const GROUP_EMOJI: Record<GroupKey, string> = {
   backpack_mining: "⛏️",
   backpack_farming: "🌾",
   fish_bag: "🎣",
   guild_only: "🧱",
 };
 
-const VALID_VIEWS = new Set(["home", ...KIND_ORDER]);
-const normalizeView = (v) => (VALID_VIEWS.has(v) ? v : "home");
+type WarehouseViewKey = GroupKey | "home";
+const VALID_VIEWS = new Set<string>(["home", ...KIND_ORDER]);
+const normalizeView = (v: string): WarehouseViewKey =>
+  VALID_VIEWS.has(v) ? (v as WarehouseViewKey) : "home";
 
-const buildTabRow = ({ viewerId, view, groups }) => {
+type InventoryEntryWithDef = InventoryEntry & { def: WarehouseItem };
+
+const buildTabRow = ({
+  viewerId,
+  view,
+  groups,
+}: {
+  viewerId: string;
+  view: WarehouseViewKey;
+  groups: Record<GroupKey, InventoryEntryWithDef[]>;
+}) => {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gcw_tab_${viewerId}_home`)
@@ -105,11 +129,11 @@ const buildWarehouseContainer = ({
 }) => {
   const settings = resolveSettings(club);
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
-  view = normalizeView(view);
+  const activeView = normalizeView(view);
   // getInventory 的 def 與 allItemIds() 同源，不會有 def 是 null 的項目
-  const inv = inventory as Array<InventoryEntry & { def: WarehouseItem }>;
+  const inv = inventory as InventoryEntryWithDef[];
 
-  const groups: Record<string, Array<InventoryEntry & { def: WarehouseItem }>> = {
+  const groups: Record<GroupKey, InventoryEntryWithDef[]> = {
     backpack_mining: [],
     backpack_farming: [],
     fish_bag: [],
@@ -126,7 +150,7 @@ const buildWarehouseContainer = ({
       ? `你今日已領：${todayItemsTaken.map((i) => itemDef(i)?.name || i).join("・")}（${todayTimesUsed}/${settings.dailyMaxTimes}）`
       : `你今日尚未領取（0/${settings.dailyMaxTimes}）`;
 
-  const headerTail = view === "home" ? "" : ` ・ ${GROUP_TITLE[view]}`;
+  const headerTail = activeView === "home" ? "" : ` ・ ${GROUP_TITLE[activeView]}`;
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `# 📦 ${club.name} 倉庫${headerTail}\nLv.${club.level}｜總價值 ≈ ${totalValue.toLocaleString()} ${COIN_EMOJI}\n${takenLine}`
@@ -141,10 +165,10 @@ const buildWarehouseContainer = ({
     );
   }
 
-  container.addActionRowComponents(buildTabRow({ viewerId, view, groups }));
+  container.addActionRowComponents(buildTabRow({ viewerId, view: activeView, groups }));
   container.addSeparatorComponents(new SeparatorBuilder());
 
-  if (view === "home") {
+  if (activeView === "home") {
     const summaryLines: string[] = [];
     for (const key of KIND_ORDER) {
       const list = groups[key];
@@ -184,7 +208,7 @@ const buildWarehouseContainer = ({
       );
     }
   } else {
-    const list = groups[view] || [];
+    const list = groups[activeView] || [];
     const visible = list.filter((it) => it.qty > 0);
     const emptiesInCat = list.filter((it) => it.qty === 0).map((it) => it.def.name);
 
@@ -312,6 +336,16 @@ const buildDepositSuccessContainer = ({
   availableAt,
   marketValueAmount,
   contributionAdded,
+}: {
+  userId: string;
+  club: GuildClub;
+  itemDefArg: WarehouseItem;
+  deposited: number;
+  newTotal: number;
+  capacity: number;
+  availableAt: Date;
+  marketValueAmount: number;
+  contributionAdded: number;
 }) => {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -352,6 +386,15 @@ const buildWithdrawSuccessContainer = ({
   newTotal,
   dailyRemaining,
   dailyMax,
+}: {
+  userId: string;
+  club: GuildClub;
+  itemDefArg: WarehouseItem;
+  withdrawn: number;
+  fee: number;
+  newTotal: number;
+  dailyRemaining: number;
+  dailyMax: number;
 }) => {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -397,7 +440,15 @@ const buildErrorContainer = ({
   return c;
 };
 
-const buildLogContainer = ({ club, entries, isVice }) => {
+const buildLogContainer = ({
+  club,
+  entries,
+  isVice,
+}: {
+  club: GuildClub;
+  entries: GuildWarehouseLog[];
+  isVice?: boolean;
+}) => {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_INFO)
     .addTextDisplayComponents(
@@ -430,7 +481,7 @@ const buildLogContainer = ({ club, entries, isVice }) => {
       new TextDisplayBuilder().setContent(`-# 尚無紀錄。`)
     );
   } else {
-    const VERB = {
+    const VERB: Record<string, string> = {
       deposit: "📥 存",
       withdraw: "📤 取",
       consign_listed: "🏷️ 寄售",
@@ -460,7 +511,17 @@ const buildLogContainer = ({ club, entries, isVice }) => {
 
 const TAKE_MODAL_PREFIX = "gcw_takedo_";
 
-const buildTakeModal = ({ userId, club, itemId, maxTake }) => {
+const buildTakeModal = ({
+  userId,
+  club,
+  itemId,
+  maxTake,
+}: {
+  userId: string;
+  club: GuildClub;
+  itemId: string;
+  maxTake: number;
+}) => {
   const def = itemDef(itemId);
   const oneFee = calcFee(itemId, 1, club);
   const maxFee = calcFee(itemId, maxTake, club);
@@ -520,9 +581,16 @@ const buildPtmGroups = () => {
 
 const PTM_GROUPS = buildPtmGroups();
 
-const itemsInPtmGroup = (group) => PTM_GROUPS[group]?.items || [];
+const itemsInPtmGroup = (group: string): string[] =>
+  PTM_GROUPS[group]?.items || [];
 
-const buildPerTakeMaxPickerContainer = ({ userId, club }) => {
+const buildPerTakeMaxPickerContainer = ({
+  userId,
+  club,
+}: {
+  userId: string;
+  club: GuildClub;
+}) => {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_INFO)
     .addTextDisplayComponents(
@@ -554,7 +622,17 @@ const buildPerTakeMaxPickerContainer = ({ userId, club }) => {
 
 const PTM_MODAL_PREFIX = "gcw_ptmdo_";
 
-const buildPerTakeMaxUpdatedContainer = ({ club, applied, userId, group }) => {
+const buildPerTakeMaxUpdatedContainer = ({
+  club,
+  applied,
+  userId,
+  group,
+}: {
+  club: GuildClub;
+  applied: Record<string, number | null>;
+  userId: string;
+  group: string;
+}) => {
   const def = PTM_GROUPS[group];
   const lines = Object.entries(applied).map(([id, v]) => {
     const d = itemDef(id);
@@ -579,7 +657,15 @@ const buildPerTakeMaxUpdatedContainer = ({ club, applied, userId, group }) => {
     );
 };
 
-const buildPerTakeMaxModal = ({ userId, club, group }) => {
+const buildPerTakeMaxModal = ({
+  userId,
+  club,
+  group,
+}: {
+  userId: string;
+  club: GuildClub;
+  group: string;
+}) => {
   const def = PTM_GROUPS[group];
   if (!def) return null;
   const ids = itemsInPtmGroup(group);
@@ -612,7 +698,15 @@ const buildPerTakeMaxModal = ({ userId, club, group }) => {
 
 const CONSIGN_MODAL_PREFIX = "gcw_consigndo_";
 
-const buildConsignModal = ({ userId, itemId, maxQty }) => {
+const buildConsignModal = ({
+  userId,
+  itemId,
+  maxQty,
+}: {
+  userId: string;
+  itemId: string;
+  maxQty: number;
+}) => {
   const def = itemDef(itemId);
   const unit = def?.unitPrice || 1;
   const minPriceFactor =
@@ -651,7 +745,13 @@ const buildConsignModal = ({ userId, itemId, maxQty }) => {
 
 const SETTINGS_MODAL_PREFIX = "gcw_settings_modal_";
 
-const buildSettingsModal = ({ userId, club }) => {
+const buildSettingsModal = ({
+  userId,
+  club,
+}: {
+  userId: string;
+  club: GuildClub;
+}) => {
   const w = guildWarehouse?.withdraw || {};
   const cur = club?.warehouse_settings || {};
   const settings = resolveSettings(club);
@@ -659,7 +759,12 @@ const buildSettingsModal = ({ userId, club }) => {
     .setCustomId(`${SETTINGS_MODAL_PREFIX}${userId}`)
     .setTitle(`「${club.name}」倉庫設定`.slice(0, 45));
 
-  const mk = (id, label, placeholder, value) =>
+  const mk = (
+    id: string,
+    label: string,
+    placeholder: string,
+    value: string | undefined,
+  ) =>
     new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId(id)
@@ -699,21 +804,29 @@ const buildSettingsModal = ({ userId, club }) => {
   return modal;
 };
 
-const formatSettingValue = (key, value) => {
+const formatSettingValue = (key: string, value: number | null | undefined) => {
   if (value == null) return "預設";
   if (key === "feeRate") return `${(value * 100).toFixed(1)}%`;
   if (key === "tenureHours") return `${value} 小時`;
   return String(value);
 };
 
-const SETTING_LABEL = {
+const SETTING_LABEL: Record<string, string> = {
   dailyMaxTimes: "每日次數",
   feeRate: "手續費率",
   tenureHours: "入會時間門檻",
   minContribution: "最低貢獻",
 };
 
-const buildSettingsUpdatedContainer = ({ club, applied, userId }) => {
+const buildSettingsUpdatedContainer = ({
+  club,
+  applied,
+  userId,
+}: {
+  club: GuildClub;
+  applied: Record<string, number | null>;
+  userId: string;
+}) => {
   const lines = Object.entries(applied).map(
     ([k, v]) => `・${SETTING_LABEL[k] || k}：${formatSettingValue(k, v)}`
   );
@@ -735,7 +848,10 @@ const buildSettingsUpdatedContainer = ({ club, applied, userId }) => {
     );
 };
 
-const buildConsignErrorContainer = (result, itemId) => {
+const buildConsignErrorContainer = (
+  result: Extract<CreateListingResult, { ok: false }>,
+  itemId: string,
+) => {
   const name = itemDef(itemId)?.name || itemId;
   const { reason } = result;
   if (reason === "disabled")
@@ -790,7 +906,17 @@ const buildConsignErrorContainer = (result, itemId) => {
   return buildErrorContainer({ title: "❌ 寄售失敗", body: `原因：${reason}` });
 };
 
-const buildConsignSuccessContainer = ({ userId, club, itemDefArg, listing }) => {
+const buildConsignSuccessContainer = ({
+  userId,
+  club,
+  itemDefArg,
+  listing,
+}: {
+  userId: string;
+  club: GuildClub;
+  itemDefArg: WarehouseItem;
+  listing: GuildSellListing;
+}) => {
   const expiresEpoch = Math.floor(new Date(listing.expires_at).getTime() / 1000);
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_SUCCESS)
@@ -829,7 +955,19 @@ const buildConsignSuccessContainer = ({ userId, club, itemDefArg, listing }) => 
   return container;
 };
 
-const buildLargeDepositAnnouncement = ({ userId, club, itemDefArg, deposited, marketValueAmount }) =>
+const buildLargeDepositAnnouncement = ({
+  userId,
+  club,
+  itemDefArg,
+  deposited,
+  marketValueAmount,
+}: {
+  userId: string;
+  club: GuildClub;
+  itemDefArg: WarehouseItem;
+  deposited: number;
+  marketValueAmount: number;
+}) =>
   new ContainerBuilder()
     .setAccentColor(COLOR_GOLD)
     .addTextDisplayComponents(
@@ -847,7 +985,11 @@ const buildLargeDepositAnnouncement = ({ userId, club, itemDefArg, deposited, ma
       new TextDisplayBuilder().setContent(`-# 1 小時後解鎖供會員取用。`)
     );
 
-const buildWarehouseSummaryBlock = ({ totalValue, netFlow7d, lastActivityAt }) => {
+const buildWarehouseSummaryBlock = ({
+  totalValue,
+  netFlow7d,
+  lastActivityAt,
+}: WarehouseSummary) => {
   const lines = [
     `**📦 倉庫**　總價值 ≈ ${totalValue.toLocaleString()} ${COIN_EMOJI}`,
   ];

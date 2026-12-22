@@ -23,7 +23,7 @@ const command: BibiCommand = {
       const container = await notifySettingsView.buildContainer(
         client,
         interaction.user.id,
-        interaction.guildId
+        interaction.guildId as string
       );
 
       await interaction.editReply({

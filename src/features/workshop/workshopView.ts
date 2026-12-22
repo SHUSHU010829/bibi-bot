@@ -37,6 +37,7 @@ import {
   REPAIR_TOOL_TARGETS,
   repairToolTargetEquipped,
 } from "../mining/mineService";
+import type { RepairToolDef } from "../mining/repairTools";
 import { toolEffectText } from "../mining/repairTools";
 // 武器 / 盾的中文標籤只有一份：features/dungeon/equipDurabilityView（CLAUDE.md #9）
 import { weaponLabel, shieldLabel } from "../dungeon/equipDurabilityView";
@@ -52,9 +53,9 @@ import {
 import type { EquipSlot } from "../mining/equipDurability";
 import type { BuildingBuffs } from "../guild_club/buildingService";
 import type { MiningProfile } from "../../types/db";
+import type { BossItemDef } from "../boss/bossItems";
 
 import type { CraftRecipe } from "../mining/craftService";
-import type { RepairToolDef } from "../mining/repairTools";
 
 type Recipe = CraftRecipe;
 
@@ -92,8 +93,37 @@ export const CRAFT_SUBS = [
 ];
 export const CRAFT_SUB_IDS = CRAFT_SUBS.map((s) => s.id);
 
+// config 各區塊的裝備定義欄位不盡相同（鎬子有 luckBonus、盾牌有 blockRate），
+// 這個檔只讀其中少數幾個，統一用一份選填欄位的形狀，查表時 cast 一次。
+interface EquipDefLike {
+  name?: string;
+  emoji?: string;
+  atk?: number;
+  def?: number;
+  critRate?: number;
+  blockRate?: number;
+  reflectRate?: number;
+  durability?: number;
+  luckBonus?: number;
+  qtyBonus?: number;
+  cdReductionMs?: number;
+  cdReductionPct?: number;
+  successBonus?: number;
+  rareBonus?: number;
+  bonusChance?: number;
+  duraPct?: number;
+  maxDelta?: number;
+}
+type DefMap = Record<string, EquipDefLike>;
+const pickaxeDefs = (mining?.pickaxes || {}) as unknown as DefMap;
+const rodDefs = (fishing?.rods || {}) as unknown as DefMap;
+const weaponDefs = (dungeon?.weapons || {}) as unknown as DefMap;
+const shieldDefs = (dungeon?.shields || {}) as unknown as DefMap;
+const repairToolDefs: Record<string, RepairToolDef> = craft?.repairTools || {};
+const oreDefs = (mining?.ores || {}) as unknown as DefMap;
+
 function pickaxeLabel(key: string): string {
-  const def = mining?.pickaxes?.[key] || {};
+  const def = pickaxeDefs[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 // 鎬子的 CD 減免有固定分鐘與比例兩段（比例是在固定扣完後才乘），兩段都要寫給玩家看
@@ -103,7 +133,7 @@ function pickaxeCdText(def: { cdReductionMs?: number; cdReductionPct?: number })
   return pct > 0 ? `CD -${min} 分後再 -${pct}%` : `CD -${min} 分`;
 }
 function rodLabel(key: string): string {
-  const def = (fishing?.rods || {})[key] || {};
+  const def = rodDefs[key] || {};
   return `${def.emoji || "🎣"} ${def.name || key}`;
 }
 
@@ -255,14 +285,14 @@ function buildEquipmentTab(
     equipMaxPct = 0,
   }: { userId: string; displayName: string; profile: MiningProfile; equipMaxPct?: number },
 ): void {
-  const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
+  const effMaxOf = (slot: EquipSlot) => effectiveMaxOf(profile, slot, equipMaxPct);
   container
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`# 🛠️ ${displayName} 的工坊\n### 🛡️ 目前裝備`),
     );
 
-  const pdef = mining.pickaxes[profile.pickaxe] || mining.pickaxes.wood;
+  const pdef = pickaxeDefs[profile.pickaxe] || pickaxeDefs.wood;
   const pickDurability =
     profile.pickaxe === "wood" || profile.pickaxe_durability == null
       ? "永久"
@@ -277,7 +307,7 @@ function buildEquipmentTab(
   );
 
   const wKey = profile.weapon || "fist";
-  const wdef = (dungeon?.weapons || {})[wKey] || {};
+  const wdef = weaponDefs[wKey] || {};
   const weaponEffMax = effMaxOf("weapon");
   const weaponDurability =
     wKey === "fist" || profile.weapon_durability == null
@@ -298,7 +328,7 @@ function buildEquipmentTab(
   // Phase H+ 盾牌
   const sKey = profile.shield;
   if (sKey) {
-    const sdef = (dungeon?.shields || {})[sKey] || {};
+    const sdef = shieldDefs[sKey] || {};
     const shieldDurability =
       profile.shield_durability == null
         ? "—"
@@ -321,7 +351,7 @@ function buildEquipmentTab(
   }
 
   const rodKey = profile.fishing_rod || "bamboo";
-  const rdef = (fishing?.rods || {})[rodKey] || {};
+  const rdef = rodDefs[rodKey] || {};
   const rodDurability =
     rodKey === "bamboo" || profile.rod_durability == null
       ? "永久"
@@ -363,10 +393,10 @@ function recipeBodyText(
     const resultId = recipe.result?.id || "";
     let propLine = "";
     if (type === "repair_tool") {
-      const tdef = (craft?.repairTools || {})[resultId] || {};
+      const tdef = repairToolDefs[resultId] || {};
       const deltaTxt = tdef.maxDelta === 0
         ? "max 不變"
-        : tdef.maxDelta > 0
+        : (tdef.maxDelta ?? 0) > 0
           ? `max +${tdef.maxDelta}`
           : `max ${tdef.maxDelta}`;
       propLine = `效果：+${Math.round((tdef.duraPct || 0) * 100)}% 耐久 ・ ${deltaTxt} ・ 鎬/劍/盾/釣竿通用`;
@@ -402,11 +432,11 @@ function recipeBodyText(
     } else if (type === "pioneer_hammer") {
       propLine = `效果：解鎖全服共建活動的投入資格（非消耗品，持有一把即可）`;
     } else if (type === "ore") {
-      const odef = mining?.ores?.[resultId] || {};
+      const odef = oreDefs[resultId] || {};
       const oqty = recipe.result?.qty ?? 1;
       propLine = `效果：產出 ${odef.emoji || ""} ${odef.name || resultId} ×${oqty}（佔背包格）`;
     } else if (type === "weapon") {
-      const wdef = (dungeon?.weapons || {})[resultId] || {};
+      const wdef = weaponDefs[resultId] || {};
       const totalAtk = (dungeon?.baseAtk ?? 20) + (wdef.atk || 0);
       const critPct = Math.round((wdef.critRate || 0) * 100);
       const defAttr = wdef.def ? ` ・ 🛡️ DEF ${wdef.def}` : "";
@@ -415,7 +445,7 @@ function recipeBodyText(
         (critPct > 0 ? ` ・ ⚡ 暴擊 ${critPct}%` : "") +
         ` ・ 耐久 ${wdef.durability ?? "永久"}`;
     } else if (type === "shield") {
-      const sdef = (dungeon?.shields || {})[resultId] || {};
+      const sdef = shieldDefs[resultId] || {};
       const blockPct = Math.round((sdef.blockRate || 0) * 100);
       const refPct = Math.round((sdef.reflectRate || 0) * 100);
       propLine =
@@ -423,13 +453,13 @@ function recipeBodyText(
         (refPct > 0 ? ` ・ 反射 ${refPct}%` : "") +
         ` ・ 耐久 ${sdef.durability ?? "永久"}`;
     } else if (type === "rod") {
-      const rdef = (fishing?.rods || {})[resultId] || {};
+      const rdef = rodDefs[resultId] || {};
       propLine =
         `屬性：成功率 +${Math.round((rdef.successBonus || 0) * 100)}% ・ ` +
         `稀有度 +${rdef.rareBonus || 0} ・ CD -${Math.round((rdef.cdReductionMs || 0) / 60000)} 分 ・ ` +
         `數量 +${rdef.qtyBonus || 0} ・ 豐收 ${Math.round((rdef.bonusChance || 0) * 100)}% ・ 耐久 ${rdef.durability ?? "永久"}`;
     } else {
-      const pdef = (mining?.pickaxes || {})[resultId] || {};
+      const pdef = pickaxeDefs[resultId] || {};
       propLine =
         `屬性：luck +${Math.round((pdef.luckBonus || 0) * 100)}% ・ ` +
         `${pickaxeCdText(pdef)} ・ ` +
@@ -674,7 +704,7 @@ function buildCraftTab(
       const bossItems = require("../boss/bossItems");
       const owned = bossItems
         .itemList()
-        .map((d) => `${d.emoji} ${d.name} **${bossItems.stockOf(profile, d.key)}**`)
+        .map((d: BossItemDef) => `${d.emoji} ${d.name} **${bossItems.stockOf(profile, d.key)}**`)
         .join("・");
       container
         .addSeparatorComponents(new SeparatorBuilder())
@@ -713,7 +743,7 @@ function buildRepairTab(
     equipMaxPct?: number;
   },
 ): void {
-  const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
+  const effMaxOf = (slot: EquipSlot) => effectiveMaxOf(profile, slot, equipMaxPct);
   container
     .setAccentColor(0x16a085)
     .addTextDisplayComponents(
@@ -809,7 +839,7 @@ function buildRepairTab(
         ),
       );
     } else {
-      const sdef = (dungeon?.shields || {})[sKey] || {};
+      const sdef = shieldDefs[sKey] || {};
       const cost = applyRepairDiscount(getShieldRepairCost(profile), repairDiscountPct);
       const can =
         cost !== null &&
@@ -881,8 +911,8 @@ function buildRepairTab(
   }
 
   // 維修工具（消耗品，僅對鎬子）
-  const tools = profile.repair_tools || {};
-  const ownedTiers = Object.entries((craft?.repairTools || {}))
+  const tools = (profile.repair_tools || {}) as Record<string, number>;
+  const ownedTiers = Object.entries(repairToolDefs)
     .filter(([tier]) => (tools[tier] || 0) > 0);
   const anyTargetEquipped = (Object.keys(REPAIR_TOOL_TARGETS) as EquipSlot[]).some((t) =>
     repairToolTargetEquipped(profile, t),

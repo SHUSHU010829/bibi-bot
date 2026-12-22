@@ -1,4 +1,6 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { Collection } from "mongodb";
 
 import {
   ChannelType,
@@ -12,6 +14,7 @@ import {
 } from "discord.js";
 import { gameRoom } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 export const CLOSE_PREFIX = "gameroom_close_";
 
@@ -19,15 +22,15 @@ export const CLOSE_PREFIX = "gameroom_close_";
 // ready 時 primeCache 載入，開房 / 關房 / thread 事件同步維護。
 const openRooms = new Map();
 
-export function isGameRoom(threadId) {
+export function isGameRoom(threadId: string) {
   return openRooms.has(threadId);
 }
 
-export function getRoom(threadId) {
+export function getRoom(threadId: string) {
   return openRooms.get(threadId);
 }
 
-export async function primeCache(client) {
+export async function primeCache(client: Client) {
   if (!client.gameRoomsCollection) return;
   const rooms = await client.gameRoomsCollection
     .find({ status: "open" })
@@ -42,16 +45,24 @@ export async function primeCache(client) {
   }
 }
 
-async function nextRoomSeq(client, guildId) {
-  const doc = await client.countersCollection.findOneAndUpdate(
+// CounterDoc 是 index signature（欄位推成 unknown），$inc 吃不下；在這裡宣告這一筆的實際形狀。
+interface RoomSeqCounter {
+  _id: string;
+  seq: number;
+}
+
+async function nextRoomSeq(client: Client, guildId: string) {
+  const counters = client.countersCollection as unknown as Collection<RoomSeqCounter>;
+  const doc = await counters.findOneAndUpdate(
     { _id: `gameRoom:${guildId}` },
     { $inc: { seq: 1 } },
     { upsert: true, returnDocument: "after" }
   );
-  return doc.seq;
+  // upsert + returnDocument:"after" 必定回文件，驅動型別仍標成可能為 null
+  return (doc as RoomSeqCounter).seq;
 }
 
-function roomName(seq, displayName) {
+function roomName(seq, displayName: string) {
   return `${gameRoom.namePrefix}#${String(seq).padStart(3, "0")} - ${displayName}`.slice(0, 100);
 }
 
@@ -90,13 +101,17 @@ function buildWelcomeContainer(room) {
     );
 }
 
-export async function createRoom(client, interaction, visibility) {
-  const guildId = interaction.guildId;
+export async function createRoom(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  visibility: "public" | "private",
+) {
+  const guildId = interaction.guildId as string;
   const ownerId = interaction.user.id;
-  const displayName =
-    interaction.member?.displayName || interaction.user.username;
+  const displayName = displayNameOf(interaction.member, interaction.user.username);
 
-  if (interaction.channel.type !== ChannelType.GuildText) {
+  const channel = interaction.channel;
+  if (channel?.type !== ChannelType.GuildText) {
     return { error: "not_text_channel" as const };
   }
 
@@ -112,7 +127,7 @@ export async function createRoom(client, interaction, visibility) {
 
   let thread;
   try {
-    thread = await interaction.channel.threads.create({
+    thread = await channel.threads.create({
       name,
       type:
         visibility === "private"
@@ -159,8 +174,8 @@ export async function createRoom(client, interaction, visibility) {
 // 只負責 DB 狀態 + 封存討論串；給使用者的回覆由呼叫端在這之前處理，
 // 避免討論串先被鎖住導致訊息發不出去。
 export async function closeRoom(
-  client,
-  threadId,
+  client: Client,
+  threadId: string,
   { closedBy, reason }: { closedBy?: string; reason?: string } = {},
 ) {
   openRooms.delete(threadId);
@@ -181,6 +196,6 @@ export async function closeRoom(
   }
 }
 
-export async function findOpenRoomByOwner(client, guildId, ownerId) {
+export async function findOpenRoomByOwner(client: Client, guildId: string, ownerId: string) {
   return client.gameRoomsCollection.findOne({ guildId, ownerId, status: "open" });
 }

@@ -16,10 +16,23 @@ import * as buildingService from "../guild_club/buildingService";
 import type { BuildingBuffs } from "../guild_club/buildingService";
 import * as swordBreakService from "../dungeon/swordBreakService";
 import * as bus from "../eventBus";
-import type { FarmPlotDoc, FarmRaid, MiningProfile, MiningProfileDoc } from "../../types/db";
+import type {
+  FarmPlotDoc,
+  FarmRaid,
+  MiningProfile,
+  MiningProfileDoc,
+  SeedKey,
+} from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 
 /** 玩家操作的共用參數；member 用來讀身分組加成 */
+interface FarmActorArgs {
+  userId: string;
+  guildId: string;
+  username: string;
+  member?: MemberLike | null;
+}
+
 /** 收成時隨機掉落的額外道具 */
 interface BonusDropResult {
   kind: "fragment" | "rare_bait";
@@ -34,7 +47,54 @@ type ProfileSet = {
   -readonly [K in keyof MatchKeysAndValues<MiningProfileDoc>]: MatchKeysAndValues<MiningProfileDoc>[K];
 };
 
-type CropDef = (typeof farming.crops)[keyof typeof farming.crops];
+/**
+ * config/farming.json 的 crops[] / fertilizers[]。JSON 推出來是「每一種作物各自的
+ * 字面值型別」的聯集，只有部分作物有 seedKey / bonusDrops，所以在這裡宣告一次實際形狀，
+ * 不要用 `(typeof farming.crops)[keyof ...]`。
+ */
+interface CropDef {
+  name: string;
+  emoji: string;
+  plantCost: number;
+  growMs: number;
+  rotMs: number;
+  payout: number[];
+  /** 需要種子的作物才有（蘿蔔 / 玉米沒有） */
+  seedKey?: string;
+  /** true＝有種子就吃、沒有也能種 */
+  seedOptional?: boolean;
+  bonusDrops?: Array<{ kind: string; chance: number; amount: number }>;
+}
+
+interface FertDef {
+  source: string;
+  key: string;
+  qty: number;
+  emoji: string;
+  name: string;
+  growReductionPct?: number;
+  yieldBonusPct?: number;
+  /** 只對特定作物有效的肥料（沒寫＝全作物通用） */
+  onlyCrops?: string[];
+}
+
+// crops / fertilizers 在 config 是固定鍵的物件，但查表的 key 來自玩家輸入與 DB 欄位，
+// 所以一律當 Record 看（不要為了過型別把 config 的型別放寬）。
+const cropsCfg = farming.crops as unknown as Record<string, CropDef | undefined>;
+const fertilizersCfg = farming.fertilizers as unknown as Record<
+  string,
+  FertDef | undefined
+>;
+const cropDef = (key: string | null | undefined): CropDef | undefined =>
+  key ? cropsCfg[key] : undefined;
+
+// 肥料材料放在 backpack 或 fish_bag，欄位名由 config 的 source 決定，
+// 所以讀取端要用動態 key 取用。
+const bagOf = (
+  profile: MiningProfileDoc,
+  field: "backpack" | "fish_bag",
+): Record<string, number> =>
+  (profile[field] || {}) as Record<string, number>;
 
 /** 施肥被跳過的原因，fertilize / fertilizeAll / previewFertilizeAll 共用 */
 type FertSkipReason =
@@ -153,11 +213,18 @@ export function resolveLiveStatus<T extends FarmPlotDoc>(plot: T, now: number = 
 // - 沒 seedKey（紅蘿蔔、玉米）：純扣 plantCost。
 // - seedKey + seedOptional（草莓）：有種子→扣 1 顆免幣；沒種子→扣 plantCost。
 // - seedKey 必填（黑玫瑰）：沒種子直接擋；有種子→扣 1 顆 + 仍扣 plantCost。
-export async function plantCrop(client, { userId, guildId, username, member, cropKey, plotIndex }) {
+export async function plantCrop(client: Client, {
+    userId,
+    guildId,
+    username,
+    member,
+    cropKey,
+    plotIndex,
+  }: FarmActorArgs & { cropKey: string; plotIndex: number }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
-  const crop = farming.crops?.[cropKey];
+  const crop = cropDef(cropKey);
   if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -173,7 +240,7 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
 
   let seedConsumed = false;
   if (crop.seedKey) {
-    const seedQty = profile.seed_bag?.[crop.seedKey] || 0;
+    const seedQty = profile.seed_bag?.[crop.seedKey as SeedKey] || 0;
     if (seedQty >= 1) {
       seedConsumed = true;
     } else if (!crop.seedOptional) {
@@ -255,11 +322,11 @@ export async function plantCrop(client, { userId, guildId, username, member, cro
 // 一鍵種植：把同一種作物種在所有空地（含已枯萎），扣不夠時自然停止。
 // 共用資料（profile、建築 buff、金幣、種子）只查一次，於記憶體結算後批次寫入，
 // 避免逐塊重複查庫 / 逐塊 grantCoins 造成 8 塊地要跑數十次 DB 來回。
-export async function plantAllCrops(client, { userId, guildId, username, member, cropKey }) {
+export async function plantAllCrops(client: Client, { userId, guildId, username, member, cropKey }: FarmActorArgs & { cropKey: string }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
-  const crop = farming.crops?.[cropKey];
+  const crop = cropDef(cropKey);
   if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -290,7 +357,7 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
   const expires_at = ready_at + crop.rotMs;
 
   // 種子與金幣在記憶體結算：逐塊決定扣種子或扣幣，超出預算即停。
-  let seedRemaining = crop.seedKey ? (profile.seed_bag?.[crop.seedKey] || 0) : 0;
+  let seedRemaining = crop.seedKey ? (profile.seed_bag?.[crop.seedKey as SeedKey] || 0) : 0;
   const coinDoc = await client.userCoinsCollection
     ?.findOne({ userId, guildId })
     .catch(() => null);
@@ -393,7 +460,7 @@ export async function plantAllCrops(client, { userId, guildId, username, member,
 }
 
 // 收成：依 yield_bonus_pct 計算金幣產出、寫入 veggie_bag，並依作物配置抽 bonusDrops。
-export async function harvestCrop(client, { userId, guildId, username, member, plotIndex }) {
+export async function harvestCrop(client: Client, { userId, guildId, username, member, plotIndex }: FarmActorArgs & { plotIndex: number }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
@@ -420,7 +487,7 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
     return { ok: false as const, reason: "not_ready" as const, plot: live, readyAt: plot.ready_at };
   }
 
-  const crop = farming.crops?.[plot.crop];
+  const crop = cropDef(plot.crop);
   if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
 
   const [lo, hi] = crop.payout || [0, 0];
@@ -551,7 +618,7 @@ export async function harvestCrop(client, { userId, guildId, username, member, p
 // 一鍵收成：把所有成熟地塊一次結算。共用資料（profile、建築 buff、食物 / 世界事件 buff）
 // 只算一次，逐塊在記憶體累加收益後，批次刪地塊 + 一次寫 profile + 一次 grantCoins，
 // 避免逐塊各自 getOrCreate / getMemberBuildingBuffs / grantCoins 的數十次 DB 來回。
-export async function harvestAllCrops(client, { userId, guildId, username, member }) {
+export async function harvestAllCrops(client: Client, { userId, guildId, username, member }: FarmActorArgs) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const, results: [] };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const, results: [] };
 
@@ -596,7 +663,7 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
       break;
     }
     const cropKey = live.crop;
-    const crop = cropKey ? farming.crops?.[cropKey] : null;
+    const crop = cropKey ? cropDef(cropKey) : null;
     if (!crop || !cropKey) continue;
 
     const [lo, hi] = crop.payout || [0, 0];
@@ -698,7 +765,10 @@ export async function harvestAllCrops(client, { userId, guildId, username, membe
 }
 
 // 一鍵清除所有已枯萎地塊：以即時狀態判定，包含尚未被 cron 寫成 rotted、但 expires_at 已過的作物。
-export async function clearRottedCrops(client, { userId, guildId }) {
+export async function clearRottedCrops(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const, cleared: [] };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const, cleared: [] };
 
@@ -724,11 +794,23 @@ export async function clearRottedCrops(client, { userId, guildId }) {
 }
 
 // 施肥：扣材料、套用效果（縮短時間 / 提升收成上限）。
-export async function fertilize(client, { userId, guildId, plotIndex, fertilizerKey, count = 1 }) {
+export async function fertilize(client: Client, {
+    userId,
+    guildId,
+    plotIndex,
+    fertilizerKey,
+    count = 1,
+  }: {
+    userId: string;
+    guildId: string;
+    plotIndex: number;
+    fertilizerKey: string;
+    count?: number;
+  }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
-  const fert = farming.fertilizers?.[fertilizerKey];
+  const fert = fertilizersCfg[fertilizerKey];
   if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const plot = await coll(client).findOne({ userId, guildId, plotIndex }).catch(() => null);
@@ -752,12 +834,12 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
 
   // 檢查材料
   const sourceField = fert.source === "fish_bag" ? "fish_bag" : "backpack";
-  const have = (profile[sourceField] || {})[fert.key] || 0;
+  const have = bagOf(profile, sourceField)[fert.key] || 0;
   if (have < totalQty) {
     return { ok: false as const, reason: "insufficient_material" as const, need: totalQty, have, source: sourceField, key: fert.key };
   }
 
-  const crop = farming.crops?.[plot.crop];
+  const crop = cropDef(plot.crop);
   const cap = farming.growthReductionCapPct ?? 0.6;
   const maxReduction = Math.floor((crop?.growMs || 0) * cap);
   const yieldCap = farming.yieldBonusCapPct ?? 2;
@@ -837,11 +919,15 @@ export async function fertilize(client, { userId, guildId, plotIndex, fertilizer
 
 // 一鍵施肥預覽：算出此肥料能對多少塊成長中地塊各施 1 份、消耗多少材料。
 // 不寫庫；只給 UI 顯示用。
-export async function previewFertilizeAll(client, { userId, guildId, fertilizerKey }) {
+export async function previewFertilizeAll(client: Client, {
+    userId,
+    guildId,
+    fertilizerKey,
+  }: { userId: string; guildId: string; fertilizerKey: string }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
-  const fert = farming.fertilizers?.[fertilizerKey];
+  const fert = fertilizersCfg[fertilizerKey];
   if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -865,13 +951,13 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
       continue;
     }
     // 純收成肥料（章魚）已達收成上限 → 一份都施不下，先跳過
-    if (fert.yieldBonusPct > 0 && !(fert.growReductionPct > 0)
-      && (live.yield_bonus_pct || 0) + fert.yieldBonusPct > yieldCap) {
+    if ((fert.yieldBonusPct ?? 0) > 0 && !((fert.growReductionPct ?? 0) > 0)
+      && (live.yield_bonus_pct || 0) + (fert.yieldBonusPct ?? 0) > yieldCap) {
       skipped.push({ plotIndex: live.plotIndex, reason: "yield_cap_reached" as const });
       continue;
     }
-    if (fert.growReductionPct > 0 && !(fert.yieldBonusPct > 0)) {
-      const crop = farming.crops?.[live.crop];
+    if ((fert.growReductionPct ?? 0) > 0 && !((fert.yieldBonusPct ?? 0) > 0)) {
+      const crop = cropDef(live.crop);
       const maxReduction = Math.floor((crop?.growMs || 0) * cap);
       const room = maxReduction - (live.growth_reduction_ms || 0);
       if (room <= 0) {
@@ -884,7 +970,7 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
 
   const sourceField = fert.source === "fish_bag" ? "fish_bag" : "backpack";
   const perPlot = fert.qty || 1;
-  const have = (profile[sourceField] || {})[fert.key] || 0;
+  const have = bagOf(profile, sourceField)[fert.key] || 0;
   const maxAffordable = Math.floor(have / perPlot);
   const willApply = Math.min(eligible.length, maxAffordable);
   const willConsume = willApply * perPlot;
@@ -907,14 +993,14 @@ export async function previewFertilizeAll(client, { userId, guildId, fertilizerK
 // excludePlotIndex：用在「對其他成長中地塊也施一份」的快捷按鈕，跳過剛剛已處理的那塊。
 // profile / plots / 材料一次讀，逐塊在記憶體結算單份施用，最後批次寫地塊 + 一次扣材料。
 export async function fertilizeAll(
-  client,
+  client: Client,
   { userId, guildId, fertilizerKey, excludePlotIndex = null }
     : { userId: string; guildId: string; fertilizerKey: string; excludePlotIndex?: number | null },
 ) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
-  const fert = farming.fertilizers?.[fertilizerKey];
+  const fert = fertilizersCfg[fertilizerKey];
   if (!fert) return { ok: false as const, reason: "invalid_fertilizer" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -924,7 +1010,7 @@ export async function fertilizeAll(
 
   const sourceField = fert.source === "fish_bag" ? "fish_bag" : "backpack";
   const perPlot = fert.qty || 1;
-  let materialRemaining = (profile[sourceField] || {})[fert.key] || 0;
+  let materialRemaining = bagOf(profile, sourceField)[fert.key] || 0;
   const cap = farming.growthReductionCapPct ?? 0.6;
   const yieldCap = farming.yieldBonusCapPct ?? 2;
   const perYield = fert.yieldBonusPct || 0;
@@ -953,7 +1039,7 @@ export async function fertilizeAll(
     }
     if (materialRemaining < perPlot) { stoppedByMaterial = true; break; }
 
-    const crop = farming.crops?.[live.crop];
+    const crop = cropDef(live.crop);
     const maxReduction = Math.floor((crop?.growMs || 0) * cap);
     const perApply = Math.floor((crop?.growMs || 0) * (fert.growReductionPct || 0));
     const startYield = live.yield_bonus_pct || 0;
@@ -1027,7 +1113,10 @@ export async function fertilizeAll(
 }
 
 // 擴建預覽：只回傳下一階資訊與目前金幣，不執行扣費。
-export async function previewExpand(client, { userId, guildId }) {
+export async function previewExpand(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -1054,7 +1143,7 @@ export async function previewExpand(client, { userId, guildId }) {
 }
 
 // 擴建：依下一個 plotTier 扣幣、提升 farm_plot_count。
-export async function expandFarm(client, { userId, guildId, username, member }) {
+export async function expandFarm(client: Client, { userId, guildId, username, member }: FarmActorArgs) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
@@ -1092,7 +1181,10 @@ export async function expandFarm(client, { userId, guildId, username, member }) 
 // raid_at 於種植時一次決定（見 rollRaidAt），這裡不再擲骰，所以看幾次都不影響命運、
 // 也無法用 /收成 繞過（收成路徑同樣先走 applyPendingRaids）。
 // 已枯萎的作物不再被攻擊（以即時推算為準，不依賴 cron 對齊）。
-export function shouldTriggerRaid(plot, now = Date.now()) {
+export function shouldTriggerRaid(
+  plot: FarmPlotDoc | null | undefined,
+  now = Date.now(),
+) {
   if (!plot || plot.status === "empty" || !plot.crop) return false;
   if (plot.raid?.active) return true;
   if (!plot.raid_at || now < plot.raid_at) return false;
@@ -1106,9 +1198,23 @@ export function shouldTriggerRaid(plot, now = Date.now()) {
 //
 // 陷阱分兩階：簡易（鐵礦，70%）與高級（碎片，100%）。由弱到強消耗，
 // 把必定成功的留到後面；簡易陷阱擲骰失敗時仍會被消耗，該地塊照樣被入侵。
-export async function applyPendingRaids(client, { userId, guildId, plots, profile, now = Date.now() }) {
+export async function applyPendingRaids(client: Client, {
+    userId,
+    guildId,
+    plots,
+    profile,
+    now = Date.now(),
+  }: {
+    userId: string;
+    guildId: string;
+    plots: FarmPlotDoc[];
+    profile?: MiningProfileDoc | null;
+    now?: number;
+  }) {
   const remaining: Record<string, number> = {};
-  for (const t of trapTiers.tiers()) remaining[t.field] = profile?.[t.field] || 0;
+  // 陷阱庫存欄位名由 trapTiers 的 config 決定（simple_trap / advanced_trap…），動態取用。
+  const trapCounts = (profile || {}) as Record<string, number | undefined>;
+  for (const t of trapTiers.tiers()) remaining[t.field] = trapCounts[t.field] || 0;
   const usedByField: Record<string, number> = {};
   let trapBlocksUsedThisOpen = 0;
   let trapFailures = 0;
@@ -1172,7 +1278,17 @@ export async function applyPendingRaids(client, { userId, guildId, plots, profil
 
 // 標記地塊進入 raid 狀態。回傳怪物資訊。
 // 紀錄 pre_status，讓防禦成功後能恢復到原本是 growing 還是 ready。
-export async function markRaid(client, { userId, guildId, plotIndex, fromStatus }) {
+export async function markRaid(client: Client, {
+    userId,
+    guildId,
+    plotIndex,
+    fromStatus,
+  }: {
+    userId: string;
+    guildId: string;
+    plotIndex: number;
+    fromStatus?: string;
+  }) {
   const raidCfg = farming?.raid;
   if (!raidCfg) return null;
   const list = raidCfg.monsters || [];
@@ -1194,7 +1310,7 @@ export async function markRaid(client, { userId, guildId, plotIndex, fromStatus 
 }
 
 // 防禦：耗 1 體力 + 武器耐久，依玩家 ATK 與怪物 HP 計算勝率；勝→獎金、敗→毀作物。
-export async function defendRaid(client, { userId, guildId, username, member, plotIndex }) {
+export async function defendRaid(client: Client, { userId, guildId, username, member, plotIndex }: FarmActorArgs & { plotIndex: number }) {
   const dungeonService = require("../mining/dungeonService");
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
@@ -1327,7 +1443,7 @@ export async function defendRaid(client, { userId, guildId, username, member, pl
 // 零體力備案：擺個陷阱賭機率。不消耗體力 / 武器，成功率低、獎勵小，
 // 失敗一樣毀作物。設計目的：玩家在體力被地下城耗光時還有事可做，
 // 不用乾等。每場 raid 自然一次性（成功 raid 結束、失敗作物消失）。
-export async function setTrap(client, { userId, guildId, username, member, plotIndex }) {
+export async function setTrap(client: Client, { userId, guildId, username, member, plotIndex }: FarmActorArgs & { plotIndex: number }) {
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
@@ -1384,7 +1500,7 @@ export async function setTrap(client, { userId, guildId, username, member, plotI
 // 取「下一個將成熟」的地塊 ready_at（仍在 growing 且尚未到期），用於把農場到點
 // 通知對齊到真正要 DM 的時間。施肥剛把 ready_at 夾到 now、或被追蹤的那塊已成熟時，
 // 跳過它去找下一塊還在長的，避免單塊覆蓋掉整個玩家的提醒。沒有時回 0。
-export async function getNextReadyAt(client, userId, guildId) {
+export async function getNextReadyAt(client: Client, userId: string, guildId: string) {
   const c = coll(client);
   if (!c) return 0;
   const plot = await c
@@ -1397,7 +1513,7 @@ export async function getNextReadyAt(client, userId, guildId) {
 }
 
 // Cron 用：掃 growing→ready、ready→rotted。回傳更新數量供日誌使用。
-export async function runDecaySweep(client) {
+export async function runDecaySweep(client: Client) {
   const c = coll(client);
   if (!c) return { ready: 0, rotted: 0 };
   const now = Date.now();

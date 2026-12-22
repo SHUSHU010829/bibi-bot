@@ -7,13 +7,44 @@ import * as twitchPerks from "../mining/twitchPerks";
 import { getFoodWorkBonus, consumeWorkIncomeUse, formatFoodBuffLines } from "../fishing/cookService";
 import { getOrCreate as getMiningProfile } from "../mining/miningProfile";
 import type { MiningProfile } from "../../types/db";
+import type { APIInteractionGuildMember, Client, GuildMember } from "discord.js";
 
 const TZ = "Asia/Taipei";
 
+interface WorkLevelDef {
+  level: number;
+  name: string;
+  minCount: number;
+  minReward?: number;
+  maxReward?: number;
+}
+interface WorkEventDef {
+  key: string;
+  weight?: number;
+  mult?: number;
+  tier?: string;
+  texts?: string[];
+  text?: string;
+}
+interface WorkTypeDef {
+  key: string;
+  name: string;
+  emoji?: string;
+  desc?: string;
+  events: WorkEventDef[];
+}
+interface WorkActorArgs {
+  userId: string;
+  guildId: string;
+  member?: GuildMember | APIInteractionGuildMember | null;
+  username?: string;
+  workTypeKey?: string;
+}
+
 // 依累計打工次數決定當前等級，回傳 { level, name, minReward, maxReward, nextLevel, toNext }。
 // 若 work.levels 未設定，fallback 到頂層 minReward/maxReward，level=null。
-function resolveWorkLevel(count) {
-  const levels = work?.levels;
+function resolveWorkLevel(count: number) {
+  const levels: WorkLevelDef[] | undefined = work?.levels;
   if (!Array.isArray(levels) || levels.length === 0) {
     return {
       level: null,
@@ -44,8 +75,8 @@ function resolveWorkLevel(count) {
 }
 
 // 依 key 取工作類型定義；找不到（或未設定）時退回第一種，再退回一個中性預設。
-export function resolveWorkType(key) {
-  const types = work?.workTypes;
+export function resolveWorkType(key: string | undefined): WorkTypeDef {
+  const types = work?.workTypes as WorkTypeDef[] | undefined;
   if (!Array.isArray(types) || types.length === 0) {
     return { key: "default", name: "打工", emoji: "💼", events: [] };
   }
@@ -53,7 +84,7 @@ export function resolveWorkType(key) {
 }
 
 // 依 weight 從事件表擲骰。空表或全 0 權重時回傳一個中性 normal 事件（mult=1）。
-function rollWorkEvent(type) {
+function rollWorkEvent(type: WorkTypeDef): WorkEventDef {
   const events = Array.isArray(type?.events) ? type.events : [];
   const total = events.reduce((sum, e) => sum + (e.weight || 0), 0);
   if (total <= 0) return { key: "normal", mult: 1, tier: "normal" };
@@ -67,7 +98,7 @@ function rollWorkEvent(type) {
 
 // 打工可用性檢查（冷卻 / 每日上限）。供指令層在顯示選項前先擋、button handler 執行前再擋一次。
 // 回傳成功時附帶 profile 與 claimsToday，讓 doWork 免得重查。
-export async function checkAvailability(client, { userId, guildId }) {
+export async function checkAvailability(client: Client, { userId, guildId }: Pick<WorkActorArgs, "userId" | "guildId">) {
   if (!work?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!client.workProfilesCollection || !client.coinTransactionsCollection) {
     return { ok: false as const, reason: "disabled" as const };
@@ -78,11 +109,12 @@ export async function checkAvailability(client, { userId, guildId }) {
     .findOne({ userId, guildId })
     .catch(() => null);
 
-  if ((profile?.work_cooldown_at || 0) > now) {
-    return { ok: false as const, reason: "cooldown" as const, readyAt: profile.work_cooldown_at };
+  const cooldownAt = profile?.work_cooldown_at || 0;
+  if (cooldownAt > now) {
+    return { ok: false as const, reason: "cooldown" as const, readyAt: cooldownAt };
   }
 
-  const today = DateTime.now().setZone(TZ).toISODate();
+  const today = DateTime.now().setZone(TZ).toISODate() as string;
   const claimsToday = await client.coinTransactionsCollection
     .countDocuments({ userId, guildId, source: "work", date: today })
     .catch(() => 0);
@@ -103,7 +135,7 @@ export async function checkAvailability(client, { userId, guildId }) {
 
 // 執行一次打工。workTypeKey 決定工作類型（穩定 / 拚一波），連帶決定事件表。
 // 每日次數用 CoinTransactions(source=work) 當日筆數判定，免額外計數欄位。
-export async function doWork(client, { userId, guildId, member, username, workTypeKey }) {
+export async function doWork(client: Client, { userId, guildId, member, username, workTypeKey }: WorkActorArgs) {
   const avail = await checkAvailability(client, { userId, guildId });
   if (!avail.ok) return avail;
 
@@ -114,7 +146,7 @@ export async function doWork(client, { userId, guildId, member, username, workTy
 
   const workType = resolveWorkType(workTypeKey);
 
-  const jobs = work.jobs || [];
+  const jobs: string[] = work.jobs || [];
   const job = jobs.length
     ? jobs[Math.floor(Math.random() * jobs.length)]
     : "打了一份零工";

@@ -10,9 +10,13 @@ import {
 } from "discord.js";
 import * as config from "../../../config";
 import { loadPanels, savePanels } from "../../../utils/suggestionPanelsStore";
+import type { ChatInputCommandInteraction, Client, Guild, TextChannel } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   try {
+    // 這支指令只在伺服器的文字頻道內可用
+    const guild = interaction.guild as Guild;
+    const channel = interaction.channel as TextChannel;
     const title =
       interaction.options.getString("title") || config.suggestion.panelTitle;
     const description =
@@ -27,7 +31,7 @@ export async function run(client, interaction) {
       : config.suggestion.supportRoleId;
 
     if (categoryId && categoryId !== "YOUR_CATEGORY_ID") {
-      const category = interaction.guild.channels.cache.get(categoryId);
+      const category = guild.channels.cache.get(categoryId);
       if (!category || category.type !== 4) {
         return interaction.reply({
           content: "❌ 提供的類別 ID 無效！請確認類別存在並正確。",
@@ -76,7 +80,7 @@ export async function run(client, interaction) {
       )
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `-# ${interaction.guild.name}・<t:${Math.floor(Date.now() / 1000)}:R> 設置`,
+          `-# ${guild.name}・<t:${Math.floor(Date.now() / 1000)}:R> 設置`,
         ),
       );
 
@@ -85,16 +89,16 @@ export async function run(client, interaction) {
       flags: MessageFlags.Ephemeral,
     });
 
-    const message = await interaction.channel.send({
+    const message = await channel.send({
       components: [container],
       flags: MessageFlags.IsComponentsV2,
     });
 
     const panels = await loadPanels(client);
-    panels.panels[interaction.channel.id] = {
+    panels.panels[channel.id] = {
       messageId: message.id,
-      channelId: interaction.channel.id,
-      guildId: interaction.guild.id,
+      channelId: channel.id,
+      guildId: interaction.guildId as string,
       title,
       description,
       categoryId,

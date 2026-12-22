@@ -124,6 +124,7 @@ import type {
   DonationSessionDoc,
   UnmatchedDonationDoc,
   TwitchScoreFlushDoc,
+  VotingProposalDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -376,7 +377,7 @@ declare module "discord.js" {
     /** VoiceStats */
     voiceStatsCollection: Collection<VoiceStat>;
     /** VotingProposals */
-    votingProposalsCollection: Collection<Document>;
+    votingProposalsCollection: Collection<VotingProposalDoc>;
     /** WantedList */
     wantedListCollection: Collection<WantedDoc>;
     /** WelfareClaims */

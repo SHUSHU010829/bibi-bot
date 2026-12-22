@@ -37,7 +37,8 @@ export interface UserLevels {
   title?: string | null;
   cardAccent?: string;
   walletTheme?: string;
-  customCardNumber?: string;
+  // 清除時寫入 null（見 features/donation/customCardNumber.ts）
+  customCardNumber?: string | null;
   gameTitles?: string[];
   gameTitleMeta?: GameTitleMeta[];
   /** 舊 AuctionListings 遷移過來的成交基數，只在拍賣商人稱號的進度上相加。 */

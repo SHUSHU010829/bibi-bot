@@ -59,7 +59,7 @@ function itemLine(x) {
   );
 }
 
-function itemButton(ownerId, x) {
+function itemButton(ownerId: string, x) {
   const btn = new ButtonBuilder().setCustomId(`${EXCHANGE_BTN_PREFIX}${ownerId}_${x.id}`);
   if (x.soldOut) {
     return btn.setLabel("已達上限").setStyle(ButtonStyle.Secondary).setDisabled(true);
@@ -72,7 +72,7 @@ function itemButton(ownerId, x) {
 }
 
 // 可換 2 份以上才給「全部換」，稱號只能換一份不給。
-function itemAllButton(ownerId, x) {
+function itemAllButton(ownerId: string, x) {
   if (x.maxTimes < 2 || x.reward?.type === "title") return null;
   return new ButtonBuilder()
     .setCustomId(`${EXCHANGE_ALL_BTN_PREFIX}${ownerId}_${x.id}`)
@@ -81,7 +81,7 @@ function itemAllButton(ownerId, x) {
     .setStyle(ButtonStyle.Primary);
 }
 
-function itemActionRow(ownerId, x) {
+function itemActionRow(ownerId: string, x) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(itemButton(ownerId, x));
   const allBtn = itemAllButton(ownerId, x);
   if (allBtn) row.addComponents(allBtn);
@@ -101,7 +101,7 @@ function fishSpecies(items) {
   return [...seen.values()];
 }
 
-function fishSelectRow(ownerId, species, selectedFish) {
+function fishSelectRow(ownerId: string, species, selectedFish) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${FISH_SELECT_PREFIX}${ownerId}`)
     .setPlaceholder("依魚種篩選兌換項目");
@@ -206,7 +206,7 @@ export function buildExchangeView({
   return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
-export function parseExchangeButtonId(customId) {
+export function parseExchangeButtonId(customId: string) {
   const all = customId.startsWith(EXCHANGE_ALL_BTN_PREFIX);
   if (!all && !customId.startsWith(EXCHANGE_BTN_PREFIX)) return null;
   const rest = customId.slice((all ? EXCHANGE_ALL_BTN_PREFIX : EXCHANGE_BTN_PREFIX).length);
@@ -215,7 +215,7 @@ export function parseExchangeButtonId(customId) {
   return { ownerId: rest.slice(0, idx), exchangeId: rest.slice(idx + 1), all };
 }
 
-export function parseFishSelectId(customId) {
+export function parseFishSelectId(customId: string) {
   if (!customId.startsWith(FISH_SELECT_PREFIX)) return null;
   const ownerId = customId.slice(FISH_SELECT_PREFIX.length);
   if (!ownerId) return null;

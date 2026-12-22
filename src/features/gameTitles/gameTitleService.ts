@@ -3,8 +3,8 @@ import {  ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
 } from "discord.js";
-import type { Client, Collection as DJSCollection } from "discord.js";
-import type { Document, Filter, MatchKeysAndValues } from "mongodb";
+import type { Client, Collection as DJSCollection, SendableChannels } from "discord.js";
+import type { Collection, Document, Filter, MatchKeysAndValues } from "mongodb";
 import type {
   MiningProfileDoc,
   TheftProfileDoc,
@@ -72,6 +72,12 @@ type Resolver = (
   req: Record<string, number>,
 ) => Promise<boolean>;
 
+// 稱號判定要掃的 collection 由 titles.json 的門檻決定，只能用字串動態取，
+// 各 collection 的 document 型別在這裡用不上，統一當 Document 查。
+type CollectionName = string;
+const collectionOf = (client: Client, name: CollectionName): Collection<Document> | undefined =>
+  (client as unknown as Record<string, Collection<Document> | undefined>)[name];
+
 function cfg() {
   return gameTitles || {};
 }
@@ -79,7 +85,7 @@ export function defs() {
   return cfg().defs || {};
 }
 export function def(id: string): TitleDef | null {
-  return defs()[id] || null;
+  return (defs() as unknown as Record<string, TitleDef | undefined>)[id] || null;
 }
 export function order() {
   const o = cfg().order;
@@ -91,7 +97,7 @@ export function label(id: string) {
   return `${d.emoji || ""} ${d.name || id}`.trim();
 }
 export function categoryLabel(cat: string) {
-  return cfg().categoryLabels?.[cat] || cat;
+  return (cfg().categoryLabels as Record<string, string | undefined>)?.[cat] || cat;
 }
 export function idsByCategory(cat: string) {
   return order().filter((id) => def(id)?.category === cat);
@@ -336,12 +342,12 @@ function makeCache(client: Client, userId: string, guildId: string) {
       }
       return c.legacyAuctionBaseline ?? 0;
     },
-    count(coll, query) {
-      return client[coll]?.countDocuments(query).catch(() => 0) ?? Promise.resolve(0);
+    count(coll: CollectionName, query: Filter<Document>) {
+      return collectionOf(client, coll)?.countDocuments(query).catch(() => 0) ?? Promise.resolve(0);
     },
     // 累加 quantity（樂透票券聚合後一個 doc 可代表多張；舊資料無此欄位視為 1）
-    async sumQuantity(coll, query) {
-      const rows = await client[coll]
+    async sumQuantity(coll: CollectionName, query: Filter<Document>) {
+      const rows = await collectionOf(client, coll)
         ?.aggregate([
           { $match: query },
           { $group: { _id: null, total: { $sum: { $ifNull: ["$quantity", 1] } } } },
@@ -350,8 +356,8 @@ function makeCache(client: Client, userId: string, guildId: string) {
         .catch(() => []);
       return rows?.[0]?.total || 0;
     },
-    async exists(coll, query) {
-      const d = await client[coll]?.findOne(query).catch(() => null);
+    async exists(coll: CollectionName, query: Filter<Document>) {
+      const d = await collectionOf(client, coll)?.findOne(query).catch(() => null);
       return !!d;
     },
   };
@@ -658,13 +664,18 @@ export function announceChannelId() {
   );
 }
 
-export async function announceUnlock(client, { member, userId, titleId }) {
+export async function announceUnlock(
+  client: Client,
+  { member, userId, titleId }: { member?: MemberLike | null; userId: string; titleId: string },
+) {
   const d = def(titleId);
   if (!d) return;
   const channelId = announceChannelId();
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return;
+  const ch = await client.channels.fetch(channelId).catch(() => null);
+  if (!ch?.isTextBased?.()) return;
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+  const channel = ch as SendableChannels;
   const mention = member?.user ? `${member.user}` : `<@${userId}>`;
   const container = new ContainerBuilder()
     .setAccentColor(0xf1c40f)

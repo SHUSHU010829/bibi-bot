@@ -1,5 +1,5 @@
 import type { Client } from "discord.js";
-import type { AutocompleteInteraction } from "discord.js";
+import type { ChatInputCommandInteraction, AutocompleteInteraction } from "discord.js";
 import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../types/db";
 import { buildChoices } from "../../utils/choiceInput";
@@ -10,7 +10,7 @@ export const FOOD_NAME_STRIP = [/\([^)]*\)/g];
 
 export async function foodNameChoices(
   client: Client,
-  interaction: AutocompleteInteraction,
+  interaction: AutocompleteInteraction | ChatInputCommandInteraction,
 ) {
   const collection = client.collection;
   if (!collection) return [];

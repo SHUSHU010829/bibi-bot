@@ -5,7 +5,7 @@ import { trackError } from "../../utils/errorTracker";
 import grantCoins from "../economy/grantCoins";
 import { coinsForAmount, roleName, platformLabel } from "./code";
 import { donation } from "../../config";
-import type { Client, GuildMember } from "discord.js";
+import type { SendableChannels, Client, GuildMember } from "discord.js";
 import type { DonationTier } from "./code";
 
 /** 發放時用到的 donation_records 欄位。 */
@@ -430,7 +430,7 @@ function coinsEnabled() {
   return true;
 }
 
-async function sendDonationDm(client, record, tier, extras) {
+async function sendDonationDm(client: Client, record, tier, extras) {
   const user =
     client.users.cache.get(record.userId) ||
     (await client.users.fetch(record.userId).catch(() => null));
@@ -508,7 +508,7 @@ async function sendDonationDm(client, record, tier, extras) {
   });
 }
 
-async function announceDonation(client, record, tier) {
+async function announceDonation(client: Client, record, tier) {
   const channelId = donation.announceChannelId;
   const channel =
     client.channels.cache.get(channelId) ||
@@ -516,9 +516,11 @@ async function announceDonation(client, record, tier) {
   if (!channel || !channel.isTextBased?.()) {
     throw new Error(`announce channel ${channelId} not text-based`);
   }
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+  const announceChannel = channel as SendableChannels;
   const tierLabel = tier ? `${tier.emoji} ${tier.name}` : "未達門檻贊助";
   const content = `🎉 <@${record.userId}> 抖內 **NT$${record.amountNtd}** 解鎖 **${tierLabel}**，讓逼逼機器人吃上一頓飯啦！十分感謝你！`;
-  await channel.send({
+  await announceChannel.send({
     content,
     allowedMentions: { users: [record.userId] },
   });

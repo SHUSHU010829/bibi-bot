@@ -90,7 +90,7 @@ export function buildActiveContainer(eventDoc: HostedEventDoc, guild: GuildLike)
     recruitmentClosed,
   } = eventDoc;
 
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
 
   const participantLine = participants.length
     ? participants.map((id) => nameOf(id)).join("、")
@@ -168,7 +168,7 @@ export function buildSettledContainer(eventDoc: HostedEventDoc, guild: GuildLike
   const unpaid = prizePool - totalPaid;
   const medals = ["🥇", "🥈", "🥉", "🏅", "🏅"];
 
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
 
   const winnerLines = winners
     .sort((a, b) => a.rank - b.rank)
@@ -361,9 +361,9 @@ export function buildPickSelect(
   participantMembers,
 ) {
   const available = eventDoc.participants.filter(
-    (id) => !alreadyPicked.includes(id),
+    (id: string) => !alreadyPicked.includes(id),
   );
-  const options = available.slice(0, 25).map((id) => {
+  const options = available.slice(0, 25).map((id: string) => {
     const member = participantMembers.get(id);
     const label = member?.displayName || member?.user?.username || id;
     return { label: label.slice(0, 100), value: id };

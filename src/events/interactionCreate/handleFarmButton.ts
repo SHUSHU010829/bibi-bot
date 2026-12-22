@@ -435,7 +435,7 @@ async function handleFarmButton(client, interaction) {
         username: interaction.user.username,
         member: interaction.member,
         cropKey,
-        plotIndex,
+        plotIndex: plotNo,
       });
 
       if (!result.ok) {
@@ -689,7 +689,7 @@ async function handleFarmButton(client, interaction) {
       const result = await farmService.fertilize(client, {
         userId: interaction.user.id,
         guildId: interaction.guildId,
-        plotIndex, fertilizerKey, count: 1,
+        plotIndex: plotNo, fertilizerKey, count: 1,
       });
 
       if (!result.ok) {
@@ -1186,7 +1186,7 @@ async function handleFarmButton(client, interaction) {
         guildId: interaction.guildId,
         username: interaction.user.username,
         member: interaction.member,
-        plotIndex,
+        plotIndex: plotNo,
       });
       if (!result.ok) {
         if (result.reason === "veggie_bag_full") {
@@ -1262,7 +1262,7 @@ async function handleFarmButton(client, interaction) {
         guildId: interaction.guildId,
         username: interaction.user.username,
         member: interaction.member,
-        plotIndex,
+        plotIndex: plotNo,
       });
       if (!result.ok) {
         const map = {
@@ -1333,7 +1333,7 @@ async function handleFarmButton(client, interaction) {
         guildId: interaction.guildId,
         username: interaction.user.username,
         member: interaction.member,
-        plotIndex,
+        plotIndex: plotNo,
       });
       if (!result.ok) {
         const map = {

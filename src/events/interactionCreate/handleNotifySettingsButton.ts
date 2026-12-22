@@ -84,7 +84,7 @@ async function handleNotifySettingsButton(client, interaction) {
       note = result.enabled
         ? "🔔 已開啟任務完成 DM 通知，被動任務完成時會私訊你。"
         : "🔕 已關閉任務完成 DM 通知，被動任務將靜默自動入帳。";
-    } else if (reminder.TYPE_META[action]) {
+    } else if (reminder.isReminderType(action)) {
       // mining / work / crash：到點通知
       const readyAt = await reminder.currentCooldownAt(client, {
         userId,

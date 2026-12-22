@@ -18,6 +18,7 @@ import {
 } from "../../../constants/recommendationCategories";
 import type { Filter } from "mongodb";
 import type { RecommendationDoc } from "../../../types/db";
+import type { ChatInputCommandInteraction, Client, InteractionEditReplyOptions } from "discord.js";
 
 const ITEMS_PER_PAGE = 5;
 const PAGINATION_TIMEOUT = 5 * 60 * 1000;
@@ -85,7 +86,7 @@ function buildPage(
 }
 
 function buttons(page, totalPages) {
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("rec_first")
       .setLabel("⏮️")
@@ -114,7 +115,7 @@ function buttons(page, totalPages) {
   );
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.recommendationsCollection;
   if (!collection) {
     await interaction.reply({
@@ -130,7 +131,7 @@ export async function run(client, interaction) {
 
   await interaction.deferReply();
 
-  const query: Filter<RecommendationDoc> = { guildId: interaction.guild.id };
+  const query: Filter<RecommendationDoc> = { guildId: interaction.guildId as string };
   if (type) query.type = type;
   if (area) query.area = { $regex: area, $options: "i" };
   if (keyword) {
@@ -177,7 +178,7 @@ export async function run(client, interaction) {
     if (area) headerBits.push(`地區：${area}`);
     const headerTitle = headerBits.join("　|　");
 
-    const payload = {
+    const payload: InteractionEditReplyOptions = {
       components: [
         buildPage(docs, page, totalPages, headerTitle),
         ...(totalPages > 1 ? [buttons(page, totalPages)] : []),

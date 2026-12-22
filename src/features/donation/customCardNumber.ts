@@ -2,6 +2,7 @@
 // 供 /卡號 指令與背包彈窗共用，確保規則一致。
 
 import { donation } from "../../config";
+import type { Client } from "discord.js";
 
 export const MAX_LEN = 20;
 // 允許英文、數字與空白（讓使用者自訂分段，如「ABCD 1234」）。
@@ -20,7 +21,7 @@ export function groupBy4(s) {
 }
 
 // 是否擁有贊助限定卡面（永久 perk）。
-export async function ownsDonorCard(client, userId, guildId) {
+export async function ownsDonorCard(client: Client, userId: string, guildId: string) {
   if (!client.userInventoryCollection) return false;
   const item = await client.userInventoryCollection
     .findOne({
@@ -54,7 +55,7 @@ export function normalize(raw) {
 // 設定（含權限判定 + 驗證 + 寫入）。raw 為空字串/空白 → 清除。
 // 回傳：{ ok:true, value } / { ok:true, cleared:true } / { ok:false, error }。
 // error === "locked" 代表非贊助者。
-export async function setCustomCardNumber(client, { userId, guildId, raw }) {
+export async function setCustomCardNumber(client: Client, { userId, guildId, raw }) {
   if (!client.userLevelsCollection) {
     return { ok: false, error: "系統尚未就緒，請稍後再試" };
   }

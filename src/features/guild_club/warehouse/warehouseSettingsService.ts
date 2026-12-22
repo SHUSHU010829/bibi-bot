@@ -100,7 +100,7 @@ export interface PerTakeMaxError {
 type UpdateResult<E> =
   | {
       ok: true;
-      club: WithId<GuildClub> | null;
+      club: WithId<GuildClub>;
       applied: Record<string, number | null>;
     }
   | { ok: false; reason: "not_in_club" }
@@ -165,8 +165,9 @@ export const updateSettings = async (
     update,
   );
 
+  // 重查不到（更新後公會剛好被解散）就退回更新前那份；顯示端只取 club.name，這次更新不會動到名稱。
   const after = await guildClubService.getClubById(client, m.guild_club_id);
-  return { ok: true, club: after, applied };
+  return { ok: true, club: after || club, applied };
 };
 
 export const updatePerTakeMax = async (
@@ -235,6 +236,7 @@ export const updatePerTakeMax = async (
     update,
   );
 
+  // 重查不到（更新後公會剛好被解散）就退回更新前那份；顯示端只取 club.name，這次更新不會動到名稱。
   const after = await guildClubService.getClubById(client, m.guild_club_id);
-  return { ok: true, club: after, applied };
+  return { ok: true, club: after || club, applied };
 };

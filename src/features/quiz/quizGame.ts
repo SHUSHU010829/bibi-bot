@@ -12,7 +12,7 @@ import {
 import grantCoins from "../economy/grantCoins";
 import { computeRefundFee } from "../economy/refundFee";
 import { hostedEvents as hostedEventsConfig } from "../../config";
-import type { Guild } from "discord.js";
+import type { Client, Guild, TextChannel } from "discord.js";
 import type { MatchKeysAndValues } from "mongodb";
 import type { QuizAnswer, QuizGameDoc } from "../../types/db";
 
@@ -236,7 +236,7 @@ export function buildSettledContainer(
     .join("\n");
 
   const solo = isSolo(quizDoc);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
   const winnersField = winners.length
     ? winners
         .map((w) =>
@@ -471,7 +471,7 @@ function validateInputs({
   }
 }
 
-export async function createQuiz(client, opts) {
+export async function createQuiz(client: Client, opts) {
   const {
     guild,
     host,
@@ -597,10 +597,10 @@ export async function createQuiz(client, opts) {
   }
 }
 
-export async function refreshQuizMessage(client, quizDoc) {
-  const channel = await client.channels
+export async function refreshQuizMessage(client: Client, quizDoc) {
+  const channel = (await client.channels
     .fetch(quizDoc.channelId)
-    .catch(() => null);
+    .catch(() => null)) as TextChannel | null;
   if (!channel) return null;
   const msg = await channel.messages.fetch(quizDoc.messageId).catch(() => null);
   if (!msg) return null;
@@ -633,7 +633,7 @@ export async function refreshQuizMessage(client, quizDoc) {
   return msg;
 }
 
-export async function setAnswer(client, quizDoc, userId, key, displayName) {
+export async function setAnswer(client: Client, quizDoc, userId: string, key, displayName: string) {
   if (quizDoc.status !== "ACTIVE") {
     return { action: "closed", doc: quizDoc };
   }
@@ -662,7 +662,7 @@ export async function setAnswer(client, quizDoc, userId, key, displayName) {
   return { action: "ok", doc };
 }
 
-async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
+async function trySettleSoloWinner(client: Client, quizDoc, winnerUserId) {
   const settledAt = new Date();
   const winners = [{ userId: winnerUserId, prize: quizDoc.prizePool }];
   const setFields: MutableSet<QuizGameDoc> = {
@@ -716,7 +716,7 @@ async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
   return doc;
 }
 
-export async function lockQuiz(client, quizDoc, reason = "manual") {
+export async function lockQuiz(client: Client, quizDoc, reason = "manual") {
   if (quizDoc.status !== "ACTIVE") {
     throw new Error("已不在作答中。");
   }
@@ -755,7 +755,7 @@ export async function lockQuiz(client, quizDoc, reason = "manual") {
   return doc;
 }
 
-export async function settleQuiz(client, quizDoc, reason = "manual") {
+export async function settleQuiz(client: Client, quizDoc, reason = "manual") {
   // quiz 類型可從 ACTIVE 直接結算；prediction 必須先 LOCKED 並具備 correctKey
   if (quizDoc.status === "CANCELLED" || quizDoc.status === "SETTLED") {
     throw new Error("已不在可結算的狀態。");
@@ -928,7 +928,7 @@ export async function settleQuiz(client, quizDoc, reason = "manual") {
 }
 
 export async function setCorrectAnswerAndSettle(
-  client,
+  client: Client,
   quizDoc,
   correctKey,
   reason = "manual",
@@ -956,7 +956,7 @@ export async function setCorrectAnswerAndSettle(
   return settleQuiz(client, doc, reason);
 }
 
-export async function cancelQuiz(client, quizDoc, actor) {
+export async function cancelQuiz(client: Client, quizDoc, actor) {
   const { fee, net, rate } = computeRefundFee(quizDoc.prizePool);
 
   const updated = await client.quizGamesCollection.findOneAndUpdate(

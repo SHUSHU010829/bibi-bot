@@ -6,8 +6,9 @@ import {
   SeparatorBuilder,
   MessageFlags,
 } from "discord.js";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
 
   await interaction.deferReply();

@@ -36,6 +36,40 @@ import type { WithId } from "mongodb";
 import type { StaminaTier } from "../mining/dungeonService";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { ShopItemType } from "./catalog";
+import type { DungeonKey } from "../../types/db";
+import type { EquipSlot } from "../mining/equipDurability";
+import type { CookRecipe } from "../fishing/cookService";
+
+// config 的查表物件在 JSON 推論下是「每個 key 各自的字面值型別」，但這裡的 key 來自
+// DB 欄位與玩家輸入，所以統一當 Record 看（不要去放寬 config 自己的型別）。
+const pickaxeDefs = mining.pickaxes as unknown as Record<
+  string,
+  (typeof mining.pickaxes)["wood"] | undefined
+>;
+const oreDefs = mining.ores as unknown as Record<
+  string,
+  (typeof mining.ores)["stone"] | undefined
+>;
+const rodDefs = (fishing.rods || {}) as unknown as Record<
+  string,
+  (typeof fishing.rods)["bamboo"] | undefined
+>;
+const cookRecipes = (fishing.recipes || {}) as unknown as Record<
+  string,
+  CookRecipe | undefined
+>;
+const cropDefs = (farming.crops || {}) as unknown as Record<
+  string,
+  (typeof farming.crops)["carrot"] | undefined
+>;
+const weaponDefs = (dungeon?.weapons || {}) as unknown as Record<
+  string,
+  (typeof dungeon.weapons)["fist"] | undefined
+>;
+const shieldDefs = (dungeon?.shields || {}) as unknown as Record<
+  string,
+  (typeof dungeon.shields)["iron_shield"] | undefined
+>;
 
 // （resolveFishDef 含已結束活動，讓限定魚活動後仍顯示得出名稱、賣得掉）。
 type FishDef = { name: string; emoji: string; rarity: string; price?: number };
@@ -405,8 +439,8 @@ async function buildDashboard(
   const sum: string[] = ["### 📋 總覽"];
 
   if (mining?.enabled && profile) {
-    const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} }));
-    const priceMap = oreMarket?.prices || {};
+    const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const priceMap = (oreMarket?.prices || {}) as Record<string, number>;
     let value = 0;
     let kinds = 0;
     for (const [key, def] of Object.entries(mining.ores)) {
@@ -424,9 +458,9 @@ async function buildDashboard(
   }
 
   if (fishing?.enabled && profile) {
-    const fishMarket = await orePriceEngine.getDailyFishPrices(client).catch(() => ({ prices: {} }));
-    const priceMap = fishMarket?.prices || {};
-    const bag = profile.fish_bag || {};
+    const fishMarket = await orePriceEngine.getDailyFishPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const priceMap = (fishMarket?.prices || {}) as Record<string, number>;
+    const bag = (profile.fish_bag || {}) as Record<string, number>;
     let value = 0;
     let kinds = 0;
     for (const [key, def] of Object.entries(bagFishDefs(bag))) {
@@ -444,8 +478,8 @@ async function buildDashboard(
   }
 
   if (farming?.enabled && profile) {
-    const cropMarket = await orePriceEngine.getDailyCropPrices(client).catch(() => ({ prices: {} }));
-    const bag = profile.veggie_bag || {};
+    const cropMarket = await orePriceEngine.getDailyCropPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const bag = (profile.veggie_bag || {}) as Record<string, number>;
     let value = 0;
     let kinds = 0;
     for (const [key] of Object.entries(farming.crops || {})) {
@@ -629,8 +663,8 @@ async function buildBackpackView(
   if ((category === "ore" || category === "mine") && miningProfile) {
     const profile = miningProfile;
 
-    const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} }));
-    const orePriceMap = oreMarket?.prices || {};
+    const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const orePriceMap = (oreMarket?.prices || {}) as Record<string, number>;
     const oreLines: string[] = [];
     let totalValue = 0;
     for (const [key, def] of Object.entries(mining.ores)) {
@@ -650,9 +684,10 @@ async function buildBackpackView(
       .catch(() => ({}) as Awaited<ReturnType<typeof buildingService.getMemberBuildingBuffs>>);
     const repairDiscountPct = guildBuildingBuffs.equipment_repair_discount_pct || 0;
     const equipMaxPct = guildBuildingBuffs.equipment_max_durability_pct || 0;
-    const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
+    const effMaxOf = (slot: EquipSlot) =>
+      effectiveMaxOf(profile, slot, equipMaxPct);
 
-    const pdef = mining.pickaxes[profile.pickaxe] || mining.pickaxes.wood;
+    const pdef = pickaxeDefs[profile.pickaxe] || mining.pickaxes.wood;
     const durabilityText =
       profile.pickaxe === "wood" || profile.pickaxe_durability == null
         ? "永久"
@@ -671,7 +706,7 @@ async function buildBackpackView(
     const ticketCount = profile.cd_ticket_count || 0;
     const inferiorCount = profile.whetstone_inferior_count || 0;
     const netUses = profile.fishing_net_uses || 0;
-    const repairTools = profile.repair_tools || {};
+    const repairTools = (profile.repair_tools || {}) as Record<string, number>;
     const reductionMin = Math.round((mining?.cdTicketReductionMs || 0) / 60000);
 
     const repairCost = applyRepairDiscount(
@@ -691,7 +726,7 @@ async function buildBackpackView(
       if (!cost) return "";
       return Object.entries(cost)
         .map(([mat, qty]) => {
-          const oreDef = mining.ores?.[mat];
+          const oreDef = oreDefs[mat];
           const have = profile.backpack?.[mat] || 0;
           const mark = have >= qty ? "✅" : "❌";
           const name = oreDef ? `${oreDef.emoji} ${oreDef.name}` : mat;
@@ -967,7 +1002,7 @@ async function buildBackpackView(
   // ── 釣魚區 ──
   if (category === "fish" && fishing?.enabled && client.miningProfilesCollection) {
     const fishProfile = miningProfile || await getOrCreate(client, userId, guildId);
-    const fishBagData = fishProfile.fish_bag || {};
+    const fishBagData = (fishProfile.fish_bag || {}) as Record<string, number>;
     const fishCdAt = fishProfile.fish_cooldown_at || 0;
     const now = Date.now();
     const fishCdText = fishCdAt > now
@@ -975,7 +1010,7 @@ async function buildBackpackView(
       : "✅ 現在可釣魚";
 
     const rodKey = fishProfile.fishing_rod || "bamboo";
-    const rodDef = (fishing.rods || {})[rodKey] || (fishing.rods || {}).bamboo || {};
+    const rodDef = rodDefs[rodKey] || fishing.rods.bamboo;
     const rodEffMaxDura = effectiveMaxOf(
       fishProfile,
       "rod",
@@ -991,8 +1026,8 @@ async function buildBackpackView(
 
     container.addSeparatorComponents(new SeparatorBuilder());
 
-    const fishMarket = await orePriceEngine.getDailyFishPrices(client).catch(() => ({ prices: {} }));
-    const fishPriceMap = fishMarket?.prices || {};
+    const fishMarket = await orePriceEngine.getDailyFishPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const fishPriceMap = (fishMarket?.prices || {}) as Record<string, number>;
     const fishBagDefs = bagFishDefs(fishBagData);
     const hasFish = Object.entries(fishBagDefs).some(([k]) => (fishBagData[k] || 0) > 0);
 
@@ -1009,10 +1044,12 @@ async function buildBackpackView(
           const qty = fishBagData[key];
           const base = def.price || 0;
           const unit = typeof fishPriceMap[key] === "number" ? fishPriceMap[key] : base;
-          const matchedRecipe = Object.entries(fishing.recipes || {}).find(
-            ([, r]) => r.materials?.[key] !== undefined
-          );
-          const recipeHint = matchedRecipe ? `・可烹飪成 ${matchedRecipe[1].emoji} ${matchedRecipe[1].name}` : "";
+          const matchedRecipe = Object.entries(cookRecipes).find(
+            ([, r]) => r?.materials?.[key] !== undefined
+          )?.[1];
+          const recipeHint = matchedRecipe
+            ? `・可烹飪成 ${matchedRecipe.emoji} ${matchedRecipe.name}`
+            : "";
           return {
             key,
             def,
@@ -1080,12 +1117,12 @@ async function buildBackpackView(
   // ── 農場區 ──
   if (category === "farm" && farming?.enabled && client.miningProfilesCollection) {
     const farmProfile = miningProfile || await getOrCreate(client, userId, guildId);
-    const veggieBag = farmProfile.veggie_bag || {};
+    const veggieBag = (farmProfile.veggie_bag || {}) as Record<string, number>;
     const seedBag = farmProfile.seed_bag || {};
     const bp = farmProfile.backpack || {};
     const plotCount = Math.max(1, Math.min(farmProfile.farm_plot_count || 2, farming.maxPlots || 8));
-    const cropMarket = await orePriceEngine.getDailyCropPrices(client).catch(() => ({ prices: {} }));
-    const cropPriceOf = (key) => {
+    const cropMarket = await orePriceEngine.getDailyCropPrices(client).catch(() => ({ prices: {} as Record<string, number> }));
+    const cropPriceOf = (key: string) => {
       const dynamic = cropMarket.prices?.[key];
       if (typeof dynamic === "number") return dynamic;
       return orePriceEngine.cropBasePrice(key);
@@ -1129,8 +1166,8 @@ async function buildBackpackView(
     if (seedEntries.length > 0) {
       const seedLines = seedEntries.map(([k, v]) => {
         const cropKey = k.replace(/^seed_/, "");
-        const cropDef = farming.crops?.[cropKey] || {};
-        return `${cropDef.emoji || "🌱"} ${cropDef.name || k} 種子 ×${v}`;
+        const cropDef = cropDefs[cropKey];
+        return `${cropDef?.emoji || "🌱"} ${cropDef?.name || k} 種子 ×${v}`;
       }).join("・");
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`**🌱 種子**　${seedLines}`),
@@ -1203,7 +1240,7 @@ async function buildBackpackView(
       entries.sort((a, b) => a.avg - b.avg);
 
       for (const { recipeId, items } of entries) {
-        const recipe = recipes[recipeId];
+        const recipe = cookRecipes[recipeId];
         if (!recipe) continue;
         const oldest = items[0];
         const newest = items[items.length - 1];
@@ -1248,8 +1285,8 @@ async function buildBackpackView(
     if (status) {
       container.addSeparatorComponents(new SeparatorBuilder());
 
-      const wdef = (dungeon?.weapons || {})[status.weapon] || {};
-      const sdef = status.shield ? (dungeon?.shields || {})[status.shield] || {} : null;
+      const wdef = weaponDefs[status.weapon] || dungeon.weapons.fist;
+      const sdef = status.shield ? shieldDefs[status.shield] || null : null;
       const headLines = [`### ⚔️ 地下城`];
       headLines.push(`❤️ HP：**${status.hp}/${status.hpMax}**　🔋 體力：**${status.stamina}/${status.staminaMax}**`);
       const weaponLine = status.weapon === "fist"
@@ -1313,7 +1350,8 @@ async function buildBackpackView(
         if (!("theme" in ts) || !ts.theme) continue;
         const t = ts.theme;
         if (ts.unlocked) {
-          const maxFloor = status.profile?.floor_unlocks?.[t.id]?.max_floor || 0;
+          const maxFloor =
+            status.profile?.floor_unlocks?.[t.id as DungeonKey]?.max_floor || 0;
           floorLines.push(`${t.emoji || ""} ${t.name}：最高 ${maxFloor}F 可挑戰`);
         } else {
           floorLines.push(`🔒 ${t.emoji || ""} ${t.name}：未解鎖`);

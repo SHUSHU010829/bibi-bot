@@ -430,7 +430,7 @@ export async function reject(
   return { ok: true as const, doc: updated };
 }
 
-async function recordDonation(client, eventDoc, entry) {
+async function recordDonation(client: Client, eventDoc, entry) {
   const isNewDonor =
     (await client.eventFundDonationsCollection.countDocuments({
       eventId: eventDoc.eventId,

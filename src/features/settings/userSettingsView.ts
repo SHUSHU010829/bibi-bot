@@ -16,15 +16,16 @@ import {
 } from "discord.js";
 
 import * as userSettings from "./userSettings";
+import type { Client } from "discord.js";
 
 const CUSTOM_ID_PREFIX = "usersettings";
 const ACTIONS = ["publicProfile"];
 
-function buildCustomId(userId, action) {
+function buildCustomId(userId: string, action) {
   return `${CUSTOM_ID_PREFIX}_${userId}_${action}`;
 }
 
-export function parseCustomId(customId) {
+export function parseCustomId(customId: string) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -36,7 +37,7 @@ export function parseCustomId(customId) {
   return { userId, action };
 }
 
-export async function buildContainer(client, userId, guildId) {
+export async function buildContainer(client: Client, userId: string, guildId: string) {
   const settings = await userSettings.get(client, userId, guildId);
 
   const isPublic = settings.publicProfile;

@@ -11,6 +11,8 @@ import {
 import { randomUUID } from "crypto";
 import * as config from "../../../config";
 import { errStack } from "../../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client, Guild, TextChannel } from "discord.js";
+import type { VoteTemplate } from "../../voting/types";
 
 function getTemplateColor(templateKey) {
   const colors = {
@@ -24,10 +26,11 @@ function getTemplateColor(templateKey) {
   return colors[templateKey] || 0x0099ff;
 }
 
-async function handleVoteCreate(client, interaction) {
+async function handleVoteCreate(client: Client, interaction: ChatInputCommandInteraction) {
   try {
-    const templateKey = interaction.options.getString("template");
-    const title = interaction.options.getString("title");
+    const guild = interaction.guild as Guild;
+    const templateKey = interaction.options.getString("template", true);
+    const title = interaction.options.getString("title", true);
     const customDescription = interaction.options.getString("description");
     const duration =
       interaction.options.getInteger("duration") ||
@@ -35,7 +38,7 @@ async function handleVoteCreate(client, interaction) {
     const customChannel = interaction.options.getChannel("channel");
     const showVoters = interaction.options.getBoolean("show_voters") || false;
 
-    const template = config.voting.templates[templateKey];
+    const template = (config.voting.templates as Record<string, VoteTemplate | undefined>)[templateKey];
     if (!template) {
       return interaction.reply({
         content: "❌ 找不到指定的投票模板！",
@@ -55,7 +58,7 @@ async function handleVoteCreate(client, interaction) {
           flags: MessageFlags.Ephemeral,
         });
       }
-      votingChannel = await interaction.guild.channels.fetch(votingChannelId);
+      votingChannel = await guild.channels.fetch(votingChannelId);
     }
 
     if (!votingChannel) {
@@ -65,14 +68,15 @@ async function handleVoteCreate(client, interaction) {
       });
     }
 
-    const isTicketChannel = interaction.channel.name.startsWith("ticket-");
-    let ticketChannelId = null;
+    // 這支指令只在伺服器的文字頻道內可用
+    const channel = interaction.channel as TextChannel;
+    const isTicketChannel = channel.name.startsWith("ticket-");
+    let ticketChannelId: string | null = null;
     let proposerId = interaction.user.id;
 
     if (isTicketChannel) {
-      ticketChannelId = interaction.channel.id;
-      const ticketCreatorMatch =
-        interaction.channel.topic?.match(/票務創建者：(\d+)/);
+      ticketChannelId = channel.id;
+      const ticketCreatorMatch = channel.topic?.match(/票務創建者：(\d+)/);
       if (ticketCreatorMatch) {
         proposerId = ticketCreatorMatch[1];
       }
@@ -80,7 +84,7 @@ async function handleVoteCreate(client, interaction) {
 
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const proposer = await interaction.guild.members.fetch(proposerId);
+    const proposer = await guild.members.fetch(proposerId);
     const embedColor = getTemplateColor(templateKey);
 
     let description = customDescription || template.description;
@@ -139,10 +143,10 @@ async function handleVoteCreate(client, interaction) {
       title,
       templateKey,
       customDescription,
-      status: "VOTING",
+      status: "VOTING" as const,
       messageId: voteMessage.id,
       channelId: votingChannel.id,
-      guildId: interaction.guild.id,
+      guildId: interaction.guildId as string,
       votes,
       showVoters,
       createdAt: new Date(),
@@ -176,7 +180,7 @@ async function handleVoteCreate(client, interaction) {
           ),
         );
 
-      await interaction.channel.send({
+      await channel.send({
         components: [ticketContainer],
         flags: MessageFlags.IsComponentsV2,
       });
@@ -187,7 +191,7 @@ async function handleVoteCreate(client, interaction) {
   }
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   try {
     const subcommand = interaction.options.getSubcommand();
 

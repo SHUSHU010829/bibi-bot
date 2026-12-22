@@ -4,7 +4,7 @@ import logger from "../../utils/logger";
 import { trackError } from "../../utils/errorTracker";
 import { donation } from "../../config";
 import { platformLabel } from "./code";
-import type { Client } from "discord.js";
+import type { SendableChannels, Client } from "discord.js";
 import type { DonationSku } from "./code";
 
 // SKU 的 item → MiningProfiles 欄位對照。獨立小額商品發放走這裡，不碰依金額換算的方案回饋。
@@ -100,7 +100,7 @@ async function grantSkuPerks(
   return updates;
 };
 
-async function announceSku(client, record, skuDef) {
+async function announceSku(client: Client, record, skuDef) {
   const channelId = donation.announceChannelId;
   const channel =
     client.channels.cache.get(channelId) ||
@@ -108,14 +108,16 @@ async function announceSku(client, record, skuDef) {
   if (!channel || !channel.isTextBased?.()) {
     throw new Error(`announce channel ${channelId} not text-based`);
   }
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+  const announceChannel = channel as SendableChannels;
   const content = `🎉 <@${record.userId}> 抖內 **NT$${record.amountNtd}** 購買 **🎟️ ${skuDef.name}**，讓逼逼機器人吃上一頓飯啦！十分感謝你！`;
-  await channel.send({
+  await announceChannel.send({
     content,
     allowedMentions: { users: [record.userId] },
   });
 }
 
-async function sendSkuDm(client, record, skuDef) {
+async function sendSkuDm(client: Client, record, skuDef) {
   const user =
     client.users.cache.get(record.userId) ||
     (await client.users.fetch(record.userId).catch(() => null));

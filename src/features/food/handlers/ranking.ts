@@ -1,6 +1,6 @@
 import "colors";
 import type { Filter } from "mongodb";
-import type { FoodDoc } from "../../../types/db";
+import type { FoodCategory, FoodDoc } from "../../../types/db";
 
 import {
   ContainerBuilder,
@@ -11,10 +11,11 @@ import {
 } from "discord.js";
 
 import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
-  const category = interaction.options.getString("類別");
+  const category = interaction.options.getString("類別") as FoodCategory | null;
   const limit = interaction.options.getInteger("數量") || 10;
 
   await interaction.deferReply();

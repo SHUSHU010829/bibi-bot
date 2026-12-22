@@ -183,7 +183,7 @@ async function handleRevealButton(client, interaction) {
           ? `\n（餘數 ${net.toLocaleString()} 已退回給你）`
           : "";
       await interaction.editReply(
-        `🏁 結算完成！${winners} 人答對，每人 ${settled.perWinnerPrize.toLocaleString()} credits。${leftoverNote}`
+        `🏁 結算完成！${winners} 人答對，每人 ${(settled.perWinnerPrize ?? 0).toLocaleString()} credits。${leftoverNote}`
       );
     }
   } catch (err) {
@@ -241,7 +241,7 @@ async function handleSetAnswerButton(client, interaction) {
           ? `\n（餘數 ${net.toLocaleString()} 已退回給你）`
           : "";
       await interaction.editReply(
-        `🏁 已公布答案 **${key}** 並結算！${winners} 人答對，每人 ${settled.perWinnerPrize.toLocaleString()} credits。${leftoverNote}`
+        `🏁 已公布答案 **${key}** 並結算！${winners} 人答對，每人 ${(settled.perWinnerPrize ?? 0).toLocaleString()} credits。${leftoverNote}`
       );
     }
   } catch (err) {

@@ -13,13 +13,15 @@ import { randomUUID } from "crypto";
 import * as config from "../../../config";
 import { finalizeProposal } from "../../voting/finalizeProposal";
 import { errStack } from "../../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client, Guild, SendableChannels } from "discord.js";
+import type { VoteTemplate } from "../../voting/types";
 
-const PROPOSAL_TYPE_TO_TEMPLATE = {
+const PROPOSAL_TYPE_TO_TEMPLATE: Record<string, string> = {
   create: "game_create",
   archive: "game_archive",
 };
 
-function extractMessageId(url) {
+function extractMessageId(url: string) {
   try {
     const match = url.match(/\/channels\/\d+\/\d+\/(\d+)/);
     return match ? match[1] : null;
@@ -28,14 +30,14 @@ function extractMessageId(url) {
   }
 }
 
-async function handleProposalStart(client, interaction) {
+async function handleProposalStart(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const gameName = interaction.options.getString("game");
-  const proposalType = interaction.options.getString("type");
+  const gameName = interaction.options.getString("game", true);
+  const proposalType = interaction.options.getString("type", true);
   const showVoters = interaction.options.getBoolean("show_voters") || false;
   const templateKey = PROPOSAL_TYPE_TO_TEMPLATE[proposalType];
-  const template = config.voting.templates[templateKey];
+  const template = (config.voting.templates as Record<string, VoteTemplate | undefined>)[templateKey];
 
   if (!template) {
     return interaction.editReply({
@@ -53,14 +55,16 @@ async function handleProposalStart(client, interaction) {
     });
   }
 
-  const votingChannel = await interaction.guild.channels.fetch(votingChannelId);
+  // 這支指令只在伺服器內可用
+  const guild = interaction.guild as Guild;
+  const votingChannel = (await guild.channels.fetch(votingChannelId)) as SendableChannels | null;
   if (!votingChannel) {
     return interaction.editReply({
       content: "❌ 找不到投票頻道！請檢查配置。",
     });
   }
 
-  const proposer = await interaction.guild.members.fetch(proposerId);
+  const proposer = await guild.members.fetch(proposerId);
   const duration =
     (config.voting as { voteDurationHours?: number }).voteDurationHours ||
     config.voting.defaultDurationHours ||
@@ -113,20 +117,20 @@ async function handleProposalStart(client, interaction) {
   const voteId = randomUUID();
   const expiresAt = new Date(Date.now() + duration * 60 * 60 * 1000);
 
-  const votes = {};
+  const votes: Record<string, string[]> = {};
   for (const btn of template.buttons) votes[btn.id] = [];
 
   const proposalData = {
     voteId,
-    ticketChannelId: interaction.channel.id,
+    ticketChannelId: interaction.channelId as string,
     proposerId,
     title,
     gameName,
     templateKey,
-    status: "VOTING",
+    status: "VOTING" as const,
     messageId: voteMessage.id,
     channelId: votingChannel.id,
-    guildId: interaction.guild.id,
+    guildId: interaction.guildId as string,
     votes,
     showVoters,
     createdAt: new Date(),
@@ -157,14 +161,14 @@ async function handleProposalStart(client, interaction) {
       ),
     );
 
-  await interaction.channel.send({
+  await (interaction.channel as SendableChannels).send({
     components: [ticketContainer],
     flags: MessageFlags.IsComponentsV2,
   });
 }
 
-async function handleProposalEndCommand(client, interaction) {
-  if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+async function handleProposalEndCommand(client: Client, interaction: ChatInputCommandInteraction) {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
       content: "❌ 只有管理員才能使用此功能！",
       flags: MessageFlags.Ephemeral,
@@ -173,7 +177,7 @@ async function handleProposalEndCommand(client, interaction) {
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const messageUrl = interaction.options.getString("message_url");
+  const messageUrl = interaction.options.getString("message_url", true);
   const messageId = extractMessageId(messageUrl);
 
   if (!messageId) {
@@ -184,7 +188,7 @@ async function handleProposalEndCommand(client, interaction) {
 
   const proposal = await client.votingProposalsCollection.findOne({
     messageId,
-    status: "VOTING",
+    status: "VOTING" as const,
   });
 
   if (!proposal) {
@@ -207,8 +211,8 @@ async function handleProposalEndCommand(client, interaction) {
   });
 }
 
-async function handleProposalCancelCommand(client, interaction) {
-  if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+async function handleProposalCancelCommand(client: Client, interaction: ChatInputCommandInteraction) {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
       content: "❌ 只有管理員才能使用此功能！",
       flags: MessageFlags.Ephemeral,
@@ -217,7 +221,7 @@ async function handleProposalCancelCommand(client, interaction) {
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const messageUrl = interaction.options.getString("message_url");
+  const messageUrl = interaction.options.getString("message_url", true);
   const messageId = extractMessageId(messageUrl);
 
   if (!messageId) {
@@ -228,7 +232,7 @@ async function handleProposalCancelCommand(client, interaction) {
 
   const proposal = await client.votingProposalsCollection.findOne({
     messageId,
-    status: "VOTING",
+    status: "VOTING" as const,
   });
 
   if (!proposal) {
@@ -249,7 +253,7 @@ async function handleProposalCancelCommand(client, interaction) {
   });
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   try {
     const subcommand = interaction.options.getSubcommand();
 

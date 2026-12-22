@@ -8,12 +8,12 @@ import { errMessage } from "../../utils/errorInfo";
 // In-memory fallback：沒有 mongo 時也能避免每次輪詢都重發
 const memoryState = new Map();
 
-const getMemoryStreamId = (login) =>
+const getMemoryStreamId = (login: string) =>
   memoryState.get(login.toLowerCase()) || null;
-const setMemoryStreamId = (login, streamId) =>
+const setMemoryStreamId = (login: string, streamId) =>
   memoryState.set(login.toLowerCase(), streamId);
 
-const buildMessageContent = (template, displayName, mention) => {
+const buildMessageContent = (template, displayName: string, mention) => {
   const base = (template || "")
     .replaceAll("{streamer}", displayName)
     .replaceAll("{name}", displayName)

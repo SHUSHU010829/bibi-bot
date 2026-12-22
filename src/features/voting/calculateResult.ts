@@ -4,9 +4,15 @@ import {
   SeparatorBuilder,
 } from "discord.js";
 
-export function calculateVoteResult(proposal, template) {
+import type { VotingProposalDoc, VoteResult } from "../../types/db";
+import type { VoteTemplate } from "./types";
+
+export function calculateVoteResult(
+  proposal: Pick<VotingProposalDoc, "votes">,
+  template: VoteTemplate,
+): VoteResult {
   const passCondition = template.passCondition;
-  const voteCounts = {};
+  const voteCounts: Record<string, number> = {};
   let totalScore = 0;
   let totalVotes = 0;
 
@@ -41,7 +47,7 @@ export function calculateVoteResult(proposal, template) {
     }
 
     case "reverse": {
-      const stillActiveBtn = template.buttons[0];
+      const stillActiveBtn = template.buttons[0]!;
       const stillActiveCount = voteCounts[stillActiveBtn.id] || 0;
 
       passed = stillActiveCount <= passCondition.maxStillActive;
@@ -81,16 +87,16 @@ export function calculateVoteResult(proposal, template) {
   return { passed, reason, voteCounts, totalScore, totalVotes };
 }
 
-const REASON_LABELS = {
+const REASON_LABELS: Record<string, string> = {
   expired: "結束投票",
   manual_end: "被管理員提早結束",
   cancelled: "被管理員取消",
 };
 
 export function createResultContainer(
-  proposal,
-  template,
-  result,
+  proposal: VotingProposalDoc,
+  template: VoteTemplate,
+  result: VoteResult,
   opts: { reason?: string } = {},
 ) {
   const reason = opts.reason || "expired";

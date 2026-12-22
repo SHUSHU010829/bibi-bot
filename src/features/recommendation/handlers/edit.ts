@@ -4,6 +4,7 @@ import { MessageFlags } from "discord.js";
 import { TYPES, TYPE_LABEL } from "../../../constants/recommendationCategories";
 import type { MatchKeysAndValues } from "mongodb";
 import type { RecommendationDoc } from "../../../types/db";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 支援訊息連結（https://discord.com/channels/<guildId>/<channelId>/<messageId>）
 // 或直接的 message ID（純數字 snowflake）
@@ -30,7 +31,7 @@ function parseMessageRef(input, expectedGuildId) {
   };
 }
 
-export async function run(client, interaction) {
+export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.recommendationsCollection;
   if (!collection) {
     await interaction.reply({
@@ -49,7 +50,7 @@ export async function run(client, interaction) {
 
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const parsed = parseMessageRef(rawRef, interaction.guild.id);
+  const parsed = parseMessageRef(rawRef, interaction.guildId as string);
   if (parsed.error) {
     await interaction.editReply(parsed.error);
     return;
@@ -81,11 +82,11 @@ export async function run(client, interaction) {
 
   try {
     const result = await collection.findOneAndUpdate(
-      { messageId, guildId: interaction.guild.id },
+      { messageId, guildId: interaction.guildId as string },
       { $set: set },
       { returnDocument: "after" },
     );
-    const doc = result?.value || result;
+    const doc = result;
     if (!doc) {
       await interaction.editReply(`找不到 messageId=${messageId} 的推薦紀錄。`);
       return;

@@ -20,7 +20,7 @@ export function stripTracking(url: string) {
   }
 }
 
-function permalinkFrom(username, code) {
+function permalinkFrom(username: string, code) {
   return `https://www.threads.com/@${username}/post/${code}`;
 }
 

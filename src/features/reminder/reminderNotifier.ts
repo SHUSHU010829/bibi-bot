@@ -4,11 +4,12 @@ import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } 
 import { reminder as cfg } from "../../config";
 import { buildDeliveryContainer, buildGroupMessage, ts } from "./reminderView";
 import { errCode, errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels, TextChannel } from "discord.js";
 
 const CANNOT_DM = 50007;
 
 // 私訊優先；對方關閉私訊時（且設定允許）退回建立提醒的頻道 @ 本人。
-export async function sendDelivery(client, d) {
+export async function sendDelivery(client: Client, d) {
   const userId = d.participant.userId;
   const guildName = client.guilds.cache.get(d.reminder.guildId)?.name;
   const user = await client.users.fetch(userId).catch(() => null);
@@ -26,8 +27,10 @@ export async function sendDelivery(client, d) {
     }
   }
   if (!cfg?.dmFallbackToChannel || !d.reminder.channelId) return null;
-  const channel = await client.channels.fetch(d.reminder.channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return null;
+  const ch = await client.channels.fetch(d.reminder.channelId).catch(() => null);
+  if (!ch?.isTextBased?.()) return null;
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+  const channel = ch as SendableChannels;
   return channel
     .send({
       components: [buildDeliveryContainer(d, { fallback: true })],
@@ -41,9 +44,9 @@ export async function sendDelivery(client, d) {
     });
 }
 
-export async function refreshGroupMessage(client, rem, state = "active") {
+export async function refreshGroupMessage(client: Client, rem, state = "active") {
   if (!rem?.channelId || !rem?.messageId) return;
-  const channel = await client.channels.fetch(rem.channelId).catch(() => null);
+  const channel = (await client.channels.fetch(rem.channelId).catch(() => null)) as TextChannel | null;
   const message = await channel?.messages?.fetch(rem.messageId).catch(() => null);
   if (!message) return;
   await message
@@ -56,10 +59,11 @@ export async function refreshGroupMessage(client, rem, state = "active") {
 }
 
 // 揪團到點時在原頻道喊一聲，@ 所有參加者（Discord 單則最多 100 個 user mention）。
-export async function announceGroup(client, rem, occurrenceAt) {
+export async function announceGroup(client: Client, rem, occurrenceAt) {
   if (!cfg?.groupAnnounceInChannel || !rem.channelId || !rem.participants?.length) return;
-  const channel = await client.channels.fetch(rem.channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return;
+  const ch = await client.channels.fetch(rem.channelId).catch(() => null);
+  if (!ch?.isTextBased?.()) return;
+  const channel = ch as SendableChannels;
   const ids = rem.participants.map((p) => p.userId).slice(0, 100);
   const container = new ContainerBuilder()
     .setAccentColor(cfg?.colors?.due ?? 0xe67e22)

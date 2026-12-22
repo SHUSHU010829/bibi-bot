@@ -20,6 +20,7 @@ import {
 import * as reminder from "./cooldownReminderService";
 import * as notifyPrefs from "./notifyPrefs";
 import * as questNotifyPref from "../quests/questNotifyPref";
+import type { Client } from "discord.js";
 
 export const CUSTOM_ID_PREFIX = "notifyset";
 
@@ -28,12 +29,12 @@ export const CUSTOM_ID_PREFIX = "notifyset";
 export const COOLDOWN_ACTIONS = ["mining", "work", "fish", "crash", "dungeon", "farm"];
 const ACTIONS = ["master", ...COOLDOWN_ACTIONS, "quest"];
 
-export function buildCustomId(action, userId) {
+export function buildCustomId(action, userId: string) {
   return `${CUSTOM_ID_PREFIX}_${action}_${userId}`;
 }
 
 // 解析 notifyset_<action>_<userId>。userId 為純數字 Discord ID，不含底線。
-export function parseCustomId(customId) {
+export function parseCustomId(customId: string) {
   if (typeof customId !== "string") return null;
   if (!customId.startsWith(`${CUSTOM_ID_PREFIX}_`)) return null;
   const rest = customId.slice(CUSTOM_ID_PREFIX.length + 1);
@@ -45,7 +46,7 @@ export function parseCustomId(customId) {
   return { action, userId };
 }
 
-function toggleButton(action, userId, enabled, label) {
+function toggleButton(action, userId: string, enabled, label) {
   return new ButtonBuilder()
     .setCustomId(buildCustomId(action, userId))
     .setLabel(`${label}：${enabled ? "開" : "關"}`)
@@ -54,7 +55,7 @@ function toggleButton(action, userId, enabled, label) {
 }
 
 // 讀取所有偏好並組出 /通知設定 的 V2 容器。
-export async function buildContainer(client, userId, guildId) {
+export async function buildContainer(client: Client, userId: string, guildId: string) {
   const [
     masterEnabled,
     miningState,
