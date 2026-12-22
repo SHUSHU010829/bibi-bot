@@ -93,6 +93,12 @@ export interface MiningProfile {
   rod_max_durability: number | null;
   rod_max_durability_bonus: number;
 
+  // 抖內 luck buff：只有抖內過的玩家才有這兩個欄位（grantDonationPerks 寫入、
+  // normalize 不補），所以即使在「已補齊」這一層也是 optional。
+  donation_luck_bonus?: number;
+  /** null = 永久；Date = 到期時間 */
+  donation_luck_expires_at?: Date | null;
+
   // 消耗品
   luck_potion_uses: number;
   whetstone_inferior_count: number;

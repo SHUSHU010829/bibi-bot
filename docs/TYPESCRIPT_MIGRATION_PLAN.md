@@ -431,6 +431,35 @@ async function h() {}; export = h;     →  typeof = function                   
 
 **驗收**：每個模組轉完後，該模組的 `|| {}` 防禦寫法歸零、`tsc` 零錯誤、相關指令在測試伺服器手動走一次 happy path + 一條失敗路徑。
 
+#### 第一批：buff 解析鏈（已完成）
+
+轉了 `buff/{buffResolver,buffLabels,roleCdPerks}` + `mining/{buffResolver,twitchPerks}`，
+外加新的共用 `utils/memberRoles.ts`。範圍是「一條依賴鏈」而不是「一個資料夾」——
+`buff/buffResolver.getMiningResolve` 的回傳型別整個長在 `mining/buffResolver.resolve`
+上面，只轉上游那半邊的話下游還是 `any`。
+
+這一批學到的三件事，後續模組照做：
+
+1. **`interaction.member` 有兩種形狀**。快取命中是 `GuildMember`（`roles` 是
+   `GuildMemberRoleManager`，帶 `cache`），沒命中是 `APIInteractionGuildMember`
+   （`roles` 只是 `string[]`）。全專案寫了二十幾處 `member?.roles?.cache?.has(id)`，
+   靠 `.cache` 取到 `undefined` 自然回落成「沒有這個身分組」。`.ts` 不能這樣寫
+   （`string[]` 沒有 `cache`），所以抽了 `utils/memberRoles.ts` 的 `hasRole()` /
+   `hasRoleCache()`，把那個回落寫明白。之後每個碰 member 的模組都用它。
+2. **「先建物件再補欄位」要改成一次組好**。`getMiningResolve` 原本拿
+   `resolve()` 的回傳值當暫存，再 `base.guildClubLuckBonus = …` 補六個欄位；
+   `.ts` 下這是型別錯誤。改成算完再 spread 成一個字面值（同 Phase 2.5 的
+   `economyDashboard`）。這個模式在 feature 層很常見，轉檔時先搜 `base.` / `out.`。
+3. **config 推出來的型別會太窄**。`events.json` 現有四個活動都沒有
+   `miningQtyBonus`，但 `eventEngine.getMiningQtyBonus()` 支援它，直接讀就 TS2339。
+   這種「config 沒用到但程式支援」的鍵要自己宣告介面，不能靠 JSON 推導。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 24/24、smoke 5/5（111 指令檔 / 88 註冊 /
+191 handler 與轉換前一致）。另外把轉換前的 `src` 整棵 checkout 出來，拿舊版 `.js`
+與新版 `dist/` 逐組比對輸出：`resolve()` 7056 組（14 種 member × 504 種 profile）、
+`buffLabels` 384 組、`buff/buffResolver` 的八支非同步函式 1584 組（含公會宴會
+生效 / 過期 / 壞時間戳），差異全部為 0。
+
 ---
 
 ### Phase 4 — view 層轉換（與 Phase 3 交錯進行）
@@ -784,13 +813,17 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-| 指標 | 現況（Phase 2.5 完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+計數方式（在 repo 根目錄跑，才不會跟 `dist/` 混在一起）：
+`find src -name '*.ts' | wc -l`、`grep -rn '|| {}' src --include=*.js --include=*.ts | wc -l`、
+`grep -rln '@ts-check' src --include=*.js | wc -l`。
+
+| 指標 | 現況（Phase 3 第一批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **31** / 788 | 60 / 788 | 500 / 788 | 788 / 788 |
+| `.ts` 檔案數 / 總數 | **37** / 789 | 60 / 789 | 500 / 789 | 789 / 789 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **431**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | 768 | < 700 | < 200 | 0 |
+| 有 `// @ts-check` 的 `.js` | **429**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **724** | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 有宣告回傳 union 的 service | **12** | 25 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |

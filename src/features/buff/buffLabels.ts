@@ -1,6 +1,10 @@
-// @ts-check
 // 所有 buff key 對應的中文顯示標籤與格式化方式。
 // UI 一律走這裡查；嚴禁直接把 buff key 印到玩家看得到的訊息。
+
+export interface BuffMeta {
+  label: string;
+  unit: string;
+}
 
 const BUFF_META = {
   mining_qty_bonus: { label: "挖礦額外產出", unit: "+{v} 個" },
@@ -33,23 +37,31 @@ const BUFF_META = {
   equipment_max_durability_pct: { label: "裝備耐久上限", unit: "+{v}%" },
   equipment_repair_discount_pct: { label: "裝備修復材料", unit: "-{v}%（鎬/劍/盾/釣竿）" },
   combat_durability_save_pct: { label: "戰鬥耐久節省", unit: "+{v}%（武器/盾）" },
-};
+} satisfies Record<string, BuffMeta>;
 
-const labelOf = (key) => BUFF_META[key]?.label || key;
+/** 有中文標籤的 buff key。config 的 buffs[].type 若不在此列，UI 會原樣印出 key（見 CLAUDE.md UX 檢查 #9） */
+export type BuffKey = keyof typeof BUFF_META;
+
+// 傳進來的 key 來自 DB / config，不保證在表內，所以查表結果一律當可能 undefined。
+const metaOf = (key: string): BuffMeta | undefined =>
+  (BUFF_META as Record<string, BuffMeta | undefined>)[key];
+
+export const labelOf = (key: string): string => metaOf(key)?.label || key;
 
 // value 的單位語意：
 //   - *_pct 整數百分比 → "+5%" / "-10%"
 //   - mining_luck_pct / boss_atk_pct 是小數（0.05）→ 轉成 "+5%"
 //   - work_income_multiplier 0.1 → "×1.1"
-const formatValue = (key, value) => {
-  const meta = BUFF_META[key];
+export const formatValue = (key: string, value: number): string => {
+  const meta = metaOf(key);
   if (!meta) return String(value);
   return meta.unit
-    .replace("{vp}", Math.round((value || 0) * 100))
+    .replace("{vp}", String(Math.round((value || 0) * 100)))
     .replace("{vplus1}", (1 + (value || 0)).toFixed(2))
-    .replace("{v}", value);
+    .replace("{v}", String(value));
 };
 
-const formatBuff = (key, value) => `${labelOf(key)} ${formatValue(key, value)}`;
+export const formatBuff = (key: string, value: number): string =>
+  `${labelOf(key)} ${formatValue(key, value)}`;
 
-module.exports = { labelOf, formatValue, formatBuff, BUFF_META };
+export { BUFF_META };
