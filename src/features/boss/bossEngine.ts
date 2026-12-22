@@ -1,31 +1,54 @@
-require("colors");
-const { boss, serverId } = require("../../config");
-const buffResolver = require("../buff/buffResolver");
-const cook = require("../fishing/cookService");
-const { getOrCreate } = require("../mining/miningProfile");
-const { resolveStamina, staminaMax, getMemberClub, playerAtk } = require("../mining/dungeonService");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const bossSkills = require("./bossSkills");
-const bossPlayerEvents = require("./bossPlayerEvents");
-const bossBars = require("./bossBars");
-const bossPlayerStats = require("./bossPlayerStats");
-const grantCoins = require("../economy/grantCoins");
-const bus = require("../eventBus");
+import "colors";
+import type { Client, GuildMember } from "discord.js";
+import type { Filter, UpdateFilter, WithId } from "mongodb";
+import { resultDoc } from "../../utils/mongoDoc";
+import { boss, serverId } from "../../config";
+import * as buffResolver from "../buff/buffResolver";
+import * as cook from "../fishing/cookService";
+import { getOrCreate } from "../mining/miningProfile";
+import { resolveStamina, staminaMax, getMemberClub, playerAtk } from "../mining/dungeonService";
+import grantActivityXp = require("../leveling/grantActivityXp");
+import * as bossSkills from "./bossSkills";
+import * as bossPlayerEvents from "./bossPlayerEvents";
+import * as bossBars from "./bossBars";
+import * as bossPlayerStats from "./bossPlayerStats";
+import grantCoins = require("../economy/grantCoins");
+import * as bus from "../eventBus";
+import type {
+  BossDamageLogDoc,
+  BossEventDoc,
+  BossPhase,
+  BossScaling,
+  BossSpawnSource,
+  BossStatus,
+  MiningProfile,
+  MiningProfileDoc,
+} from "../../types/db";
+import type {
+  BossGrade,
+  BossPayout,
+  BossSettlement,
+  ParticipationTier,
+} from "./bossTypes";
+import type { RankingRow } from "./bossPlayerStats";
 
-function cfg() {
+/** 這些查表函式餵的常常是「組到一半 / 剛 $set 回來」的 doc */
+type BossDocLike = Partial<BossEventDoc> | null | undefined;
+
+export function cfg() {
   return boss || {};
 }
 
-function rand(min, max) {
+function rand(min: number, max: number): number {
   return Math.floor(min + Math.random() * (max - min + 1));
 }
 
-function pickFrom(arr) {
+function pickFrom<T>(arr: T[] | undefined): T | null {
   if (!Array.isArray(arr) || arr.length === 0) return null;
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function generateRandomBoss() {
+function generateRandomBoss(): { name: string; emoji: string } {
   const g = cfg().nameGenerator || {};
   const prefix = pickFrom(g.prefixes) || "";
   const core = pickFrom(g.cores) || "巨龍";
@@ -37,7 +60,7 @@ function generateRandomBoss() {
 }
 
 // 分段血條場依「打爆幾成血條」換階段（破防 / 狂暴跟著里程碑走）；單條血的舊場次照舊看血量比例。
-function phaseOf(currentHp, maxHp, barsTotal = 1) {
+export function phaseOf(currentHp: number, maxHp: number, barsTotal = 1): BossPhase {
   const phases = cfg().phases || {};
   if (barsTotal > 1) {
     const ratio = bossBars.brokenFromHp({ max_hp: maxHp, bars_total: barsTotal }, currentHp) / barsTotal;
@@ -51,7 +74,7 @@ function phaseOf(currentHp, maxHp, barsTotal = 1) {
   return "normal";
 }
 
-function phaseDef(name) {
+export function phaseDef(name: string) {
   return cfg().phases?.[name] || cfg().phases?.normal || {};
 }
 
@@ -59,7 +82,22 @@ function comboCfg() {
   return cfg().combo || {};
 }
 
-function rewardsCfg() {
+/**
+ * config: boss.rewards。JSON 目前只有 topRareRewardTiers（逐名次的碎片數），
+ * 但程式還留著舊的 topRareRewards（「前 N 名各 1 片」）當 fallback，型別要涵蓋。
+ */
+function rewardsCfg(): {
+  poolRatio?: number;
+  participation?: { tiers?: ParticipationTier[] };
+  killBonus?: number;
+  firstStrikeBonus?: number;
+  killerBonusRatio?: number;
+  killerRareReward?: number;
+  killXpBonus?: number;
+  topRareRewardTiers?: number[];
+  topRankDiamondTiers?: number[];
+  topRareRewards?: number;
+} {
   return cfg().rewards || {};
 }
 
@@ -77,9 +115,9 @@ function aggroCfg() {
 
 // 參加獎依「本場造成的傷害」分檔：出手就有底檔，打越痛檔位越高（金幣 / 經驗 / 碎片 / 鑽石一起加碼）。
 // 取所有符合門檻中最高的一檔，config 順序不影響結果。
-function participationTier(damage) {
-  const tiers = rewardsCfg().participation?.tiers || [];
-  let best = null;
+export function participationTier(damage: number): ParticipationTier | null {
+  const tiers: ParticipationTier[] = rewardsCfg().participation?.tiers || [];
+  let best: ParticipationTier | null = null;
   for (const t of tiers) {
     const min = t.minDamage ?? 0;
     if (damage >= min && (!best || min > (best.minDamage ?? 0))) best = t;
@@ -88,8 +126,8 @@ function participationTier(damage) {
 }
 
 // 目前累積傷害最高的玩家（嘲諷/仇恨用）。damage_by_user 存於 boss doc，攻擊當下即時判定。
-function topDamageUser(map) {
-  let best = null;
+function topDamageUser(map: Record<string, number> | undefined): string | null {
+  let best: string | null = null;
   let bestVal = -1;
   for (const [uid, v] of Object.entries(map || {})) {
     if (v > bestVal) {
@@ -102,7 +140,7 @@ function topDamageUser(map) {
 
 // 魔王怒氣：被攻擊次數越多，反擊率越高（戰鬥中「越打越兇」）。
 // 存來源（hits_taken），反擊率在攻擊當下即時換算，不寫死。
-function rageState(bossDoc) {
+export function rageState(bossDoc: BossDocLike): { stacks: number; counterBonus: number } {
   const rc = rageCfg();
   if (!rc.enabled) return { stacks: 0, counterBonus: 0 };
   const per = rc.hitsPerStack ?? 15;
@@ -113,7 +151,7 @@ function rageState(bossDoc) {
 
 // 反擊率 = 階段基礎 + 怒氣加成 + 打爆血條加成 + 技能加成（暴風亂舞）+ 額外加成（嘲諷），上限 maxCounterRate。
 // engine 與 view 共用。
-function effectiveCounterRate(bossDoc, extraBonus = 0) {
+export function effectiveCounterRate(bossDoc: BossEventDoc, extraBonus = 0): number {
   const phaseName = bossDoc.phase || phaseOf(bossDoc.current_hp, bossDoc.max_hp, bossDoc.bars_total);
   const phase = phaseDef(phaseName);
   return Math.min(
@@ -128,8 +166,8 @@ function effectiveCounterRate(bossDoc, extraBonus = 0) {
 
 // 線上人數只在有開 GuildPresences（privileged intent）時才拿得到；沒開的話 presence 恆為
 // undefined，這裡會回 0。血量因此不能只靠它，見 expectedParticipants()。
-function countOnlineMembers(client) {
-  const guild = client.guilds.cache.get(serverId);
+export function countOnlineMembers(client: Client): number {
+  const guild = serverId ? client.guilds.cache.get(serverId) : null;
   if (!guild) return 0;
   let online = 0;
   for (const m of guild.members.cache.values()) {
@@ -140,13 +178,28 @@ function countOnlineMembers(client) {
   return online;
 }
 
+/**
+ * config: boss.saturdaySpawn。JSON 裡目前沒有 name / emoji（魔王名改走 nameGenerator），
+ * 但 spawnBoss 仍留著「config 有指定就用」的 fallback，所以型別要涵蓋它們。
+ */
+function saturdayCfg(): {
+  schedule?: string;
+  timezone?: string;
+  hpMult?: number;
+  attackLimitPerPlayer?: number;
+  name?: string;
+  emoji?: string;
+} {
+  return cfg().saturdaySpawn || {};
+}
+
 function participantsCfg() {
   return cfg().participants || {};
 }
 
 // 過去幾場真的有多少人出手（settleBoss 寫下的 participant_count）——這是「會來打」的地面真相，
 // 比線上人數 / 近期活躍人數都準，而且每打一場就自動校正一次。
-async function recentParticipantAvg(client, guildId) {
+async function recentParticipantAvg(client: Client, guildId: string): Promise<number> {
   if (!client.bossEventsCollection) return 0;
   const n = participantsCfg().historySpawns ?? 5;
   const docs = await client.bossEventsCollection
@@ -154,13 +207,13 @@ async function recentParticipantAvg(client, guildId) {
     .sort({ started_at: -1 })
     .limit(n)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<BossEventDoc>[]);
   if (!docs.length) return 0;
   return docs.reduce((s, d) => s + (d.participant_count || 0), 0) / docs.length;
 }
 
 // 血量基準人數：優先用歷史參戰人數，還沒有戰績時才退回「近期活躍玩家 × 參戰率」與線上人數。
-async function expectedParticipants(client, guildId, activeCount) {
+export async function expectedParticipants(client: Client, guildId: string, activeCount: number) {
   const p = participantsCfg();
   const online = countOnlineMembers(client);
   const history = await recentParticipantAvg(client, guildId);
@@ -171,14 +224,14 @@ async function expectedParticipants(client, guildId, activeCount) {
 }
 
 // 近期活躍玩家的裝備戰力（用來讓魔王隨玩家資源成長）。
-async function activePlayerStats(client, guildId) {
+async function activePlayerStats(client: Client, guildId: string) {
   if (!client.miningProfilesCollection) return { activeCount: 0, totalAtk: 0, avgAtk: 0 };
   const days = cfg().scaling?.activeWithinDays ?? 14;
   const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const profiles = await client.miningProfilesCollection
     .find({ guildId, updatedAt: { $gte: cutoff } })
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<MiningProfileDoc>[]);
   let totalAtk = 0;
   for (const p of profiles) totalAtk += playerAtk(p);
   const activeCount = profiles.length;
@@ -186,7 +239,7 @@ async function activePlayerStats(client, guildId) {
 }
 
 // 依「社群平均戰力」換算魔王強化倍率：裝備越好，魔王血量越高。
-function gearMultiplier(avgAtk) {
+function gearMultiplier(avgAtk: number): number {
   const s = cfg().scaling || {};
   const baseAtk = s.baseAtk ?? 20;
   const step = s.atkPerGearStep ?? 60;
@@ -198,24 +251,24 @@ function gearMultiplier(avgAtk) {
 
 // 每人本場基礎出刀數。週六固定場血量另外吃 saturdaySpawn.hpMult，出刀數就得跟著獨立調，
 // 否則血量翻倍、可用刀數沒變 = 一定打不完；招喚場（血量倍率 1）維持全域值。
-function baseAttackLimitFor(bossDoc) {
+export function baseAttackLimitFor(bossDoc: BossDocLike): number {
   if (bossDoc?.spawn_source === "summon") return cfg().attackLimitPerPlayer ?? 5;
-  return cfg().saturdaySpawn?.attackLimitPerPlayer ?? cfg().attackLimitPerPlayer ?? 5;
+  return saturdayCfg().attackLimitPerPlayer ?? cfg().attackLimitPerPlayer ?? 5;
 }
 
 // 本場基礎額度＝出刀上限 + 公會 buff + 反攻號角回復的次數。攻擊與投彈都走這一份，
 // 兩邊算法一分岔，回推「已花掉的攻擊庫存」就會多退少補。
-function baseLimitFor(bossDoc, guildAttackLimitBonus = 0) {
+export function baseLimitFor(bossDoc: BossDocLike, guildAttackLimitBonus = 0): number {
   return baseAttackLimitFor(bossDoc) + guildAttackLimitBonus + bossSkills.rallyBonus(bossDoc);
 }
 
-async function getActiveBoss(client, guildId) {
+export async function getActiveBoss(client: Client, guildId: string): Promise<BossEventDoc | null> {
   if (!client.bossEventsCollection) return null;
   return client.bossEventsCollection.findOne({ guild_id: guildId, status: "active" });
 }
 
 // 魔王結束時間（防連續出場冷卻用）：存在 BossSummonState.last_boss_ended_at。
-async function markBossEnded(client, guildId, when = Date.now()) {
+export async function markBossEnded(client: Client, guildId: string, when = Date.now()): Promise<void> {
   if (!client.bossSummonStateCollection || !guildId) return;
   await client.bossSummonStateCollection.updateOne(
     { guild_id: guildId },
@@ -225,7 +278,7 @@ async function markBossEnded(client, guildId, when = Date.now()) {
 }
 
 // 距離上一隻魔王結束是否還在冷卻中；回傳 { onCooldown, until }。
-async function bossCooldown(client, guildId, cooldownMs) {
+export async function bossCooldown(client: Client, guildId: string, cooldownMs: number): Promise<{ onCooldown: boolean; until: number }> {
   if (!cooldownMs || cooldownMs <= 0 || !client.bossSummonStateCollection) {
     return { onCooldown: false, until: 0 };
   }
@@ -240,14 +293,14 @@ function adaptiveCfg() {
 }
 
 // 近幾場「每一刀平均打多少」（含被反擊的空刀與道具傷害，所以反擊率、道具使用率都自動算進去）。
-async function recentDamagePerHit(client, guildId) {
+async function recentDamagePerHit(client: Client, guildId: string) {
   if (!client.bossEventsCollection) return { perHit: 0, samples: 0 };
   const docs = await client.bossEventsCollection
     .find({ guild_id: guildId, settled_at: { $exists: true }, total_damage: { $gt: 0 }, hits_taken: { $gt: 0 } })
     .sort({ started_at: -1 })
     .limit(adaptiveCfg().historySpawns ?? 5)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<BossEventDoc>[]);
   const dmg = docs.reduce((s, d) => s + (d.total_damage || 0), 0);
   const hits = docs.reduce((s, d) => s + (d.hits_taken || 0), 0);
   return { perHit: hits > 0 ? dmg / hits : 0, samples: docs.length };
@@ -260,13 +313,13 @@ async function recentDamagePerHit(client, guildId) {
 // 時間差距永遠頂到 maxStepUp，難度比例每場固定 +5%，等於整條回饋線沒有訊號。
 // 真正的瓶頸是刀數與體力，所以改量「還打得動幾刀」：剩越多代表這隻血量還差得遠。
 // 公會加成、攻擊庫存、封魔彈藥的額外刀數都不算進來，寧可低估剩餘戰力、少調一點。
-async function communityEffort(client, bossDoc, ranking, attackLimit) {
+async function communityEffort(client: Client, bossDoc: BossEventDoc, ranking: RankingRow[], attackLimit: number): Promise<number | null> {
   if (!ranking?.length || !client.miningProfilesCollection) return null;
   const userIds = ranking.map((r) => r.userId);
   const profiles = await client.miningProfilesCollection
     .find({ guildId: bossDoc.guild_id, userId: { $in: userIds } })
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<MiningProfileDoc>[]);
   const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p).stamina]));
   let used = 0;
   let capacity = 0;
@@ -288,32 +341,71 @@ async function communityEffort(client, bossDoc, ranking, attackLimit) {
 //   - 還不知道極限（近 limitMemoryFights 場內沒逃走過）：打死就至少 +probeStepUp，一路試到打不動。
 //   - 知道極限：爬到極限 × limitSafety 就停；在那裡打得還有餘裕（大家變強）才繼續慢慢往上試。
 //     逃走紀錄滑出記憶範圍後會重新試探一次，跟上玩家成長。
-function failureLimit(fight) {
+/** 某一場「打不動的極限」：那場的難度比例 × 實際打掉的比例 */
+interface FailureLimit {
+  ratio: number;
+  cleared: number;
+  at: number;
+  /** 那場自己的 hp_ratio（failureLimit 已確認是數字，呼叫端不用再 narrow 一次） */
+  hpRatio: number;
+}
+
+/**
+ * 下一場的難度比例，以及「為什麼是這個值」的全部依據（管理指令會把它整段印出來）。
+ * 這些 last* 欄位都是「算到哪一步才知道」的，先用 null 起手再逐步填。
+ */
+interface HpRatioResult {
+  ratio: number;
+  change: number;
+  lastKillRatio: number | null;
+  lastEffort: number | null;
+  lastTarget: number | null;
+  lastRawEffort: number | null;
+  lastAbsentPlayers: number;
+  lastAttendees: number | null;
+  lastStatus: BossStatus | null;
+  base: number;
+  lo: number;
+  hi: number;
+  limit: FailureLimit | null;
+  nearLimit: boolean;
+  probing: boolean;
+}
+
+function failureLimit(fight: BossEventDoc | null | undefined): FailureLimit | null {
   if (fight?.status !== "expired" || typeof fight.hp_ratio !== "number") return null;
+  const hpRatio = fight.hp_ratio;
   const cleared = fight.max_hp > 0 && fight.total_damage != null
     ? Math.min(1, fight.total_damage / fight.max_hp)
     : (fight.clear_ratio ?? null);
   if (cleared == null) return null;
-  return { ratio: fight.hp_ratio * cleared, cleared, at: fight.started_at };
+  return { ratio: hpRatio * cleared, cleared, at: fight.started_at, hpRatio };
 }
 
-async function nextHpRatio(client, guildId, spawnSource) {
+export async function nextHpRatio(client: Client, guildId: string, spawnSource: BossSpawnSource) {
   const a = adaptiveCfg();
   const base = a.targetRatio?.[spawnSource] ?? 1;
   const lo = base * (a.minAdjust ?? 0.7);
   const hi = base * (a.maxAdjust ?? 2);
   const recent = client.bossEventsCollection
     ? await client.bossEventsCollection
-      .find({ guild_id: guildId, spawn_source: spawnSource, settled_at: { $exists: true }, hp_ratio: { $type: "number" } })
+      // $type: "number" 是 MongoDB 的別名（涵蓋 int / long / double），驅動的型別只列了
+      // 個別的 BSON 型別名，所以這一條要放寬。
+      .find({
+        guild_id: guildId,
+        spawn_source: spawnSource,
+        settled_at: { $exists: true },
+        hp_ratio: { $type: "number" } as unknown as Filter<BossEventDoc>["hp_ratio"],
+      })
       .sort({ started_at: -1 })
       .limit(Math.max(1, a.limitMemoryFights ?? 8))
       .toArray()
-      .catch(() => [])
+      .catch(() => [] as WithId<BossEventDoc>[])
     : [];
   const last = recent[0] || null;
   const limit = recent.map(failureLimit).find(Boolean) || null;
   const safety = a.limitSafety ?? 0.92;
-  const result = {
+  const result: HpRatioResult = {
     ratio: base, change: 0, lastKillRatio: null, lastEffort: null, lastTarget: null,
     lastRawEffort: null, lastAbsentPlayers: 0, lastAttendees: null,
     lastStatus: null, base, lo, hi, limit, nearLimit: false, probing: false,
@@ -324,7 +416,7 @@ async function nextHpRatio(client, guildId, spawnSource) {
   if (last.status === "expired") {
     const failed = failureLimit(last);
     if (failed) {
-      change = Math.max(-(a.maxStepDown ?? 0.35), Math.min(-(a.minStepDown ?? 0.03), (failed.ratio * safety) / last.hp_ratio - 1));
+      change = Math.max(-(a.maxStepDown ?? 0.35), Math.min(-(a.minStepDown ?? 0.03), (failed.ratio * safety) / failed.hpRatio - 1));
     } else {
       // 舊場次沒有 clear_ratio 時當作「差一點點」，只扣基本幅度，不要憑空多降。
       const shortfall = Math.max(0, 1 - (last.clear_ratio ?? 1));
@@ -334,6 +426,8 @@ async function nextHpRatio(client, guildId, spawnSource) {
       );
     }
   } else if (last.status === "defeated") {
+    // 這一支只在 hp_ratio 是數字的場次上跑（查詢就篩過了），但型別上它可以是 null。
+    const lastHpRatio = last.hp_ratio ?? base;
     const timeUsed = last.ends_at != null && last.killed_at
       ? (last.killed_at - last.started_at) / Math.max(1, last.ends_at - last.started_at)
       : null;
@@ -341,13 +435,14 @@ async function nextHpRatio(client, guildId, spawnSource) {
     let effort = rawEffort;
     // 耗戰力只算到有出手的人：幾個人就打死的話，其他常客根本沒機會出刀，
     // 不把他們算進分母，打太快反而會被判成「剛好」。魔王越早倒，缺席的人越該算數。
-    if (rawEffort && a.countAbsentRegulars !== false && last.total_damage > 0) {
+    const lastTotalDamage = last.total_damage || 0;
+    if (rawEffort && a.countAbsentRegulars !== false && lastTotalDamage > 0) {
       const absent = await bossPlayerStats.absentCapacity(client, last.boss_id)
         .catch(() => ({ damage: 0, players: 0, attendees: 0 }));
       const weight = Math.max(0, 1 - (timeUsed ?? 0));
       const absentDamage = absent.damage * weight;
       if (absentDamage > 0) {
-        effort = last.total_damage / (last.total_damage / rawEffort + absentDamage);
+        effort = lastTotalDamage / (lastTotalDamage / rawEffort + absentDamage);
         result.lastRawEffort = rawEffort;
         result.lastAbsentPlayers = absent.players * weight;
         result.lastAttendees = absent.attendees;
@@ -370,24 +465,30 @@ async function nextHpRatio(client, guildId, spawnSource) {
     } else {
       const zone = limit.ratio * safety;
       const spare = used != null && result.lastTarget != null && used < result.lastTarget;
-      if (last.hp_ratio < zone) {
-        change = Math.min(Math.max(change, probe), zone / last.hp_ratio - 1);
+      if (lastHpRatio < zone) {
+        change = Math.min(Math.max(change, probe), zone / lastHpRatio - 1);
       } else {
         // 已經在極限邊緣：打得很吃力就停在這；還有餘裕代表大家變強了，慢慢往上試。
         change = spare ? Math.min(change, probe) : 0;
       }
-      result.nearLimit = last.hp_ratio * (1 + change) >= zone - 1e-9;
+      result.nearLimit = lastHpRatio * (1 + change) >= zone - 1e-9;
     }
   }
-  const ratio = Math.min(hi, Math.max(lo, last.hp_ratio * (1 + change)));
-  return { ...result, ratio, change: ratio / last.hp_ratio - 1, prevRatio: last.hp_ratio };
+  const prevRatio = last.hp_ratio ?? base;
+  const ratio = Math.min(hi, Math.max(lo, prevRatio * (1 + change)));
+  return { ...result, ratio, change: ratio / prevRatio - 1, prevRatio };
 }
 
 // 自適應血量，依資料多寡分兩段：
 //   1. 個人戰績夠（BossPlayerStats 近期 ≥ minFights 場）：Σ 每位常客「出席率 × 近況每刀平均 × 出刀數」＋新面孔估計
 //   2. 不夠：預估參戰人數 × 每人出刀數 × 近期全場每刀平均
 // 兩段最後都乘難度比例（上一場逃走下調、速殺上調）。都沒有戰績時回 null，由呼叫端退回舊公式。
-async function computeAdaptiveHp(client, guildId, spawnSource, participants) {
+export async function computeAdaptiveHp(
+  client: Client,
+  guildId: string,
+  spawnSource: BossSpawnSource,
+  participants: Awaited<ReturnType<typeof expectedParticipants>>,
+) {
   const a = adaptiveCfg();
   if (!a.enabled) return null;
   const hits = baseAttackLimitFor({ spawn_source: spawnSource });
@@ -436,7 +537,7 @@ async function computeAdaptiveHp(client, guildId, spawnSource, participants) {
 }
 
 // 依預估參戰人數 + 社群實際輸出即時算出魔王血量。hpMult 只在還沒有戰績、退回舊公式時才用。
-async function computeScaledHp(client, guildId, hpMult = 1, spawnSource = "manual") {
+export async function computeScaledHp(client: Client, guildId: string, hpMult = 1, spawnSource: BossSpawnSource = "manual") {
   const stats = await activePlayerStats(client, guildId);
   const participants = await expectedParticipants(client, guildId, stats.activeCount);
   const adaptive = await computeAdaptiveHp(client, guildId, spawnSource, participants);
@@ -452,7 +553,7 @@ async function computeScaledHp(client, guildId, hpMult = 1, spawnSource = "manua
   }
   const base = participants.count * (cfg().hpPerPlayer ?? 500);
   let gearMult = 1;
-  let scaling = null;
+  let scaling: BossScaling | null = null;
   if (cfg().scaling?.enabled) {
     gearMult = gearMultiplier(stats.avgAtk);
     scaling = {
@@ -499,21 +600,26 @@ function freshCombatFields() {
 }
 
 // hpMult：招喚場血量倍率；noExpiry：不設到期時間（ends_at=null，待到被擊殺為止）。
-async function spawnBoss(client, { guildId, name, emoji, hp, durationMs, spawnSource, hpMult, noExpiry }) {
+export async function spawnBoss(client: Client, { guildId, name, emoji, hp, durationMs, spawnSource, hpMult, noExpiry }: { guildId: string; name?: string | null; emoji?: string | null; hp?: number | null; durationMs?: number | null; spawnSource?: BossSpawnSource | null; hpMult?: number | null; noExpiry?: boolean }) {
   const now = Date.now();
   const existing = await getActiveBoss(client, guildId);
   if (existing) return { ok: false, reason: "already_active", boss: existing };
 
-  let onlineCount = null;
-  let participantBasis = null;
-  let scaling = null;
-  let hpRatio = null;
-  let finalHp;
+  let onlineCount: number | null = null;
+  let participantBasis: number | null = null;
+  let scaling: BossScaling | null = null;
+  let hpRatio: number | null = null;
+  let finalHp: number;
   const source = spawnSource || "scheduled";
   if (hp != null) {
     finalHp = hp;
   } else {
-    ({ onlineCount, participantBasis, scaling, hpRatio, finalHp } = await computeScaledHp(client, guildId, hpMult ?? 1, source));
+    const scaled = await computeScaledHp(client, guildId, hpMult ?? 1, source);
+    onlineCount = scaled.onlineCount;
+    participantBasis = scaled.participantBasis;
+    scaling = scaled.scaling;
+    hpRatio = scaled.hpRatio ?? null;
+    finalHp = scaled.finalHp;
   }
   const duration = durationMs ?? (cfg().durationMinutes ?? 30) * 60 * 1000;
   const bossId = `boss_${guildId}_${now}`;
@@ -523,12 +629,12 @@ async function spawnBoss(client, { guildId, name, emoji, hp, durationMs, spawnSo
   const doc = {
     boss_id: bossId,
     guild_id: guildId,
-    name: name || generated?.name || cfg().saturdaySpawn?.name || "巨龍",
-    emoji: emoji || generated?.emoji || cfg().saturdaySpawn?.emoji || "🐉",
+    name: name || generated?.name || saturdayCfg().name || "巨龍",
+    emoji: emoji || generated?.emoji || saturdayCfg().emoji || "🐉",
     max_hp: finalHp,
     current_hp: finalHp,
-    phase: "normal",
-    status: "active",
+    phase: "normal" as const,
+    status: "active" as const,
     started_at: now,
     ends_at: noExpiry ? null : now + duration,
     online_count: onlineCount ?? null,
@@ -545,7 +651,7 @@ async function spawnBoss(client, { guildId, name, emoji, hp, durationMs, spawnSo
   return { ok: true, boss: doc };
 }
 
-async function getBossInfo(client, guildId) {
+export async function getBossInfo(client: Client, guildId: string) {
   const bossDoc = await getActiveBoss(client, guildId);
   if (!bossDoc) return { ok: false, reason: "no_active" };
   const logs = await client.bossDamageLogsCollection
@@ -568,14 +674,14 @@ async function getBossInfo(client, guildId) {
   };
 }
 
-async function applyAttack(client, { userId, guildId, username, member }) {
-  if (!cfg().enabled) return { ok: false, reason: "disabled" };
+export async function applyAttack(client: Client, { userId, guildId, username, member }: { userId: string; guildId: string; username?: string; member?: GuildMember | null }) {
+  if (!cfg().enabled) return { ok: false as const, reason: "disabled" };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_active" };
+  if (!bossDoc) return { ok: false as const, reason: "no_active" };
   const now = Date.now();
   // ends_at 為 null＝無時限場，待到被擊殺為止；只有設了到期時間的場才會過期。
-  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false, reason: "expired" };
+  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" };
 
   const profile = await getOrCreate(client, userId, guildId);
   const club = await getMemberClub(client, userId, guildId);
@@ -617,13 +723,13 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   // 這一刀算庫存還是彈藥額度：base 用完後先吃庫存，庫存額度也用完才吃彈藥的 +N。
   const usesCharge = used - extraUsed >= baseLimit && extraUsed < allowedExtra;
   if (used >= attackLimit) {
-    return { ok: false, reason: "attack_limit", used, limit: attackLimit, ammo };
+    return { ok: false as const, reason: "attack_limit", used, limit: attackLimit, ammo };
   }
 
   const st = resolveStamina(profile, max);
   if (st.stamina <= 0) {
     return {
-      ok: false,
+      ok: false as const,
       reason: "no_stamina",
       nextRegenAt: st.nextRegenAt,
       max,
@@ -728,10 +834,12 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   // 玩家攻擊事件：命中才擲。天降隕石這種一次性加傷要在扣血前併進這一刀，
   // 否則多打的傷害不算進擊殺判定。
   const eventDef = isCounter ? null : bossPlayerEvents.roll(bossDoc, userId, now);
-  if (eventDef?.bonusDamageMult > 0) {
-    damage = Math.max(1, Math.floor(damage * eventDef.bonusDamageMult));
+  const eventBonusMult = eventDef?.bonusDamageMult ?? 0;
+  if (eventBonusMult > 0) {
+    damage = Math.max(1, Math.floor(damage * eventBonusMult));
   }
-  const eventCoins = eventDef?.coinMax > 0 ? rand(eventDef.coinMin || 0, eventDef.coinMax) : 0;
+  const eventCoinMax = eventDef?.coinMax ?? 0;
+  const eventCoins = eventCoinMax > 0 ? rand(eventDef!.coinMin || 0, eventCoinMax) : 0;
   const eventStamina = eventDef?.staminaRestore || 0;
   const refundAttack = !!eventDef?.attackRefund;
 
@@ -784,16 +892,16 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   // 事件的持續效果與個人冷卻跟著同一次原子更新寫進去，不另外打一次 DB。
   const fxEntry = eventDef ? bossPlayerEvents.fxEntry(eventDef, now) : null;
   if (eventDef) setFields[`event_cd.${userId}`] = now + bossPlayerEvents.cooldownMs();
-  const updateOps = { $inc: incFields, $set: setFields };
+  const updateOps: UpdateFilter<BossEventDoc> = { $inc: incFields, $set: setFields };
   if (fxEntry) updateOps.$push = { [`player_fx.${userId}`]: fxEntry };
   const afterRes = await client.bossEventsCollection.findOneAndUpdate(
     { boss_id: bossDoc.boss_id, status: "active" },
     updateOps,
     { returnDocument: "after" },
   );
-  const afterDoc = afterRes?.value || afterRes;
+  const afterDoc = resultDoc(afterRes);
   // 期間 boss 已被別人結束（擊殺 / 到期）→ 這刀不算數
-  if (!afterDoc) return { ok: false, reason: "expired" };
+  if (!afterDoc) return { ok: false as const, reason: "expired" };
 
   // 首刀：第一個造成傷害（非被反擊）的人，原子搶下 first_striker（只有第一人成功）。
   let firstStrike = false;
@@ -808,7 +916,7 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   // 岩甲類技能：全場合力累積到 breakHits 就提前打碎，由打出那一刀的人拿到公告。
   const breakable = bossSkills.pendingBreak(afterDoc, now);
   const skillBroken = breakable ? await bossSkills.breakSkill(client, afterDoc, breakable) : null;
-  const skillsAfter = skillBroken
+  const skillsAfter = skillBroken && breakable
     ? (afterDoc.active_skills || []).filter((s) => s.started_at !== breakable.started_at)
     : (afterDoc.active_skills || []);
 
@@ -825,7 +933,7 @@ async function applyAttack(client, { userId, guildId, username, member }) {
       { $set: { status: "defeated", killer_user_id: userId, killed_at: now, current_hp: 0, phase: newPhase } },
       { returnDocument: "after" },
     );
-    killed = !!(claimRes?.value || claimRes);
+    killed = !!resultDoc(claimRes);
   } else if (phaseChanged) {
     await client.bossEventsCollection.updateOne(
       { boss_id: bossDoc.boss_id, status: "active" },
@@ -841,7 +949,7 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   const rallyBonusGained = rallies.reduce((s, e) => s + (e.bonus || 0), 0);
   const barsBrokenAfter = breaks.boss?.bars_broken ?? afterDoc.bars_broken ?? 0;
   const skillsAfterBars = barEvents.some((e) => e.type === "bar_break")
-    ? (breaks.boss?.active_skills || skillsAfter).filter((s) => !skillBroken || s.started_at !== breakable.started_at)
+    ? (breaks.boss?.active_skills || skillsAfter).filter((s) => !skillBroken || !breakable || s.started_at !== breakable.started_at)
     : skillsAfter;
 
   // 傷害紀錄
@@ -897,7 +1005,7 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   }
 
   return {
-    ok: true,
+    ok: true as const,
     damage,
     isCounter,
     isCrit,
@@ -955,7 +1063,7 @@ async function applyAttack(client, { userId, guildId, username, member }) {
   };
 }
 
-async function settleBoss(client, bossDoc) {
+export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): Promise<BossSettlement | null> {
   if (!bossDoc) return null;
   if (bossDoc.status !== "active" && bossDoc.status !== "defeated") return null;
 
@@ -965,7 +1073,7 @@ async function settleBoss(client, bossDoc) {
     { $set: { settled_at: Date.now() } },
     { returnDocument: "after" },
   );
-  if (!(claimRes?.value || claimRes)) return null;
+  if (!resultDoc(claimRes)) return null;
 
   const logs = await client.bossDamageLogsCollection.find({ boss_id: bossDoc.boss_id }).toArray();
   const dmgByUser = new Map();
@@ -1013,7 +1121,7 @@ async function settleBoss(client, bossDoc) {
   const diamondTiers = Array.isArray(rwd.topRankDiamondTiers) ? rwd.topRankDiamondTiers : [];
   const scaled = (n) => Math.floor((n || 0) * clearRatio);
 
-  const payouts = ranking.map((r, idx) => {
+  const payouts: BossPayout[] = ranking.map((r, idx) => {
     const share = !barMode && killed && totalDamage > 0 ? Math.floor(r.damage / totalDamage * totalPool) : 0;
     const rareReward = rewarded && r.damage > 0 ? scaled(tiers[idx]) : 0;
     const diamondReward = rewarded && r.damage > 0 ? scaled(diamondTiers[idx]) : 0;
@@ -1154,7 +1262,7 @@ async function settleBoss(client, bossDoc) {
 }
 
 // 討伐評價：S（擊殺且剩很多時間）/ A（擊殺）/ B、C、D（依打爆比例）。順序即判定優先序。
-function gradeOf({ killed, clearRatio, bossDoc }) {
+function gradeOf({ killed, clearRatio, bossDoc }: { killed: boolean; clearRatio: number; bossDoc: BossEventDoc }): BossGrade | null {
   const grades = Array.isArray(cfg().grades) ? cfg().grades : [];
   const remainMin = bossDoc.ends_at != null && bossDoc.killed_at
     ? (bossDoc.ends_at - bossDoc.killed_at) / 60000
@@ -1168,29 +1276,36 @@ function gradeOf({ killed, clearRatio, bossDoc }) {
   return null;
 }
 
-async function findExpiredActiveBosses(client, now = Date.now()) {
+export async function findExpiredActiveBosses(client: Client, now = Date.now()): Promise<BossEventDoc[]> {
   if (!client.bossEventsCollection) return [];
   // 只掃有設到期時間的場（ends_at 為數字）；ends_at=null 的無時限場不會被掃到。
   return client.bossEventsCollection
-    .find({ status: "active", ends_at: { $type: "number", $lte: now } })
+    // $type: "number" 是 MongoDB 的別名（涵蓋 int / long / double），驅動的型別只列個別名稱。
+    .find({
+      status: "active",
+      ends_at: { $type: "number", $lte: now } as unknown as Filter<BossEventDoc>["ends_at"],
+    })
     .toArray();
 }
 
-async function findFreshlyDefeatedBosses(client) {
+export async function findFreshlyDefeatedBosses(client: Client): Promise<BossEventDoc[]> {
   if (!client.bossEventsCollection) return [];
   return client.bossEventsCollection
     .find({ status: "defeated", settled_at: { $exists: false } })
     .toArray();
 }
 
-async function applyComboAttack(client, params, count) {
-  const hits = [];
-  let stopReason = null;
-  let lastOkResult = null;
+export async function applyComboAttack(client: Client, params: Parameters<typeof applyAttack>[1], count: number) {
+  type AttackResult = Awaited<ReturnType<typeof applyAttack>>;
+  /** 成功的那一刀（applyAttack 的 ok 支） */
+  type AttackHit = Extract<AttackResult, { ok: true }>;
+  const hits: AttackHit[] = [];
+  let stopReason: string | null | undefined = null;
+  let lastOkResult: AttackHit | null = null;
   let killed = false;
   let phaseChanged = false;
   let comboTriggered = false;
-  const skillsBroken = [];
+  const skillsBroken: NonNullable<AttackHit["skillBroken"]>[] = [];
 
   for (let i = 0; i < count; i++) {
     const r = await applyAttack(client, params);
@@ -1220,11 +1335,13 @@ async function applyComboAttack(client, params, count) {
       stopReason = "killed";
       break;
     }
-    if (r.stamina <= 0) {
+    // 這兩個欄位型別上是選填（applyAttack 的成功支有好幾種形狀），
+    // 照舊版語意：值不在就不中斷（`undefined <= 0` 本來就是 false）。
+    if (r.stamina != null && r.stamina <= 0) {
       stopReason = "stamina_drained";
       break;
     }
-    if (r.attackCount >= r.attackLimit) {
+    if (r.attackCount != null && r.attackLimit != null && r.attackCount >= r.attackLimit) {
       stopReason = "attack_limit_reached";
       break;
     }
@@ -1243,7 +1360,7 @@ async function applyComboAttack(client, params, count) {
 }
 
 // 封魔彈藥狀態：庫存存在 profile（跨場保留、無期限），本場是否已投入看 BossEvents 的 ammo_users。
-function ammoStateOf(profile, bossDoc, userId) {
+function ammoStateOf(profile: MiningProfileDoc | MiningProfile | null | undefined, bossDoc: BossEventDoc | null, userId: string) {
   return {
     enabled: !!(cfg().sealingAmmo || {}).enabled,
     count: profile?.sealing_ammo_count || 0,
@@ -1252,7 +1369,7 @@ function ammoStateOf(profile, bossDoc, userId) {
 }
 
 // 不經過攻擊流程時（戰況面板、按鈕失敗訊息）取得彈藥狀態。
-async function sealingAmmoState(client, { userId, guildId }) {
+export async function sealingAmmoState(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
   const bossDoc = await getActiveBoss(client, guildId);
   const profile = await getOrCreate(client, userId, guildId);
   return ammoStateOf(profile, bossDoc, userId);
@@ -1260,7 +1377,7 @@ async function sealingAmmoState(client, { userId, guildId }) {
 
 // 對本場魔王啟用封魔彈藥：扣 1 個庫存並在 BossEvents doc 上標記。
 // 單場限用 1 個 —— 用 ammo_users.<userId> 不存在當條件，兩邊都原子。
-async function useSealingAmmo(client, { userId, guildId }) {
+export async function useSealingAmmo(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
   const acfg = cfg().sealingAmmo || {};
   if (!acfg.enabled) return { ok: false, reason: "disabled" };
 
@@ -1273,13 +1390,13 @@ async function useSealingAmmo(client, { userId, guildId }) {
     { $inc: { sealing_ammo_count: -1 }, $set: { updatedAt: new Date() } },
     { returnDocument: "after" },
   );
-  const decDoc = dec?.value || dec;
+  const decDoc = resultDoc(dec);
   if (!decDoc) return { ok: false, reason: "no_ammo" };
 
   // 投彈前先把「本場已花掉的攻擊庫存」落成實數（只補沒有欄位的舊場次）：
   // 少了這一步，投彈當下的額度會用 used - baseLimit 回推，彈藥的 +N 會被自己抵消掉。
   if (!(bossDoc.charge_counts || {})[userId]) {
-    const sum = await buffResolver.summary(client, userId, guildId).catch(() => null);
+    const sum = await buffResolver.summary(client, userId, guildId, undefined).catch(() => null);
     const guildAttackLimitBonus = sum?.guildClub?.bossAttackLimitBonus || 0;
     const usedNow = (bossDoc.attack_counts || {})[userId] || 0;
     const spent = Math.min(
@@ -1297,7 +1414,7 @@ async function useSealingAmmo(client, { userId, guildId }) {
     { $set: { [`ammo_users.${userId}`]: true } },
     { returnDocument: "after" },
   );
-  if (!(upd?.value || upd)) {
+  if (!resultDoc(upd)) {
     await client.miningProfilesCollection
       .updateOne({ userId, guildId }, { $inc: { sealing_ammo_count: 1 } })
       .catch(() => {});
@@ -1316,18 +1433,18 @@ async function useSealingAmmo(client, { userId, guildId }) {
 // 討伐道具（炸藥包 / 燃燒彈 / 雷符）造成的固定傷害：不是揮刀，所以不吃出刀次數、體力、
 // 冷卻與魔王減傷，也不累積怒氣；但算進個人傷害與排行（獎勵照傷害佔比分）。
 // 單場使用次數存在 boss doc 的 item_uses.<userId>.<key>，條件式原子更新＝兩個請求同時進來只有一個會過。
-async function applyItemDamage(client, { userId, guildId, username, itemKey, damage, perBossUses, playerEventKey, debuffKey }) {
-  if (!cfg().enabled) return { ok: false, reason: "disabled" };
+export async function applyItemDamage(client: Client, { userId, guildId, username, itemKey, damage, perBossUses, playerEventKey, debuffKey }: { userId: string; guildId: string; username?: string; itemKey: string; damage: number; perBossUses: number; playerEventKey?: string | null; debuffKey?: string | null }) {
+  if (!cfg().enabled) return { ok: false as const, reason: "disabled" };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_boss" };
+  if (!bossDoc) return { ok: false as const, reason: "no_boss" };
   const now = Date.now();
-  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false, reason: "expired" };
+  if (bossDoc.ends_at != null && now >= bossDoc.ends_at) return { ok: false as const, reason: "expired" };
 
   const usedField = `item_uses.${userId}.${itemKey}`;
   const used = ((bossDoc.item_uses || {})[userId] || {})[itemKey] || 0;
   if (perBossUses > 0 && used >= perBossUses) {
-    return { ok: false, reason: "used_up", used, limit: perBossUses };
+    return { ok: false as const, reason: "used_up", used, limit: perBossUses };
   }
 
   const dmg = Math.max(1, Math.round(damage));
@@ -1344,16 +1461,17 @@ async function applyItemDamage(client, { userId, guildId, username, itemKey, dam
     }
     : null;
 
-  const inc = { current_hp: -dmg, [`damage_by_user.${userId}`]: dmg, [usedField]: 1 };
+  const inc: Record<string, number> = { current_hp: -dmg, [`damage_by_user.${userId}`]: dmg, [usedField]: 1 };
   if (bossBars.enabledFor(bossDoc)) inc[`bar_damage.${bossBars.barIndexForHit(bossDoc)}.${userId}`] = dmg;
-  const update = {
-    $inc: inc,
+  const update: UpdateFilter<BossEventDoc> = {
+    $inc: inc as UpdateFilter<BossEventDoc>["$inc"],
     $set: { last_hit_at: now, updatedAt: new Date() },
   };
   if (fxEntry || debuffEntry) {
-    update.$push = {};
-    if (fxEntry) update.$push[`player_fx.${userId}`] = fxEntry;
-    if (debuffEntry) update.$push.active_skills = debuffEntry;
+    const push: Record<string, unknown> = {};
+    if (fxEntry) push[`player_fx.${userId}`] = fxEntry;
+    if (debuffEntry) push.active_skills = debuffEntry;
+    update.$push = push as UpdateFilter<BossEventDoc>["$push"];
   }
 
   const res = await client.bossEventsCollection.findOneAndUpdate(
@@ -1367,8 +1485,8 @@ async function applyItemDamage(client, { userId, guildId, username, itemKey, dam
     update,
     { returnDocument: "after" },
   );
-  const afterDoc = res?.value || res;
-  if (!afterDoc) return { ok: false, reason: "used_up", used, limit: perBossUses };
+  const afterDoc = resultDoc(res);
+  if (!afterDoc) return { ok: false as const, reason: "used_up", used, limit: perBossUses };
 
   let firstStrike = false;
   if (!afterDoc.first_striker) {
@@ -1391,7 +1509,7 @@ async function applyItemDamage(client, { userId, guildId, username, itemKey, dam
       { $set: { status: "defeated", killer_user_id: userId, killed_at: now, current_hp: 0, phase: newPhase } },
       { returnDocument: "after" },
     );
-    killed = !!(claim?.value || claim);
+    killed = !!resultDoc(claim);
   } else if (phaseChanged) {
     await client.bossEventsCollection.updateOne(
       { boss_id: bossDoc.boss_id, status: "active" },
@@ -1417,7 +1535,7 @@ async function applyItemDamage(client, { userId, guildId, username, itemKey, dam
   if (killed) bus.emit("boss.killed", { userId, guildId, bossId: bossDoc.boss_id });
 
   return {
-    ok: true,
+    ok: true as const,
     damage: dmg,
     killed,
     firstStrike,
@@ -1445,7 +1563,7 @@ async function applyItemDamage(client, { userId, guildId, username, itemKey, dam
 // 管理員手動改血量：開場算太硬想收尾、或現場調節節奏時用。
 // 扣血走 $inc（與玩家出刀同一種原子更新，不會蓋掉同時間打進來的傷害），
 // 指定剩餘血量才用 $set。砍到 0 一樣要原子搶下 defeated，但沒有擊殺者＝不發擊殺獎。
-async function adminAdjustHp(client, { guildId, cut = null, cutPct = null, setHp = null, adminId }) {
+export async function adminAdjustHp(client: Client, { guildId, cut = null, cutPct = null, setHp = null, adminId }: { guildId: string; cut?: number | null; cutPct?: number | null; setHp?: number | null; adminId?: string }) {
   if (!cfg().enabled) return { ok: false, reason: "disabled" };
 
   const bossDoc = await getActiveBoss(client, guildId);
@@ -1457,19 +1575,20 @@ async function adminAdjustHp(client, { guildId, cut = null, cutPct = null, setHp
   const cutAmount = cutPct != null ? Math.round(maxHp * cutPct / 100) : (cut != null ? Math.round(cut) : null);
   const targetHp = setHp != null ? Math.max(0, Math.min(maxHp, Math.round(setHp))) : null;
 
-  const update = {
+  const update: UpdateFilter<BossEventDoc> = {
     $set: { updatedAt: new Date() },
-    $push: { admin_hp_edits: { by: adminId, cut: cutAmount, set_hp: targetHp, before, at: now } },
+    $push: { admin_hp_edits: { by: adminId, cut: cutAmount, set_hp: targetHp, before, at: now } } as UpdateFilter<BossEventDoc>["$push"],
   };
-  if (targetHp != null) update.$set.current_hp = targetHp;
-  else update.$inc = { current_hp: -cutAmount };
+  // targetHp 與 cutAmount 必有其一（指令層擋掉兩者皆空），兩條路寫的欄位不同。
+  if (targetHp != null) (update.$set as Record<string, unknown>).current_hp = targetHp;
+  else update.$inc = { current_hp: -(cutAmount ?? 0) };
 
   const res = await client.bossEventsCollection.findOneAndUpdate(
     { boss_id: bossDoc.boss_id, status: "active" },
     update,
     { returnDocument: "after" },
   );
-  const afterDoc = res?.value || res;
+  const afterDoc = resultDoc(res);
   if (!afterDoc) return { ok: false, reason: "expired" };
 
   const rawHp = afterDoc.current_hp ?? 0;
@@ -1492,7 +1611,7 @@ async function adminAdjustHp(client, { guildId, cut = null, cutPct = null, setHp
       },
       { returnDocument: "after" },
     );
-    killed = !!(claim?.value || claim);
+    killed = !!resultDoc(claim);
   } else if (phaseChanged) {
     await client.bossEventsCollection.updateOne(
       { boss_id: bossDoc.boss_id, status: "active" },
@@ -1517,33 +1636,3 @@ async function adminAdjustHp(client, { guildId, cut = null, cutPct = null, setHp
     boss: { ...(breaks.boss || afterDoc), current_hp: newHp, phase: newPhase },
   };
 }
-
-module.exports = {
-  useSealingAmmo,
-  sealingAmmoState,
-  cfg,
-  spawnBoss,
-  markBossEnded,
-  bossCooldown,
-  applyAttack,
-  applyComboAttack,
-  applyItemDamage,
-  adminAdjustHp,
-  settleBoss,
-  getActiveBoss,
-  getBossInfo,
-  findExpiredActiveBosses,
-  findFreshlyDefeatedBosses,
-  countOnlineMembers,
-  expectedParticipants,
-  computeScaledHp,
-  computeAdaptiveHp,
-  nextHpRatio,
-  phaseOf,
-  phaseDef,
-  participationTier,
-  rageState,
-  effectiveCounterRate,
-  baseAttackLimitFor,
-  baseLimitFor,
-};

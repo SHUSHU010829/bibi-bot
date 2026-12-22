@@ -477,7 +477,9 @@ export async function staminaFullAt(
 }
 
 // 戰鬥力 = baseAtk + 武器 ATK + 食物 buff（鎬子不再貢獻戰鬥力，純採集）。
-export function playerAtk(profile: MiningProfile | null | undefined): number {
+// profile 放寬成 Partial：只讀 weapon 與食物 buff，呼叫端常餵「從 DB 撈出來還沒 normalize」
+// 的 MiningProfileDoc（例：bossEngine.activePlayerStats 掃全公會算平均戰力）。
+export function playerAtk(profile: Partial<MiningProfile> | null | undefined): number {
   const base = dungeon.baseAtk ?? 20;
   const weapons = (dungeon.weapons || {}) as Record<string, CombatGearDef>;
   const wdef: CombatGearDef = (profile?.weapon ? weapons[profile.weapon] : undefined) || weapons.fist || {};

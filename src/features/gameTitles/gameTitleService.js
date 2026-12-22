@@ -345,6 +345,10 @@ const RESOLVERS = {
 };
 
 // 檢查並解鎖達標稱號。categories 限制範圍（預設全部）。weekly 型不在此處理。
+/**
+ * 檢查並授予符合條件的稱號。categories 給了就只檢查那幾個分類。
+ * @param {string[] | null} [categories]
+ */
 async function check(client, { userId, guildId, member }, categories = null) {
   if (!client.userLevelsCollection) return [];
   try {

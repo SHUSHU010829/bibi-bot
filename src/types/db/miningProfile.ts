@@ -214,6 +214,11 @@ export interface MiningProfile {
   mini_boss_encounter_seq: Record<DungeonKey, number>;
   dragon_slayer_kills: number;
   /**
+   * 魔王戰的「攻擊庫存」：地下城通關時累積，魔王在場時可超出基礎出刀上限多砍幾刀。
+   * 只有累積過的人才有這個欄位（bossSummon 用 $inc 長出來），所以是選填。
+   */
+  boss_attack_charges?: number;
+  /**
    * 斷劍榜（features/dungeon/swordBreakService）。兩個欄位 defaultProfile / normalize
    * 都沒有建，只有真的斷過劍 / 當過斷劍王的人才有，所以是選填。
    * active_undead_buff 一律 compute-on-read：只存 expires_at，加成值讀取時才換算。

@@ -6,3 +6,4 @@ export * from "./fishing";
 export * from "./guildClub";
 export * from "./stock";
 export * from "./dungeon";
+export * from "./boss";

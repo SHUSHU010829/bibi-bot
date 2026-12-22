@@ -44,6 +44,10 @@ import type {
   StockInsiderTipDoc,
   StockKingHistoryDoc,
   SwordBreakDoc,
+  BossEventDoc,
+  BossDamageLogDoc,
+  BossPlayerStatDoc,
+  BossSummonStateDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -66,13 +70,13 @@ declare module "discord.js" {
     /** BlackjackGames */
     blackjackGamesCollection: Collection<Document>;
     /** BossDamageLogs */
-    bossDamageLogsCollection: Collection<Document>;
+    bossDamageLogsCollection: Collection<BossDamageLogDoc>;
     /** BossEvents */
-    bossEventsCollection: Collection<Document>;
+    bossEventsCollection: Collection<BossEventDoc>;
     /** BossPlayerStats */
-    bossPlayerStatsCollection: Collection<Document>;
+    bossPlayerStatsCollection: Collection<BossPlayerStatDoc>;
     /** BossSummonState */
-    bossSummonStateCollection: Collection<Document>;
+    bossSummonStateCollection: Collection<BossSummonStateDoc>;
     /** CasinoHoldemGames */
     casinoHoldemGamesCollection: Collection<Document>;
     /** CasinoLastBets */
