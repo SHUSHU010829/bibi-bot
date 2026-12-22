@@ -34,7 +34,7 @@ export interface WorldEventDefConfig {
   /** 達標後要寫進 serverFlags 的永久解鎖旗標 */
   unlocks?: string[];
   entryRequirement?: string;
-  completion?: { title?: string; lines?: string[] };
+  completion?: { title?: string; lines?: string[]; footer?: string };
   trigger?: {
     kind: string;
     ore?: string;

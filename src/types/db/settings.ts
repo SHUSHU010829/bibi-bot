@@ -38,6 +38,12 @@ export interface SuggestionPanel {
   createdBy: string;
 }
 
+/** 待刪除的建議頻道紀錄 */
+export interface SuggestionPendingDeletion {
+  deleteAt: string | Date;
+  guildId: string;
+}
+
 export interface SuggestionPanelsDoc {
   _id?: string;
   /** 頻道 id -> 該頻道的面板設定。寫入點只有 features/ticket/handlers/suggestionSetup */
@@ -46,5 +52,5 @@ export interface SuggestionPanelsDoc {
    * 頻道 id -> 待刪除紀錄。目前全專案只有 suggestionScheduler 在讀與清除，
    * 沒有任何地方會寫入（排程建議頻道刪除的入口已經不存在）。
    */
-  pendingDeletions: Record<string, { deleteAt: string | Date; guildId: string }>;
+  pendingDeletions: Record<string, SuggestionPendingDeletion>;
 }
