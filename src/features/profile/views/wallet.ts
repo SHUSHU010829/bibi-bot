@@ -17,6 +17,7 @@ import generateWalletCard from "../../../utils/generateWalletCard";
 import { getTheme } from "../../shop/catalog";
 import { MONEY_EMOJI } from "../../../constants/coin";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 
 async function buildWalletView(
   client: Client,
@@ -54,7 +55,7 @@ async function buildWalletView(
     customCardNumber = lv?.customCardNumber || null;
   }
 
-  const displayName = member?.displayName || target.username;
+  const displayName = displayNameOf(member, target.username);
 
   let attachment: AttachmentBuilder | null = null;
   let fileName: string | null = null;

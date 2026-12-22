@@ -84,7 +84,7 @@ function wrapPayload(view: ProfileView, navRows: ActionRowBuilder<ButtonBuilder>
   return {
     components: [...viewComponents, ...navRows],
     files: view.files || [],
-    flags: MessageFlags.IsComponentsV2,
+    flags: MessageFlags.IsComponentsV2 as const,
   };
 }
 

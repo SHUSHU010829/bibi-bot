@@ -255,7 +255,7 @@ export async function renderLeaderboard(
 
   return {
     components,
-    flags: MessageFlags.IsComponentsV2,
+    flags: MessageFlags.IsComponentsV2 as const,
     allowedMentions: { parse: [] },
   };
 }

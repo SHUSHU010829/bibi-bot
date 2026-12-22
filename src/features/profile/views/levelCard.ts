@@ -19,6 +19,7 @@ import { resolveAccent } from "../../../utils/cardThemes";
 import { getTwitchSubBonus } from "../../../utils/twitchSubBonus";
 import { getTheme } from "../../shop/catalog";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 
 async function buildLevelCardView(
   client: Client,
@@ -66,7 +67,7 @@ async function buildLevelCardView(
     return { id, name: id, emoji: "🏅" };
   });
 
-  const displayName = member?.displayName || target.username;
+  const displayName = displayNameOf(member, target.username);
   const titleLine = doc.title ? doc.title : `${tier.emoji} ${tier.label}`;
 
   const cardAccent = resolveAccent(doc.cardAccent, tier.color);

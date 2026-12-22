@@ -34,16 +34,16 @@ export async function resolveCleanThreadsUrl(
   { withPreview = false } = {},
 ) {
   const url = extractThreadsUrl(input || "");
-  if (!url) return { ok: false, reason: "invalid" };
+  if (!url) return { ok: false as const, reason: "invalid" as const };
 
   // 已經是永久連結 → 去掉追蹤碼就結束，不需要連外（除非要順便抓內容）
   if (postCodeFromUrl(url)) {
     const cleanUrl = stripTracking(url);
-    if (!withPreview) return { ok: true, url: cleanUrl, data: null };
+    if (!withPreview) return { ok: true as const, url: cleanUrl, data: null };
     const { data, reachable } = await fetchThreadsData(cleanUrl);
     if (data) recordSuccess();
     else if (!reachable) recordFailure();
-    return { ok: true, url: cleanUrl, data };
+    return { ok: true as const, url: cleanUrl, data };
   }
 
   const { data, reachable, canonicalUrl, postCode } =
@@ -51,7 +51,7 @@ export async function resolveCleanThreadsUrl(
 
   if (postCodeFromUrl(canonicalUrl)) {
     recordSuccess();
-    return { ok: true, url: stripTracking(canonicalUrl), data };
+    return { ok: true as const, url: stripTracking(canonicalUrl), data };
   }
 
   // 只挖到 shortcode 沒挖到永久連結時，用貼文作者自己拼一組
@@ -60,9 +60,12 @@ export async function resolveCleanThreadsUrl(
   const code = postCode || data?.code;
   if (username && code) {
     recordSuccess();
-    return { ok: true, url: permalinkFrom(username, code), data };
+    return { ok: true as const, url: permalinkFrom(username, code), data };
   }
 
   if (!reachable) recordFailure();
-  return { ok: false, reason: reachable ? "unresolved" : "unreachable" };
+  return {
+    ok: false as const,
+    reason: (reachable ? "unresolved" : "unreachable") as "unresolved" | "unreachable",
+  };
 }

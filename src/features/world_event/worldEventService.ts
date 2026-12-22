@@ -236,11 +236,11 @@ export async function isOnGlobalCooldown(client: Client) {
 // concurrent / 冷卻，整段期間所有一般世界事件都會被鎖死；反過來它自己也不該
 // 被一般事件的並發數擋住。所以兩邊在計數時互相排除。
 export async function tryOpenEvent(client: Client, eventId: string) {
-  if (!isEnabled()) return { opened: false, reason: "disabled" };
-  if (!client?.worldEventsCollection) return { opened: false, reason: "disabled" };
+  if (!isEnabled()) return { opened: false as const, reason: "disabled" as const };
+  if (!client?.worldEventsCollection) return { opened: false as const, reason: "disabled" as const };
 
   const def = eventDef(eventId);
-  if (!def) return { opened: false, reason: "unknown_event" };
+  if (!def) return { opened: false as const, reason: "unknown_event" as const };
   const mainline = isMainline(def);
 
   const active = await getActiveEvents(client);
@@ -248,11 +248,11 @@ export async function tryOpenEvent(client: Client, eventId: string) {
     (e) => e.state === "collecting" && isMainline(eventDef(e.event_id)) === mainline,
   ).length;
   const limit = mainline ? 1 : concurrent();
-  if (collecting >= limit) return { opened: false, reason: "concurrent_full" };
+  if (collecting >= limit) return { opened: false as const, reason: "concurrent_full" as const };
 
   if (!mainline) {
-    if (await isOnGlobalCooldown(client)) return { opened: false, reason: "global_cooldown" };
-    if (await isOnCooldown(client, eventId)) return { opened: false, reason: "cooldown" };
+    if (await isOnGlobalCooldown(client)) return { opened: false as const, reason: "global_cooldown" as const };
+    if (await isOnCooldown(client, eventId)) return { opened: false as const, reason: "cooldown" as const };
   }
 
   const now = new Date();
@@ -282,10 +282,10 @@ export async function tryOpenEvent(client: Client, eventId: string) {
   try {
     await client.worldEventsCollection.insertOne(doc);
   } catch (e) {
-    return { opened: false, reason: "insert_failed", err: e.message };
+    return { opened: false as const, reason: "insert_failed" as const, err: e.message };
   }
 
-  return { opened: true, event: doc };
+  return { opened: true as const, event: doc };
 }
 
 // 觸發掛勾：在挖礦掉落、釣魚成功、收成、地下城通關後被呼叫。

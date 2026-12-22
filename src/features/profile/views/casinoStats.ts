@@ -13,6 +13,7 @@ import { MONEY_EMOJI } from "../../../constants/coin";
 import { DateTime } from "luxon";
 import { gameLabel } from "../../casino/gameLabels";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 
 type Period = "today" | "week" | "month" | "all";
 
@@ -119,7 +120,7 @@ async function buildCasinoStatsView(
 
   const netProfit = totalPayout - totalWagered;
   const overallRtp = totalWagered > 0 ? (totalPayout / totalWagered) * 100 : 0;
-  const username = member?.displayName || target.username;
+  const username = displayNameOf(member, target.username);
 
   const games = Object.entries(perGame).sort(
     (a, b) => b[1].wagered - a[1].wagered

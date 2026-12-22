@@ -152,8 +152,14 @@ function parseDatePart(text: string, now: DateTime): DatePart | null {
   return null;
 }
 
-// 解析玩家輸入的提醒時間。回傳 { ok: true, at: Date } 或 { ok: false, reason: "empty" | "invalid" | "past" }
-export function parseWhen(raw: unknown, now = new Date()) {
+export type ParseWhenResult =
+  | { ok: true; at: Date; relative?: boolean }
+  /** 只有 past 會附上換算後的時間，用來在錯誤訊息裡告訴玩家他輸入的是什麼時候 */
+  | { ok: false; reason: "past"; at: Date }
+  | { ok: false; reason: "empty" | "invalid" };
+
+// 解析玩家輸入的提醒時間。
+export function parseWhen(raw: unknown, now = new Date()): ParseWhenResult {
   const text = normalize(raw);
   if (!text) return { ok: false, reason: "empty" };
   const nowDt = DateTime.fromJSDate(now, { zone: TZ() });

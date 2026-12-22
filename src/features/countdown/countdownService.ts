@@ -193,30 +193,30 @@ export function planInterval(
 ) {
   const icfg = INTERVAL();
   const start = parseTarget(startDate, startTime || icfg.defaultStartTime || "09:00");
-  if (!start) return { ok: false, reason: "bad_start" };
+  if (!start) return { ok: false as const, reason: "bad_start" as const };
   const end = parseTarget(endDate, endTime || icfg.defaultEndTime || "22:00");
-  if (!end) return { ok: false, reason: "bad_end" };
+  if (!end) return { ok: false as const, reason: "bad_end" as const };
   const dailyStartMin = parseHm(dailyStart || icfg.dailyStart || "09:00");
   const dailyEndMin = parseHm(dailyEnd || icfg.dailyEnd || "22:00");
-  if (dailyStartMin == null || dailyEndMin == null) return { ok: false, reason: "bad_window" };
+  if (dailyStartMin == null || dailyEndMin == null) return { ok: false as const, reason: "bad_window" as const };
 
   const startAt = start.toJSDate();
   const endAt = end.toJSDate();
   const base = { startAt, endAt, dailyStartMin, dailyEndMin };
-  if (endAt < startAt) return { ok: false, reason: "end_before_start", ...base };
-  if (endAt <= now) return { ok: false, reason: "ended", ...base };
+  if (endAt < startAt) return { ok: false as const, reason: "end_before_start" as const, ...base };
+  if (endAt <= now) return { ok: false as const, reason: "ended" as const, ...base };
 
   const s = { ...base, intervalMinutes };
   const nextAt = firstSlotAtOrAfter(s, now);
-  if (!nextAt) return { ok: false, reason: "no_slot", ...base };
+  if (!nextAt) return { ok: false as const, reason: "no_slot" as const, ...base };
 
   const total = countSlots(s);
   const remaining = total - countSlots(s, nextAt.getTime() - 1);
   const max = icfg.maxReminders || 200;
   if (remaining > max) {
-    return { ok: false, reason: "too_many", ...base, remaining, max };
+    return { ok: false as const, reason: "too_many" as const, ...base, remaining, max };
   }
-  return { ok: true, ...base, nextAt, total, remaining };
+  return { ok: true as const, ...base, nextAt, total, remaining };
 }
 
 export async function createIntervalReminder(

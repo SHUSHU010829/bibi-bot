@@ -19,6 +19,7 @@ import {
 import * as gameTitleService from "../../gameTitles/gameTitleService";
 import { COIN_EMOJI } from "../../../constants/coin";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 
 function pickaxeLabel(key: string): string {
   const def = mining?.pickaxes?.[key] || {};
@@ -65,7 +66,7 @@ async function buildMinerProfileView(
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
 
-  const displayName = member?.displayName || target.username;
+  const displayName = displayNameOf(member, target.username);
   const avatarUrl = target.displayAvatarURL?.({ extension: "png", size: 256 });
 
   const container = new ContainerBuilder().setAccentColor(0xe67e22);
