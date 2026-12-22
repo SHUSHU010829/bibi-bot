@@ -9,6 +9,7 @@ const { getTodayCoinsBySources } = require("./dailyCoinCap");
 const { getActiveBuffMultiplier } = require("../shop/activeBuff");
 const { guildClub } = require("../../config");
 const chatRewardBuffer = require("./chatRewardBuffer");
+const worldEventBuffs = require("../world_event/worldEventBuffs");
 const bus = require("../eventBus");
 
 async function getGuildWorkMultiplier(client, userId, guildId) {
@@ -33,19 +34,6 @@ const CASINO_SOURCES = ["bet", "payout"];
 const SINK_SOURCES = ["shop_buy", "auction_bid", "wealth_tax", "transfer_out", "transfer_fee", "deposit_lock", "deposit_penalty", "stock_buy", "stock_fee", "stock_tax", "stock_daytrade_tax", "stock_div_tax", "stock_insider_fee", "stock_short_margin", "event_host_lock", "event_fund_donate", "invite_clawback", "duel_stake", "stone_appraisal", "market_buy", "market_escrow", "market_bid", "bulk_escrow", "bulk_sell_buy", "listing_fee", "renew_fee", "swap_fee", "farm_plant", "farm_expand", "barter_fee", "guild_create", "guild_donate", "guild_warehouse_fee", "guild_consign_buy", "quest_reroll", "quest_skip", "steal_loss", "bounty_escrow", "bounty_place_escrow", "bounty_fine", "bail", "detective_fee", "detective_crooked", "detective_arale", "detective_catch_lose", "detective_penalty", "detective_counterrob", "revenge_pay", "gold_buy", "savings_deposit", "loan_repay"];
 const PEER_SOURCES = ["transfer_in", "transfer_out", "transfer_refund", "deposit_lock", "deposit_release", "event_prize", "event_refund", "event_fund_refund", "event_fund_host_share", "auction_payout", "auction_refund", "duel_payout", "duel_refund", "market_payout", "market_refund", "bulk_payout", "bulk_refund", "bulk_sell_payout", "steal_gain", "bounty_payout", "bounty_refund", "bounty_fine_reward", "bounty_victim_compensation", "revenge_win"];
 const FLAT_REWARD_SOURCES = ["welfare", "quest_daily", "quest_weekly", "quest_event", "stock_sell", "stock_dividend", "stock_short_settle", "stock_delist_settlement", "stock_raffle_prize", "stock_rebate", "invite_reward", "invite_welcome", "mining_sell", "work", "dungeon", "donation", "encounter", "farm_harvest", "farm_raid", "farm_sell", "boss_loot", "boss_killer", "boss_kill_bonus", "boss_first_strike", "boss_participation", "boss_treasure", "boss_event", "guild_create_refund", "guild_donate_refund", "guild_disband_payout", "deposit_interest", "survey", "fund_payout", "gold_sell", "gold_overflow", "savings_withdraw", "savings_interest", "loan_out", "detective_catch_win", "detective_reward"];
-// source → 遊戲區稱號分類（金流出入口觸發解鎖檢查）
-const GAME_TITLE_SOURCE_MAP = {
-  bet: ["casino", "lottery"],
-  payout: ["casino", "lottery"],
-  stock_buy: ["stock"],
-  stock_sell: ["stock"],
-  stock_dividend: ["stock"],
-  mining_sell: ["mining"],
-  auction_payout: ["auction"],
-  market_payout: ["auction"],
-  bulk_payout: ["auction"],
-  bulk_sell_payout: ["auction"],
-};
 
 module.exports = async (client, opts) => {
   if (!coinSystem?.enabled) return null;
@@ -114,7 +102,7 @@ module.exports = async (client, opts) => {
   // 世界事件金幣加成（依 source 對應的 *_price_pct / income_pct / coin_pct）
   const worldEventMult = skipMultipliers || amount <= 0
     ? 1
-    : require("../world_event/worldEventBuffs").getCoinMultiplierForSource(opts.source);
+    : worldEventBuffs.getCoinMultiplierForSource(opts.source);
   const totalMultiplier = baseMultiplier * buffMultiplier * guildWorkMultiplier * worldEventMult;
   if (totalMultiplier > 1 && amount > 0) {
     amount = Math.floor(amount * totalMultiplier);
@@ -203,74 +191,16 @@ module.exports = async (client, opts) => {
     );
   }
 
-  // 賭桌新手任務：source=bet 視為完成一局賭博
-  if (opts.source === "bet") {
-    try {
-      const questService = require("../quests/questService");
-      const notifyQuestClaim = require("../quests/notifyQuestClaim");
-      const res = await questService
-        .markCompleted(client, opts.userId, opts.guildId, "daily_gamble", {
-          member: opts.member,
-          username: opts.username,
-        })
-        .catch(() => null);
-      if (res?.autoClaimed) {
-        await notifyQuestClaim(
-          client,
-          { user: opts.member?.user, userId: opts.userId, guildId: opts.guildId },
-          res.autoClaimed
-        );
-      }
-    } catch (e) {
-      // questService 還沒載入或還沒實作就靜默
-    }
-  }
-
-  // 股市初探任務：source=stock_buy 視為完成一筆股票交易（買單在前，賣單只能在曾買過之後）
-  if (opts.source === "stock_buy" || opts.source === "stock_sell") {
-    try {
-      const questService = require("../quests/questService");
-      const notifyQuestClaim = require("../quests/notifyQuestClaim");
-      const res = await questService
-        .markCompleted(client, opts.userId, opts.guildId, "daily_stock", {
-          member: opts.member,
-          username: opts.username,
-        })
-        .catch(() => null);
-      if (res?.autoClaimed) {
-        await notifyQuestClaim(
-          client,
-          { user: opts.member?.user, userId: opts.userId, guildId: opts.guildId },
-          res.autoClaimed
-        );
-      }
-    } catch (e) {
-      // questService 還沒載入或還沒實作就靜默
-    }
-  }
-
-  // 遊戲區稱號：金流是各遊戲的共同出入口，依 source 對應分類後非阻塞檢查解鎖
-  const titleCategories = GAME_TITLE_SOURCE_MAP[opts.source];
-  if (titleCategories) {
-    try {
-      require("../gameTitles/gameTitleService")
-        .check(
-          client,
-          { userId: opts.userId, guildId: opts.guildId, member: opts.member },
-          titleCategories
-        )
-        .catch(() => {});
-    } catch (_) {
-      // gameTitleService 尚未載入就靜默
-    }
-  }
-
+  // 任務 / 稱號等副作用一律由 coin.delta 的訂閱者處理（見 events/ready/coinQuestListener.js），
+  // 這裡只負責錢。member / username 一起帶出去，訂閱者才發得出完成通知。
   bus.emit("coin.delta", {
     userId: opts.userId,
     guildId: opts.guildId,
     delta: amount,
     source: opts.source,
     meta: opts.meta || {},
+    member: opts.member,
+    username: opts.username,
   });
 
   return {
