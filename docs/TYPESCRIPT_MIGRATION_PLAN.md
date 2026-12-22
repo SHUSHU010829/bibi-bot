@@ -445,7 +445,7 @@ async function h() {}; export = h;     →  typeof = function                   
 5. features/guild_club/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
 6. features/stock/*        ✅ 第六批（#841 service 17 檔 + view 3 檔）
 7. features/boss/*、features/dungeon/*  ✅ 第七批（#843 dungeon 6 檔 + #844 boss service 10 檔 + #845 boss view 4 檔）
-8. features/marketplace/*、features/theft/*  ← 下一個（錯誤最多，放最後）
+8. features/marketplace/*、features/theft/*  ✅ 第八批（#847 marketplace 5 檔 + #848 theft 4 檔）
 ```
 
 **每個模組的收尾動作**：補齊它用到的 collection document interface（Phase 1 只寫了前 10 名）。
@@ -1332,7 +1332,65 @@ export 形狀逐一比對：#843 只多了刻意新增的兩個 export，#844 �
 （攻擊 13 種分支、連擊 5 種中斷原因、戰況面板 5 種組合、體力藥水、討伐道具、封魔彈藥、
 結算 4 種勝敗組合、個人戰績、戰力報告、召喚進度 11 種狀態）逐字相同。
 
-下一步：Phase 3 第八批（`features/marketplace/*`、`features/theft/*`）。
+### 第八批：市集與盜賊（已完成）
+
+**PR**：#847（`features/marketplace` 5 檔）→ #848（`features/theft` 4 檔）。這一批是當初
+刻意排到最後的「錯誤最多」那兩個資料夾：`theftService.js` 54 個、`marketplaceService.js`
+38 個，是基準線清單的第 1 名與第 5 名。
+
+**#847 `features/marketplace`（5 檔，2,980 行）**：`marketplaceService`（2,061 行）/
+`marketplaceView`（862 行）/ `listingConfirm`（632 行）/ `itemAccess` / `marketplaceMailbox`。
+新增 `src/types/db/marketplace.ts`（`MarketListing`、`MarketplaceMail`）。
+
+**#848 `features/theft`（4 檔，2,531 行）**：`theftService`（1,658 行）/ `theftView`（660 行）/
+`theftProfile` / `theftBoard`。新增 `src/types/db/theft.ts`（`WantedDoc`、`TheftProfileDoc`、
+`TheftLogDoc`）。
+
+**這一批學到的**：
+
+- **一個 collection 存八種 listing_type 時不要拆聯集**。`MarketListings` 的寄賣 / 以物易物 /
+  求購 / 拍賣 / 團購 / 收購 / 交換 / 公會寄售欄位各異，但到期排程、我的攤位、瀏覽都是
+  一次掃全部型別，拆了只會讓每個迴圈都得先 narrow。全部選填 + 逐欄註解「哪個 type 有」
+  比較實際（與 stock 那批 `StockTransactions` 同一個結論）。
+- **`Parameters<typeof fn>[1]` 讓 pending 狀態不用手抄一份參數型別**。`listingConfirm` 的
+  待確認卡片原本把六種上架參數各複製一份；改成以 `kind` 為判別子的聯集 + 從 service 簽章
+  取出 `params`，`callCreate` 一個 switch 就能同時窄化 `params` 與回傳。
+- **`const p = pending.params` 會破壞窄化**。在 `switch` 之前先解構出來，TS 就不再把
+  `p` 跟 `pending.kind` 綁在一起。要在每個 branch 內部才讀 `pending.params`。
+- **`Extract<Union, { 欄位: number }>` 在來源有 `as const` 以外的字面量時會變成 `never`**。
+  `CreateBulkSuccess` 改成直接從那支 service 的 `ReturnType` 取 `{ ok: true }`。
+- **`tsc --noEmit` 會吃 `dist/.tsbuildinfo` 的快取**。theft 那半批 `--noEmit` 0 錯、
+  `npm run build`（前面有 `clean`）卻抓到一個 `.catch(() => [])` 的 `never[]` 污染。
+  **每批收尾要跑完整的 `npm run build`，不能只信 `--noEmit`。**
+
+**附帶修正**：
+
+1. **物物交換託管不足時印出 `undefined`（#847）**。swap 的待確認狀態沒有頂層 `qty`，
+   失敗訊息卻寫 `無法託管 ${pending.qty} 個`。改讀 `params.giveQty`。
+2. **`buildConfirmView` 對缺欄位的 listing 會丟 TypeError（#847）**。`price` / `pay_coin`
+   是選填欄位，非該型別的 listing 讀到 undefined 就爆。改成顯示 0。
+3. **兩段永遠走不到的死碼（#847）**：`fmtErr` 的 `case "bulk_limit"`（service 從來只回
+   `too_many`）與重複的 `case "no_want_item"`。
+4. **報案壞事件的三個後續選擇沒檢查 `disabled`（#848）**。報警抓賊偵探 / 跟賭徒賭 /
+   抓錯人都直接把 service 回傳丟進 view，系統關閉時 `win` 是 undefined，會被當成失敗
+   印出「被搜刮 undefined 幣」。補上與「追上去逮他」一致的錯誤 Container。
+5. **清掉 21 處 `res?.value || res`**（marketplaceService 14、theftService 7）。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 33/33、smoke 5/5、`madge --circular` 維持 2 條沒有新增。
+export 形狀逐一比對：#847 只多了刻意從 service / view 抽到 `itemAccess` 的
+`resolveListingItem` / `resolveListingPayItem`（原本三個檔案各有一份），#848 完全相同。
+行為快照：#847 約 1,000 組，差異全部確認為良性（modal customId 的隨機 token、
+`normalizeType` 對未知型別從回傳原值改成 `null`、非拍賣 fixture 的 `minNextBid`
+`undefined → 0`、上面第 2 點原本會 throw 的路徑）；#848 共 11,757 行輸出
+（偷竊 13 種分支、追捕 8 種、自首 6 種、報案 5 分級 × 5 情境、逃亡各路線與逾時、
+通緝榜與治安基金、所有 view container）逐字節相同。
+
+**Phase 3 驗收**：計畫列的 8 批核心 service 全部完成。`features/` 底下還有 40 個資料夾
+是 `.js`（最大宗：`casino` 70 檔 12,213 行、`shop` 13 檔、`leaderboard` 17 檔、
+`quests` 14 檔），但那些是 Phase 4／5 的範圍（view 與指令層為主），不在 Phase 3 的
+「會影響玩家財產的業務邏輯」清單裡。
+
+下一步：Phase 4（view 層）。
 
 ---
 
