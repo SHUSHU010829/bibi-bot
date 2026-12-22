@@ -44,7 +44,7 @@ module.exports = async (client, interaction) => {
       if (interaction.user.id !== ownerId) {
         return interaction.reply({ content: "🚫 這不是你的賣出確認。", flags: MessageFlags.Ephemeral });
       }
-      if (qtyToken !== "all" && (!Number.isFinite(qtyArg) || qtyArg <= 0)) return;
+      if (qtyArg !== null && (!Number.isFinite(qtyArg) || qtyArg <= 0)) return;
 
       if (!(await deferUpdateSafe(interaction))) return;
       return await sellCmd.executeSell(client, interaction, {

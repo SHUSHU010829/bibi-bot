@@ -183,7 +183,7 @@ function buildClearedUpdate(profile, themeId, floorNum) {
 
   // 看看下一樓需要多少通關次數
   const nextFloor = (dungeon?.floors || []).find((f) => f.floor === floorNum + 1);
-  if (nextFloor?.prereqClears?.floor === floorNum) {
+  if (nextFloor && nextFloor.prereqClears && nextFloor.prereqClears.floor === floorNum) {
     if (
       afterCleared >= (nextFloor.prereqClears.count || 0) &&
       currentMax < nextFloor.floor

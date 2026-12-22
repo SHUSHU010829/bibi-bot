@@ -47,7 +47,8 @@ function displayWidth(str) {
   const s = String(str);
   let width = 0;
   for (const ch of s) {
-    const cp = ch.codePointAt(0);
+    // for...of 逐一取出的 ch 必為非空字串（一個完整的 code point），codePointAt(0) 不會是 undefined
+    const cp = /** @type {number} */ (ch.codePointAt(0));
     // 零寬字元（變體選擇符、ZWJ、tag chars）
     if (
       cp === 0x200d ||

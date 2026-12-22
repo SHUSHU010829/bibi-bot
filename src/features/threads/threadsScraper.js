@@ -50,7 +50,9 @@ function parseThreadItem(data) {
     isVerified: post?.user?.is_verified || false,
     likeCount: post?.like_count || 0,
     replyCount: post?.text_post_app_info?.direct_reply_count || 0,
+    /** @type {string[]} */
     images: [],
+    /** @type {string[]} */
     videos: [],
   };
 
@@ -397,6 +399,7 @@ const CB_FAIL_WINDOW_MS = 5 * 60 * 1000;
 const CB_FAIL_THRESHOLD = 3;
 const CB_PAUSE_MS = 30 * 60 * 1000;
 const circuit = {
+  /** @type {number[]} */
   failures: [], // timestamps
   pausedUntil: 0,
 };

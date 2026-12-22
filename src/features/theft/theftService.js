@@ -635,6 +635,23 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
 }
 
 // ── /自首 ─────────────────────────────────────────────
+/**
+ * @typedef {| { ok: false; reason: "disabled" | "bounty_no_surrender" | "not_wanted" }
+ *   | { ok: false; reason: "surrender_needs_hunt"; need: number; have: number }
+ *   | { ok: false; reason: "surrender_locked"; readyAt: number }
+ *   | {
+ *       ok: true;
+ *       bail: number;
+ *       refunded: number;
+ *       bounty: number;
+ *       disgorge: number;
+ *       forfeitPct: number;
+ *       repeatCount: number;
+ *       paroleUntil: number;
+ *     }} SurrenderResult
+ */
+
+/** @returns {Promise<SurrenderResult>} */
 async function surrender(client, { guildId, userId, username, member }) {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection) return { ok: false, reason: "disabled" };
@@ -1205,6 +1222,13 @@ async function misidAct(client, { guildId, userId, username, fee, kind }) {
 }
 
 // ── 報案後的強制決鬥：贏了從兇手錢包討回被偷金額的一半 ──
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" }
+ *   | { ok: true; win: false; victimAtk: number; culpritAtk: number }
+ *   | { ok: true; win: true; recover: number; stolen: number; victimAtk: number; culpritAtk: number }
+ * >}
+ */
 async function revengeDuel(client, { guildId, victimId, victimName, culpritId, member }) {
   const c = cfg();
   if (!c.enabled || !client.theftLogsCollection) return { ok: false, reason: "disabled" };
@@ -1309,6 +1333,13 @@ function bountyPlaceAmount(stolen) {
 // ── 報案後「懸賞通緝」：報案人出錢把成功偷他的兇手掛上通緝榜 ──
 // 賞金由報案人託管：被抓→獵人領走 + 贖罪金補償報案人；逃掉/到期→賞金進治安基金（不退兇手也不退報案人）。
 // 被懸賞者不能自首（見 surrender 的 funded_by 檢查），只能被追捕或撐到時效。
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" | "already_wanted" }
+ *   | { ok: false; reason: "insufficient"; need: number; have: number }
+ *   | { ok: true; bounty: number; expiresAt: number; culpritId: string }
+ * >}
+ */
 async function placeBounty(client, { guildId, victimId, victimName, culpritId, culpritName }) {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection || !client.theftLogsCollection) {

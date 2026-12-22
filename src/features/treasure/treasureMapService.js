@@ -52,6 +52,19 @@ function randInt(min, max) {
 }
 
 // 使用一張藏寶圖：先扣 1 張，roll event，套用效果，回傳結果供呈現。
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "race" | "no_event" }
+ *   | { ok: false; reason: "no_map"; fragments: number }
+ *   | {
+ *       ok: true;
+ *       event: NonNullable<ReturnType<typeof rollEvent>>;
+ *       lines: string[];
+ *       patch: Record<string, unknown>;
+ *       mapsAfter: number;
+ *     }
+ * >}
+ */
 async function useMap(client, { userId, guildId, username, member }) {
   if (!cfg().enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
@@ -78,6 +91,7 @@ async function useMap(client, { userId, guildId, username, member }) {
   }
 
   const eff = event.effect || {};
+  /** @type {string[]} */
   const lines = [];
   const patch = {};
 

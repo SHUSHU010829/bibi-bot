@@ -60,7 +60,8 @@ function formatCustomCardNumber(raw) {
     .trim();
   if (!s) return null;
   if (s.includes(" ")) return s;
-  return s.match(/.{1,4}/g).join(" ");
+  // s 非空，/.{1,4}/g 必定有命中
+  return /** @type {RegExpMatchArray} */ (s.match(/.{1,4}/g)).join(" ");
 }
 
 // 決定要顯示的卡號：自訂優先，否則回退 userId 衍生。

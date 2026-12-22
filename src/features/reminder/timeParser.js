@@ -157,6 +157,7 @@ function parseWhen(raw, now = new Date()) {
     return { ok: false, reason: "invalid" };
   } else {
     tod = parseTimeOfDay(cfg?.defaultTime || "09:00");
+    if (!tod) return { ok: false, reason: "invalid" };
   }
 
   let at = (datePart ? datePart.date : nowDt.startOf("day")).set({

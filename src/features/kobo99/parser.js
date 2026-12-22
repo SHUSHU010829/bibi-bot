@@ -10,6 +10,23 @@ const AUTHOR_RE = /^由\s*.+[@＠]\s*(著|譯|編|繪)/;
 
 const clean = (text) => String(text || "").replace(/\s+/g, " ").trim();
 
+/**
+ * 一本書的解析中間態：欄位是邊掃 DOM 邊補上的，所以初始值一律 null。
+ * @typedef {{
+ *   month: number;
+ *   day: number;
+ *   weekday: string;
+ *   headingTitle: string;
+ *   titleLine: string | null;
+ *   author: string | null;
+ *   publisher: string | null;
+ *   description: string | null;
+ *   cover: string | null;
+ *   twUrl: string | null;
+ *   hkUrl: string | null;
+ * }} RawEntry
+ */
+
 const pickImage = ($el) => {
   const raw =
     $el.attr("data-src") ||
@@ -38,7 +55,9 @@ const parseWeeklyPage = (html) => {
   const root = $("article").first().length ? $("article").first() : $("body");
   const nodes = root.find("h1,h2,h3,h4,h5,p,li,em,i,img,a").toArray();
 
+  /** @type {RawEntry[]} */
   const entries = [];
+  /** @type {RawEntry | null} */
   let current = null;
 
   for (const node of nodes) {
@@ -53,7 +72,10 @@ const parseWeeklyPage = (html) => {
           month: Number(m[1]),
           day: Number(m[2]),
           weekday: m[3],
-          headingTitle: clean(text.slice(m.index + m[0].length).replace(/^[^《]*/, "")),
+          // String.match 命中時 index 必定存在
+          headingTitle: clean(
+            text.slice(/** @type {number} */ (m.index) + m[0].length).replace(/^[^《]*/, "")
+          ),
           titleLine: null,
           author: null,
           publisher: null,

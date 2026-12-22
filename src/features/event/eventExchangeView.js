@@ -124,7 +124,13 @@ function fishSelectRow(ownerId, species, selectedFish) {
 
 // 組兌換所面板。banner：兌換成功後置頂的一行提示（可省略）。
 // selectedFish：目前選中的魚種（"all" 或魚 key），決定顯示哪些兌換項目。
-function buildExchangeView({ ownerId, active, items, banner = null, selectedFish = ALL_FISH }) {
+function buildExchangeView({
+  ownerId,
+  active,
+  items,
+  banner = /** @type {string | null} */ (null),
+  selectedFish = ALL_FISH,
+}) {
   const container = new ContainerBuilder().setAccentColor(active ? 0xf1c40f : 0x95a5a6);
 
   if (banner) {

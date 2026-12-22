@@ -14,6 +14,7 @@ module.exports = async function buildWeeklyReport(client, { guildId, timezone })
     guildId,
     rangeFrom: weekStart.toISO(),
     rangeTo: now.toISO(),
+    /** @type {{ userId: string; xp: number; count: number }[]} */
     topXp: [],
     levelUpCount: 0,
     checkinCount: 0,

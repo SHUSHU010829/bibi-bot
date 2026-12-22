@@ -27,6 +27,8 @@ const getActiveBuffs = async (client) => {
 
 // 純讀 cache 的同步版本。在 hot path（每次挖礦 / 釣魚 / 收成）使用。
 // scheduler 每分鐘 refresh。
+/** @typedef {{ event_id: string; ends_at: unknown; buffs: Record<string, number> }} WorldEventBuffEntry */
+/** @type {{ buffs: Record<string, number>; list: WorldEventBuffEntry[]; at: number }} */
 let _cache = { buffs: {}, list: [], at: 0 };
 const refreshCache = async (client) => {
   const docs = client?.worldEventsCollection
@@ -35,6 +37,7 @@ const refreshCache = async (client) => {
         .toArray()
         .catch(() => [])
     : [];
+  /** @type {Record<string, number>} */
   const out = {};
   const list = [];
   const now = Date.now();

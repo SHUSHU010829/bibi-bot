@@ -10,7 +10,8 @@ function tz() {
 }
 
 function today() {
-  return DateTime.now().setZone(tz()).toISODate();
+  // toISODate() 只有在時區設定不合法時才回 null
+  return /** @type {string} */ (DateTime.now().setZone(tz()).toISODate());
 }
 
 function decayPerDay() {

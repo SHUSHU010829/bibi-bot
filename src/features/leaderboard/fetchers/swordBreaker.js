@@ -8,8 +8,9 @@ async function fetchSwordBreaker(client, { guildId, viewerId, period }) {
     return { rows: [], total: 0, disabled: "🔧 地下城系統尚未啟動！" };
   }
 
-  const lifetime = period === "all";
-  const win = lifetime ? null : swordBreakService.currentWindow();
+  // 先決定 win，lifetime 由它推回來：這樣 win 在非生涯分支會被收斂成非 null
+  const win = period === "all" ? null : swordBreakService.currentWindow();
+  const lifetime = win === null;
 
   const ranking = lifetime
     ? await swordBreakService.rankLifetime(client, guildId, 10)

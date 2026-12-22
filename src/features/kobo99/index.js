@@ -67,7 +67,8 @@ const runSendJob = async ({
   now = nowIn(cfg),
   dryRun = false,
 }) => {
-  const today = now.toISODate();
+  // toISODate() 只有在 DateTime 本身無效（cfg.timezone 填了不存在的時區）時才回 null
+  const today = /** @type {string} */ (now.toISODate());
   const cycle = cycleOf(now);
 
   let doc = await store.getWeek(collection, cycle.id);

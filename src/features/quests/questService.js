@@ -15,6 +15,16 @@ const questRewards = require("./questRewards");
 const notifyQuestReady = require("./notifyQuestReady");
 
 // 進度更新後判定「剛從未達標 → 達標」就觸發通知（非阻塞）。
+/**
+ * 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。
+ * @typedef {{
+ *   member?: import("discord.js").GuildMember | null;
+ *   username?: string;
+ *   interaction?: import("discord.js").RepliableInteraction | null;
+ * }} ClaimCtx
+ */
+
+/** @param {ClaimCtx | null} [claimCtx] */
 function fireReadyNotifyIfFlipped(client, quest, existing, doc, claimCtx) {
   if (!doc?.completed) return;
   if (existing?.completed) return;
@@ -236,7 +246,7 @@ const incrementProgress = async (
   guildId,
   questId,
   delta = 1,
-  claimCtx = null
+  /** @type {ClaimCtx | null} */ claimCtx = null
 ) => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
@@ -300,7 +310,7 @@ const addMetaValue = async (
   questId,
   key,
   delta = 0,
-  claimCtx = null
+  /** @type {ClaimCtx | null} */ claimCtx = null
 ) => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
@@ -361,7 +371,7 @@ const markCompleted = async (
   userId,
   guildId,
   questId,
-  claimCtx = null
+  /** @type {ClaimCtx | null} */ claimCtx = null
 ) => {
   if (!isEnabled()) return null;
   if (!client.questProgressCollection) return null;
@@ -657,7 +667,7 @@ const autoFlushAllReady = async (client) => {
         console.log(`[QUEST] autoFlush user ${userId}: ${e}`.red);
         return null;
       });
-    if (res?.claimed?.length > 0) {
+    if (res && res.claimed && res.claimed.length > 0) {
       users += 1;
       total += res.total || 0;
     }

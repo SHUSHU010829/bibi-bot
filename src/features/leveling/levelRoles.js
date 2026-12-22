@@ -22,9 +22,10 @@ async function getMappingForGuild(client, guildId) {
   }
 
   if (mapping.length === 0) {
-    mapping = (levelSystem?.levelRoles || []).filter(
-      (m) => m.roleId && m.level != null
+    const fromConfig = /** @type {{ level: number; roleId: string }[]} */ (
+      levelSystem?.levelRoles || []
     );
+    mapping = fromConfig.filter((m) => m.roleId && m.level != null);
   }
 
   return mapping;

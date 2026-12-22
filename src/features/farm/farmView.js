@@ -101,7 +101,20 @@ function plotButtonRow(plot, userId, { stamina } = {}) {
 }
 
 // 主畫面：每塊地一個獨立區塊 + 緊接該地塊的 ActionRow（符合 UX 規則 #1）
-function buildFarmContainer({ plots, userId, plotCount, maxPlots, stamina, trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures = 0, trapHoldings = [], foodYieldPct = 0, worldYieldPct = 0 }) {
+function buildFarmContainer({
+  plots,
+  userId,
+  plotCount,
+  maxPlots,
+  stamina,
+  trapBlocksRemaining,
+  trapBlocksUsedThisOpen,
+  trapBlocksBlocked,
+  trapFailures = 0,
+  trapHoldings = /** @type {string[]} */ ([]),
+  foodYieldPct = 0,
+  worldYieldPct = 0,
+}) {
   const now = Date.now();
   const resolvedPlots = plots.map((p) => resolveLiveStatus(p, now));
   const readyCount = resolvedPlots.filter((p) => p.status === "ready").length;

@@ -18,7 +18,7 @@ function calcFee(amount) {
 async function hasBuyToday(client, userId, guildId, symbol) {
   if (!client.stockTransactionsCollection) return false;
   const tz = stockSystem?.timezone || "Asia/Taipei";
-  const today = DateTime.now().setZone(tz).toISODate();
+  const today = /** @type {string} */ (DateTime.now().setZone(tz).toISODate());
   const startOfDay = DateTime.fromISO(today, { zone: tz }).toJSDate();
   const doc = await client.stockTransactionsCollection
     .findOne({ userId, guildId, symbol, side: "buy", timestamp: { $gte: startOfDay } })
@@ -27,6 +27,18 @@ async function hasBuyToday(client, userId, guildId, symbol) {
 }
 
 // 當日漲跌停狀態：以開盤價為基準，判斷現價是否已頂到 ±limitPct。
+/**
+ * @returns {| { bounded: false; atUp: false; atDown: false }
+ *   | {
+ *       bounded: true;
+ *       refPrice: number;
+ *       up: number;
+ *       down: number;
+ *       pct: number;
+ *       atUp: boolean;
+ *       atDown: boolean;
+ *     }}
+ */
 function getLimitState(market) {
   const ref = market.openPrice || market.currentPrice;
   const b = limitBounds(ref, stockSystem?.limitBoard);
@@ -155,7 +167,10 @@ async function buyMarket(client, opts) {
   });
 
   // 更新持倉
-  const newPos = await portfolioService.addPosition(client, userId, guildId, symbol, shares, price);
+  // addPosition 只有在 userPortfolioCollection 沒掛上時才回 null，那時這個指令根本走不到這裡
+  const newPos = /** @type {{ shares: number; avgCost: number }} */ (
+    await portfolioService.addPosition(client, userId, guildId, symbol, shares, price)
+  );
 
   // 紀錄交易
   await client.stockTransactionsCollection.insertOne({
@@ -188,6 +203,38 @@ async function buyMarket(client, opts) {
   };
 }
 
+/**
+ * @typedef {{ deferred: boolean; side: string; shares: number } | null} TradeImpact
+ */
+
+/**
+ * @returns {Promise<
+ *   | {
+ *       ok: false;
+ *       reason: "no_symbol" | "limit_down" | "no_position" | "invalid_shares" | "exceeds_position" | "grant_failed";
+ *       message: string;
+ *     }
+ *   | {
+ *       ok: true;
+ *       symbol: string;
+ *       name: string;
+ *       shares: number;
+ *       price: number;
+ *       proceeds: number;
+ *       fee: number;
+ *       sellTax: number;
+ *       dayTradeTax: number;
+ *       totalTax: number;
+ *       isDayTrade: boolean;
+ *       netProceeds: number;
+ *       pnl: number;
+ *       avgCost: number;
+ *       remainingShares: number;
+ *       balanceAfter: number;
+ *       impact: TradeImpact;
+ *     }
+ * >}
+ */
 async function sellMarket(client, opts) {
   const { userId, guildId, username, member, symbol } = opts;
   let { shares } = opts;

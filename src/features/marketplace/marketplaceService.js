@@ -1968,6 +1968,19 @@ async function listByBidder(client, guildId, bidderId) {
 }
 
 // ─── 續租：延長掛單有效期並收取續租費 ────────────────────────────────────────
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "not_found" | "not_owner" | "bad_days" | "grant_failed" | "race" }
+ *   | { ok: false; reason: "insufficient_fee"; balance: number; need: number }
+ *   | {
+ *       ok: true;
+ *       listing: import("mongodb").Document;
+ *       fee: number;
+ *       days: number;
+ *       expiresAt: Date;
+ *     }
+ * >}
+ */
 async function renewListing(client, { listingId, guildId, userId, username, days, member }) {
   const c = cfg();
   if (!client.marketListingsCollection || !client.userCoinsCollection) return { ok: false, reason: "disabled" };

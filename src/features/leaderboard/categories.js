@@ -149,7 +149,10 @@ const CAT_BY_KEY = new Map(CATEGORIES.map((c) => [c.key, c]));
 const DEFAULT_CATEGORY = "level";
 
 function normalize(categoryKey, periodKey) {
-  const cat = CAT_BY_KEY.get(categoryKey) || CAT_BY_KEY.get(DEFAULT_CATEGORY);
+  // DEFAULT_CATEGORY 就是 CATEGORIES 裡的 key，Map 一定查得到
+  const cat =
+    CAT_BY_KEY.get(categoryKey) ||
+    /** @type {(typeof CATEGORIES)[number]} */ (CAT_BY_KEY.get(DEFAULT_CATEGORY));
   const period = cat.periods.includes(periodKey) ? periodKey : cat.defaultPeriod;
   return { cat, period };
 }

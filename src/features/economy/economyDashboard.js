@@ -806,7 +806,7 @@ async function aggregateStockMarket(client, guildId, fromIso, toIso) {
   });
   stocks.sort((a, b) => b.heldValue - a.heldValue);
 
-  const totals = stocks.reduce(
+  const sums = stocks.reduce(
     (acc, s) => {
       acc.heldShares += s.heldShares;
       acc.heldValue += s.heldValue;
@@ -827,11 +827,15 @@ async function aggregateStockMarket(client, guildId, fromIso, toIso) {
       feeTotal: 0, realizedPnl: 0, dividendPaid: 0, txCount: 0,
     },
   );
-  totals.unrealizedPnl = totals.heldValue - totals.investedCost;
-  totals.totalHolders = uniqueHolders[0]?.n || 0;
-  totals.symbolCount = markets.length;
-  totals.enabledCount = markets.filter((m) => m.enabled !== false).length;
-  totals.marketSentiment = markets[0]?.marketSentiment || stockSystem?.defaultMarketSentiment || "sideways";
+  const totals = {
+    ...sums,
+    unrealizedPnl: sums.heldValue - sums.investedCost,
+    totalHolders: uniqueHolders[0]?.n || 0,
+    symbolCount: markets.length,
+    enabledCount: markets.filter((m) => m.enabled !== false).length,
+    marketSentiment:
+      markets[0]?.marketSentiment || stockSystem?.defaultMarketSentiment || "sideways",
+  };
 
   return { stocks, totals, days };
 }
