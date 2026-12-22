@@ -817,15 +817,15 @@ jobs:
 `find src -name '*.ts' | wc -l`、`grep -rn '|| {}' src --include=*.js --include=*.ts | wc -l`、
 `grep -rln '@ts-check' src --include=*.js | wc -l`。
 
-| 指標 | 現況（Phase 3 第二批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 3 第三批上半，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **53** / 791 | 60 / 791 | 500 / 791 | 791 / 791 |
+| `.ts` 檔案數 / 總數 | **71** / 793 | 80 / 793 | 500 / 793 | 793 / 793 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **424**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **723** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **6** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 有宣告回傳 union 的 service | **18** | 25 | — | — |
+| 有 `// @ts-check` 的 `.js` | **416**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **721** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **8** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 有宣告回傳 union 的 service | **26** | 30 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
@@ -940,7 +940,42 @@ test case 轉紅，還原後全綠。
 `aggregateStockMarket` 裡 `markets.find() || {}` 那一處，因為它擋住型別窄化）。
 清防禦寫法是行為變更，依單軸原則不混進轉型別的 PR。
 
-下一步：Phase 3 第三批（挑下一個 feature 目錄）。
+### Phase 3 第三批上半：`src/features/mining/` 的 17 個資料層與工具模組（已完成）
+
+mining 目錄 19 檔共 6,251 行，比 economy 那批大一半，所以拆成兩個 PR：
+這一批是 17 個資料層與工具模組（3,572 行），`dungeonService` 與 `mineService`
+（2,679 行、67 個型別錯誤，地城與挖礦主流程）留給下半批單獨送審，出事時回滾範圍比較小。
+
+- **沒有 `export =` 地雷**：19 個模組全是 `module.exports = {...}` 物件型匯出，
+  不像 economy 的 `grantCoins` 是裸函式，所以一律用具名 `export`。
+- **四個「config 沒有、程式卻在讀」的鍵**（tsc 抓出來的，行為上都是一直走 fallback）：
+  `dungeon.timezone`（只有 `dungeon.swordBreaker.timezone`）、
+  `craft.advancedTrap.blocksPerCraft`（實際走 `tier.blocksPerCraft`）。
+  兩處都改成把「一直都是 fallback」寫明白，不再假裝讀得到。
+- **`RepairToolKey` 漏了 `magic`**：`defaultProfile` 只建 6 種維修工具，但
+  `craft.repairTools` 有 7 種，而 `craftService` 是用 `repair_tools.${tier}` 動態 `$inc`
+  ——魔晶維修工具會以新欄位長出來。型別補上 `magic`（選填），`repair_tools` 改成
+  「前 6 種必填 + magic 選填」。
+- **三個 collection 補上 document interface**：`MineLog`（週排行 / 鑽石播報，90 天 TTL）、
+  `DuelGame`（決鬥對局，結算欄位只有 completed 才有）；`MiningProfile` 的
+  `pending_appraisal` 補上 `synthetic` / `quality` 兩個後加欄位。
+- **8 支 service 補上回傳 union**：`deepMine`、`appraise`、`precheckGift` / `holdGift` /
+  `deliverGift`、`createDuel` / `acceptDuel` / `declineDuel`、`craftItem` 與其 8 支分派函式。
+- **清掉 6 處 `findOneAndUpdate` 的 `.value || x` 死碼**（§2.8），`duelService` 三處鎖定判定
+  改成 `if (!locked)`，語意等價（mongodb v6 回傳文件本身）。
+- **兩處把重複的區塊收斂成一支**（純重複，行為不變）：`craftService` 的材料扣帳迴圈
+  原本在 8 個 `craftXxx` 裡各複製一份（漏改其中一份就會扣錯欄位），
+  `encounterService` 的等級查詢 IIFE 複製了兩份。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 24/24、smoke 5/5、`madge --circular` 維持 2 條沒有新增。
+export 形狀比對 19 個模組逐一對照——**這一關又抓到一個**：`craftBossItem` 轉換時多加了
+`export`，而轉換前的 `module.exports` 並沒有列它。行為快照比對 1,771 組
+（鎖定 `Math.random` / `Date.now`，涵蓋 48 種 profile × 4 個裝備欄位、`normalize` 的 11 種殘缺文件、
+賭石三張產出表、突發事件三個主題 × 戰敗過濾、深層礦脈體力邊界），差異全部為 0。
+
+**刻意沒做的**：`|| {}` 防禦寫法只清掉擋住型別窄化的那幾處，其餘留著（同 economy，單軸原則）。
+
+下一步：Phase 3 第三批下半（`dungeonService` + `mineService`）。
 
 一行指令量測：
 

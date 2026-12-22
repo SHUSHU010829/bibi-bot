@@ -1,21 +1,68 @@
-require("colors");
-const crypto = require("crypto");
-const { DateTime } = require("luxon");
-const { dungeon } = require("../../config");
-const { getOrCreate } = require("./miningProfile");
-const buffResolver = require("../buff/buffResolver");
-const grantCoins = require("../economy/grantCoins");
+import "colors";
+import crypto from "crypto";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import type { Filter, WithId } from "mongodb";
+import { dungeon } from "../../config";
+import { getOrCreate } from "./miningProfile";
+import * as buffResolver from "../buff/buffResolver";
+import grantCoins = require("../economy/grantCoins");
+import type { MiningProfile, DuelGame } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+import type { EquipDef } from "./equipDurability";
 
-const TZ = dungeon?.timezone || "Asia/Taipei";
+// dungeon.json 沒有 top-level 的 timezone（只有 swordBreaker.timezone），
+// 所以轉換前的 `dungeon?.timezone || "Asia/Taipei"` 一直都是走 fallback。
+const TZ = "Asia/Taipei";
 
-function cfg() {
-  return dungeon?.duel || {};
+interface DuelBattleConfig {
+  hp?: number;
+  maxRounds?: number;
+  baseDamage?: number;
+  atkScale?: number;
+  variance?: number;
+  baseCritChance?: number;
+  critMult?: number;
+  defScale?: number;
+  dodgeChance?: number;
+  moves?: string[];
+}
+
+interface DuelConfig {
+  enabled?: boolean;
+  minBet?: number;
+  maxBet?: number;
+  dailyLimit?: number;
+  samePairCooldownMs?: number;
+  acceptWindowMs?: number;
+  systemRakePct?: number;
+  battle?: DuelBattleConfig;
+}
+
+function cfg(): DuelConfig {
+  return dungeon.duel || {};
+}
+
+export interface CombatStats {
+  atk: number;
+  def: number;
+  critRate: number;
+  weaponName: string;
+  weaponEmoji: string;
+}
+
+/** 決鬥用的武器定義：除了耐久以外還要 def / critRate / 顯示用名稱 */
+interface DuelWeaponDef extends EquipDef {
+  def?: number;
+  critRate?: number;
+  name?: string;
+  emoji?: string;
 }
 
 // 從 profile 取得決鬥用的戰鬥數值：攻擊力（含食物 buff）＋ 武器防禦 / 爆擊率。
-function combatStats(profile) {
-  const weapons = dungeon?.weapons || {};
-  const w = weapons[profile?.weapon] || weapons.fist || {};
+function combatStats(profile: MiningProfile): CombatStats {
+  const weapons = (dungeon.weapons || {}) as Record<string, DuelWeaponDef>;
+  const w: DuelWeaponDef = (profile?.weapon ? weapons[profile.weapon] : undefined) || weapons.fist || {};
   return {
     atk: buffResolver.atkFromProfile(profile),
     def: w.def || 0,
@@ -25,15 +72,26 @@ function combatStats(profile) {
   };
 }
 
+export type DuelChar = CombatStats & { name: string; hpMax: number };
+
+interface AttackResult {
+  dmg: number;
+  event: "dodge" | "crit" | null;
+}
+
 // 單次攻擊擲骰：基礎傷害 + 攻擊力縮放，套上隨機浮動、閃避、會心、扣防禦。
-function attackRoll(attacker, defender, b) {
+function attackRoll(
+  attacker: DuelChar,
+  defender: DuelChar,
+  b: DuelBattleConfig,
+): AttackResult {
   if (Math.random() < (b.dodgeChance ?? 0.1)) {
     return { dmg: 0, event: "dodge" };
   }
   const base = (b.baseDamage ?? 30) + attacker.atk * (b.atkScale ?? 0.35);
   const v = b.variance ?? 0.4;
   let dmg = base * (1 + (Math.random() * 2 - 1) * v);
-  let event = null;
+  let event: AttackResult["event"] = null;
   const critChance = (b.baseCritChance ?? 0.08) + (attacker.critRate ?? 0);
   if (Math.random() < critChance) {
     dmg *= b.critMult ?? 1.8;
@@ -43,14 +101,35 @@ function attackRoll(attacker, defender, b) {
   return { dmg: Math.round(dmg), event };
 }
 
-function pickMove(b) {
+function pickMove(b: DuelBattleConfig): string {
   const moves = b.moves || [];
   return moves.length ? moves[Math.floor(Math.random() * moves.length)] : "一擊";
 }
 
+export interface DuelRound {
+  r: number;
+  cHit: AttackResult & { move: string };
+  oHit: AttackResult & { move: string };
+  hpC: number;
+  hpO: number;
+}
+
+export interface DuelBattle {
+  rounds: DuelRound[];
+  hpC: number;
+  hpO: number;
+  dmgByC: number;
+  dmgByO: number;
+  ko: boolean;
+  challengerWins: boolean;
+  mutualKO: boolean;
+  hpC0: number;
+  hpO0: number;
+}
+
 // 多回合對戰模擬：雙方同時出手，先掉到 0 HP 者落敗（同回合雙殺 → 比總傷害）。
 // 回合上限用滿仍未分出勝負 → 比剩餘 HP、再比總傷害，最後平手判挑戰者勝。
-function simulateBattle(cChar, oChar, b) {
+function simulateBattle(cChar: DuelChar, oChar: DuelChar, b: DuelBattleConfig): DuelBattle {
   // 起始血量＝各自地下城血量上限（決鬥不消耗真實 hp_current），沒帶則退回設定值。
   const fallback = b.hp ?? 150;
   const hpC0 = cChar.hpMax ?? fallback;
@@ -60,7 +139,7 @@ function simulateBattle(cChar, oChar, b) {
   let hpO = hpO0;
   let dmgByC = 0;
   let dmgByO = 0;
-  const rounds = [];
+  const rounds: DuelRound[] = [];
   let ko = false;
 
   for (let r = 1; r <= maxRounds; r++) {
@@ -80,7 +159,7 @@ function simulateBattle(cChar, oChar, b) {
   // 同歸於盡：雙方同回合一起倒下 → 不比傷害，改由接下決鬥者（對手）拿彩池
   const mutualKO = hpC <= 0 && hpO <= 0;
 
-  let challengerWins;
+  let challengerWins: boolean;
   if (mutualKO) challengerWins = false; // 接下者（對手）勝
   else if (hpC !== hpO) challengerWins = hpC > hpO;
   else if (dmgByC !== dmgByO) challengerWins = dmgByC > dmgByO;
@@ -89,20 +168,39 @@ function simulateBattle(cChar, oChar, b) {
   return { rounds, hpC, hpO, dmgByC, dmgByO, ko, challengerWins, mutualKO, hpC0, hpO0 };
 }
 
-async function getBalance(client, userId, guildId) {
+async function getBalance(client: Client, userId: string, guildId: string): Promise<number> {
   const doc = await client.userCoinsCollection
     .findOne({ userId, guildId })
     .catch(() => null);
   return doc?.totalCoins || 0;
 }
 
+export interface CreateDuelArgs {
+  guildId: string;
+  channelId: string;
+  challengerId: string;
+  challengerName: string;
+  opponentId: string;
+  opponentName: string;
+  bet: number;
+  member?: MemberLike;
+}
+
+export type CreateDuelResult =
+  | { ok: true; duelId: string; bet: number; expiresAt: number }
+  | { ok: false; reason: "disabled" | "already_pending" | "grant_failed" }
+  | { ok: false; reason: "bad_bet"; minBet: number; maxBet: number }
+  | { ok: false; reason: "daily_limit"; dailyLimit: number; todayCount: number }
+  | { ok: false; reason: "pair_cooldown"; readyAt: number }
+  | { ok: false; reason: "insufficient"; balance: number };
+
 // 發起決鬥：扣除挑戰者賭注（託管），建立 pending 對局。
-async function createDuel(
-  client,
-  { guildId, channelId, challengerId, challengerName, opponentId, opponentName, bet, member }
-) {
+export async function createDuel(
+  client: Client,
+  { guildId, channelId, challengerId, challengerName, opponentId, opponentName, bet, member }: CreateDuelArgs,
+): Promise<CreateDuelResult> {
   const c = cfg();
-  if (!dungeon?.enabled || !c.enabled) return { ok: false, reason: "disabled" };
+  if (!dungeon.enabled || !c.enabled) return { ok: false, reason: "disabled" };
   if (!client.duelGamesCollection || !client.userCoinsCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -196,36 +294,37 @@ async function createDuel(
   return { ok: true, duelId, bet, expiresAt };
 }
 
-// 對手接受：扣其賭注、判定勝負、發放彩池。
-/**
- * @typedef {ReturnType<typeof combatStats> & { name: string; hpMax: number }} DuelChar
- * @typedef {ReturnType<typeof simulateBattle>} DuelBattle
- */
+export type AcceptDuelResult =
+  | {
+      ok: false;
+      reason: "disabled" | "not_found" | "expired" | "not_opponent" | "grant_failed" | "race";
+    }
+  | { ok: false; reason: "insufficient"; balance: number }
+  | {
+      ok: true;
+      duel: WithId<DuelGame>;
+      winnerId: string;
+      loserId: string;
+      challengerWins: boolean;
+      mutualKO: boolean;
+      challenger: DuelChar;
+      opponent: DuelChar;
+      battle: DuelBattle;
+      pot: number;
+      rakeAmount: number;
+      winnerBalance: number | null;
+    };
 
-/**
- * @returns {Promise<
- *   | {
- *       ok: false;
- *       reason: "disabled" | "not_found" | "expired" | "not_opponent" | "grant_failed" | "race";
- *     }
- *   | { ok: false; reason: "insufficient"; balance: number }
- *   | {
- *       ok: true;
- *       duel: import("mongodb").Document;
- *       winnerId: string;
- *       loserId: string;
- *       challengerWins: boolean;
- *       mutualKO: boolean;
- *       challenger: DuelChar;
- *       opponent: DuelChar;
- *       battle: DuelBattle;
- *       pot: number;
- *       rakeAmount: number;
- *       winnerBalance: number | null;
- *     }
- * >}
- */
-async function acceptDuel(client, { duelId, opponentId, opponentName, member }) {
+// 對手接受：扣其賭注、判定勝負、發放彩池。
+export async function acceptDuel(
+  client: Client,
+  {
+    duelId,
+    opponentId,
+    opponentName,
+    member,
+  }: { duelId: string; opponentId: string; opponentName: string; member?: MemberLike },
+): Promise<AcceptDuelResult> {
   if (!client.duelGamesCollection) return { ok: false, reason: "disabled" };
   const c = cfg();
 
@@ -257,7 +356,7 @@ async function acceptDuel(client, { duelId, opponentId, opponentName, member }) 
     { $set: { status: "resolving", updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!(locked?.value || locked)) {
+  if (!locked) {
     // 已被處理（接受/取消/逾時）→ 退回剛扣的賭注
     await grantCoins(client, {
       userId: opponentId,
@@ -272,7 +371,9 @@ async function acceptDuel(client, { duelId, opponentId, opponentName, member }) 
   }
 
   // 判定勝負：多回合對戰模擬（攻擊力 / 防禦 / 爆擊率 + 隨機事件），詳見 simulateBattle。
-  const dungeonService = require("./dungeonService");
+  // 這支 require 刻意留在函式裡：dungeonService 會循環拉回 buff/buffResolver，
+  // 改成頂層 import 會把載入順序綁死。
+  const dungeonService = require("./dungeonService") as typeof import("./dungeonService");
   const [cProfile, oProfile] = await Promise.all([
     getOrCreate(client, duel.challenger_id, duel.guild_id),
     getOrCreate(client, opponentId, duel.guild_id),
@@ -290,8 +391,8 @@ async function acceptDuel(client, { duelId, opponentId, opponentName, member }) 
       profile: oProfile,
     }),
   ]);
-  const cChar = { ...combatStats(cProfile), name: duel.challenger_name, hpMax: cHpMax };
-  const oChar = { ...combatStats(oProfile), name: opponentName, hpMax: oHpMax };
+  const cChar: DuelChar = { ...combatStats(cProfile), name: duel.challenger_name, hpMax: cHpMax };
+  const oChar: DuelChar = { ...combatStats(oProfile), name: opponentName, hpMax: oHpMax };
   const battle = simulateBattle(cChar, oChar, c.battle || {});
   const { challengerWins, mutualKO } = battle;
   const winnerId = challengerWins ? duel.challenger_id : opponentId;
@@ -348,12 +449,22 @@ async function acceptDuel(client, { duelId, opponentId, opponentName, member }) 
   };
 }
 
+export interface DuelHistory {
+  recent: WithId<DuelGame>[];
+  wins: number;
+  losses: number;
+  total: number;
+}
+
 // 個人決鬥戰績：最近 N 場 + 累積勝負。
-async function getHistory(client, { guildId, userId, limit = 10 }) {
+export async function getHistory(
+  client: Client,
+  { guildId, userId, limit = 10 }: { guildId: string; userId: string; limit?: number },
+): Promise<DuelHistory> {
   if (!client.duelGamesCollection) {
     return { recent: [], wins: 0, losses: 0, total: 0 };
   }
-  const participantFilter = {
+  const participantFilter: Filter<DuelGame> = {
     guild_id: guildId,
     status: "completed",
     $or: [{ challenger_id: userId }, { opponent_id: userId }],
@@ -364,7 +475,7 @@ async function getHistory(client, { guildId, userId, limit = 10 }) {
       .sort({ completed_at: -1 })
       .limit(limit)
       .toArray()
-      .catch(() => []),
+      .catch(() => [] as WithId<DuelGame>[]),
     client.duelGamesCollection
       .countDocuments({ guild_id: guildId, status: "completed", winner_id: userId })
       .catch(() => 0),
@@ -373,8 +484,15 @@ async function getHistory(client, { guildId, userId, limit = 10 }) {
   return { recent, wins, losses: total - wins, total };
 }
 
+export type DeclineDuelResult =
+  | { ok: true; duel: WithId<DuelGame>; byUserId: string }
+  | { ok: false; reason: "disabled" | "not_found" | "not_participant" | "race" };
+
 // 拒絕 / 取消：退回挑戰者賭注。
-async function declineDuel(client, { duelId, byUserId }) {
+export async function declineDuel(
+  client: Client,
+  { duelId, byUserId }: { duelId: string; byUserId: string },
+): Promise<DeclineDuelResult> {
   if (!client.duelGamesCollection) return { ok: false, reason: "disabled" };
 
   const duel = await client.duelGamesCollection.findOne({ duel_id: duelId });
@@ -388,7 +506,7 @@ async function declineDuel(client, { duelId, byUserId }) {
     { $set: { status: "declined", declined_by: byUserId, updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!(locked?.value || locked)) return { ok: false, reason: "race" };
+  if (!locked) return { ok: false, reason: "race" };
 
   await grantCoins(client, {
     userId: duel.challenger_id,
@@ -403,13 +521,13 @@ async function declineDuel(client, { duelId, byUserId }) {
 }
 
 // 逾時清理（cron 用）：退回挑戰者賭注。
-async function expireDuel(client, duel) {
+export async function expireDuel(client: Client, duel: DuelGame): Promise<boolean> {
   const locked = await client.duelGamesCollection.findOneAndUpdate(
     { duel_id: duel.duel_id, status: "pending" },
     { $set: { status: "expired", updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!(locked?.value || locked)) return false;
+  if (!locked) return false;
 
   await grantCoins(client, {
     userId: duel.challenger_id,
@@ -421,5 +539,3 @@ async function expireDuel(client, duel) {
   }).catch(() => {});
   return true;
 }
-
-module.exports = { createDuel, acceptDuel, declineDuel, expireDuel, getHistory };

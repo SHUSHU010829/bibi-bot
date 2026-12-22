@@ -18,6 +18,8 @@ import type {
   CoinTransaction,
   MarketSale,
   PendingTransfer,
+  MineLog,
+  DuelGame,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -86,7 +88,7 @@ declare module "discord.js" {
     /** DragonGateGames */
     dragonGateGamesCollection: Collection<Document>;
     /** DuelGames */
-    duelGamesCollection: Collection<Document>;
+    duelGamesCollection: Collection<DuelGame>;
     /** DungeonRuns */
     dungeonRunsCollection: Collection<Document>;
     /** EconomySnapshots */
@@ -168,7 +170,7 @@ declare module "discord.js" {
     /** MessageStats */
     messageStatsCollection: Collection<Document>;
     /** MineLogs */
-    mineLogsCollection: Collection<Document>;
+    mineLogsCollection: Collection<MineLog>;
     /** MinesGames */
     minesGamesCollection: Collection<Document>;
     /** MiningProfiles */

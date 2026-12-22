@@ -1,74 +1,92 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { mining, gift } = require("../../config");
-const { getOrCreate, backpackCapacity, backpackUsed } = require("./miningProfile");
-const { priceOf } = require("./overflowConfirm");
-const itemRegistry = require("../economy/itemRegistry");
-const grantCoins = require("../economy/grantCoins");
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import { mining, gift } from "../../config";
+import { getOrCreate, backpackCapacity, backpackUsed } from "./miningProfile";
+import { priceOf } from "./overflowConfirm";
+import * as itemRegistry from "../economy/itemRegistry";
+import type { RegistryEntry, ResolvedItem } from "../economy/itemRegistry";
+import grantCoins = require("../economy/grantCoins");
+import { requireIsoDate } from "../../utils/isoDate";
 
 const TZ = "Asia/Taipei";
 const DEFAULT_CATEGORIES = ["ore", "crop", "fish", "seed", "fertilizer", "material"];
 
-function giveCfg() {
+interface GiftConfig {
+  enabled?: boolean;
+  dailyMaxGives?: number;
+  itemCategories?: string[];
+}
+
+function giveCfg(): GiftConfig {
   return gift || {};
 }
 
-function todayISO() {
-  return DateTime.now().setZone(TZ).toISODate();
+function todayISO(): string {
+  return requireIsoDate(DateTime.now().setZone(TZ));
 }
 
 // 可贈送的物品分類（材料類）。要開放更多類別改 gift.json 的 itemCategories 即可。
-function giftableCategories() {
+function giftableCategories(): string[] {
   return giveCfg().itemCategories || DEFAULT_CATEGORIES;
 }
 
-function isGiftable(item) {
+function isGiftable(item: ResolvedItem | null | undefined): boolean {
   return !!item && giftableCategories().includes(item.category);
 }
 
 // /贈送 的完整可選清單（選單與輸入解析共用同一份來源）。
-function listGiftable() {
+export function listGiftable(): RegistryEntry[] {
   const cats = giftableCategories();
   return itemRegistry.listAll().filter((it) => cats.includes(it.category));
 }
 
+/** 待收訊息裡存下來的物品：舊資料只有 { type, key }，新資料帶 registry value */
+export interface OfferItem {
+  value?: string;
+  type?: string;
+  key?: string;
+}
+
 // offer.item 早期只存 { type, key }（那時只送得出礦石／作物／魚），
 // 現在一律存 registry value；讀舊資料時補回來。
-function offerValue(item) {
-  return item?.value || itemRegistry.bagValue(item?.type, item?.key);
+export function offerValue(item: OfferItem | null | undefined): string {
+  return item?.value || itemRegistry.bagValue(item?.type as string, item?.key as string);
 }
 
 // 待收訊息用的中文品名。查不到定義（物品下架）也不會印出英文 id。
-function offerLabel(item) {
+export function offerLabel(item: OfferItem | null | undefined): string {
   return itemRegistry.labelOf(offerValue(item)) || "❔ 已下架物品";
 }
 
-/**
- * 贈送前的唯讀驗證：不動任何資料。
- * @returns {Promise<
- *   | { ok: false; reason: "disabled" | "no_item" | "bad_qty" }
- *   | { ok: false; reason: "not_giftable"; item: import("../economy/itemRegistry").ResolvedItem; label: string }
- *   | { ok: false; reason: "daily_limit"; usedToday: number; dailyMax: number; resetEpoch: number }
- *   | {
- *       ok: false;
- *       reason: "insufficient";
- *       have: number;
- *       item: import("../economy/itemRegistry").ResolvedItem;
- *       label: string;
- *     }
- *   | {
- *       ok: true;
- *       item: import("../economy/itemRegistry").ResolvedItem;
- *       label: string;
- *       have: number;
- *       usedToday: number;
- *       dailyMax: number;
- *     }
- * >}
- */
-async function precheckGift(client, { giverId, guildId, value, qty }) {
+export interface GiftArgs {
+  giverId: string;
+  guildId: string;
+  value: string;
+  qty: number;
+}
+
+export type PrecheckGiftResult =
+  | { ok: false; reason: "disabled" | "no_item" | "bad_qty" }
+  | { ok: false; reason: "not_giftable"; item: ResolvedItem; label: string }
+  | { ok: false; reason: "daily_limit"; usedToday: number; dailyMax: number; resetEpoch: number }
+  | { ok: false; reason: "insufficient"; have: number; item: ResolvedItem; label: string }
+  | {
+      ok: true;
+      item: ResolvedItem;
+      label: string;
+      have: number;
+      usedToday: number;
+      dailyMax: number;
+    };
+
+/** 贈送前的唯讀驗證：不動任何資料。 */
+export async function precheckGift(
+  client: Client,
+  { giverId, guildId, value, qty }: GiftArgs,
+): Promise<PrecheckGiftResult> {
   const c = giveCfg();
-  if (!mining?.enabled || !c.enabled) return { ok: false, reason: "disabled" };
+  if (!mining.enabled || !c.enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
   const item = itemRegistry.resolve(value);
@@ -97,21 +115,18 @@ async function precheckGift(client, { giverId, guildId, value, qty }) {
   return { ok: true, item, label: item.label, have, usedToday, dailyMax };
 }
 
+export type HoldGiftResult =
+  | Extract<PrecheckGiftResult, { ok: false }>
+  | { ok: true; item: ResolvedItem; label: string; usedToday: number; dailyMax: number };
+
 /**
  * 託管：扣送禮方的物品 + 消耗當日贈送次數（尚未交付給收禮方）。
  * 收禮方按「收下」才 deliverGift；拒收 / 逾時則 refundGift 退回物品與次數。
- * @returns {Promise<
- *   | Extract<Awaited<ReturnType<typeof precheckGift>>, { ok: false }>
- *   | {
- *       ok: true;
- *       item: import("../economy/itemRegistry").ResolvedItem;
- *       label: string;
- *       usedToday: number;
- *       dailyMax: number;
- *     }
- * >}
  */
-async function holdGift(client, { giverId, guildId, value, qty }) {
+export async function holdGift(
+  client: Client,
+  { giverId, guildId, value, qty }: GiftArgs,
+): Promise<HoldGiftResult> {
   const pre = await precheckGift(client, { giverId, guildId, value, qty });
   if (!pre.ok) return pre;
 
@@ -133,10 +148,29 @@ async function holdGift(client, { giverId, guildId, value, qty }) {
   };
 }
 
+export type DeliverGiftResult =
+  | { ok: false; reason: "no_item" }
+  | {
+      ok: true;
+      item: ResolvedItem;
+      label: string;
+      deliveredQty: number;
+      overflowQty: number;
+      overflowCoins: number;
+    };
+
 // 交付物品給收禮方（收下時呼叫）。礦石若對方背包放不下，溢出折系統收購價金幣
 // （只有礦石占背包格數，其餘物品沒有容量問題）。
-// 回傳 { ok, label, deliveredQty, overflowQty, overflowCoins }。
-async function deliverGift(client, { recipientId, recipientName, guildId, value, qty }) {
+export async function deliverGift(
+  client: Client,
+  {
+    recipientId,
+    recipientName,
+    guildId,
+    value,
+    qty,
+  }: { recipientId: string; recipientName?: string; guildId: string; value: string; qty: number },
+): Promise<DeliverGiftResult> {
   const item = itemRegistry.resolve(value);
   if (!item) return { ok: false, reason: "no_item" };
 
@@ -154,7 +188,8 @@ async function deliverGift(client, { recipientId, recipientName, guildId, value,
       overflowQty = qty - space;
     }
   }
-  const overflowCoins = overflowQty > 0 ? priceOf(item.key) * overflowQty : 0;
+  const overflowCoins =
+    overflowQty > 0 && item.kind === "bag" ? priceOf(item.key) * overflowQty : 0;
 
   if (deliveredQty > 0) {
     await itemRegistry.grant(client, recipientId, guildId, value, deliveredQty);
@@ -174,7 +209,10 @@ async function deliverGift(client, { recipientId, recipientName, guildId, value,
 }
 
 // 退回託管的物品給送禮方（拒收 / 逾時 / 交付失敗時呼叫），並退還當日贈送次數。
-async function refundGift(client, { giverId, guildId, value, qty }) {
+export async function refundGift(
+  client: Client,
+  { giverId, guildId, value, qty }: GiftArgs,
+): Promise<{ ok: true }> {
   await itemRegistry.grant(client, giverId, guildId, value, qty);
 
   const giver = await client.miningProfilesCollection
@@ -188,13 +226,3 @@ async function refundGift(client, { giverId, guildId, value, qty }) {
   }
   return { ok: true };
 }
-
-module.exports = {
-  listGiftable,
-  offerValue,
-  offerLabel,
-  precheckGift,
-  holdGift,
-  deliverGift,
-  refundGift,
-};

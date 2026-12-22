@@ -24,7 +24,7 @@ async function fetchMining(client, { guildId, viewerId }) {
   if (viewerId && !rows.some((r) => r.id === viewerId)) {
     const all = await rankService
       .currentWeekRanking(client, guildId, 9999)
-      .catch(() => []);
+      .catch(() => /** @type {import("../../mining/rankService").RankRow[]} */ ([]));
     const idx = all.findIndex((r) => r.userId === viewerId);
     if (idx >= 0) {
       myRank = idx + 1;

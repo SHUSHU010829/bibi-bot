@@ -1,17 +1,28 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { mining } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { mining } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import type { OreDef } from "./dropTable";
+
+export interface OverflowConfirmArgs {
+  title: string;
+  body: string;
+  used: number;
+  cap: number;
+  confirmCustomId: string;
+  cancelCustomId: string;
+  confirmLabel?: string;
+}
 
 // 「背包滿了，繼續會把溢出礦自動折成金幣」的二次確認 UI。
 // 由各個發放礦石的指令在偵測到溢出風險時呼叫，按下確認後由對應 handler 重跑流程。
-function buildOverflowConfirmView({
+export function buildOverflowConfirmView({
   title,
   body,
   used,
@@ -19,7 +30,7 @@ function buildOverflowConfirmView({
   confirmCustomId,
   cancelCustomId,
   confirmLabel,
-}) {
+}: OverflowConfirmArgs): ContainerBuilder {
   const lines = [
     `# 🎒 ${title}`,
     body,
@@ -36,7 +47,7 @@ function buildOverflowConfirmView({
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(confirmCustomId)
           .setLabel(confirmLabel || "繼續（溢出折金幣）")
@@ -51,29 +62,25 @@ function buildOverflowConfirmView({
   return container;
 }
 
-// 把溢出的礦石折成金幣（依系統收購價）。回傳 { delivered, overflowQty, overflowCoins }
+// 把溢出的礦石折成金幣（依系統收購價）。
 // 呼叫端負責真正 $inc backpack 和 grantCoins；本函式只做「分配計算」。
-function splitForOverflow({ qty, space }) {
+export function splitForOverflow({ qty, space }: { qty: number; space: number }): {
+  delivered: number;
+  overflowQty: number;
+} {
   const delivered = Math.max(0, Math.min(space, qty));
   const overflowQty = Math.max(0, qty - delivered);
   return { delivered, overflowQty };
 }
 
-function priceOf(oreKey) {
-  return mining?.ores?.[oreKey]?.price || 0;
+export function priceOf(oreKey: string): number {
+  return (mining.ores as Record<string, OreDef>)[oreKey]?.price || 0;
 }
 
-function overflowLineText(ore, overflowQty, overflowCoins) {
-  const oreDef = mining?.ores?.[ore] || {};
+export function overflowLineText(ore: string, overflowQty: number, overflowCoins: number): string {
+  const oreDef: Partial<OreDef> = (mining.ores as Record<string, OreDef>)[ore] || {};
   return (
     `🎒 背包放不下 **${oreDef.emoji || "⛏️"} ${oreDef.name || ore} ×${overflowQty}**，` +
     `已自動折成 **+${overflowCoins.toLocaleString()}** ${COIN_EMOJI} 入帳。`
   );
 }
-
-module.exports = {
-  buildOverflowConfirmView,
-  splitForOverflow,
-  priceOf,
-  overflowLineText,
-};

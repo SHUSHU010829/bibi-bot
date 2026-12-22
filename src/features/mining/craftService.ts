@@ -1,18 +1,21 @@
-require("colors");
-const { mining, craft, dungeon, fishing } = require("../../config");
-const {
+import "colors";
+import type { Client } from "discord.js";
+import { mining, craft, dungeon, fishing } from "../../config";
+import {
   getOrCreate,
   backpackCapacity,
   backpackUsed,
   ORE_KEYS,
-} = require("./miningProfile");
-const { SPECIAL_MAT_FIELDS, isFishMaterial, ownedMaterial } = require("./craftMaterials");
-const { EQUIP_SLOTS, MIN_BASE_WITH_BONUS, bonusOf } = require("./equipDurability");
-const { trapTier, totalTrapUses } = require("../farm/trapTiers");
+} from "./miningProfile";
+import { SPECIAL_MAT_FIELDS, isFishMaterial, ownedMaterial } from "./craftMaterials";
+import { EQUIP_SLOTS, MIN_BASE_WITH_BONUS, bonusOf, type EquipSlot } from "./equipDurability";
+import * as trapTiers from "../farm/trapTiers";
+import type { MiningProfile } from "../../types/db";
+import type { OreDef } from "./dropTable";
 
 // 鎬子 / 武器 / 釣竿階級（用於判定升級 / 同級 / 降級）
-const PICKAXE_TIER = { wood: 0, iron: 1, gold: 2, diamond: 3, magic: 4 };
-const WEAPON_TIER = {
+export const PICKAXE_TIER: Record<string, number> = { wood: 0, iron: 1, gold: 2, diamond: 3, magic: 4 };
+export const WEAPON_TIER: Record<string, number> = {
   fist: 0,
   iron_sword: 1,
   steel_sword: 2,
@@ -21,9 +24,9 @@ const WEAPON_TIER = {
   legendary_sword: 5,
   magic_sword: 6,
 };
-const ROD_TIER = { bamboo: 0, carbon: 1, gold: 2, mythril: 3, magic: 4 };
+export const ROD_TIER: Record<string, number> = { bamboo: 0, carbon: 1, gold: 2, mythril: 3, magic: 4 };
 // Phase H+ 盾牌階級（v1：鐵盾 / 鋼盾；v2：黃金 / 鑽石 / 傳說）
-const SHIELD_TIER = {
+const SHIELD_TIER: Record<string, number> = {
   iron_shield: 1,
   steel_shield: 2,
   gold_shield: 3,
@@ -33,27 +36,75 @@ const SHIELD_TIER = {
 };
 
 // 傳說碎片 key（對外保留）
-const FRAGMENT_KEY = "legendary_fragment";
+export const FRAGMENT_KEY = "legendary_fragment";
 
-function getRecipe(recipeId) {
-  return (craft?.recipes || []).find((r) => r.id === recipeId) || null;
+/** craft.json 的一筆配方。result 的欄位依 type 而異（qty / quality / tier 只有部分用得到）。 */
+export interface CraftRecipe {
+  id: string;
+  name: string;
+  emoji?: string;
+  materials?: Record<string, number>;
+  result?: {
+    type?: string;
+    id?: string;
+    qty?: number;
+    quality?: string;
+    tier?: string;
+  };
+  requires?: { equipped?: string };
+}
+
+/** 裝備定義：這支只用到耐久與顯示欄位 */
+interface CraftEquipDef {
+  name?: string;
+  emoji?: string;
+  durability?: number | null;
+}
+
+// craft.json 推出來的 materials 會是「每個配方各自的字面量 key」聯集，彼此不相容，
+// 所以這裡統一收斂成 CraftRecipe[]（materials 為開放的 Record）。
+function craftRecipes(): CraftRecipe[] {
+  return (craft.recipes || []) as unknown as CraftRecipe[];
+}
+
+export function getRecipe(recipeId: string): CraftRecipe | null {
+  return (craftRecipes()).find((r) => r.id === recipeId) || null;
+}
+
+interface SlotSpec {
+  defs: Record<string, CraftEquipDef>;
+  tiers: Record<string, number>;
+  equippedField: "weapon" | "fishing_rod" | "shield" | "pickaxe";
+  durabilityField: "weapon_durability" | "rod_durability" | "shield_durability" | "pickaxe_durability";
+  maxDurabilityField:
+    | "weapon_max_durability"
+    | "rod_max_durability"
+    | "shield_max_durability"
+    | "pickaxe_max_durability";
+  bonusField: string;
+  defaultId: string | null;
 }
 
 // 同級 / 降級替換時，若身上這件裝備本身有升級配方，玩家多半是想升級卻挑到同階配方
 // （「鑽石鎬」vs「魔晶鎬（升級鑽石鎬）」），把正確配方一起回給呈現層當提示。
-function upgradeRecipeFor(slot, curId, curTier, pickedId) {
+function upgradeRecipeFor(
+  slot: SlotSpec,
+  curId: string | null,
+  curTier: number,
+  pickedId: string,
+): CraftRecipe | null {
   return (
-    (craft?.recipes || []).find(
+    (craftRecipes()).find(
       (r) =>
         r.id !== pickedId &&
         r.requires?.equipped === curId &&
-        (slot.tiers[r.result?.id] ?? 0) > curTier,
+        (slot.tiers[r.result?.id as string] ?? 0) > curTier,
     ) || null
   );
 }
 
 // 依手上材料算這個配方最多能合成幾次（取各材料 floor(have/need) 的最小值）。
-function maxCraftTimes(profile, recipe) {
+export function maxCraftTimes(profile: MiningProfile, recipe: CraftRecipe): number {
   let times = Infinity;
   for (const [mat, need] of Object.entries(recipe.materials || {})) {
     if (need <= 0) continue;
@@ -62,11 +113,55 @@ function maxCraftTimes(profile, recipe) {
   return Number.isFinite(times) ? Math.max(0, times) : 0;
 }
 
+/**
+ * 把配方材料換算成 $inc 的扣帳欄位：特殊材料（碎片）走 profile 獨立欄位、
+ * 魚走 fish_bag、其餘走 backpack。原本這段在八個 craftXxx 裡各複製一份，
+ * 只要其中一份漏改就會扣錯欄位，所以收斂成一支。
+ */
+function applyMaterialCost(
+  inc: Record<string, number>,
+  materials: Record<string, number> | undefined,
+  times = 1,
+): void {
+  for (const [mat, need] of Object.entries(materials || {})) {
+    const total = need * times;
+    const field = SPECIAL_MAT_FIELDS[mat as keyof typeof SPECIAL_MAT_FIELDS];
+    if (field) {
+      inc[field] = (inc[field] || 0) - total;
+    } else if (isFishMaterial(mat)) {
+      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - total;
+    } else {
+      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - total;
+    }
+  }
+}
+
+export interface MissingMaterial {
+  mat: string;
+  need: number;
+  have: number;
+}
+
+/** 材料檢查：不足的逐項列出（times>1 時 need 已乘上次數） */
+function missingMaterials(
+  profile: MiningProfile,
+  recipe: CraftRecipe,
+  times = 1,
+): MissingMaterial[] {
+  const missing: MissingMaterial[] = [];
+  for (const [mat, need] of Object.entries(recipe.materials || {})) {
+    const totalNeed = need * times;
+    const have = ownedMaterial(profile, mat);
+    if (have < totalNeed) missing.push({ mat, need: totalNeed, have });
+  }
+  return missing;
+}
+
 // 依裝備類型回傳該裝備的定義表與玩家身上的對應欄位名稱。
-function resolveSlot(type) {
+function resolveSlot(type: string): SlotSpec {
   if (type === "weapon") {
     return {
-      defs: dungeon?.weapons || {},
+      defs: (dungeon.weapons || {}) as Record<string, CraftEquipDef>,
       tiers: WEAPON_TIER,
       equippedField: "weapon",
       durabilityField: "weapon_durability",
@@ -77,7 +172,7 @@ function resolveSlot(type) {
   }
   if (type === "rod") {
     return {
-      defs: fishing?.rods || {},
+      defs: (fishing.rods || {}) as Record<string, CraftEquipDef>,
       tiers: ROD_TIER,
       equippedField: "fishing_rod",
       durabilityField: "rod_durability",
@@ -88,7 +183,7 @@ function resolveSlot(type) {
   }
   if (type === "shield") {
     return {
-      defs: dungeon?.shields || {},
+      defs: (dungeon.shields || {}) as Record<string, CraftEquipDef>,
       tiers: SHIELD_TIER,
       equippedField: "shield",
       durabilityField: "shield_durability",
@@ -99,7 +194,7 @@ function resolveSlot(type) {
   }
   // 預設視為鎬子
   return {
-    defs: mining?.pickaxes || {},
+    defs: (mining.pickaxes || {}) as Record<string, CraftEquipDef>,
     tiers: PICKAXE_TIER,
     equippedField: "pickaxe",
     durabilityField: "pickaxe_durability",
@@ -109,16 +204,74 @@ function resolveSlot(type) {
   };
 }
 
+/** 所有 craftXxx 成功時共通的欄位 */
+interface CraftOkBase {
+  ok: true;
+  recipe: CraftRecipe;
+  type: string;
+  resultId: string;
+  resultName: string;
+  resultEmoji: string;
+  craftCountTotal: number;
+}
+
+export type CraftResult =
+  | (CraftOkBase & Record<string, unknown>)
+  | { ok: false; reason: "disabled" | "no_recipe" }
+  | { ok: false; reason: "insufficient"; missing: MissingMaterial[]; recipe: CraftRecipe }
+  | {
+      ok: false;
+      reason: "requires_equipped";
+      recipe: CraftRecipe;
+      type: string;
+      needEquipped: string;
+      needEquippedName: string;
+      currentName: string;
+    }
+  | {
+      ok: false;
+      reason: "confirm_needed";
+      recipe: CraftRecipe;
+      type: string;
+      current: { id: string | null; durability: number | null; bonus: number };
+      isUpgrade: boolean;
+      relation: "upgrade" | "same" | "downgrade";
+      upgradeRecipe: CraftRecipe | null;
+    }
+  | { ok: false; reason: "trap_full"; current: number; maxStack: number; recipe: CraftRecipe }
+  | {
+      ok: false;
+      reason: "backpack_full";
+      capacity: number;
+      used: number;
+      need: number;
+      recipe: CraftRecipe;
+    }
+  | { ok: false; reason: "stock_limit"; maxStock: number; have: number; recipe: CraftRecipe }
+  | { ok: false; reason: "insufficient_coins"; need: number; have: number; recipe: CraftRecipe }
+  | { ok: false; reason: "already_owned"; recipe: CraftRecipe };
+
+export interface CraftItemArgs {
+  userId: string;
+  guildId: string;
+  recipeId: string;
+  confirm?: boolean;
+  craftAll?: boolean;
+}
+
 // 合成裝備（鎬子 / 武器）。confirm=true 時略過「替換仍可用裝備」的二次確認。
-async function craftItem(client, { userId, guildId, recipeId, confirm = false, craftAll = false }) {
-  if (!mining?.enabled || !craft?.recipes) return { ok: false, reason: "disabled" };
+export async function craftItem(
+  client: Client,
+  { userId, guildId, recipeId, confirm = false, craftAll = false }: CraftItemArgs,
+): Promise<CraftResult> {
+  if (!mining.enabled || !craft.recipes) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
   const recipe = getRecipe(recipeId);
   if (!recipe) return { ok: false, reason: "no_recipe" };
 
   const type = recipe.result?.type || "pickaxe";
-  const resultId = recipe.result?.id;
+  const resultId = recipe.result?.id as string;
 
   // 維修工具：消耗品，不走 equipment slot 替換流程
   if (type === "repair_tool") {
@@ -178,6 +331,7 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
   // 升級型配方：材料較省，但必須正在裝備指定的前一階裝備（會被覆蓋掉）
   const needEquipped = recipe.requires?.equipped;
   if (needEquipped && (profile[slot.equippedField] || slot.defaultId) !== needEquipped) {
+    const equippedId = profile[slot.equippedField];
     return {
       ok: false,
       reason: "requires_equipped",
@@ -185,16 +339,12 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
       type,
       needEquipped,
       needEquippedName: slot.defs[needEquipped]?.name || needEquipped,
-      currentName: slot.defs[profile[slot.equippedField]]?.name || "（未裝備）",
+      currentName: (equippedId ? slot.defs[equippedId]?.name : undefined) || "（未裝備）",
     };
   }
 
   // 材料檢查
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
@@ -202,14 +352,14 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
   // 替換確認：目前裝備非預設且仍有耐久時，無論升級 / 同級 / 降級都先要求確認
   const curId = profile[slot.equippedField] || slot.defaultId;
   const curDurability = profile[slot.durabilityField];
-  const curTier = slot.tiers[curId] ?? 0;
+  const curTier = slot.tiers[curId as string] ?? 0;
   const newTier = slot.tiers[resultId] ?? 0;
   const hasUsable =
     curId !== slot.defaultId &&
     typeof curDurability === "number" &&
     curDurability > 0;
   if (!confirm && hasUsable) {
-    let relation = "same";
+    let relation: "upgrade" | "same" | "downgrade" = "same";
     if (newTier > curTier) relation = "upgrade";
     else if (newTier < curTier) relation = "downgrade";
     return {
@@ -217,7 +367,7 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
       reason: "confirm_needed",
       recipe,
       type,
-      current: { id: curId, durability: curDurability, bonus: bonusOf(profile, type) },
+      current: { id: curId, durability: curDurability, bonus: bonusOf(profile, type as EquipSlot) },
       isUpgrade: Boolean(needEquipped),
       relation,
       upgradeRecipe:
@@ -226,17 +376,8 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
   }
 
   // 扣材料（傳說碎片走獨立欄位、魚走 fish_bag）+ 換裝備 + craft_count_total
-  const inc = { craft_count_total: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: 1 };
+  applyMaterialCost(inc, recipe.materials);
   // 儲存的最大耐久一律是「原始上限」（config durability）；公會鐵匠鋪加成不寫死進 DB，
   // 由讀取端動態換算。新裝備現值直接補到「有效上限」，讓剛打造的裝備吃滿當前加成。
   //
@@ -249,10 +390,10 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
   const isUpgrade = Boolean(needEquipped);
   const baseDurability = targetDef.durability ?? null;
   let currentDurability = baseDurability;
-  let newBonus = null;
-  const prevBonus = bonusOf(profile, type);
+  let newBonus: number | null = null;
+  const prevBonus = bonusOf(profile, type as EquipSlot);
   if (typeof baseDurability === "number") {
-    const buildingService = require("../guild_club/buildingService");
+    const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
     const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
     newBonus = isUpgrade ? Math.max(prevBonus, MIN_BASE_WITH_BONUS - baseDurability) : 0;
     currentDurability =
@@ -290,35 +431,31 @@ async function craftItem(client, { userId, guildId, recipeId, confirm = false, c
   };
 }
 
-async function craftRepairTool(client, { userId, guildId, recipe, tier }) {
+export async function craftRepairTool(
+  client: Client,
+  {
+    userId,
+    guildId,
+    recipe,
+    tier,
+  }: { userId: string; guildId: string; recipe: CraftRecipe; tier: string },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
-  const inc = { craft_count_total: 1, [`repair_tools.${tier}`]: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: 1, [`repair_tools.${tier}`]: 1 };
+  applyMaterialCost(inc, recipe.materials);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     { $inc: inc, $set: { updatedAt: new Date() } },
   );
 
-  const toolDef = (craft.repairTools || {})[tier] || {};
+  const toolDef: CraftEquipDef =
+    ((craft.repairTools || {}) as Record<string, CraftEquipDef>)[tier] || {};
   return {
     ok: true,
     recipe,
@@ -331,35 +468,25 @@ async function craftRepairTool(client, { userId, guildId, recipe, tier }) {
   };
 }
 
-async function craftFishingNet(client, { userId, guildId, recipe }) {
+export async function craftFishingNet(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
-  const cfg = craft?.fishingNet || {};
+  const cfg = craft.fishingNet || {};
   const usesPerCraft = cfg.usesPerCraft ?? 3;
 
-  const inc = {
+  const inc: Record<string, number> = {
     craft_count_total: 1,
     fishing_net_uses: usesPerCraft,
   };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  applyMaterialCost(inc, recipe.materials);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     { $inc: inc, $set: { updatedAt: new Date() } },
@@ -379,40 +506,40 @@ async function craftFishingNet(client, { userId, guildId, recipe }) {
   };
 }
 
-async function craftStoneAppraisalTrigger(client, { userId, guildId, recipe, quality, craftAll = false }) {
+export async function craftStoneAppraisalTrigger(
+  client: Client,
+  {
+    userId,
+    guildId,
+    recipe,
+    quality,
+    craftAll = false,
+  }: {
+    userId: string;
+    guildId: string;
+    recipe: CraftRecipe;
+    quality: "high" | "low";
+    craftAll?: boolean;
+  },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
   // craftAll：把現有材料一次換成多顆，最多 maxBatch 顆；否則合成 1 顆。
-  const cap = Math.max(1, mining?.stoneAppraisal?.maxBatch || 50);
+  const cap = Math.max(1, mining.stoneAppraisal?.maxBatch || 50);
   let times = 1;
   if (craftAll) {
     times = Math.min(maxCraftTimes(profile, recipe), cap);
     if (times < 1) times = 1; // 材料不足時 fall through 到下方 insufficient
   }
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const totalNeed = need * times;
-    const have = ownedMaterial(profile, mat);
-    if (have < totalNeed) missing.push({ mat, need: totalNeed, have });
-  }
+  const missing = missingMaterials(profile, recipe, times);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
   const ts = Date.now();
-  const inc = { craft_count_total: times };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    const totalNeed = need * times;
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - totalNeed;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - totalNeed;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - totalNeed;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: times };
+  applyMaterialCost(inc, recipe.materials, times);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     {
@@ -438,45 +565,37 @@ async function craftStoneAppraisalTrigger(client, { userId, guildId, recipe, qua
   };
 }
 
-async function craftAdvancedTrap(client, { userId, guildId, recipe }) {
+export async function craftAdvancedTrap(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
-  const cfg = craft?.advancedTrap || {};
-  const tier = trapTier(recipe.result?.tier);
+  // advancedTrap 沒有 top-level 的 blocksPerCraft（只有 maxStack 與 tiers），
+  // 所以轉換前的 `cfg.blocksPerCraft ?? 4` 一直都取不到值，實際走的是 tier.blocksPerCraft。
+  const cfg: { maxStack?: number; blocksPerCraft?: number } = craft.advancedTrap || {};
+  const tier = trapTiers.trapTier(recipe.result?.tier);
   const blocksPerCraft = tier.blocksPerCraft ?? cfg.blocksPerCraft ?? 4;
   const maxStack = cfg.maxStack ?? 12;
 
   // 上限是兩階共用的總次數，否則兩種各囤 12 次等於保護翻倍
-  const current = totalTrapUses(profile);
+  const current = trapTiers.totalTrapUses(profile);
   if (current >= maxStack) {
     return { ok: false, reason: "trap_full", current, maxStack, recipe };
   }
   const room = maxStack - current;
   const actualAdd = Math.min(blocksPerCraft, room);
 
-  const inc = {
+  const inc: Record<string, number> = {
     craft_count_total: 1,
     [tier.field]: actualAdd,
   };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  applyMaterialCost(inc, recipe.materials);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     { $inc: inc, $set: { updatedAt: new Date() } },
@@ -499,29 +618,19 @@ async function craftAdvancedTrap(client, { userId, guildId, recipe }) {
   };
 }
 
-async function craftTreasureMap(client, { userId, guildId, recipe }) {
+export async function craftTreasureMap(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
-  const inc = { craft_count_total: 1, treasure_maps: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: 1, treasure_maps: 1 };
+  applyMaterialCost(inc, recipe.materials);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     { $inc: inc, $set: { updatedAt: new Date() } },
@@ -540,19 +649,18 @@ async function craftTreasureMap(client, { userId, guildId, recipe }) {
   };
 }
 
-async function craftOre(client, { userId, guildId, recipe }) {
+export async function craftOre(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
     return { ok: false, reason: "insufficient", missing, recipe };
   }
 
-  const oreKey = recipe.result?.id;
+  const oreKey = recipe.result?.id as string;
   const qty = recipe.result?.qty ?? 1;
 
   // 產出礦石佔背包格。材料若本身也是礦石要扣回來，才是真正的淨增量。
@@ -566,23 +674,14 @@ async function craftOre(client, { userId, guildId, recipe }) {
     return { ok: false, reason: "backpack_full", capacity, used, need: delta, recipe };
   }
 
-  const inc = { craft_count_total: 1, [`backpack.${oreKey}`]: qty };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      const field = SPECIAL_MAT_FIELDS[mat];
-      inc[field] = (inc[field] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: 1, [`backpack.${oreKey}`]: qty };
+  applyMaterialCost(inc, recipe.materials);
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
     { $inc: inc, $set: { updatedAt: new Date() } },
   );
 
-  const oreDef = mining?.ores?.[oreKey] || {};
+  const oreDef: Partial<OreDef> = (mining.ores as Record<string, OreDef>)[oreKey] || {};
   return {
     ok: true,
     recipe,
@@ -600,8 +699,11 @@ async function craftOre(client, { userId, guildId, recipe }) {
 
 // 封魔彈藥改成「庫存上限」而非週限：單場魔王本來就只能投 1 個，庫存壓在 1
 // 等於「一隻王剛好用得掉一個」——用掉才能再打造，但不會被週次卡住而整週沒得用。
-async function craftSealingAmmo(client, { userId, guildId, recipe }) {
-  const { boss } = require("../../config");
+export async function craftSealingAmmo(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
+  const { boss } = require("../../config") as typeof import("../../config");
   const acfg = boss?.sealingAmmo || {};
   const profile = await getOrCreate(client, userId, guildId);
 
@@ -610,11 +712,7 @@ async function craftSealingAmmo(client, { userId, guildId, recipe }) {
     return { ok: false, reason: "stock_limit", maxStock, have: profile.sealing_ammo_count || 0, recipe };
   }
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
 
   // 逼幣走條件式原子扣款，餘額不足就整筆不動
@@ -630,12 +728,8 @@ async function craftSealingAmmo(client, { userId, guildId, recipe }) {
     }
   }
 
-  const inc = { craft_count_total: 1, sealing_ammo_count: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) inc[SPECIAL_MAT_FIELDS[mat]] = (inc[SPECIAL_MAT_FIELDS[mat]] || 0) - need;
-    else if (isFishMaterial(mat)) inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    else inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-  }
+  const inc: Record<string, number> = { craft_count_total: 1, sealing_ammo_count: 1 };
+  applyMaterialCost(inc, recipe.materials);
   // 庫存上限的檢查也走條件式原子更新，兩個請求同時進來只有一個會成功。
   // $lt 比不到「欄位不存在」的舊文件，所以要連 $exists: false 一起收。
   const res = await client.miningProfilesCollection.updateOne(
@@ -672,8 +766,13 @@ async function craftSealingAmmo(client, { userId, guildId, recipe }) {
 
 // 討伐道具：效果與價錢寫在 boss.combatItems，材料寫在配方（與封魔彈藥同一套分工）。
 // 庫存上限是「每種道具各自算」，用掉才能補，避免一次囤一整箱把魔王直接炸穿。
-async function craftBossItem(client, { userId, guildId, recipe }) {
-  const bossItems = require("../boss/bossItems");
+// 刻意沒有 export：轉換前的 module.exports 就沒有列它（只由 craftItem 內部派發），
+// export 形狀比對會抓到這個差異。
+async function craftBossItem(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
+  const bossItems = require("../boss/bossItems") as typeof import("../boss/bossItems");
   const def = bossItems.itemDef(recipe.result?.id);
   if (!def) return { ok: false, reason: "no_recipe" };
 
@@ -685,11 +784,7 @@ async function craftBossItem(client, { userId, guildId, recipe }) {
     return { ok: false, reason: "stock_limit", maxStock, have, recipe };
   }
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const owned = ownedMaterial(profile, mat);
-    if (owned < need) missing.push({ mat, need, have: owned });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
 
   const coinCost = def.coinCost || 0;
@@ -704,12 +799,8 @@ async function craftBossItem(client, { userId, guildId, recipe }) {
     }
   }
 
-  const inc = { craft_count_total: 1, [field]: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) inc[SPECIAL_MAT_FIELDS[mat]] = (inc[SPECIAL_MAT_FIELDS[mat]] || 0) - need;
-    else if (isFishMaterial(mat)) inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    else inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-  }
+  const inc: Record<string, number> = { craft_count_total: 1, [field]: 1 };
+  applyMaterialCost(inc, recipe.materials);
   const res = await client.miningProfilesCollection.updateOne(
     {
       userId,
@@ -743,27 +834,18 @@ async function craftBossItem(client, { userId, guildId, recipe }) {
   };
 }
 
-async function craftPioneerHammer(client, { userId, guildId, recipe }) {
+export async function craftPioneerHammer(
+  client: Client,
+  { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
+): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
   if (profile.pioneer_hammer) return { ok: false, reason: "already_owned", recipe };
 
-  const missing = [];
-  for (const [mat, need] of Object.entries(recipe.materials || {})) {
-    const have = ownedMaterial(profile, mat);
-    if (have < need) missing.push({ mat, need, have });
-  }
+  const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
 
-  const inc = { craft_count_total: 1 };
-  for (const [mat, need] of Object.entries(recipe.materials)) {
-    if (SPECIAL_MAT_FIELDS[mat]) {
-      inc[SPECIAL_MAT_FIELDS[mat]] = (inc[SPECIAL_MAT_FIELDS[mat]] || 0) - need;
-    } else if (isFishMaterial(mat)) {
-      inc[`fish_bag.${mat}`] = (inc[`fish_bag.${mat}`] || 0) - need;
-    } else {
-      inc[`backpack.${mat}`] = (inc[`backpack.${mat}`] || 0) - need;
-    }
-  }
+  const inc: Record<string, number> = { craft_count_total: 1 };
+  applyMaterialCost(inc, recipe.materials);
   const res = await client.miningProfilesCollection.updateOne(
     { userId, guildId, pioneer_hammer: { $ne: true } },
     { $inc: inc, $set: { pioneer_hammer: true, updatedAt: new Date() } },
@@ -781,21 +863,3 @@ async function craftPioneerHammer(client, { userId, guildId, recipe }) {
     craftCountTotal: (profile.craft_count_total || 0) + 1,
   };
 }
-
-module.exports = {
-  craftItem,
-  craftPioneerHammer,
-  craftSealingAmmo,
-  craftRepairTool,
-  craftFishingNet,
-  craftStoneAppraisalTrigger,
-  craftAdvancedTrap,
-  craftTreasureMap,
-  craftOre,
-  getRecipe,
-  maxCraftTimes,
-  PICKAXE_TIER,
-  WEAPON_TIER,
-  ROD_TIER,
-  FRAGMENT_KEY,
-};
