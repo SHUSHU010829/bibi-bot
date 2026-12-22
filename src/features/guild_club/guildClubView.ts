@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -10,24 +10,24 @@ const {
   TextInputBuilder,
   TextInputStyle,
   UserSelectMenuBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { guildClub, guildWarehouse, guildBuildings } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const buildingService = require("./buildingService");
-const buffLabels = require("../buff/buffLabels");
+import { guildClub, guildWarehouse, guildBuildings } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import * as buildingService from "./buildingService";
+import * as buffLabels from "../buff/buffLabels";
 
 function nameOf(guild, userId) {
   return plainifyUserMentions(guild, `<@${userId}>`);
 }
-const {
+import {
   levelDef,
   nextLevelDef,
   maxLevel,
   descriptionMaxLength,
   buildingsOf,
-} = require("./guildClubService");
+} from "./guildClubService";
 
 // 公會建築帶來的共享 buff（礦坑 / 訓練場…）轉成中文行；走 buffLabels 統一名稱表。
 function buildingBuffLines(club) {
@@ -44,7 +44,7 @@ function buildingLevelsText(club) {
   return buildingService
     .allKinds()
     .map((kind) => {
-      const def = buildingService.kindDef(kind);
+      const def = buildingService.kindDef(kind)!;
       return `${def.emoji} ${def.label} Lv.${lv[kind] || 0}/${def.maxLevel}`;
     })
     .join("　");
@@ -78,19 +78,10 @@ const COLOR_ERROR = 0xe74c3c;
 const COLOR_WARN = 0xe67e22;
 const COLOR_SUCCESS = 0x2ecc71;
 
-const BUFF_LABELS = {
-  mining_qty_bonus: (v) => `挖礦每次數量 +${v}`,
-  mining_luck_pct: (v) => `挖礦 luck +${Math.round(v * 100)}%（吃 luckCap）`,
-  work_income_multiplier: (v) => `打工收入 +${Math.round(v * 100)}%`,
-  dungeon_stamina_max: (v) => `地下城體力上限 +${v}`,
-  boss_atk_pct: (v) => `世界王攻擊力 +${Math.round(v * 100)}%`,
-  boss_attack_limit_bonus: (v) => `世界王每場攻擊次數 +${v}`,
-};
-
-const formatBuff = (b) => {
-  const fn = BUFF_LABELS[b.type];
-  return fn ? fn(b.value) : `${b.type}: ${b.value}`;
-};
+// 公會等級 buff 的中文行一律走 buffLabels，不在這裡再養一份名稱表
+// （原本的本地表只列了 6 種，其餘會直接把 snake_case key 印給玩家看）。
+const formatBuff = (b: { type: string; value: number }) =>
+  buffLabels.formatBuff(b.type, b.value);
 
 function buildInfoContainer({
   viewerId,
@@ -143,7 +134,7 @@ function buildInfoContainer({
     );
   }
   if (isManager) {
-    const row = new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gc_edit_desc_${viewerId}`)
         .setLabel(club.description ? "編輯簡介 / 會規" : "撰寫簡介 / 會規")
@@ -173,7 +164,10 @@ function buildInfoContainer({
     const entries = Array.isArray(club.locked_entries) ? club.locked_entries : [];
     const nextUnlock = entries
       .slice()
-      .sort((a, b) => new Date(a.unlocksAt) - new Date(b.unlocksAt))[0];
+      .sort(
+        (a, b) =>
+          new Date(a.unlocksAt).getTime() - new Date(b.unlocksAt).getTime(),
+      )[0];
     const tail = nextUnlock
       ? `（最早 <t:${Math.floor(new Date(nextUnlock.unlocksAt).getTime() / 1000)}:R> 解鎖）`
       : "";
@@ -187,12 +181,13 @@ function buildInfoContainer({
   container.addSeparatorComponents(new SeparatorBuilder());
 
   const bldBuffLines = buildingBuffLines(club);
-  if (def.buffs.length === 0 && bldBuffLines.length === 0) {
+  const levelBuffs = def.buffs || [];
+  if (levelBuffs.length === 0 && bldBuffLines.length === 0) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`**共享 Buff**\n-# 尚未解鎖`)
     );
   } else {
-    const levelLines = def.buffs.map((b) => `・${formatBuff(b)}`);
+    const levelLines = levelBuffs.map((b) => `・${formatBuff(b)}`);
     let buffContent = `**共享 Buff**\n${
       levelLines.length > 0 ? levelLines.join("\n") : "-# 等級加成尚未解鎖"
     }`;
@@ -262,6 +257,7 @@ function buildInfoContainer({
   }
 
   if (warehouseSummary) {
+    // 延遲 require：warehouseView 也會 require 回這支，頂層 import 會繞成循環
     const warehouseView = require("./warehouse/warehouseView");
     container.addSeparatorComponents(new SeparatorBuilder());
     container.addTextDisplayComponents(
@@ -273,7 +269,7 @@ function buildInfoContainer({
   if (isMember) {
     container.addSeparatorComponents(new SeparatorBuilder());
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gcx_bld_back|${club.guild_club_id}`)
           .setLabel("建築")
@@ -311,7 +307,7 @@ function buildInfoContainer({
       )
     );
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_manage_kick_${viewerId}`)
           .setLabel("踢人")
@@ -347,7 +343,7 @@ function buildInfoContainer({
       )
     );
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_manage_kick_${viewerId}`)
           .setLabel("踢人")
@@ -368,8 +364,8 @@ function buildInfoContainer({
 }
 
 // 列出當前等級之後才解鎖的新增 buff，做為 -# 未解鎖：A（Lv.4）・B（Lv.5）。
-function collectLockedBuffs(currentLevel) {
-  const out = [];
+function collectLockedBuffs(currentLevel: number) {
+  const out: string[] = [];
   const seen = new Set();
   for (const b of (guildClub?.levels || []).find((l) => l.level === currentLevel)?.buffs || []) {
     seen.add(`${b.type}:${b.value}`);
@@ -406,7 +402,7 @@ function buildCreateSuccessContainer({ userId, club, cost }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_view_${userId}`)
           .setLabel("查看公會")
@@ -464,7 +460,7 @@ function buildDisbandConfirmContainer({
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_disband_confirm_${leaderId}_${club.guild_club_id}`)
           .setLabel("確定解散")
@@ -534,7 +530,7 @@ function buildInvitationContainer({ inviterId, inviteeId, club, invitationId }) 
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_invite_accept_${inviteeId}_${invitationId}`)
           .setLabel("加入")
@@ -604,7 +600,7 @@ function buildApplicationListContainer({ leaderId, club, applications }) {
       )
     );
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_app_approve_${leaderId}_${app.application_id}`)
           .setLabel("批准")
@@ -668,7 +664,7 @@ function buildDonateSuccessContainer({
       );
   }
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gc_donate_${userId}_1000`)
       .setLabel("再捐 1000")
@@ -688,8 +684,9 @@ function buildDonateSuccessContainer({
 function buildLevelUpAnnouncementContainer({ club, fromLevel, toLevel, crossedThresholds }) {
   const def = levelDef(toLevel);
   const oldDef = levelDef(fromLevel);
-  const newBuffs = def.buffs.filter(
-    (b) => !oldDef.buffs.some((o) => o.type === b.type && o.value === b.value)
+  const newBuffs = (def.buffs || []).filter(
+    (b) =>
+      !(oldDef.buffs || []).some((o) => o.type === b.type && o.value === b.value)
   );
   const title =
     crossedThresholds >= 2
@@ -807,7 +804,7 @@ function buildQuestListContainer({ viewerId, club, period, items, isLeader }) {
     container.addSeparatorComponents(new SeparatorBuilder());
     if (isLeader) {
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`gc_quest_claim_${viewerId}`)
             .setLabel("一鍵領取入金庫")
@@ -864,7 +861,7 @@ function buildQuestClaimSuccessContainer({ club, claimed, totalReward, levelUp, 
   }
   if (leaderId) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_view_${leaderId}`)
           .setLabel("查看公會")
@@ -957,7 +954,9 @@ function buildEditDescriptionModal({ userId, club }) {
     .setMaxLength(descriptionMaxLength())
     .setPlaceholder("例：歡迎大家！每週至少打 BOSS 一次，捐款隨意。");
   if (club.description) input.setValue(club.description);
-  modal.addComponents(new ActionRowBuilder().addComponents(input));
+  modal.addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+  );
   return modal;
 }
 
@@ -1046,7 +1045,7 @@ function buildManagePanelContainer({ viewerId, mode, club }) {
     new TextDisplayBuilder().setContent(`公會：「${club.name}」`)
   );
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<UserSelectMenuBuilder>().addComponents(
       new UserSelectMenuBuilder()
         .setCustomId(`gc_select_${mode}_${viewerId}`)
         .setPlaceholder(placeholders[mode])
@@ -1080,7 +1079,7 @@ function buildTransferConfirmContainer({ viewerId, club, targetId }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`gc_transfer_confirm_${viewerId}_${targetId}`)
           .setLabel("確定轉讓")
@@ -1158,7 +1157,7 @@ function buildContributionRankContainer({
 
   container.addSeparatorComponents(new SeparatorBuilder());
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gc_view_${viewerId}`)
         .setLabel("回公會首頁")
@@ -1182,7 +1181,7 @@ function buildErrorContainer({ title, body, hint }) {
   return c;
 }
 
-module.exports = {
+export {
   buildInfoContainer,
   buildCreateSuccessContainer,
   buildDisbandConfirmContainer,

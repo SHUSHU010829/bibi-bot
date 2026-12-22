@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SectionBuilder,
@@ -9,11 +9,14 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const { guildWarehouse } = require("../../../config");
-const { COIN_EMOJI } = require("../../../constants/coin");
-const {
+import { guildWarehouse } from "../../../config";
+import { COIN_EMOJI } from "../../../constants/coin";
+import type { InventoryEntry } from "./warehouseService";
+import type { WarehouseItem } from "./warehouseSettings";
+import type { GuildClub } from "../../../types/db";
+import {
   itemDef,
   allItemIds,
   capacityFor,
@@ -21,7 +24,7 @@ const {
   resolveSettings,
   calcFee,
   marketValue,
-} = require("./warehouseSettings");
+} from "./warehouseSettings";
 
 const COLOR_GOLD = 0xf1c40f;
 const COLOR_SUCCESS = 0x2ecc71;
@@ -60,7 +63,7 @@ const VALID_VIEWS = new Set(["home", ...KIND_ORDER]);
 const normalizeView = (v) => (VALID_VIEWS.has(v) ? v : "home");
 
 const buildTabRow = ({ viewerId, view, groups }) => {
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gcw_tab_${viewerId}_home`)
       .setLabel("首頁")
@@ -90,15 +93,31 @@ const buildWarehouseContainer = ({
   todayTimesUsed = 0,
   netFlow7d = null,
   view = "home",
+}: {
+  viewerId: string;
+  club: GuildClub;
+  inventory: InventoryEntry[];
+  isManager?: boolean;
+  todayItemsTaken?: string[];
+  todayTimesUsed?: number;
+  netFlow7d?: number | null;
+  view?: string;
 }) => {
   const settings = resolveSettings(club);
   const container = new ContainerBuilder().setAccentColor(COLOR_GOLD);
   view = normalizeView(view);
+  // getInventory 的 def 與 allItemIds() 同源，不會有 def 是 null 的項目
+  const inv = inventory as Array<InventoryEntry & { def: WarehouseItem }>;
 
-  const groups = { backpack_mining: [], backpack_farming: [], fish_bag: [], guild_only: [] };
-  for (const it of inventory) groups[groupKey(it.item_id, it.def)].push(it);
+  const groups: Record<string, Array<InventoryEntry & { def: WarehouseItem }>> = {
+    backpack_mining: [],
+    backpack_farming: [],
+    fish_bag: [],
+    guild_only: [],
+  };
+  for (const it of inv) groups[groupKey(it.item_id, it.def)].push(it);
 
-  const totalValue = inventory.reduce(
+  const totalValue = inv.reduce(
     (s, it) => s + marketValue(it.item_id, it.qty),
     0
   );
@@ -126,7 +145,7 @@ const buildWarehouseContainer = ({
   container.addSeparatorComponents(new SeparatorBuilder());
 
   if (view === "home") {
-    const summaryLines = [];
+    const summaryLines: string[] = [];
     for (const key of KIND_ORDER) {
       const list = groups[key];
       if (!list || list.length === 0) continue;
@@ -158,7 +177,7 @@ const buildWarehouseContainer = ({
       );
     }
 
-    const empties = inventory.filter((it) => it.qty === 0).map((it) => it.def.name);
+    const empties = inv.filter((it) => it.qty === 0).map((it) => it.def.name);
     if (empties.length > 0) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`-# 尚無：${empties.join("・")}`)
@@ -194,7 +213,7 @@ const buildWarehouseContainer = ({
         }
         const mainText = `${it.def.emoji} **${it.def.name}** ${it.qty} / ${cap}${protTail}${tail}`;
 
-        const buttons = [];
+        const buttons: ButtonBuilder[] = [];
         if (takeable) {
           buttons.push(
             new ButtonBuilder()
@@ -228,7 +247,7 @@ const buildWarehouseContainer = ({
             new TextDisplayBuilder().setContent(mainText)
           );
           container.addActionRowComponents(
-            new ActionRowBuilder().addComponents(...buttons)
+            new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)
           );
         } else {
           container.addTextDisplayComponents(
@@ -247,7 +266,7 @@ const buildWarehouseContainer = ({
   }
 
   container.addSeparatorComponents(new SeparatorBuilder());
-  const footer = new ActionRowBuilder().addComponents(
+  const footer = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gcw_help_${viewerId}`)
       .setLabel("怎麼存？")
@@ -313,7 +332,7 @@ const buildDepositSuccessContainer = ({
       )
     );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gcw_refresh_${userId}`)
       .setLabel("查看倉庫")
@@ -348,7 +367,7 @@ const buildWithdrawSuccessContainer = ({
       )
     );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`gcw_refresh_${userId}`)
       .setLabel("查看倉庫")
@@ -359,7 +378,15 @@ const buildWithdrawSuccessContainer = ({
   return container;
 };
 
-const buildErrorContainer = ({ title, body, hint }) => {
+const buildErrorContainer = ({
+  title,
+  body,
+  hint,
+}: {
+  title: string;
+  body: string;
+  hint?: string;
+}) => {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERROR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -442,7 +469,7 @@ const buildTakeModal = ({ userId, club, itemId, maxTake }) => {
     .setTitle(`領取 ${def?.name || itemId}`.slice(0, 45));
 
   modal.addComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("qty")
         .setLabel(`數量（1～${maxTake}）`)
@@ -471,9 +498,12 @@ const PTM_KINDS = [
 // Modal 最多 5 個 ActionRow，一個分類的物品超過 5 種就自動切頁（key 補 -2、-3…），
 // 否則 Discord 會整個拒收（魔晶礦讓礦石變成 6 種時就踩過一次）。
 const buildPtmGroups = () => {
-  const groups = {};
+  const groups: Record<
+    string,
+    { label: string; buttonLabel: string; emoji: string; items: string[] }
+  > = {};
   for (const g of PTM_KINDS) {
-    const ids = allItemIds().filter((id) => itemDef(id).kind === g.kind);
+    const ids = allItemIds().filter((id) => itemDef(id)?.kind === g.kind);
     const pages = Math.max(1, Math.ceil(ids.length / PTM_MODAL_MAX_ROWS));
     for (let page = 1; page <= pages; page++) {
       const suffix = pages > 1 ? `（${page}/${pages}）` : "";
@@ -508,7 +538,7 @@ const buildPerTakeMaxPickerContainer = ({ userId, club }) => {
     );
   const entries = Object.entries(PTM_GROUPS);
   for (let i = 0; i < entries.length; i += 5) {
-    const row = new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       ...entries.slice(i, i + 5).map(([group, def]) =>
         new ButtonBuilder()
           .setCustomId(`gcw_ptmopen_${userId}_${group}`)
@@ -559,11 +589,11 @@ const buildPerTakeMaxModal = ({ userId, club, group }) => {
     .setTitle(`${def.label.replace(/^\S+\s*/, "")}單次提領上限`.slice(0, 45));
 
   for (const id of ids) {
-    const d = itemDef(id);
+    const d = itemDef(id)!;
     const [lo, hi] = d.perTakeMaxRange;
     const current = cur[id];
     modal.addComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId(id)
           .setLabel(`${d.name}（${lo}–${hi}，留空＝預設）`.slice(0, 45))
@@ -594,7 +624,7 @@ const buildConsignModal = ({ userId, itemId, maxQty }) => {
     .setTitle(`寄售 ${def?.name || itemId}`.slice(0, 45));
 
   modal.addComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("qty")
         .setLabel(`數量（1～${maxQty}）`)
@@ -604,7 +634,7 @@ const buildConsignModal = ({ userId, itemId, maxQty }) => {
         .setPlaceholder(`目前倉庫可上架 ${maxQty} 個`)
         .setValue(String(maxQty))
     ),
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("price")
         .setLabel(`總售價（最低 ${minOne}/個・市價參考 ${unit}/個）`)
@@ -630,7 +660,7 @@ const buildSettingsModal = ({ userId, club }) => {
     .setTitle(`「${club.name}」倉庫設定`.slice(0, 45));
 
   const mk = (id, label, placeholder, value) =>
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId(id)
         .setLabel(label)
@@ -783,7 +813,7 @@ const buildConsignSuccessContainer = ({ userId, club, itemDefArg, listing }) => 
       )
     );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId("market_view_browse")
       .setLabel("查看市集")
@@ -831,7 +861,7 @@ const buildWarehouseSummaryBlock = ({ totalValue, netFlow7d, lastActivityAt }) =
   return new TextDisplayBuilder().setContent(lines.join("\n"));
 };
 
-module.exports = {
+export {
   buildWarehouseContainer,
   buildDepositSuccessContainer,
   buildWithdrawSuccessContainer,
