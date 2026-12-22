@@ -10,7 +10,7 @@ require("colors");
 // - emit 只在「DB 寫入完成、結果已確定」之後呼叫，subscriber 讀到的狀態才一致。
 //
 // 標準事件與 payload：
-//   coin.delta       { userId, guildId, delta, source, meta }
+//   coin.delta       { userId, guildId, delta, source, meta, member?, username? }
 //   item.gained      { userId, guildId, itemType, itemId, qty, source }
 //   item.consumed    { userId, guildId, itemType, itemId, qty, sink }
 //   mine.done        { userId, guildId, ore, qty, mineCountTotal }
