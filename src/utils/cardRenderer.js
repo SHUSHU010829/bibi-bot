@@ -15,9 +15,15 @@ let worker = null;
 let nextId = 1;
 const pending = new Map();
 
-// Worker hang 時不能讓上層永遠等。超過這個時間直接拒絕，並且把整個 worker
-// terminate 掉重來，避免後續呼叫排在已死的 worker 後面繼續累積。
+// Worker hang 時不能讓上層永遠等。超過這個時間直接拒絕這一張卡。
+//
+// 逾時不等於 worker 壞掉：最常見的原因是卡片裡的 emoji 要跟 CDN 要圖（見
+// satoriEmoji.js），那是 IO 慢而不是執行緒卡死。以前每次逾時都 terminate，
+// 等於把已經暖好的字型快取丟掉，下一張卡又從冷啟算起，CDN 不健康期間會連續
+// 好幾張卡沒圖。改成連續逾時到門檻才回收，真的卡死的 worker 一樣收得掉。
 const RENDER_TIMEOUT_MS = 4000;
+const MAX_CONSECUTIVE_TIMEOUTS = 3;
+let consecutiveTimeouts = 0;
 
 function killWorker(reason) {
   if (!worker) return;
@@ -47,6 +53,7 @@ function getWorker() {
       // 跨 worker postMessage 後 Node Buffer 會降級成 Uint8Array，
       // discord.js 的 resolveFile 只認 Buffer / string / stream，要包回去。
       const buf = Buffer.isBuffer(msg.buf) ? msg.buf : Buffer.from(msg.buf);
+      consecutiveTimeouts = 0;
       entry.resolve(buf);
     } else {
       const err = new Error(msg.error || "card render worker error");
@@ -85,9 +92,17 @@ function renderCard({ markup, width, height }) {
     entry.timer = setTimeout(() => {
       if (!pending.has(id)) return;
       pending.delete(id);
+      consecutiveTimeouts++;
       reject(new Error("card render timeout"));
-      // worker 卡住的話留著只會繼續吃資源，直接 terminate 並讓下一次重啟。
-      killWorker(`card render timeout, worker terminated`);
+      // 連續逾時代表 worker 很可能真的卡死（不是單純 CDN 慢），這時才回收，
+      // 並把還在等的工作一起拒絕，免得排在已死的 worker 後面繼續累積。
+      if (consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
+        consecutiveTimeouts = 0;
+        console.log(
+          `[WARN] card render worker 連續逾時 ${MAX_CONSECUTIVE_TIMEOUTS} 次，terminate 重啟`
+        );
+        killWorker("card render timeout, worker terminated");
+      }
     }, RENDER_TIMEOUT_MS);
     w.postMessage({ id, payload: { markup, width, height } });
   });
@@ -158,7 +173,17 @@ async function fetchAvatarDataUri(url) {
   }
 }
 
+// 啟動時先算一張極小的卡，把 worker 起起來、字型（約 12MB）讀進去並讓 satori
+// 解析完。不暖機的話第一個玩家會自己付這筆冷啟成本，在小機器上有機會吃掉
+// RENDER_TIMEOUT_MS 的一大半，再疊上 emoji 抓取就剛好逾時。
+async function warmUp() {
+  const markup =
+    "<div style=\"display:flex;width:8px;height:8px;background:#000;\"></div>";
+  await renderCard({ markup, width: 8, height: 8 });
+}
+
 module.exports = {
   renderCard,
   fetchAvatarDataUri,
+  warmUp,
 };
