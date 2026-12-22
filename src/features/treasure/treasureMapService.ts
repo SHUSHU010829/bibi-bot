@@ -1,20 +1,35 @@
-require("colors");
-const { treasureMap } = require("../../config");
-const { getOrCreate } = require("../mining/miningProfile");
-const { weightedRandom } = require("../mining/weightedRandom");
-const grantCoins = require("../economy/grantCoins");
-const dungeonService = require("../mining/dungeonService");
+import "colors";
+import type { Client, SendableChannels } from "discord.js";
+import { treasureMap } from "../../config";
+import { getOrCreate } from "../mining/miningProfile";
+import { weightedRandom } from "../mining/weightedRandom";
+import grantCoins from "../economy/grantCoins";
+import * as dungeonService from "../mining/dungeonService";
+import type { MemberLike } from "../../utils/memberRoles";
+
+/** config.treasureMap.events[] 的一筆 */
+type TreasureEvent = NonNullable<ReturnType<typeof rollEvent>>;
 
 function cfg() {
   return treasureMap || {};
 }
 
-async function broadcastNeighborPrank(client, { userId, count, threshold, unlockedAchievement }) {
+async function broadcastNeighborPrank(
+  client: Client,
+  {
+    userId,
+    count,
+    threshold,
+    unlockedAchievement,
+  }: { userId: string; count: number; threshold: number; unlockedAchievement: boolean },
+): Promise<void> {
   const channelId = cfg().announceChannelId;
   if (!channelId) return;
   try {
-    const ch = await client.channels.fetch(channelId).catch(() => null);
-    if (!ch?.isTextBased?.()) return;
+    const fetched = await client.channels.fetch(channelId).catch(() => null);
+    if (!fetched?.isTextBased()) return;
+    // isTextBased() 窄化後仍含沒有 send() 的 PartialGroupDMChannel
+    const ch = fetched as SendableChannels;
     const userTag = `<@${userId}>`;
     const flavors = Array.isArray(cfg().neighborPrankFlavors) ? cfg().neighborPrankFlavors : [];
     const template = flavors.length > 0
@@ -36,9 +51,9 @@ async function broadcastNeighborPrank(client, { userId, count, threshold, unlock
   }
 }
 
-function rollEvent() {
+export function rollEvent() {
   const events = Array.isArray(cfg().events) ? cfg().events : [];
-  const weights = {};
+  const weights: Record<string, number> = {};
   events.forEach((e, i) => {
     weights[String(i)] = e.weight || 0;
   });
@@ -47,25 +62,30 @@ function rollEvent() {
   return events[Number(idx)];
 }
 
-function randInt(min, max) {
+function randInt(min: number, max: number): number {
   return Math.floor(min + Math.random() * (max - min + 1));
 }
 
 // 使用一張藏寶圖：先扣 1 張，roll event，套用效果，回傳結果供呈現。
-/**
- * @returns {Promise<
- *   | { ok: false; reason: "disabled" | "race" | "no_event" }
- *   | { ok: false; reason: "no_map"; fragments: number }
- *   | {
- *       ok: true;
- *       event: NonNullable<ReturnType<typeof rollEvent>>;
- *       lines: string[];
- *       patch: Record<string, unknown>;
- *       mapsAfter: number;
- *     }
- * >}
- */
-async function useMap(client, { userId, guildId, username, member }) {
+export async function useMap(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    member,
+  }: { userId: string; guildId: string; username?: string; member?: MemberLike | null },
+): Promise<
+  | { ok: false; reason: "disabled" | "race" | "no_event" }
+  | { ok: false; reason: "no_map"; fragments: number }
+  | {
+      ok: true;
+      event: TreasureEvent;
+      lines: string[];
+      patch: Record<string, number>;
+      mapsAfter: number;
+    }
+> {
   if (!cfg().enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
@@ -91,9 +111,8 @@ async function useMap(client, { userId, guildId, username, member }) {
   }
 
   const eff = event.effect || {};
-  /** @type {string[]} */
-  const lines = [];
-  const patch = {};
+  const lines: string[] = [];
+  const patch: Record<string, number> = {};
 
   if (eff.type === "bonus_coins") {
     const coins = randInt(eff.min || 0, eff.max || 0);
@@ -113,10 +132,10 @@ async function useMap(client, { userId, guildId, username, member }) {
       const restored = await dungeonService.restoreStamina(client, {
         userId, guildId, member, amount,
       });
-      const after = restored.staminaAfter ?? restored.staminaBefore ?? 0;
-      const max = restored.max ?? 0;
-      const gained = restored.restored ?? 0;
-      if (restored.full) {
+      const after = restored.ok ? restored.staminaAfter : 0;
+      const max = restored.ok ? restored.max : 0;
+      const gained = restored.ok ? restored.restored : 0;
+      if (restored.ok && restored.full) {
         lines.push(`🔋 體力已滿（${after} / ${max}），藥水沒派上用場 🥲`);
       } else {
         lines.push(`🔋 體力 +${gained}（${after} / ${max}）`);
@@ -128,7 +147,7 @@ async function useMap(client, { userId, guildId, username, member }) {
     if (hasWeapon) {
       const coins = randInt(eff.winCoinsMin || 0, eff.winCoinsMax || 0);
       const slime = Math.max(0, eff.slimeReward || 0);
-      const inc = {};
+      const inc: Record<string, number> = {};
       if (slime > 0) inc["backpack.monster_slime"] = slime;
       if (Object.keys(inc).length > 0) {
         await client.miningProfilesCollection.updateOne(
@@ -169,7 +188,7 @@ async function useMap(client, { userId, guildId, username, member }) {
       { $inc: { neighbor_prank_count: 1 }, $set: { updatedAt: new Date() } },
       { returnDocument: "after" },
     );
-    const after = (upd?.value || upd)?.neighbor_prank_count ?? ((profile.neighbor_prank_count || 0) + 1);
+    const after = upd?.neighbor_prank_count ?? (profile.neighbor_prank_count || 0) + 1;
     const threshold = cfg().neighborPrankAchievementThreshold ?? 5;
     lines.push(`📜 紙條：「哈哈你被騙了！— 隔壁村民」（成就計數：**${after} / ${threshold}**）`);
     const unlocked = after === threshold;
@@ -190,5 +209,3 @@ async function useMap(client, { userId, guildId, username, member }) {
     mapsAfter: (profile.treasure_maps || 0) - 1,
   };
 }
-
-module.exports = { useMap, rollEvent };

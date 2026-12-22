@@ -159,7 +159,8 @@ export interface MarketplaceMail {
   item_type: MarketItemType;
   item_key: string;
   qty: number;
-  listing_id?: string | null;
+  /** 市集掛單是字串 id，交易所（barter）退款信是數字 listing_id，兩種實際都存在 */
+  listing_id?: string | number | null;
   listing_type?: string | null;
   reason?: MailboxReason | string;
   created_at: Date;

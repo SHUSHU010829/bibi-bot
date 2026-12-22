@@ -37,7 +37,7 @@ import type { BuildingBuffs } from "../guild_club/buildingService";
 import * as worldEventBuffs from "../world_event/worldEventBuffs";
 import * as roleCdPerks from "./roleCdPerks";
 import { hasRole, hasRoleCache, type MemberLike } from "../../utils/memberRoles";
-import type { GuildClubBuildings, MiningProfile } from "../../types/db";
+import type { GuildClubBanquet, GuildClubBuildings, MiningProfile } from "../../types/db";
 
 /** config.eventSystem.events[].effects 裡與挖礦有關的兩個鍵（見 features/event/eventEngine.js） */
 interface EventMiningEffects {
@@ -57,7 +57,7 @@ export interface ClubForBuffs {
   name: string;
   level: number;
   buildings?: GuildClubBuildings;
-  active_banquet?: { expires_at?: number; buffs?: ClubBuff[] } | null;
+  active_banquet?: GuildClubBanquet | null;
 }
 
 export interface GuildClubBuffs {

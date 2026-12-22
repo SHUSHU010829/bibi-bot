@@ -1,5 +1,5 @@
 // @ts-check
-const { guildWarehouse, farming } = require("../../config");
+import { guildWarehouse, farming } from "../../config";
 
 // 世界事件徵集物資的中文名稱表（單一來源，view 與公告共用）。
 // 多數需求是公會倉庫物資（礦 / 魚 / 菜），但少數是只存在於玩家背包的稀有材料
@@ -21,7 +21,5 @@ function itemMeta(id) {
   return guildWarehouse?.items?.[id] || fertilizerByBackpackKey(id) || null;
 }
 
-const itemLabel = (id) => itemMeta(id)?.name || id;
-const itemEmoji = (id) => itemMeta(id)?.emoji || "📦";
-
-module.exports = { itemLabel, itemEmoji };
+export const itemLabel = (id) => itemMeta(id)?.name || id;
+export const itemEmoji = (id) => itemMeta(id)?.emoji || "📦";

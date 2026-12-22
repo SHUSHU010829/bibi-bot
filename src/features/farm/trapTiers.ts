@@ -1,0 +1,64 @@
+import "colors";
+import { craft } from "../../config";
+
+// 陷阱分兩階：鐵礦打造的簡易陷阱好取得但有機率失效，碎片打造的高級陷阱必定抵擋。
+// 兩階共用同一個「總抵擋次數」上限，抵擋時由弱到強消耗（把可靠的留到後面）。
+// 名稱 / 欄位 / 機率一律從這裡查，不要在各 view 各自複製一份。
+
+/** 一階陷阱的設定；field 是存在 miningProfile 上的「剩餘抵擋次數」欄位名 */
+export interface TrapTier {
+  id: string;
+  name: string;
+  emoji?: string;
+  field: string;
+  blocksPerCraft?: number;
+  /** 抵擋成功率，1 = 必定抵擋 */
+  blockChance?: number;
+}
+
+/** 陷阱次數的欄位名由 config 決定（動態字串），所以讀取端只要是物件就行 */
+type TrapHolder = object | null | undefined;
+
+const usesOfField = (profile: TrapHolder, field: string): number =>
+  Number((profile as Record<string, unknown> | null | undefined)?.[field]) || 0;
+
+const cfg = () => craft?.advancedTrap || {};
+
+const FALLBACK: Record<string, Omit<TrapTier, "id">> = {
+  advanced: { name: "高級陷阱", emoji: "⚙️", field: "advanced_trap_uses", blocksPerCraft: 4, blockChance: 1 },
+};
+
+// 弱 → 強，消耗順序與顯示順序都照這個
+export function tiers(): TrapTier[] {
+  const t = (cfg().tiers || FALLBACK) as Record<string, Omit<TrapTier, "id">>;
+  return Object.entries(t)
+    .map(([id, def]) => ({ id, ...def }))
+    .sort((a, b) => (a.blockChance ?? 1) - (b.blockChance ?? 1));
+}
+
+// id 認不得（含 undefined）時回最強的一階，與轉換前的 find() 行為一致
+export function trapTier(id: string | undefined): TrapTier {
+  const list = tiers();
+  return list.find((t) => t.id === id) || list[list.length - 1];
+}
+
+export const maxStack = () => cfg().maxStack ?? 12;
+
+export function usesOf(profile: TrapHolder, tierId: string): number {
+  return usesOfField(profile, trapTier(tierId).field);
+}
+
+export function totalTrapUses(profile: TrapHolder): number {
+  return tiers().reduce((s, t) => s + usesOfField(profile, t.field), 0);
+}
+
+// 玩家可見的持有摘要，例：「🪤 簡易陷阱 ×4（70% 抵擋）・⚙️ 高級陷阱 ×8」
+export function describeHoldings(profile: TrapHolder): string[] {
+  return tiers()
+    .filter((t) => usesOfField(profile, t.field) > 0)
+    .map((t) => {
+      const pct = Math.round((t.blockChance ?? 1) * 100);
+      const rate = pct >= 100 ? "" : `（${pct}% 抵擋）`;
+      return `${t.emoji || "🪤"} ${t.name} ×${usesOfField(profile, t.field)}${rate}`;
+    });
+}

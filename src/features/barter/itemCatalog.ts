@@ -1,30 +1,43 @@
-// @ts-check
-const { mining, farming, fishing } = require("../../config");
+import { mining, farming, fishing } from "../../config";
+import type { BarterItemType } from "../../types/db";
 
-const TYPES = ["ore", "crop", "fish"];
+export const TYPES: BarterItemType[] = ["ore", "crop", "fish"];
 
-function getItemDef(type, key) {
+export interface BarterItemDef {
+  type: BarterItemType;
+  key: string;
+  name: string;
+  emoji: string;
+  price: number;
+}
+
+export interface BarterChoice {
+  name: string;
+  value: string;
+}
+
+export function getItemDef(type: string, key: string): BarterItemDef | null {
   if (type === "ore") {
-    const def = mining?.ores?.[key];
+    const def = mining?.ores?.[key as keyof typeof mining.ores];
     if (!def) return null;
     return { type, key, name: def.name, emoji: def.emoji || "⛏️", price: def.price || 0 };
   }
   if (type === "crop") {
-    const def = farming?.crops?.[key];
-    const price = farming?.sellPrices?.[key];
+    const def = farming?.crops?.[key as keyof typeof farming.crops];
+    const price = farming?.sellPrices?.[key as keyof typeof farming.sellPrices];
     if (!def || price == null) return null;
     return { type, key, name: def.name, emoji: def.emoji || "🌱", price };
   }
   if (type === "fish") {
-    const def = fishing?.fish?.[key];
+    const def = fishing?.fish?.[key as keyof typeof fishing.fish];
     if (!def) return null;
     return { type, key, name: def.name, emoji: def.emoji || "🐟", price: def.price || 0 };
   }
   return null;
 }
 
-function listAll() {
-  const out = [];
+export function listAll(): BarterChoice[] {
+  const out: BarterChoice[] = [];
   for (const key of Object.keys(mining?.ores || {})) {
     const def = getItemDef("ore", key);
     if (def) out.push({ name: `⛏️ ${def.name}`, value: `ore:${key}` });
@@ -41,15 +54,13 @@ function listAll() {
 }
 
 // Discord 的 addChoices / autocomplete 上限 25，需要完整清單時改用 listAll()。
-function listAllChoices() {
+export function listAllChoices(): BarterChoice[] {
   return listAll().slice(0, 25);
 }
 
-function parseChoice(value) {
+export function parseChoice(value: unknown): { type: BarterItemType; key: string } | null {
   if (typeof value !== "string" || !value.includes(":")) return null;
   const [type, key] = value.split(":");
-  if (!TYPES.includes(type)) return null;
-  return { type, key };
+  if (!TYPES.includes(type as BarterItemType)) return null;
+  return { type: type as BarterItemType, key };
 }
-
-module.exports = { getItemDef, listAll, listAllChoices, parseChoice, TYPES };

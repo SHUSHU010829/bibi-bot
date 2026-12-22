@@ -1,43 +1,55 @@
-require("colors");
-const {
+import "colors";
+import type { Client } from "discord.js";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const buffResolver = require("./buffResolver");
-const { getActiveFoodBuffs, describeFoodBuff } = require("../fishing/cookService");
-const foodBag = require("../fishing/foodBag");
-const { getOrCreate: getMiningProfile } = require("../mining/miningProfile");
-const {
+import * as buffResolver from "./buffResolver";
+import { getActiveFoodBuffs, describeFoodBuff } from "../fishing/cookService";
+import * as foodBag from "../fishing/foodBag";
+import { getOrCreate as getMiningProfile } from "../mining/miningProfile";
+import {
   resolveStamina,
   staminaMax,
   staminaBonus,
   staminaGuildBonus,
   getMemberClub,
-} = require("../mining/dungeonService");
-const { dungeon, theft } = require("../../config");
-const swordBreakService = require("../dungeon/swordBreakService");
-const deepMineService = require("../mining/deepMineService");
-const freeActions = require("../mining/freeActions");
-const trapTiers = require("../farm/trapTiers");
-const theftProfile = require("../theft/theftProfile");
-const theftService = require("../theft/theftService");
-const { SECTIONS, buildSectionRow } = require("../playerStatus/statusNav");
+} from "../mining/dungeonService";
+import { dungeon, theft } from "../../config";
+import * as swordBreakService from "../dungeon/swordBreakService";
+import * as deepMineService from "../mining/deepMineService";
+import * as freeActions from "../mining/freeActions";
+import * as trapTiers from "../farm/trapTiers";
+import * as theftProfile from "../theft/theftProfile";
+import * as theftService from "../theft/theftService";
+import { SECTIONS, buildSectionRow } from "../playerStatus/statusNav";
+import type { MemberLike } from "../../utils/memberRoles";
 
-function pct(mult) {
+interface ViewerCtx {
+  userId: string;
+  guildId: string;
+  member?: MemberLike | null;
+}
+
+function pct(mult: number): string {
   return `${Math.round((mult - 1) * 100)}%`;
 }
 
-function addBlock(container, content) {
+function addBlock(container: ContainerBuilder, content: string): void {
   container
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
 }
 
 // 📊 總覽：體力 + 已套用的關鍵加成數字（玩家最常看的「我現在到底有多少」）
-async function renderOverview(container, client, { userId, guildId, member }) {
+async function renderOverview(
+  container: ContainerBuilder,
+  client: Client,
+  { userId, guildId, member }: ViewerCtx,
+): Promise<void> {
   const [s, miningProfileForStamina, club] = await Promise.all([
     buffResolver.summary(client, userId, guildId, member),
     getMiningProfile(client, userId, guildId).catch(() => null),
@@ -51,8 +63,8 @@ async function renderOverview(container, client, { userId, guildId, member }) {
   const sBonus = staminaBonus(member);
   const sGuild = staminaGuildBonus(club);
   const sBase = sMax - sBonus - sGuild;
-  const st = resolveStamina(miningProfileForStamina || {}, sMax);
-  const bonusParts = [];
+  const st = resolveStamina(miningProfileForStamina, sMax);
+  const bonusParts = [] as string[];
   if (sBonus > 0) bonusParts.push(`Twitch +${sBonus}`);
   if (sGuild > 0) bonusParts.push(`公會 +${sGuild}`);
   const bonusTag = bonusParts.length ? `（${sBase} + ${bonusParts.join(" + ")}）` : "";
@@ -70,7 +82,7 @@ async function renderOverview(container, client, { userId, guildId, member }) {
 
   // 深層礦脈是全服達標後才開放的獨立體力池，沒開放前不佔版面
   if (deepMineService.isEnabled() && (await deepMineService.isUnlocked(client, guildId))) {
-    const d = deepMineService.resolveDeepStamina(miningProfileForStamina || {});
+    const d = deepMineService.resolveDeepStamina(miningProfileForStamina);
     const deepLines = [`**🔮 深挖體力**：${d.stamina}/${d.max}`];
     if (d.nextRegenAt) {
       deepLines.push(`-# 下一點 <t:${Math.floor(d.nextRegenAt / 1000)}:R>・用 \`/深挖\` 開採魔晶礦`);
@@ -89,7 +101,7 @@ async function renderOverview(container, client, { userId, guildId, member }) {
     `**⛏️ 挖礦數量**：+${s.qtyBonus}`,
   ];
   if (cdMin != null) overviewLines.push(`**⏱️ 挖礦冷卻**：${cdMin} 分鐘`);
-  const fm = freeActions.resolve("mine", miningProfileForStamina || {}, member);
+  const fm = freeActions.resolve("mine", miningProfileForStamina, member);
   if (fm.limit > 0) {
     overviewLines.push(
       `**⚡ 免冷卻挖礦**：今日剩 ${fm.left}／${fm.limit} 次\n` +
@@ -97,7 +109,7 @@ async function renderOverview(container, client, { userId, guildId, member }) {
     );
   }
   if (fishCdMin != null) overviewLines.push(`**🎣 釣魚冷卻**：${fishCdMin} 分鐘`);
-  const ff = freeActions.resolve("fish", miningProfileForStamina || {}, member);
+  const ff = freeActions.resolve("fish", miningProfileForStamina, member);
   if (ff.limit > 0) {
     overviewLines.push(
       `**⚡ 免冷卻釣魚**：今日剩 ${ff.left}／${ff.limit} 次\n` +
@@ -122,13 +134,17 @@ async function renderOverview(container, client, { userId, guildId, member }) {
 }
 
 // 🔗 加成來源：金幣 / 身分組 / 公會 / 活動 / 世界事件（持續型來源）
-async function renderSources(container, client, { userId, guildId, member }) {
+async function renderSources(
+  container: ContainerBuilder,
+  client: Client,
+  { userId, guildId, member }: ViewerCtx,
+): Promise<void> {
   const [s, roleGroups] = await Promise.all([
     buffResolver.summary(client, userId, guildId, member),
     buffResolver.roleBuffSummary(client, userId, guildId, member).catch(() => []),
   ]);
 
-  const incomeLines = [];
+  const incomeLines = [] as string[];
   if (s.income.twitch?.multiplier > 1) {
     incomeLines.push(`• ${s.income.twitch.name || "Twitch 訂閱"}：×${s.income.twitch.multiplier}`);
   }
@@ -156,7 +172,7 @@ async function renderSources(container, client, { userId, guildId, member }) {
 
   if (s.events && s.events.length > 0) {
     const eventLines = s.events.map((e) => {
-      const bits = [];
+      const bits = [] as string[];
       if (e.luck > 0) bits.push(`幸運 +${Math.round(e.luck * 100)}%`);
       if (e.qty > 0) bits.push(`數量 +${e.qty}`);
       return `• ${e.name}${bits.length ? `：${bits.join(" ・ ")}` : ""}`;
@@ -165,7 +181,7 @@ async function renderSources(container, client, { userId, guildId, member }) {
   }
 
   if (s.guildClub) {
-    const lines = [];
+    const lines = [] as string[];
     if (s.guildClub.miningQtyBonus > 0) lines.push(`• ⛏️ 挖礦數量 +${s.guildClub.miningQtyBonus}`);
     if (s.guildClub.miningLuckBonus > 0)
       lines.push(`• 🍀 挖礦幸運 +${Math.round(s.guildClub.miningLuckBonus * 100)}%`);
@@ -255,7 +271,11 @@ async function renderSources(container, client, { userId, guildId, member }) {
 }
 
 // ⏳ 時效狀態：食物 buff / 食物倉庫 / 消耗型道具 / 防身盜賊（會到期或會用完的東西）
-async function renderTimed(container, client, { userId, guildId }) {
+async function renderTimed(
+  container: ContainerBuilder,
+  client: Client,
+  { userId, guildId }: Pick<ViewerCtx, "userId" | "guildId">,
+): Promise<void> {
   const miningProfileForStamina = await getMiningProfile(client, userId, guildId).catch(() => null);
   let shown = false;
 
@@ -317,7 +337,7 @@ async function renderTimed(container, client, { userId, guildId }) {
     const netUses = miningProfileForStamina.fishing_net_uses || 0;
     const trapUses = trapTiers.totalTrapUses(miningProfileForStamina);
     if (netUses > 0 || trapUses > 0) {
-      const lines = [];
+      const lines = [] as string[];
       if (netUses > 0) lines.push(`🕸️ **撈網生效中**：剩 **${netUses}** 次（+10% 釣魚成功率）`);
       if (trapUses > 0) {
         lines.push(
@@ -338,13 +358,13 @@ async function renderTimed(container, client, { userId, guildId }) {
       theftService.activeWanted(client, userId, guildId).catch(() => null),
     ]);
     if (tp) {
-      const lines = [];
+      const lines = [] as string[];
       const noto = tp.notoriety_effective || 0;
       const watchdog = tp.watchdog_count || 0;
       const cloak = tp.night_cloak_count || 0;
       const safeboxActive = theftProfile.safeboxActive(tp);
 
-      if (wanted) {
+      if (wanted?.expires_at) {
         const e = Math.floor(new Date(wanted.expires_at).getTime() / 1000);
         lines.push(`🚨 **通緝中**：賞金 **${wanted.bounty.toLocaleString()}** 🪙，<t:${e}:R> 到期`);
       }
@@ -372,8 +392,17 @@ async function renderTimed(container, client, { userId, guildId }) {
   }
 }
 
-async function buildStatusView(client, { userId, guildId, member, displayName, section }) {
-  const sec = SECTIONS.some((x) => x.id === section) ? section : "overview";
+export async function buildStatusView(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    displayName,
+    section,
+  }: ViewerCtx & { displayName: string; section?: string | null },
+) {
+  const sec = section && SECTIONS.some((x) => x.id === section) ? section : "overview";
 
   const container = new ContainerBuilder()
     .setAccentColor(0x1abc9c)
@@ -395,5 +424,3 @@ async function buildStatusView(client, { userId, guildId, member, displayName, s
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   };
 }
-
-module.exports = { buildStatusView };

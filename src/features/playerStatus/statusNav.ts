@@ -1,18 +1,25 @@
-// @ts-check
-const {
+import {
   ActionRowBuilder,
+  ContainerBuilder,
   ButtonBuilder,
   ButtonStyle,
   SeparatorBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const PREFIX = "pStat_";
-const SEC_PREFIX = "pStatSec_";
+export interface StatusSection {
+  id: string;
+  label: string;
+  desc: string;
+  emoji: string;
+}
+
+export const PREFIX = "pStat_";
+export const SEC_PREFIX = "pStatSec_";
 
 // 狀態面板的分類子頁：一頁全塞太難找，拆成三大類用下拉切換。
-const SECTIONS = [
+export const SECTIONS: StatusSection[] = [
   {
     id: "overview",
     label: "總覽",
@@ -33,7 +40,10 @@ const SECTIONS = [
   },
 ];
 
-function buildSectionRow(userId, current) {
+export function buildSectionRow(
+  userId: string,
+  current: string,
+): ActionRowBuilder<StringSelectMenuBuilder> {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${SEC_PREFIX}${userId}`)
     .setPlaceholder("切換狀態分類…")
@@ -47,11 +57,11 @@ function buildSectionRow(userId, current) {
           .setDefault(sec.id === current),
       ),
     );
-  return new ActionRowBuilder().addComponents(menu);
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
 }
 
-function buildNavRow(userId, current) {
-  return new ActionRowBuilder().addComponents(
+export function buildNavRow(userId: string, current: string): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${PREFIX}${userId}_backpack`)
       .setLabel("背包")
@@ -72,20 +82,16 @@ function buildNavRow(userId, current) {
   );
 }
 
-function appendNav(view, userId, current) {
+/** 任何「components[0] 是 ContainerBuilder」的訊息 payload */
+export interface NavigableView {
+  components?: readonly unknown[];
+}
+
+export function appendNav<T extends NavigableView>(view: T, userId: string, current: string): T {
   if (!view || !Array.isArray(view.components)) return view;
   const container = view.components[0];
-  if (!container || typeof container.addSeparatorComponents !== "function") return view;
+  if (!(container instanceof ContainerBuilder)) return view;
   container.addSeparatorComponents(new SeparatorBuilder());
   container.addActionRowComponents(buildNavRow(userId, current));
   return view;
 }
-
-module.exports = {
-  PREFIX,
-  SEC_PREFIX,
-  SECTIONS,
-  buildSectionRow,
-  buildNavRow,
-  appendNav,
-};

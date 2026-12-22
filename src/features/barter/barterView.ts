@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -6,16 +6,20 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { getItemDef } = require("./itemCatalog");
-const { computeFee, cfg } = require("./barterService");
+import { getItemDef } from "./itemCatalog";
+import type { BarterItemDef } from "./itemCatalog";
+import { computeFee, cfg } from "./barterFees";
+import type { BarterListing } from "../../types/db";
 
-function lineForItem(def, qty) {
+function lineForItem(def: Pick<BarterItemDef, "emoji" | "name">, qty: number): string {
   return `${def.emoji} **${def.name}** ×${qty}`;
 }
 
-function listingLine(listing) {
+export function listingLine(
+  listing: Pick<BarterListing, "offer" | "want" | "expires_at" | "title" | "listing_id" | "seller_id">,
+): { text: string; fee: number } | null {
   const offerDef = getItemDef(listing.offer.type, listing.offer.key);
   const wantDef = getItemDef(listing.want.type, listing.want.key);
   if (!offerDef || !wantDef) return null;
@@ -32,7 +36,19 @@ function listingLine(listing) {
   };
 }
 
-function buildBoardContainer({ listings, viewerId, total, page = 1, pageSize }) {
+export function buildBoardContainer({
+  listings,
+  viewerId,
+  total,
+  page = 1,
+  pageSize,
+}: {
+  listings: BarterListing[];
+  viewerId: string;
+  total: number;
+  page?: number;
+  pageSize?: number;
+}): ContainerBuilder {
   const c = new ContainerBuilder()
     .setAccentColor(0x9b59b6)
     .addTextDisplayComponents(
@@ -56,7 +72,7 @@ function buildBoardContainer({ listings, viewerId, total, page = 1, pageSize }) 
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(built.text));
     if (listing.seller_id !== viewerId) {
       c.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`barter_accept_${viewerId}_${listing.listing_id}`)
             .setLabel(`接受交易（-${built.fee} 🪙）`)
@@ -66,7 +82,7 @@ function buildBoardContainer({ listings, viewerId, total, page = 1, pageSize }) 
       );
     } else {
       c.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`barter_cancel_${viewerId}_${listing.listing_id}`)
             .setLabel("下架（我的攤位）")
@@ -85,7 +101,7 @@ function buildBoardContainer({ listings, viewerId, total, page = 1, pageSize }) 
         new TextDisplayBuilder().setContent(`-# 第 ${page} / ${totalPages} 頁`),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`barter_page_${viewerId}_${page - 1}`)
             .setLabel("上一頁")
@@ -104,7 +120,13 @@ function buildBoardContainer({ listings, viewerId, total, page = 1, pageSize }) 
   return c;
 }
 
-function buildOwnerContainer({ listings, viewerId }) {
+export function buildOwnerContainer({
+  listings,
+  viewerId,
+}: {
+  listings: BarterListing[];
+  viewerId: string;
+}): ContainerBuilder {
   const c = new ContainerBuilder()
     .setAccentColor(0x9b59b6)
     .addTextDisplayComponents(
@@ -123,7 +145,7 @@ function buildOwnerContainer({ listings, viewerId }) {
     c.addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(built.text))
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`barter_cancel_${viewerId}_${listing.listing_id}`)
             .setLabel("下架")
@@ -135,7 +157,17 @@ function buildOwnerContainer({ listings, viewerId }) {
   return c;
 }
 
-function buildSoldDmMessage({ listing, offerDef, wantDef, acceptorName }) {
+export function buildSoldDmMessage({
+  listing,
+  offerDef,
+  wantDef,
+  acceptorName,
+}: {
+  listing: BarterListing;
+  offerDef: BarterItemDef;
+  wantDef: BarterItemDef;
+  acceptorName: string;
+}) {
   const settledEpoch = Math.floor(
     new Date(listing.settled_at || Date.now()).getTime() / 1000,
   );
@@ -169,11 +201,11 @@ function buildSoldDmMessage({ listing, offerDef, wantDef, acceptorName }) {
     );
   return {
     components: [container],
-    flags: MessageFlags.IsComponentsV2,
+    flags: MessageFlags.IsComponentsV2 as const,
   };
 }
 
-function errorContainer(title, body, hint) {
+export function errorContainer(title: string, body: string, hint: string): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -181,11 +213,3 @@ function errorContainer(title, body, hint) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
 }
-
-module.exports = {
-  buildBoardContainer,
-  buildOwnerContainer,
-  buildSoldDmMessage,
-  errorContainer,
-  listingLine,
-};

@@ -1,14 +1,32 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { farming } = require("../../config");
-const { resolveLiveStatus } = require("./farmService");
-const { bagStatusLine } = require("../mining/bagStatus");
+} from "discord.js";
+import { farming } from "../../config";
+import { resolveLiveStatus } from "./farmService";
+import { bagStatusLine } from "../mining/bagStatus";
+import type { FarmPlotDoc } from "../../types/db";
+
+interface CropDefLike {
+  emoji?: string;
+  name?: string;
+}
+
+/** buildHarvestAllContainer 只讀 harvestAllCrops 結果的這幾個欄位 */
+interface HarvestResultLike {
+  crop: string | null;
+  cropDef: CropDefLike;
+  coins?: number;
+  harvestCount?: number;
+  worldYieldCountBonus?: number;
+  bonusDrops?: Array<{ kind: string; amount: number }>;
+  veggieBagUsed?: number;
+  veggieBagCap?: number;
+}
 
 const ACCENT = {
   empty: 0x95a5a6,
@@ -18,7 +36,7 @@ const ACCENT = {
   raided: 0xe74c3c,
 };
 
-function statusBadge(plot) {
+function statusBadge(plot: FarmPlotDoc): string {
   const now = Date.now();
   if (!plot.crop) return "🟫 空地";
   if (plot.status === "rotted") return "🥀 已枯萎";
@@ -31,7 +49,7 @@ function statusBadge(plot) {
   return "🌱 成長中";
 }
 
-function plotLine(plot) {
+export function plotLine(plot: FarmPlotDoc): string {
   const idx = plot.plotIndex + 1;
   if (!plot.crop) {
     return `**地塊 ${idx}**　🟫 空地（可種植）`;
@@ -39,8 +57,9 @@ function plotLine(plot) {
   const cropDef = farming.crops?.[plot.crop] || {};
   const cropName = `${cropDef.emoji || "🌱"} ${cropDef.name || plot.crop}`;
   let extra = "";
-  if (plot.yield_bonus_pct > 0) {
-    extra += `　・收成 +${Math.round(plot.yield_bonus_pct * 100)}%`;
+  const yieldBonus = plot.yield_bonus_pct || 0;
+  if (yieldBonus > 0) {
+    extra += `　・收成 +${Math.round(yieldBonus * 100)}%`;
   }
   if (plot.expires_at && plot.status === "ready") {
     const epoch = Math.floor(plot.expires_at / 1000);
@@ -51,8 +70,12 @@ function plotLine(plot) {
 
 // 依地塊狀態決定底下要顯示哪些按鈕（成熟 → 收成；空 → 種植；成長中 → 施肥）
 // stamina=0 + 被入侵時，把防禦按鈕替換成「設陷阱」備案（30% 救回作物）。
-function plotButtonRow(plot, userId, { stamina } = {}) {
-  const row = new ActionRowBuilder();
+export function plotButtonRow(
+  plot: FarmPlotDoc,
+  userId: string,
+  { stamina }: { stamina?: number } = {},
+): ActionRowBuilder<ButtonBuilder> {
+  const row = new ActionRowBuilder<ButtonBuilder>();
   if (!plot.crop || plot.status === "rotted") {
     row.addComponents(
       new ButtonBuilder()
@@ -101,7 +124,7 @@ function plotButtonRow(plot, userId, { stamina } = {}) {
 }
 
 // 主畫面：每塊地一個獨立區塊 + 緊接該地塊的 ActionRow（符合 UX 規則 #1）
-function buildFarmContainer({
+export function buildFarmContainer({
   plots,
   userId,
   plotCount,
@@ -111,10 +134,23 @@ function buildFarmContainer({
   trapBlocksUsedThisOpen,
   trapBlocksBlocked,
   trapFailures = 0,
-  trapHoldings = /** @type {string[]} */ ([]),
+  trapHoldings = [],
   foodYieldPct = 0,
   worldYieldPct = 0,
-}) {
+}: {
+  plots: FarmPlotDoc[];
+  userId: string;
+  plotCount: number;
+  maxPlots: number;
+  stamina?: number;
+  trapBlocksRemaining?: number;
+  trapBlocksUsedThisOpen?: number;
+  trapBlocksBlocked?: number;
+  trapFailures?: number;
+  trapHoldings?: string[];
+  foodYieldPct?: number;
+  worldYieldPct?: number;
+}): ContainerBuilder {
   const now = Date.now();
   const resolvedPlots = plots.map((p) => resolveLiveStatus(p, now));
   const readyCount = resolvedPlots.filter((p) => p.status === "ready").length;
@@ -131,7 +167,7 @@ function buildFarmContainer({
     );
 
   if (foodYieldPct > 0 || worldYieldPct > 0) {
-    const parts = [];
+    const parts: string[] = [];
     if (foodYieldPct > 0) parts.push(`🍱 食物 +${Math.round(foodYieldPct * 100)}%`);
     if (worldYieldPct > 0) parts.push(`🌍 世界活動 +${Math.round(worldYieldPct * 100)}%`);
     container.addTextDisplayComponents(
@@ -142,8 +178,8 @@ function buildFarmContainer({
   }
 
   if ((trapBlocksRemaining || 0) > 0 || (trapBlocksUsedThisOpen || 0) > 0) {
-    const lines = [];
-    const blocked = trapBlocksBlocked ?? trapBlocksUsedThisOpen;
+    const lines: string[] = [];
+    const blocked = trapBlocksBlocked ?? trapBlocksUsedThisOpen ?? 0;
     if (blocked > 0) {
       lines.push(`🪤 **陷阱抵擋了 ${blocked} 次本次來犯**`);
     }
@@ -153,7 +189,7 @@ function buildFarmContainer({
     }
     if (trapHoldings.length) {
       lines.push(`-# 剩餘保護：${trapHoldings.join("・")}`);
-    } else if (trapBlocksRemaining > 0) {
+    } else if ((trapBlocksRemaining || 0) > 0) {
       lines.push(`-# 陷阱剩餘 ${trapBlocksRemaining} 次保護`);
     } else {
       lines.push("🪤 **陷阱已全部用完**，之後的來犯要自己防禦\n-# 到 /工坊 用損壞的陷阱碎片再合成幾個。");
@@ -165,7 +201,7 @@ function buildFarmContainer({
   const emptyCount = resolvedPlots.filter((p) => !p.crop || p.status === "rotted").length;
   const growingCount = resolvedPlots.filter((p) => p.crop && p.status === "growing").length;
   if (readyCount >= 2 || rottedCount >= 1 || emptyCount >= 2 || growingCount >= 2) {
-    const bulkRow = new ActionRowBuilder();
+    const bulkRow = new ActionRowBuilder<ButtonBuilder>();
     if (readyCount >= 2) {
       bulkRow.addComponents(
         new ButtonBuilder()
@@ -221,7 +257,7 @@ function buildFarmContainer({
   // 擴建快捷
   if (plotCount < maxPlots) {
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`farm_expand_${userId}`)
           .setLabel("擴建農場")
@@ -235,14 +271,19 @@ function buildFarmContainer({
 }
 
 // 成功訊息（Container），附「回到農場」快捷按鈕。收成／施肥／防禦等結果共用。
-function buildSuccessContainer(title, body, userId, accent = 0x2ecc71) {
+export function buildSuccessContainer(
+  title: string,
+  body: string,
+  userId: string,
+  accent = 0x2ecc71,
+): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(accent)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`farm_view_${userId}`)
           .setLabel("回到農場")
@@ -254,11 +295,21 @@ function buildSuccessContainer(title, body, userId, accent = 0x2ecc71) {
 
 // 一鍵收成結果 Container（純呈現）：把多塊地的收成聚合成作物明細＋總收益。
 // /農場 收成（免填地塊）與農場面板的「一鍵收成」按鈕共用同一份，避免兩邊各印一次而漏更新。
-function buildHarvestAllContainer({ results, bagFull, userId, xpGained = 0 }) {
-  const cropAgg = new Map();
+export function buildHarvestAllContainer({
+  results,
+  bagFull,
+  userId,
+  xpGained = 0,
+}: {
+  results: HarvestResultLike[];
+  bagFull?: { used: number; cap: number } | null;
+  userId: string;
+  xpGained?: number;
+}): ContainerBuilder {
+  const cropAgg = new Map<string | null, { def: CropDefLike; count: number; coins: number }>();
   let totalCoins = 0;
   let totalWorldBonus = 0;
-  const bonusAgg = new Map();
+  const bonusAgg = new Map<string, number>();
   for (const r of results) {
     totalCoins += r.coins || 0;
     totalWorldBonus += r.worldYieldCountBonus || 0;
@@ -275,7 +326,7 @@ function buildHarvestAllContainer({ results, bagFull, userId, xpGained = 0 }) {
     (e) => `${e.def.emoji} **${e.def.name}** ×${e.count}（+${e.coins.toLocaleString()} 幣）`,
   );
   if (totalWorldBonus > 0) cropLines.push(`-# 含世界事件額外產出 +${totalWorldBonus} 個`);
-  const bonusLines = [];
+  const bonusLines: string[] = [];
   if (bonusAgg.get("fragment")) bonusLines.push(`✨ 傳說碎片 ×${bonusAgg.get("fragment")}`);
   if (bonusAgg.get("rare_bait")) bonusLines.push(`✨ 稀有魚餌 ×${bonusAgg.get("rare_bait")}`);
 
@@ -290,8 +341,8 @@ function buildHarvestAllContainer({ results, bagFull, userId, xpGained = 0 }) {
       ? `-# 🥬 菜籃中途滿了（${bagFull.used}/${bagFull.cap}），剩下的地塊還沒收，賣菜後再收一次`
       : bagStatusLine({
           label: "菜籃",
-          used: last?.veggieBagUsed,
-          cap: last?.veggieBagCap,
+          used: last?.veggieBagUsed ?? 0,
+          cap: last?.veggieBagCap ?? 0,
           enforceAt: farming.bagLimitEnforceAt,
           sellHint: "到 `/背包` →「🌾 農場」賣菜",
         }) || null,
@@ -299,11 +350,3 @@ function buildHarvestAllContainer({ results, bagFull, userId, xpGained = 0 }) {
 
   return buildSuccessContainer("🌟 一鍵收成完成", body, userId);
 }
-
-module.exports = {
-  buildFarmContainer,
-  plotLine,
-  plotButtonRow,
-  buildSuccessContainer,
-  buildHarvestAllContainer,
-};
