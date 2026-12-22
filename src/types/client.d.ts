@@ -53,6 +53,9 @@ import type {
   CounterDoc,
   WantedDoc,
   TheftProfileDoc,
+  BlackjackGameDoc,
+  CasinoHoldemGameDoc,
+  CasinoLastBetDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -74,7 +77,7 @@ declare module "discord.js" {
     /** BingoHallRounds */
     bingoHallRoundsCollection: Collection<Document>;
     /** BlackjackGames */
-    blackjackGamesCollection: Collection<Document>;
+    blackjackGamesCollection: Collection<BlackjackGameDoc>;
     /** BossDamageLogs */
     bossDamageLogsCollection: Collection<BossDamageLogDoc>;
     /** BossEvents */
@@ -84,9 +87,9 @@ declare module "discord.js" {
     /** BossSummonState */
     bossSummonStateCollection: Collection<BossSummonStateDoc>;
     /** CasinoHoldemGames */
-    casinoHoldemGamesCollection: Collection<Document>;
+    casinoHoldemGamesCollection: Collection<CasinoHoldemGameDoc>;
     /** CasinoLastBets */
-    casinoLastBetsCollection: Collection<Document>;
+    casinoLastBetsCollection: Collection<CasinoLastBetDoc>;
     /** ChannelActivity */
     channelActivityCollection: Collection<Document>;
     /** CoinDeposits */

@@ -1,30 +1,76 @@
 // 把 game state 渲染成 Discord 訊息 payload。
 // 給 /二十一點 開局時用，給 button handler 更新時也用同一份。
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const { evaluateHand } = require("./hand");
-const { FIVE_CARD_THRESHOLD } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generateBlackjackCard = require("../../../utils/generateBlackjackCard");
+import { evaluateHand } from "./hand";
+import {
+  FIVE_CARD_THRESHOLD,
+  type BlackjackHand,
+  type HandResult,
+} from "./engine";
+import type { Card } from "./deck";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { BlackjackGameDoc } from "../../../types/db/casino";
+import generateBlackjackCard = require("../../../utils/generateBlackjackCard");
 
-const SUIT_EMOJI = { S: "♠", H: "♥", D: "♦", C: "♣" };
-const RANK_LABEL = {
+/**
+ * renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位）。
+ *
+ * doc 上的 playerHand / dealerHand 是選填（起手就 settled 的局不存牌面省 storage），
+ * 但那種局沒有任何畫面要重畫：指令層畫的是記憶體裡的完整 doc，
+ * handleBlackjackButton 則在 `status !== "playing"` 就先回「這局已結束」。
+ * 所以 renderer 這一側把兩個欄位要求成必填，而不是在每個讀取點補 `?? []`。
+ */
+type BjDoc = BlackjackGameDoc & { _id?: ObjectId } & Required<
+    Pick<BlackjackGameDoc, "playerHand" | "dealerHand">
+  >;
+
+/**
+ * 顯示用的單手。沒有 hands 欄位的舊局（升級前開的）由 displayHands() 用
+ * playerHand 當場合成一手。
+ */
+type DisplayHand = Pick<BlackjackHand, "cards" | "bet" | "doubled" | "payout"> & {
+  result: HandResult | null;
+};
+
+// 多手 / 單手一致的顯示用牌組。單手局的 payout 就是整局的 payout。
+function displayHands(state: BjDoc): DisplayHand[] {
+  if (Array.isArray(state.hands) && state.hands.length > 0) return state.hands;
+  return [
+    {
+      cards: state.playerHand,
+      bet: state.bet,
+      doubled: !!state.doubled,
+      result: null,
+      payout: state.payout,
+    },
+  ];
+}
+
+const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function formatCard(card) {
+export function formatCard(card: Card): string {
   return `${RANK_LABEL[card[0]]}${SUIT_EMOJI[card[1]]}`;
 }
 
-function renderHandLine(label, cards, total, isHidden) {
+function renderHandLine(
+  label: string,
+  cards: Card[],
+  total: number,
+  isHidden: boolean
+): string {
   if (isHidden) {
     // 莊家暗牌：只顯示第一張，第二張用問號蓋住
     return `${label}：[ ${formatCard(cards[0])} ] [ ?? ]　= ?`;
@@ -33,7 +79,10 @@ function renderHandLine(label, cards, total, isHidden) {
   return `${label}：${parts}　= ${total}`;
 }
 
-function buildButtons(state, balance) {
+export function buildButtons(
+  state: BjDoc,
+  balance: number
+): ActionRowBuilder<ButtonBuilder> {
   const gameId = state.gameId;
   const isPlaying = state.status === "playing";
   const activeHand = state.hands?.[state.activeIndex];
@@ -54,7 +103,7 @@ function buildButtons(state, balance) {
     canSplitFromCards(activeHand.cards) &&
     balance >= state.bet;
 
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`bj_hit_${gameId}`)
       .setLabel("要牌")
@@ -82,16 +131,16 @@ function buildButtons(state, balance) {
   );
 }
 
-const RANK_VALUE = {
+const RANK_VALUE: Record<string, number> = {
   A: 1, T: 10, J: 10, Q: 10, K: 10,
   2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9,
 };
-function canSplitFromCards(cards) {
+function canSplitFromCards(cards: Card[] | undefined): boolean {
   if (!cards || cards.length !== 2) return false;
   return RANK_VALUE[cards[0][0]] === RANK_VALUE[cards[1][0]];
 }
 
-function totalStakeOf(state) {
+function totalStakeOf(state: BjDoc): number {
   if (Array.isArray(state.hands) && state.hands.length > 0) {
     return state.hands.reduce(
       (s, h) => s + h.bet * (h.doubled ? 2 : 1),
@@ -101,7 +150,7 @@ function totalStakeOf(state) {
   return state.bet * (state.doubled ? 2 : 1);
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: BjDoc): string {
   const stake = totalStakeOf(state);
   switch (state.result) {
     case "blackjack":
@@ -122,17 +171,13 @@ function settleHeadline(state) {
 }
 
 // 依據 state 產生純文字訊息（M2 版）。M3 會額外生圖。
-function renderText(state, { username, balance } = {}) {
+export function renderText(
+  state: BjDoc,
+  { username, balance }: { username?: string; balance?: number } = {}
+): string {
   const isPlaying = state.status === "playing";
   const dealerEval = evaluateHand(state.dealerHand);
-  const hands = Array.isArray(state.hands) && state.hands.length > 0
-    ? state.hands
-    : [{
-        cards: state.playerHand,
-        bet: state.bet,
-        doubled: !!state.doubled,
-        result: null,
-      }];
+  const hands = displayHands(state);
 
   const dealerLine = renderHandLine(
     "莊家",
@@ -184,7 +229,7 @@ function renderText(state, { username, balance } = {}) {
   return lines.join("\n");
 }
 
-function perHandHeadline(hand) {
+function perHandHeadline(hand: DisplayHand): string {
   const stake = hand.bet * (hand.doubled ? 2 : 1);
   switch (hand.result) {
     case "blackjack":
@@ -203,18 +248,21 @@ function perHandHeadline(hand) {
   }
 }
 
-function buildSettleHeadlineLine(state) {
+function buildSettleHeadlineLine(state: BjDoc): string | null {
   if (state.status !== "settled") return null;
   return settleHeadline(state);
 }
 
 // 結算時的輸贏判定：回傳顏色用的 outcome 與淨輸贏 net。
-function settleOutcome(state) {
+function settleOutcome(state: BjDoc): {
+  outcome: CasinoOutcome;
+  net: number | undefined;
+} {
   if (state.status !== "settled") return { outcome: "neutral", net: undefined };
   const stake = totalStakeOf(state);
   const payout = state.payout || 0;
   const net = payout - stake;
-  let outcome;
+  let outcome: CasinoOutcome;
   if (net > 0) outcome = state.result === "blackjack" ? "jackpot" : "win";
   else if (net < 0) outcome = "lose";
   else outcome = "neutral"; // 平手
@@ -222,20 +270,10 @@ function settleOutcome(state) {
 }
 
 // 圖片渲染失敗時，把牌況寫進 embed 內文的備援文字行。
-function gameStatusLines(state) {
+function gameStatusLines(state: BjDoc): string[] {
   const isPlaying = state.status === "playing";
   const dealerEval = evaluateHand(state.dealerHand);
-  const hands =
-    Array.isArray(state.hands) && state.hands.length > 0
-      ? state.hands
-      : [
-          {
-            cards: state.playerHand,
-            bet: state.bet,
-            doubled: !!state.doubled,
-            result: null,
-          },
-        ];
+  const hands = displayHands(state);
 
   const lines = [
     renderHandLine("莊家", state.dealerHand, dealerEval.total, isPlaying),
@@ -250,9 +288,19 @@ function gameStatusLines(state) {
   return lines;
 }
 
-async function renderMessage(
-  state,
-  { username, balance, userId, avatarURL } = {}
+export async function renderMessage(
+  state: BjDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
 ) {
   const components =
     state.status === "playing"
@@ -264,9 +312,9 @@ async function renderMessage(
   const isPlaying = state.status === "playing";
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateBlackjackCard({
       username,
@@ -278,7 +326,7 @@ async function renderMessage(
   } catch (e) {
     // 圖卡生成失敗就 fallback：把牌況放進 embed 內文
     console.log(
-      `[WARN] blackjack card render failed, falling back to text: ${e.message}`
+      `[WARN] blackjack card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = gameStatusLines(state);
   }
@@ -303,10 +351,3 @@ async function renderMessage(
   return { content: "", embeds: [embed], components, files };
 }
 
-module.exports = {
-  renderMessage,
-  renderText,
-  buildButtons,
-  formatCard,
-  settleHeadline,
-};

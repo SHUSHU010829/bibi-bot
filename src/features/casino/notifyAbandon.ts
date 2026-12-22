@@ -1,26 +1,15 @@
 // 賭場牌局被自動清理 / 退款後，主動 DM 通知玩家款項去向。
 // 用 Embed 呈現，乾淨好看；不丟例外、不阻塞結算流程。
 
-require("colors");
-const { EmbedBuilder } = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+import "colors";
+import { EmbedBuilder, type Client } from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { gameShortLabel } from "./gameLabels";
 
-const GAME_NAMES = {
-  mines: "踩地雷",
-  blackjack: "二十一點",
-  hilo: "猜大小",
-  tower: "爬塔",
-  dragonGate: "射龍門",
-  keno: "尋寶",
-  roulette: "輪盤",
-  crash: "火箭",
-  scratch: "刮刮樂",
-  casinoHoldem: "德州撲克",
-  redPacket: "紅包",
-  russianRoulette: "俄羅斯輪盤",
-};
+/** 清理的原因，決定標題與顏色 */
+export type AbandonKind = "refund" | "cashout" | "win" | "lose" | "bust";
 
-const COLORS = {
+export const COLORS: Record<AbandonKind, number> = {
   refund: 0x2ecc71,
   cashout: 0x2ecc71,
   win: 0xf1c40f,
@@ -28,13 +17,25 @@ const COLORS = {
   bust: 0xe74c3c,
 };
 
-function buildAbandonEmbed({ game, kind, amount = 0, detail }) {
-  const name = GAME_NAMES[game] || game;
+export interface AbandonOptions {
+  game: string;
+  kind: AbandonKind;
+  amount?: number;
+  detail?: string;
+}
+
+function buildAbandonEmbed({
+  game,
+  kind,
+  amount = 0,
+  detail,
+}: AbandonOptions): EmbedBuilder {
+  const name = gameShortLabel(game);
   const d = detail ? `（${detail}）` : "";
   const amt = `**${Number(amount).toLocaleString()}** ${MONEY_EMOJI}`;
 
-  let title;
-  let desc;
+  let title: string;
+  let desc: string;
   switch (kind) {
     case "cashout":
       title = "🧹 自動收手";
@@ -65,18 +66,30 @@ function buildAbandonEmbed({ game, kind, amount = 0, detail }) {
 }
 
 // 單人牌局清理通知（refund / cashout / win / lose / bust）
-async function notifyAbandon(client, userId, opts) {
+export async function notifyAbandon(
+  client: Client,
+  userId: string,
+  opts: AbandonOptions
+): Promise<void> {
   try {
     const user = await client.users.fetch(userId).catch(() => null);
     if (!user) return;
     await user.send({ embeds: [buildAbandonEmbed(opts)] }).catch(() => {});
   } catch (e) {
-    console.log(`[CASINO] 清理 DM 失敗 ${userId}:${e.message}`.yellow);
+    console.log(`[CASINO] 清理 DM 失敗 ${userId}:${(e as Error).message}`.yellow);
   }
 }
 
 // 自訂 Embed DM（群組遊戲退款等情境）
-async function notifyEmbed(client, userId, { title, description, color = COLORS.refund } = {}) {
+export async function notifyEmbed(
+  client: Client,
+  userId: string,
+  {
+    title,
+    description,
+    color = COLORS.refund,
+  }: { title?: string; description?: string; color?: number } = {}
+): Promise<void> {
   try {
     const user = await client.users.fetch(userId).catch(() => null);
     if (!user) return;
@@ -85,8 +98,6 @@ async function notifyEmbed(client, userId, { title, description, color = COLORS.
     if (description) embed.setDescription(description);
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(`[CASINO] DM 失敗 ${userId}:${e.message}`.yellow);
+    console.log(`[CASINO] DM 失敗 ${userId}:${(e as Error).message}`.yellow);
   }
 }
-
-module.exports = { notifyAbandon, notifyEmbed, GAME_NAMES, COLORS };

@@ -1,4 +1,3 @@
-// @ts-check
 // 21 點核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -11,42 +10,77 @@
 //   - 分牌（Split）：起手兩張同點數可分牌，需追加一筆等額注；
 //     分牌後的 21 不算 BJ；分對 A 只能各補一張且不能再要牌、不能加倍；
 //     不支援再分牌（最多兩手）
-//
-// State 結構：
-//   {
-//     bet: number,            // 每手原始下注
-//     doubled: boolean,       // legacy / 未分牌時的 active hand 是否 double
-//     status: "playing"|"settled",
-//     deck: string[],         // 剩餘牌堆
-//     playerHand: string[],   // 目前 active hand 的牌（=hands[activeIndex].cards）
-//     dealerHand: string[],   // 結算前 dealerHand[1] 視為暗牌
-//     hands: Array<{
-//       cards: string[],
-//       bet: number,
-//       doubled: boolean,
-//       done: boolean,        // 玩家動作已結束（stand/bust/21/double/fivecard/splitAce）
-//       result: string|null,  // 結算後填入：blackjack/win/push/lose/fivecard/dealerfivecard
-//       payout: number,       // 此手拿回的總額
-//       fromSplitAces: boolean,
-//     }>,
-//     activeIndex: number,    // 目前操作的手序號
-//     isSplit: boolean,
-//     result: string|null,    // 整局 headline 結果（多手時取最佳）
-//     payout: number,         // 全部手加總拿回的總額
-//   }
 
-const { freshShuffledDeck, drawOne, rankOf } = require("./deck");
-const { evaluateHand, rankValue } = require("./hand");
+import { freshShuffledDeck, drawOne, rankOf, type Card } from "./deck";
+import { evaluateHand, rankValue } from "./hand";
+
+/** 單手結算結果；null = 尚未結算 */
+export type HandResult =
+  | "blackjack"
+  | "fivecard"
+  | "win"
+  | "push"
+  | "dealerfivecard"
+  | "lose";
+
+export interface BlackjackHand {
+  cards: Card[];
+  bet: number;
+  doubled: boolean;
+  /** 玩家動作已結束（stand/bust/21/double/fivecard/splitAce） */
+  done: boolean;
+  /** 結算後填入 */
+  result: HandResult | null;
+  /** 此手拿回的總額 */
+  payout: number;
+  fromSplitAces: boolean;
+}
+
+export interface BlackjackState {
+  /** 每手原始下注 */
+  bet: number;
+  /** legacy / 未分牌時的 active hand 是否 double */
+  doubled: boolean;
+  status: "playing" | "settled";
+  /** 剩餘牌堆 */
+  deck: Card[];
+  /** 目前 active hand 的牌（= hands[activeIndex].cards） */
+  playerHand: Card[];
+  /** 結算前 dealerHand[1] 視為暗牌 */
+  dealerHand: Card[];
+  hands: BlackjackHand[];
+  /** 目前操作的手序號 */
+  activeIndex: number;
+  isSplit: boolean;
+  /** 整局 headline 結果（多手時取最佳） */
+  result: HandResult | null;
+  /** 全部手加總拿回的總額 */
+  payout: number;
+}
+
+/**
+ * 舊版（沒有 hands 欄位）的 doc 形狀：升級當下還在進行的局會讀到這種。
+ * hands / activeIndex / isSplit 可能完全不存在。
+ */
+export type LegacyBlackjackState = Omit<
+  BlackjackState,
+  "hands" | "activeIndex" | "isSplit"
+> &
+  Partial<Pick<BlackjackState, "hands" | "activeIndex" | "isSplit">>;
 
 // 過五關門檻：抽到第 N 張未爆牌即自動結算為過五關
-const FIVE_CARD_THRESHOLD = 5;
+export const FIVE_CARD_THRESHOLD = 5;
 // 過五關賠率倍數（拿回的總額 = 注額 × 此倍數）。2 = 1:1 賠率（本金 + 等額獎金）
-const FIVE_CARD_PAYOUT_MULTIPLIER = 2;
+export const FIVE_CARD_PAYOUT_MULTIPLIER = 2;
 
 // 把舊版（沒有 hands 欄位）的 state/doc 補成新結構，方便升級當下還在進行的局正常 resume。
-function ensureHandsShape(state) {
-  if (Array.isArray(state.hands) && state.hands.length > 0) return state;
-  const hand = {
+export function ensureHandsShape(
+  state: LegacyBlackjackState | BlackjackState
+): BlackjackState {
+  if (Array.isArray(state.hands) && state.hands.length > 0) {
+    return state as BlackjackState;
+  }
+  const hand: BlackjackHand = {
     cards: state.playerHand,
     bet: state.bet,
     doubled: !!state.doubled,
@@ -63,7 +97,7 @@ function ensureHandsShape(state) {
   };
 }
 
-function makeHand(cards, bet, fromSplitAces = false) {
+function makeHand(cards: Card[], bet: number, fromSplitAces = false): BlackjackHand {
   return {
     cards,
     bet,
@@ -75,7 +109,7 @@ function makeHand(cards, bet, fromSplitAces = false) {
   };
 }
 
-function syncActive(state) {
+function syncActive(state: BlackjackState): BlackjackState {
   return {
     ...state,
     playerHand: state.hands[state.activeIndex].cards,
@@ -83,10 +117,10 @@ function syncActive(state) {
   };
 }
 
-function startGame({ bet }) {
+export function startGame({ bet }: { bet: number }): BlackjackState {
   let deck = freshShuffledDeck(1);
-  const playerHand = [];
-  const dealerHand = [];
+  const playerHand: Card[] = [];
+  const dealerHand: Card[] = [];
 
   // 標準發牌順序：玩家、莊家、玩家、莊家
   ({ card: playerHand[0], deck } = drawOne(deck));
@@ -94,7 +128,7 @@ function startGame({ bet }) {
   ({ card: playerHand[1], deck } = drawOne(deck));
   ({ card: dealerHand[1], deck } = drawOne(deck));
 
-  const state = {
+  const state: BlackjackState = {
     bet,
     doubled: false,
     status: "playing",
@@ -118,7 +152,7 @@ function startGame({ bet }) {
   return state;
 }
 
-function canSplit(state) {
+export function canSplit(state: BlackjackState): boolean {
   if (state.status !== "playing") return false;
   if (state.isSplit) return false;
   if (state.hands.length !== 1) return false;
@@ -127,7 +161,7 @@ function canSplit(state) {
   return rankValue(rankOf(cur.cards[0])) === rankValue(rankOf(cur.cards[1]));
 }
 
-function hit(state) {
+export function hit(state: BlackjackState): BlackjackState {
   if (state.status !== "playing") return state;
   const idx = state.activeIndex;
   const cur = state.hands[idx];
@@ -137,7 +171,7 @@ function hit(state) {
   const { card, deck } = drawOne(state.deck);
   const newCards = [...cur.cards, card];
   const ev = evaluateHand(newCards);
-  const newCur = { ...cur, cards: newCards };
+  const newCur: BlackjackHand = { ...cur, cards: newCards };
   if (ev.isBust) {
     newCur.done = true;
   } else if (newCards.length >= FIVE_CARD_THRESHOLD) {
@@ -149,19 +183,19 @@ function hit(state) {
   return advanceOrSettle({ ...state, deck, hands: newHands });
 }
 
-function stand(state) {
+export function stand(state: BlackjackState): BlackjackState {
   if (state.status !== "playing") return state;
   const idx = state.activeIndex;
   const cur = state.hands[idx];
   if (cur.done) return state;
-  const newCur = { ...cur, done: true };
+  const newCur: BlackjackHand = { ...cur, done: true };
   const newHands = state.hands.map((h, i) => (i === idx ? newCur : h));
   return advanceOrSettle({ ...state, hands: newHands });
 }
 
 // double：把玩家加倍下注的責任交給呼叫端（要先扣第二筆 bet）。
 // 標記該手 doubled=true，發一張、該手結束。
-function doubleDown(state) {
+export function doubleDown(state: BlackjackState): BlackjackState {
   if (state.status !== "playing") return state;
   const idx = state.activeIndex;
   const cur = state.hands[idx];
@@ -172,21 +206,21 @@ function doubleDown(state) {
 
   const { card, deck } = drawOne(state.deck);
   const newCards = [...cur.cards, card];
-  const newCur = { ...cur, cards: newCards, doubled: true, done: true };
+  const newCur: BlackjackHand = { ...cur, cards: newCards, doubled: true, done: true };
   const newHands = state.hands.map((h, i) => (i === idx ? newCur : h));
   return advanceOrSettle({ ...state, deck, hands: newHands });
 }
 
 // split：把第一手拆成兩手，每手各補一張。需要呼叫端先扣第二筆 bet。
-function split(state) {
+export function split(state: BlackjackState): BlackjackState {
   if (!canSplit(state)) return state;
   const cur = state.hands[0];
   const isAces = rankOf(cur.cards[0]) === "A" && rankOf(cur.cards[1]) === "A";
   const [c1, c2] = cur.cards;
 
   let deck = state.deck;
-  let drawA;
-  let drawB;
+  let drawA: Card;
+  let drawB: Card;
   ({ card: drawA, deck } = drawOne(deck));
   ({ card: drawB, deck } = drawOne(deck));
 
@@ -202,7 +236,7 @@ function split(state) {
     if (evaluateHand(handB.cards).total === 21) handB.done = true;
   }
 
-  const next = {
+  const next: BlackjackState = {
     ...state,
     deck,
     isSplit: true,
@@ -213,7 +247,7 @@ function split(state) {
 }
 
 // 把 active 推進到下一手未完成的牌；若沒有就跑莊家結算。
-function advanceOrSettle(state) {
+function advanceOrSettle(state: BlackjackState): BlackjackState {
   let idx = state.activeIndex;
   while (idx < state.hands.length && state.hands[idx].done) idx += 1;
   if (idx >= state.hands.length) {
@@ -223,7 +257,7 @@ function advanceOrSettle(state) {
 }
 
 // 跑莊家流程：≥17 停、否則繼續抽（含 soft 17 也停 = stand on all 17 / S17）。
-function playDealer(state) {
+export function playDealer(state: BlackjackState): BlackjackState {
   let deck = state.deck;
   let dealerHand = [...state.dealerHand];
   while (true) {
@@ -239,7 +273,12 @@ function playDealer(state) {
 }
 
 // 對單手（含 BJ / 過五關 / 比點）給出結果與 payout。
-function settleHand(hand, dealerEval, dealerCardCount, isSplit) {
+export function settleHand(
+  hand: BlackjackHand,
+  dealerEval: ReturnType<typeof evaluateHand>,
+  dealerCardCount: number,
+  isSplit: boolean
+): BlackjackHand {
   const ev = evaluateHand(hand.cards);
   const stake = hand.bet * (hand.doubled ? 2 : 1);
 
@@ -280,7 +319,7 @@ function settleHand(hand, dealerEval, dealerCardCount, isSplit) {
 }
 
 // 多手結算的 headline：依「最佳結果」優先排序，方便畫面顯示一句話總結。
-const RESULT_RANK = {
+const RESULT_RANK: Record<HandResult, number> = {
   blackjack: 6,
   fivecard: 5,
   win: 4,
@@ -288,8 +327,8 @@ const RESULT_RANK = {
   dealerfivecard: 2,
   lose: 1,
 };
-function pickHeadline(hands) {
-  let best = null;
+function pickHeadline(hands: BlackjackHand[]): HandResult | null {
+  let best: HandResult | null = null;
   for (const h of hands) {
     if (!h.result) continue;
     if (!best || (RESULT_RANK[h.result] || 0) > (RESULT_RANK[best] || 0)) {
@@ -299,7 +338,7 @@ function pickHeadline(hands) {
   return best;
 }
 
-function settle(state) {
+export function settle(state: BlackjackState): BlackjackState {
   // 全部手都爆了就不必再讓莊家抽（畫面也直接揭曉暗牌）
   const allBust = state.hands.every((h) => evaluateHand(h.cards).isBust);
 
@@ -324,19 +363,3 @@ function settle(state) {
     payout: totalPayout,
   };
 }
-
-module.exports = {
-  startGame,
-  hit,
-  stand,
-  doubleDown,
-  split,
-  canSplit,
-  ensureHandsShape,
-  FIVE_CARD_THRESHOLD,
-  FIVE_CARD_PAYOUT_MULTIPLIER,
-  // exposed for testing
-  settle,
-  playDealer,
-  settleHand,
-};
