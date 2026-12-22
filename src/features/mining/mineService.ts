@@ -1,48 +1,139 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { mining, craft } = require("../../config");
-const { getOrCreate, backpackCapacity, backpackUsed, ORE_KEYS, isBatchPassActive } = require("./miningProfile");
-const dropTable = require("./dropTable");
-const freeActions = require("./freeActions");
-const unifiedBuffResolver = require("../buff/buffResolver");
-const encounterService = require("./encounterService");
-const { consumeMineLuckUse, formatFoodBuffLines } = require("../fishing/cookService");
-const grantCoins = require("../economy/grantCoins");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const { priceOf } = require("./overflowConfirm");
-const buildingService = require("../guild_club/buildingService");
-const {
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import { mining, craft } from "../../config";
+import {
+  getOrCreate,
+  backpackCapacity,
+  backpackUsed,
+  ORE_KEYS,
+  isBatchPassActive,
+} from "./miningProfile";
+import * as dropTable from "./dropTable";
+import * as freeActions from "./freeActions";
+import * as unifiedBuffResolver from "../buff/buffResolver";
+import * as encounterService from "./encounterService";
+import { consumeMineLuckUse, formatFoodBuffLines } from "../fishing/cookService";
+import grantCoins = require("../economy/grantCoins");
+import grantActivityXp = require("../leveling/grantActivityXp");
+import { priceOf } from "./overflowConfirm";
+import * as buildingService from "../guild_club/buildingService";
+import {
   EQUIP_SLOTS,
   MIN_BASE_WITH_BONUS,
   baseWithBonus,
   bonusOf,
   effectiveMaxOf,
   slotEquipped,
-} = require("./equipDurability");
-const { bestRepairTool } = require("./repairTools");
-const bus = require("../eventBus");
+} from "./equipDurability";
+import type { EquipSlot } from "./equipDurability";
+import { bestRepairTool } from "./repairTools";
+import * as bus from "../eventBus";
+import type { MiningProfile, MiningProfileDoc, MineLog } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+import type { MatchKeysAndValues } from "mongodb";
+
+/** profile 的 $set / $inc 累積物件（欄位多為動態路徑） */
+type ProfileSet = {
+  -readonly [K in keyof MatchKeysAndValues<MiningProfileDoc>]: MatchKeysAndValues<MiningProfileDoc>[K];
+};
+type ProfileInc = Record<string, number>;
+
+/** activateBatchPass 的回傳聯集（按鈕處理器靠 ok / reason 收斂） */
+type ActivateBatchPassResult =
+  | { ok: false; reason: "disabled" | "no_pass" | "retry" }
+  | { ok: false; reason: "already_active"; expiresAt: number }
+  | { ok: true; expiresAt: number; passesLeft: number };
+
+/** 修復成本：材料 key → 數量 */
+type RepairCost = Record<string, number>;
+type BuildingBuffs = Awaited<ReturnType<typeof buildingService.getMemberBuildingBuffs>>;
+
+/** craft.json 的配方（這支只讀 id / result / materials） */
+interface CraftRecipeLike {
+  id?: string;
+  result?: { type?: string; id?: string };
+  materials?: Record<string, number>;
+}
+
+/** 連續挖礦專用的批次共用狀態（單次挖礦不傳） */
+interface MineBatchCtx {
+  gc?: unifiedBuffResolver.GuildClubBuffs | null;
+  logSink?: MineLog[];
+  deferXp?: boolean;
+}
+
+/** 連續挖礦的彙總結果；backpack* / pickaxe / durabilityAfter 於逐輪補上 */
+interface MineBatchAgg {
+  ok: true;
+  requested: number;
+  maxCount: number;
+  performed: number;
+  ticketsSpent: number;
+  freeMinesSpent: number;
+  stoppedNoTicket: boolean;
+  freeExhausted: boolean;
+  lastCdMs: number;
+  ores: Record<string, number>;
+  overflowOres: Record<string, number>;
+  overflowCoins: number;
+  stonesMined: number;
+  diamondQty: number;
+  diamondActions: number;
+  rareActions: number;
+  oreActionCounts: Record<string, number>;
+  encounterDiamond: number;
+  encounters: { name: string; emoji: string; body: string }[];
+  durabilityBroke: boolean;
+  pickaxeBrokeFrom: string | null;
+  stoppedLowDurability: boolean;
+  lowDurabilityPickaxe: string | null;
+  repairTool: ReturnType<typeof bestRepairTool>;
+  stoppedEarly: boolean;
+  newCooldownAt: number;
+  mineCountTotal: number;
+  xpGained: number;
+  backpackCap?: number;
+  backpackUsed?: number;
+  backpackFree?: number;
+  pickaxe?: string | null;
+  durabilityAfter?: number | null;
+  appraisal?: { qty: number; ts: number; feePerStone: number };
+}
+
+/** mine() 結果物件在組好之後才補上的欄位 */
+interface MineResultExtras {
+  appraisal?: { qty: number; ts: number; feePerStone: number };
+  encounter?: { name: string; emoji: string; body: string };
+  encounterDiamond?: number;
+}
 
 // 鎬子有效耐久上限：DB 只存原始 base，鐵匠鋪加成讀取時才換算。
-const effectivePickaxeMax = (client, userId, guildId, profile) =>
+const effectivePickaxeMax = (
+  client: Client,
+  userId: string,
+  guildId: string,
+  profile: MiningProfile
+) =>
   buildingService
     .getEquipmentMaxDurabilityPct(client, userId, guildId)
     .then((pct) => effectiveMaxOf(profile, "pickaxe", pct));
 
 // 啟用一張連續通行證：扣一張、寫入 expires_at（同時解鎖連續挖礦與連續釣魚）。
 // 已在生效中則不重複啟用（避免浪費）。isBatchPassActive 定義於 miningProfile（挖礦／釣魚共用）。
-/**
- * @returns {Promise<
- *   | { ok: false; reason: "disabled" | "no_pass" | "retry" }
- *   | { ok: false; reason: "already_active"; expiresAt: number }
- *   | { ok: true; expiresAt: number; passesLeft: number }
- * >}
- */
-async function activateBatchPass(client, { userId, guildId }) {
+export async function activateBatchPass(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+): Promise<ActivateBatchPassResult> {
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
   if ((profile.batch_pass_expires_at || 0) > now) {
-    return { ok: false, reason: "already_active", expiresAt: profile.batch_pass_expires_at };
+    return {
+      ok: false,
+      reason: "already_active",
+      expiresAt: profile.batch_pass_expires_at as number,
+    };
   }
   if ((profile.batch_pass_count || 0) < 1) {
     return { ok: false, reason: "no_pass" };
@@ -71,9 +162,26 @@ async function activateBatchPass(client, { userId, guildId }) {
 //   { gc }        — 整批共用、預先算好的公會 buff，避免每輪重查公會
 //   { logSink }   — 收集本輪 mineLog，由批次結束後一次 insertMany
 //   { deferXp }   — 不逐輪授予經驗，只 roll 出基礎值放進 result.xpBase，由批次匯總後一次授予
-async function mine(client, { userId, guildId, member, username, allowOverflow = false, batchCtx = null }) {
-  if (!mining?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+export async function mine(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    allowOverflow = false,
+    batchCtx = null,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    username?: string;
+    allowOverflow?: boolean;
+    batchCtx?: MineBatchCtx | null;
+  }
+) {
+  if (!mining?.enabled) return { ok: false as const, reason: "disabled" };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" };
 
   const profile = await getOrCreate(client, userId, guildId);
   const now = Date.now();
@@ -89,7 +197,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
     const cdCap = backpackCapacity(profile, mining);
     const cdUsed = backpackUsed(profile);
     return {
-      ok: false,
+      ok: false as const,
       reason: "cooldown",
       remainingMs: profile.mine_cooldown_at - now,
       readyAt: profile.mine_cooldown_at,
@@ -112,7 +220,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (used >= cap && !allowOverflow) {
-    return { ok: false, reason: "backpack_full", used, cap };
+    return { ok: false as const, reason: "backpack_full", used, cap };
   }
 
   // 額度真正扣在這裡：背包滿等前置檢查都過了才扣，避免白白吃掉一次。
@@ -126,7 +234,8 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
     member,
     { profile, gc: batchCtx?.gc }
   );
-  const ore = dropTable.roll(buff.luckBonus);
+  // 權重表恆有項目，roll() 不會回 null
+  const ore = dropTable.roll(buff.luckBonus) as string;
   let qty = dropTable.randQty(ore, buff.qtyBonus);
 
   // 背包空間配置：能塞多少塞多少，溢出依模式決定（folder/丟棄）
@@ -145,7 +254,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
   // 免冷卻次數是「無視冷卻插隊挖一次」，原本的冷卻繼續跑，不被這次挖礦重設。
   const newCooldownAt = usedFreeMine ? profile.mine_cooldown_at : now + buff.actualCdMs;
 
-  const inc = {
+  const inc: ProfileInc = {
     mine_count_total: 1,
   };
   if (qty > 0) {
@@ -154,7 +263,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
   }
   if (buff.consume.usePotion) inc.luck_potion_uses = -1;
 
-  const set = { mine_cooldown_at: newCooldownAt, updatedAt: new Date() };
+  const set: ProfileSet = { mine_cooldown_at: newCooldownAt, updatedAt: new Date() };
 
   // 賭石（鑑定師）：只有「剛挖到石頭那一次」能賭。每次挖礦都覆寫 pending_appraisal——
   // 挖到石頭就記下本次數量與時間戳，挖到別的礦則清為 null，確保只認最新一次挖礦。
@@ -164,12 +273,12 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
 
   // 耐久：非木鎬且有耐久值才消耗；歸 0 退回木鎬
   let durabilityBroke = false;
-  let durabilityAfter = null;
-  let durabilityWarnCrossed = null;
+  let durabilityAfter: number | null = null;
+  let durabilityWarnCrossed: "critical" | "low" | null = null;
   const hasDurability =
     profile.pickaxe !== "wood" && typeof profile.pickaxe_durability === "number";
   if (hasDurability) {
-    const before = profile.pickaxe_durability;
+    const before = profile.pickaxe_durability as number;
     durabilityAfter = before - 1;
     if (durabilityAfter <= 0) {
       durabilityBroke = true;
@@ -237,8 +346,8 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
     });
   }
 
-  const result = {
-    ok: true,
+  const base = {
+    ok: true as const,
     ore,
     qty,
     xpGained,
@@ -264,6 +373,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
     backpackUsed: backpackUsedAfter,
     backpackFree: Math.max(0, cap - backpackUsedAfter),
   };
+  const result: typeof base & MineResultExtras = base;
 
   // 提供指令層組「找鑑定師賭石」按鈕所需資訊（ts 要與寫入 DB 的 pending_appraisal 一致）
   if (appraisalEligible) {
@@ -331,7 +441,7 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
           { userId, guildId, "pending_appraisal.ts": now },
           { $set: { "pending_appraisal.qty": effectiveQty, updatedAt: new Date() } }
         );
-        result.appraisal.qty = effectiveQty;
+        result.appraisal!.qty = effectiveQty;
       } else {
         await client.miningProfilesCollection.updateOne(
           { userId, guildId, "pending_appraisal.ts": now },
@@ -351,7 +461,30 @@ async function mine(client, { userId, guildId, member, username, allowOverflow =
 // 讓 mine() 通過自身冷卻檢查。所有加成、突發事件、耐久、掉落都沿用單次邏輯，不另寫死。
 // 工具（鎬子）中途壞掉 → 立即停止、不再扣券（未用到的券自然保留）。
 // 石頭統一在最後匯總成一筆 pending_appraisal，讓玩家一次決定要賭幾顆。
-async function mineBatch(client, { userId, guildId, member, username, count, onProgress }) {
+export async function mineBatch(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    count,
+    onProgress,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    username?: string;
+    count?: number;
+    onProgress?: (p: {
+      performed: number;
+      requested: number;
+      ticketsSpent: number;
+      ores: Record<string, number>;
+      step: { n: number; ore: string; qty: number; overflow: number };
+    }) => Promise<unknown>;
+  }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -386,7 +519,7 @@ async function mineBatch(client, { userId, guildId, member, username, count, onP
   const requested = Math.min(Math.max(1, Math.floor(count || 1)), maxCount);
   const initiallyOnCooldown = (profile.mine_cooldown_at || 0) > now;
 
-  const agg = {
+  const agg: MineBatchAgg = {
     ok: true,
     requested,
     maxCount,
@@ -423,7 +556,7 @@ async function mineBatch(client, { userId, guildId, member, username, count, onP
   const gc = await unifiedBuffResolver
     .getGuildClubBuffs(client, userId, guildId)
     .catch(() => null);
-  const logSink = [];
+  const logSink: MineLog[] = [];
   let xpBaseSum = 0;
   const batchCtx = { gc, logSink, deferXp: true };
 
@@ -462,8 +595,9 @@ async function mineBatch(client, { userId, guildId, member, username, count, onP
     const remaining = (cur?.mine_cooldown_at || 0) - Date.now();
     let spentThisIter = 0;
     // 訂閱者的免冷卻次數比券便宜，還有額度就不動券——交給 mine() 自己扣。
-    const freeNow = remaining > 0 ? freeActions.resolve("mine", cur, member) : null;
-    if (remaining > 0 && freeNow.left <= 0) {
+    const freeNow =
+      remaining > 0 ? freeActions.resolve("mine", cur as MiningProfile, member) : null;
+    if (remaining > 0 && freeNow && freeNow.left <= 0) {
       const need = Math.ceil(remaining / reductionMs);
       if ((cur?.cd_ticket_count || 0) < need) {
         agg.stoppedNoTicket = true;
@@ -519,7 +653,7 @@ async function mineBatch(client, { userId, guildId, member, username, count, onP
     agg.oreActionCounts[r.ore] = (agg.oreActionCounts[r.ore] || 0) + 1;
     if (RARE.has(r.ore)) agg.rareActions++;
     if (r.ore === "diamond") agg.diamondActions++;
-    if (r.encounterDiamond > 0) agg.encounterDiamond += r.encounterDiamond;
+    if (r.encounterDiamond) agg.encounterDiamond += r.encounterDiamond;
     if (r.encounter) agg.encounters.push(r.encounter);
 
     if (onProgress) {
@@ -603,7 +737,10 @@ async function mineBatch(client, { userId, guildId, member, username, count, onP
 // 冷卻中主動使用一張 CD 縮短券：直接縮短目前的挖礦冷卻。
 // 縮短量為 mining.cdTicketReductionMs（預設 30 分），不足則直接歸零（立即可挖）。
 // 用條件式 updateOne 保證原子性，避免並發點按重複扣券。
-async function useCdTicket(client, { userId, guildId }) {
+export async function useCdTicket(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -684,26 +821,29 @@ const REPAIR_SKIP_MATERIALS = new Set(["legendary_fragment", "lava_fish"]);
 
 // 公會鐵匠鋪：對 cost 套整數百分比折扣，最低 1 個。
 // 折扣為 0 / null 時直接回原 cost。
-function applyRepairDiscount(cost, pct) {
+export function applyRepairDiscount(
+  cost: RepairCost | null,
+  pct: number | null | undefined
+): RepairCost | null {
   if (!cost) return null;
   const p = Number(pct) || 0;
   if (p <= 0) return cost;
-  const out = {};
+  const out: RepairCost = {};
   for (const [mat, qty] of Object.entries(cost)) {
     out[mat] = Math.max(1, Math.ceil(qty * (1 - p / 100)));
   }
   return out;
 }
 
-function getPickaxeRepairCost(profile) {
+export function getPickaxeRepairCost(profile: MiningProfile | null | undefined): RepairCost | null {
   const { craft } = require("../../config");
   const pickaxeId = profile?.pickaxe;
   if (!pickaxeId || pickaxeId === "wood") return null;
   const recipeId = `pickaxe_${pickaxeId}`;
-  const recipe = (craft?.recipes || []).find((r) => r.id === recipeId);
+  const recipe = ((craft?.recipes || []) as unknown as CraftRecipeLike[]).find((r) => r.id === recipeId);
   if (!recipe) return null;
   // 固定基底加 iron 5，讓鑽石鎬也吃鐵（鐵礦全階級 sink）
-  const cost = { stone: 20, coal: 10, iron: 5 };
+  const cost: RepairCost = { stone: 20, coal: 10, iron: 5 };
   for (const [mat, qty] of Object.entries(recipe.materials || {})) {
     if (mat === "coal") continue;
     cost[mat] = (cost[mat] || 0) + Math.ceil(qty / 2);
@@ -711,15 +851,15 @@ function getPickaxeRepairCost(profile) {
   return cost;
 }
 
-function getWeaponRepairCost(profile) {
+export function getWeaponRepairCost(profile: MiningProfile | null | undefined): RepairCost | null {
   const { craft } = require("../../config");
   const weaponId = profile?.weapon;
   if (!weaponId || weaponId === "fist") return null;
-  const recipe = (craft?.recipes || []).find(
+  const recipe = ((craft?.recipes || []) as unknown as CraftRecipeLike[]).find(
     (r) => r.result?.type === "weapon" && r.result?.id === weaponId
   );
   if (!recipe) return null;
-  const cost = { stone: 20, coal: 10, iron: 5 };
+  const cost: RepairCost = { stone: 20, coal: 10, iron: 5 };
   for (const [mat, qty] of Object.entries(recipe.materials || {})) {
     if (mat === "coal") continue;
     if (REPAIR_SKIP_MATERIALS.has(mat)) continue;
@@ -728,15 +868,15 @@ function getWeaponRepairCost(profile) {
   return cost;
 }
 
-function getRodRepairCost(profile) {
+export function getRodRepairCost(profile: MiningProfile | null | undefined): RepairCost | null {
   const { craft } = require("../../config");
   const rodId = profile?.fishing_rod;
   if (!rodId || rodId === "bamboo") return null;
-  const recipe = (craft?.recipes || []).find(
+  const recipe = ((craft?.recipes || []) as unknown as CraftRecipeLike[]).find(
     (r) => r.result?.type === "rod" && r.result?.id === rodId
   );
   if (!recipe) return null;
-  const cost = { stone: 20, coal: 10, iron: 5 };
+  const cost: RepairCost = { stone: 20, coal: 10, iron: 5 };
   for (const [mat, qty] of Object.entries(recipe.materials || {})) {
     if (mat === "coal") continue;
     if (REPAIR_SKIP_MATERIALS.has(mat)) continue;
@@ -745,15 +885,15 @@ function getRodRepairCost(profile) {
   return cost;
 }
 
-function getShieldRepairCost(profile) {
+export function getShieldRepairCost(profile: MiningProfile | null | undefined): RepairCost | null {
   const { craft } = require("../../config");
   const shieldId = profile?.shield;
   if (!shieldId) return null;
-  const recipe = (craft?.recipes || []).find(
+  const recipe = ((craft?.recipes || []) as unknown as CraftRecipeLike[]).find(
     (r) => r.result?.type === "shield" && r.result?.id === shieldId
   );
   if (!recipe) return null;
-  const cost = { stone: 20, coal: 10, iron: 5 };
+  const cost: RepairCost = { stone: 20, coal: 10, iron: 5 };
   for (const [mat, qty] of Object.entries(recipe.materials || {})) {
     if (mat === "coal") continue;
     if (REPAIR_SKIP_MATERIALS.has(mat)) continue;
@@ -770,7 +910,10 @@ function getShieldRepairCost(profile) {
 const WHETSTONE_MAX_DELTA = -10;
 const WHETSTONE_MIN_BASE = 20;
 
-async function useInferiorWhetstoneOn(client, { userId, guildId, target }) {
+async function useInferiorWhetstoneOn(
+  client: Client,
+  { userId, guildId, target }: { userId: string; guildId: string; target: EquipSlot }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -781,7 +924,8 @@ async function useInferiorWhetstoneOn(client, { userId, guildId, target }) {
   if ((profile.whetstone_inferior_count || 0) <= 0) return { ok: false, reason: "no_whetstone" };
   if (!slotEquipped(profile, target)) return { ok: false, reason: spec.reason };
 
-  const curBaseWithBonus = baseWithBonus(profile, target);
+  // slotEquipped 已確認裝備存在，baseWithBonus 不會回 null
+  const curBaseWithBonus = baseWithBonus(profile, target) as number;
   if (curBaseWithBonus < WHETSTONE_MIN_BASE) {
     return { ok: false, reason: "max_too_low", maxDurability: curBaseWithBonus, target };
   }
@@ -822,21 +966,35 @@ async function useInferiorWhetstoneOn(client, { userId, guildId, target }) {
   };
 }
 
-const useInferiorWhetstone = (client, opts) =>
+export const useInferiorWhetstone = (client: Client, opts: { userId: string; guildId: string }) =>
   useInferiorWhetstoneOn(client, { ...opts, target: "pickaxe" });
-const useInferiorWhetstoneOnWeapon = (client, opts) =>
+export const useInferiorWhetstoneOnWeapon = (
+  client: Client,
+  opts: { userId: string; guildId: string }
+) =>
   useInferiorWhetstoneOn(client, { ...opts, target: "weapon" });
-const useInferiorWhetstoneOnShield = (client, opts) =>
+export const useInferiorWhetstoneOnShield = (
+  client: Client,
+  opts: { userId: string; guildId: string }
+) =>
   useInferiorWhetstoneOn(client, { ...opts, target: "shield" });
 
 // 使用維修工具修復鎬子：依工具階級補 % 耐久、調整 max。
 // 例：鋼製 +75% 當前 max、max -3；傳說 +100% 且 max +2。
 // max 不能低於 10（避免變垃圾），低於 20 時不允許使用會降 max 的工具。
 // 維修工具可作用的四種裝備 = 有耐久的四個欄位，欄位定義與有效上限換算共用 equipDurability。
-const REPAIR_TOOL_TARGETS = EQUIP_SLOTS;
-const repairToolTargetEquipped = slotEquipped;
+export const REPAIR_TOOL_TARGETS = EQUIP_SLOTS;
+export const repairToolTargetEquipped = slotEquipped;
 
-async function useRepairTool(client, { userId, guildId, tier, target = "pickaxe" }) {
+export async function useRepairTool(
+  client: Client,
+  {
+    userId,
+    guildId,
+    tier,
+    target = "pickaxe",
+  }: { userId: string; guildId: string; tier: string; target?: EquipSlot }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -908,7 +1066,10 @@ async function useRepairTool(client, { userId, guildId, tier, target = "pickaxe"
 
 // 使用礦石材料原地修復鎬子：補滿耐久至 pickaxe_max_durability，無懲罰。
 // 成本為合成配方礦石各取一半（ceil）加石頭×20、煤炭×10。
-async function repairPickaxeWithMaterials(client, { userId, guildId }) {
+export async function repairPickaxeWithMaterials(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -923,8 +1084,8 @@ async function repairPickaxeWithMaterials(client, { userId, guildId }) {
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const effMax = effectiveMaxOf(profile, "pickaxe", guildBuffs.equipment_max_durability_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const effMax = effectiveMaxOf(profile, "pickaxe", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.pickaxe_durability === "number" &&
     profile.pickaxe_durability >= effMax
@@ -937,11 +1098,11 @@ async function repairPickaxeWithMaterials(client, { userId, guildId }) {
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
-  );
+  )!;
 
   // 檢查背包足量
   const bp = profile.backpack || {};
-  const missing = [];
+  const missing: { mat: string; need: number; have: number; isFish?: boolean }[] = [];
   for (const [mat, need] of Object.entries(cost)) {
     const have = bp[mat] || 0;
     if (have < need) missing.push({ mat, need, have });
@@ -976,7 +1137,10 @@ async function repairPickaxeWithMaterials(client, { userId, guildId }) {
 }
 
 // 武器材料修復：補滿耐久至 weapon_max_durability，無懲罰。
-async function repairWeaponWithMaterials(client, { userId, guildId }) {
+export async function repairWeaponWithMaterials(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -991,8 +1155,8 @@ async function repairWeaponWithMaterials(client, { userId, guildId }) {
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const effMax = effectiveMaxOf(profile, "weapon", guildBuffs.equipment_max_durability_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const effMax = effectiveMaxOf(profile, "weapon", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.weapon_durability === "number" &&
     profile.weapon_durability >= effMax
@@ -1005,10 +1169,10 @@ async function repairWeaponWithMaterials(client, { userId, guildId }) {
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
-  );
+  )!;
 
   const bp = profile.backpack || {};
-  const missing = [];
+  const missing: { mat: string; need: number; have: number; isFish?: boolean }[] = [];
   for (const [mat, need] of Object.entries(cost)) {
     const have = bp[mat] || 0;
     if (have < need) missing.push({ mat, need, have });
@@ -1043,7 +1207,7 @@ async function repairWeaponWithMaterials(client, { userId, guildId }) {
 
 // 玩家手上最划算的那張維修工具能不能修這件裝備：低階工具會扣上限，扣到 10 以下就不給用。
 // 回傳 { tier, name, emoji, count, maxDelta, duraPct, blocked, maxAfter } 或 null。
-function repairToolOptionFor(profile, target) {
+function repairToolOptionFor(profile: MiningProfile, target: EquipSlot) {
   const tool = bestRepairTool(profile.repair_tools);
   if (!tool) return null;
   const base = baseWithBonus(profile, target);
@@ -1054,7 +1218,10 @@ function repairToolOptionFor(profile, target) {
 
 // 釣竿修復的「選項預覽」（唯讀，不扣材料 / 不扣工具）：供連續釣魚的修理介面顯示成本與可用工具。
 // 回傳 { ok, cost, items:[{mat,need,have,isFish}], affordable, tool } 或 { ok:false, reason, tool }。
-async function getRodRepairPreview(client, { userId, guildId }) {
+export async function getRodRepairPreview(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -1068,14 +1235,14 @@ async function getRodRepairPreview(client, { userId, guildId }) {
   if (!baseCost) return { ok: false, reason: "no_recipe", tool };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0)!;
 
   const bp = profile.backpack || {};
   const fb = profile.fish_bag || {};
   const fishDefs = fishing?.fish || {};
   const isFish = (mat) => !!fishDefs[mat];
-  const items = [];
+  const items: { mat: string; need: number; have: number; isFish: boolean }[] = [];
   let affordable = true;
   for (const [mat, need] of Object.entries(cost)) {
     const have = isFish(mat) ? fb[mat] || 0 : bp[mat] || 0;
@@ -1087,7 +1254,10 @@ async function getRodRepairPreview(client, { userId, guildId }) {
 
 // 釣竿材料修復：補滿耐久至 rod_max_durability，無懲罰。
 // 配方含魚類材料時從 fish_bag 扣（如黃金竿吃 shark），礦石類從 backpack 扣。
-async function repairRodWithMaterials(client, { userId, guildId }) {
+export async function repairRodWithMaterials(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -1103,8 +1273,8 @@ async function repairRodWithMaterials(client, { userId, guildId }) {
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const effMax = effectiveMaxOf(profile, "rod", guildBuffs.equipment_max_durability_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const effMax = effectiveMaxOf(profile, "rod", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.rod_durability === "number" &&
     profile.rod_durability >= effMax
@@ -1117,14 +1287,14 @@ async function repairRodWithMaterials(client, { userId, guildId }) {
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
-  );
+  )!;
 
   const bp = profile.backpack || {};
   const fb = profile.fish_bag || {};
   const fishDefs = fishing?.fish || {};
   const isFish = (mat) => !!fishDefs[mat];
 
-  const missing = [];
+  const missing: { mat: string; need: number; have: number; isFish?: boolean }[] = [];
   for (const [mat, need] of Object.entries(cost)) {
     const have = isFish(mat) ? (fb[mat] || 0) : (bp[mat] || 0);
     if (have < need) missing.push({ mat, need, have });
@@ -1161,7 +1331,10 @@ async function repairRodWithMaterials(client, { userId, guildId }) {
   };
 }
 
-async function getShieldRepairPreview(client, { userId, guildId }) {
+export async function getShieldRepairPreview(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -1171,11 +1344,11 @@ async function getShieldRepairPreview(client, { userId, guildId }) {
   if (!baseCost) return { ok: false, reason: "no_recipe" };
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const cost = applyRepairDiscount(baseCost, guildBuffs.equipment_repair_discount_pct || 0)!;
 
   const bp = profile.backpack || {};
-  const items = [];
+  const items: { mat: string; need: number; have: number; isFish: boolean }[] = [];
   let affordable = true;
   for (const [mat, need] of Object.entries(cost)) {
     const have = bp[mat] || 0;
@@ -1187,7 +1360,10 @@ async function getShieldRepairPreview(client, { userId, guildId }) {
 
 // 盾牌材料修復：補滿耐久至 shield_max_durability，無懲罰。
 // 盾原本只有劣質磨石一條路（補滿但 max -10），是四種裝備裡唯一沒有材料修復的。
-async function repairShieldWithMaterials(client, { userId, guildId }) {
+export async function repairShieldWithMaterials(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string }
+) {
   if (!mining?.enabled || !client.miningProfilesCollection) {
     return { ok: false, reason: "disabled" };
   }
@@ -1200,8 +1376,8 @@ async function repairShieldWithMaterials(client, { userId, guildId }) {
   }
   const guildBuffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
-    .catch(() => ({}));
-  const effMax = effectiveMaxOf(profile, "shield", guildBuffs.equipment_max_durability_pct || 0);
+    .catch(() => ({}) as BuildingBuffs);
+  const effMax = effectiveMaxOf(profile, "shield", guildBuffs.equipment_max_durability_pct || 0) as number;
   if (
     typeof profile.shield_durability === "number" &&
     profile.shield_durability >= effMax
@@ -1214,10 +1390,10 @@ async function repairShieldWithMaterials(client, { userId, guildId }) {
   const cost = applyRepairDiscount(
     baseCost,
     guildBuffs.equipment_repair_discount_pct || 0
-  );
+  )!;
 
   const bp = profile.backpack || {};
-  const missing = [];
+  const missing: { mat: string; need: number; have: number; isFish?: boolean }[] = [];
   for (const [mat, need] of Object.entries(cost)) {
     if ((bp[mat] || 0) < need) missing.push({ mat, need, have: bp[mat] || 0 });
   }
@@ -1247,27 +1423,5 @@ async function repairShieldWithMaterials(client, { userId, guildId }) {
   };
 }
 
-module.exports = {
-  mine,
-  mineBatch,
-  isBatchPassActive,
-  activateBatchPass,
-  useCdTicket,
-  getPickaxeRepairCost,
-  getWeaponRepairCost,
-  getShieldRepairCost,
-  getShieldRepairPreview,
-  repairShieldWithMaterials,
-  getRodRepairCost,
-  applyRepairDiscount,
-  useInferiorWhetstone,
-  useInferiorWhetstoneOnWeapon,
-  useInferiorWhetstoneOnShield,
-  useRepairTool,
-  REPAIR_TOOL_TARGETS,
-  repairToolTargetEquipped,
-  repairPickaxeWithMaterials,
-  repairWeaponWithMaterials,
-  repairRodWithMaterials,
-  getRodRepairPreview,
-};
+// miningProfile 定義、對外沿用舊的 module.exports 形狀
+export { isBatchPassActive };

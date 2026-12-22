@@ -41,3 +41,29 @@ export interface DuelGame {
   completed_at?: Date;
   declined_by?: string;
 }
+
+/**
+ * DungeonRuns：每場地下城戰鬥一筆。有 30 天 TTL（connectDb 的 dungeon_runs_ttl_30d），
+ * 但 is_milestone（mini-BOSS 紀念紀錄）不走 TTL。
+ * started_at / ended_at 一定要存 BSON Date——存 number 會讓 TTL 索引靜默失效。
+ */
+export interface DungeonRun {
+  run_id: string;
+  user_id: string;
+  guild_id: string;
+  theme: string;
+  floor: number;
+  monster_id?: string;
+  monster_name?: string;
+  monster_emoji?: string;
+  result: string;
+  battle_log: unknown[];
+  damage_dealt: number;
+  damage_taken: number;
+  stamina_cost: number;
+  pet_id: string | null;
+  is_milestone: boolean;
+  rewards: Record<string, unknown>;
+  started_at: Date;
+  ended_at: Date;
+}

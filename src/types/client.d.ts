@@ -20,6 +20,7 @@ import type {
   PendingTransfer,
   MineLog,
   DuelGame,
+  DungeonRun,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -90,7 +91,7 @@ declare module "discord.js" {
     /** DuelGames */
     duelGamesCollection: Collection<DuelGame>;
     /** DungeonRuns */
-    dungeonRunsCollection: Collection<Document>;
+    dungeonRunsCollection: Collection<DungeonRun>;
     /** EconomySnapshots */
     economySnapshotsCollection: Collection<Document>;
     /** EventAnnouncements */

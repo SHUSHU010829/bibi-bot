@@ -1,38 +1,147 @@
-require("colors");
-const { mining, dungeon, shop, guildClub } = require("../../config");
-const { getOrCreate, backpackCapacity, backpackUsed } = require("./miningProfile");
-const { weightedRandom } = require("./weightedRandom");
-const grantCoins = require("../economy/grantCoins");
-const grantActivityXp = require("../leveling/grantActivityXp");
-const twitchPerks = require("./twitchPerks");
-const encounterService = require("./encounterService");
-const { getFoodAtkBonus, formatFoodBuffLines } = require("../fishing/cookService");
-const { effectiveMaxOf } = require("./equipDurability");
-const { warnThresholds } = require("../dungeon/equipDurabilityView");
-const bus = require("../eventBus");
+import "colors";
+import type { Client } from "discord.js";
+import type { MatchKeysAndValues } from "mongodb";
+import { mining, dungeon, shop, guildClub } from "../../config";
+import { getOrCreate, backpackCapacity, backpackUsed } from "./miningProfile";
+import { weightedRandom } from "./weightedRandom";
+import grantCoins = require("../economy/grantCoins");
+import grantActivityXp = require("../leveling/grantActivityXp");
+import * as twitchPerks from "./twitchPerks";
+import * as encounterService from "./encounterService";
+import { getFoodAtkBonus, formatFoodBuffLines } from "../fishing/cookService";
+import { effectiveMaxOf } from "./equipDurability";
+import { warnThresholds } from "../dungeon/equipDurabilityView";
+import * as bus from "../eventBus";
+import type { MiningProfile, MiningProfileDoc, DungeonKey } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+import * as battleEngine from "../dungeon/battleEngine";
+import * as floorService from "../dungeon/floorService";
+import * as hpService from "../dungeon/hpService";
+import * as swordBreakService from "../dungeon/swordBreakService";
+import { getFoodDefBonus, getFoodHpMaxBonus } from "../fishing/cookService";
+import { ObjectId } from "mongodb";
+import type { OreDef } from "./dropTable";
+
+/** profile 的 $set 累積物件：floorService 等外部模組會 Object.assign 進動態欄位 */
+type ProfileSet = {
+  -readonly [K in keyof MatchKeysAndValues<MiningProfileDoc>]: MatchKeysAndValues<MiningProfileDoc>[K];
+};
+/** profile 的 $inc 累積物件：欄位多為 `backpack.${ore}` 這種動態路徑 */
+type ProfileInc = Record<string, number>;
+
+/** 結果物件在組好之後才補上的欄位（突發事件 / 選擇事件 / 經驗值） */
+interface ResultExtras {
+  encounter?: {
+    name: string;
+    emoji: string;
+    body: string;
+    loot: unknown[];
+    outcome: unknown;
+  };
+  encounterDiamond?: number;
+  choiceEvent?: unknown;
+  xpGained?: unknown;
+}
+
+/** 公會 doc（這支只讀 level，其餘交給 buildingService） */
+interface ClubLike {
+  level?: number;
+  [key: string]: unknown;
+}
+
+/** 地下城戰利品表一列（dungeon.json 的 loot） */
+interface LootDef {
+  id: string;
+  kind?: string;
+  weight?: number;
+  qty?: number;
+  ore?: string;
+  seedKey?: string;
+  minCoins?: number;
+  maxCoins?: number;
+  minDungeonClears?: number;
+}
+
+/** 武器 / 盾的戰鬥數值（dungeon.weapons / dungeon.shields） */
+interface CombatGearDef {
+  atk?: number;
+  def?: number;
+  critRate?: number;
+  durability?: number | null;
+  name?: string;
+  emoji?: string;
+}
+
+/** 怪物（rollMonster / pickMonsterForFloor 兩邊共用的形狀） */
+interface MonsterLike {
+  id?: string;
+  name: string;
+  emoji: string;
+  hp?: number;
+  atk?: number;
+  skills?: unknown[];
+  def?: number;
+}
+
+/** 樓層定義（dungeon.floors；mini-BOSS 路徑會自組一個同形狀的物件） */
+/** floorService.miniBossUnlockState() 回傳的 mini-BOSS 定義 */
+interface MiniBossLike {
+  id: string;
+  name: string;
+  emoji?: string;
+  hp: number;
+  atk: number;
+  staminaCost?: number;
+  weaponDurabilityCost?: number;
+  clearReward?: number;
+  petExp?: number;
+  phase2HpRatio?: number;
+  phase2AtkMult?: number;
+  armorTurns?: number;
+  paralyzeChance?: number;
+}
+
+interface FloorLike {
+  floor: number;
+  name?: string;
+  emoji?: string;
+  staminaCost?: number;
+  weaponDurabilityCost?: number;
+  rewardMultiplier?: number;
+  clearReward?: number;
+  encounterRatePct?: number;
+  expectedTurns?: number;
+  monsterPool?: string[];
+  monsterHpRange?: number[];
+  monsterAtkRange?: number[];
+}
 
 // 公會鐵匠鋪 Lv.5：戰鬥扣武器/盾耐久時，每次有機率不消耗。
-function rollDurabilitySave(savePct) {
+function rollDurabilitySave(savePct: number): boolean {
   if (!savePct || savePct <= 0) return false;
   return Math.random() < savePct / 100;
 }
 
 
-function randInt(min, max) {
+function randInt(min?: number, max?: number): number {
   const lo = Math.ceil(min ?? 0);
   const hi = Math.floor(max ?? lo);
   if (hi <= lo) return lo;
   return Math.floor(Math.random() * (hi - lo + 1)) + lo;
 }
 
-function rollLoot(profile, legendaryDropPct = 0) {
-  const table = dungeon?.loot || [];
+function rollLoot(
+  profile: MiningProfile | null | undefined,
+  legendaryDropPct = 0,
+): LootDef {
+  const table = (dungeon.loot || []) as LootDef[];
   const clears = profile?.dungeon_count || 0;
-  const weights = {};
+  const weights: Record<string, number> = {};
   for (const l of table) {
     // 戰利品可設 minDungeonClears 門檻（例如黑玫瑰種子需 30 場通關）
     if (l.minDungeonClears && clears < l.minDungeonClears) continue;
-    let w = l.weight;
+    // config 的每一列都有 weight；沒有的話 weightedRandom 會把它當 0 濾掉（同轉換前）
+    let w = l.weight ?? 0;
     // 世界事件「遠征軍備戰」buff：提升傳說碎片相對權重
     if ((l.kind === "fragment" || l.id === "legendary_fragment") && legendaryDropPct > 0) {
       w = w * (1 + legendaryDropPct / 100);
@@ -43,12 +152,16 @@ function rollLoot(profile, legendaryDropPct = 0) {
   return table.find((l) => l.id === id) || { id: "nothing", kind: "nothing" };
 }
 
-function staminaBonus(member) {
+export function staminaBonus(member: MemberLike): number {
   return twitchPerks.resolvePerks(member)?.staminaBonus || 0;
 }
 
 // 讀取玩家所屬公會的 doc；無公會或 collection 未掛載皆回 null（不報錯）。
-async function getMemberClub(client, userId, guildId) {
+export async function getMemberClub(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<ClubLike | null> {
   if (!guildClub?.enabled) return null;
   if (!client?.guildClubMembersCollection || !client?.guildsClubCollection) return null;
   const m = await client.guildClubMembersCollection
@@ -61,37 +174,46 @@ async function getMemberClub(client, userId, guildId) {
 }
 
 // 公會等級提供的 dungeon_stamina_max 加成總和。
-function staminaGuildBonus(club) {
+export function staminaGuildBonus(club: ClubLike | null): number {
   if (!club) return 0;
-  const def = (guildClub?.levels || []).find((l) => l.level === club.level);
-  return (def?.buffs || [])
+  const def = (guildClub.levels || []).find((l) => l.level === club.level);
+  return ((def?.buffs || []) as { type: string; value?: number }[])
     .filter((b) => b.type === "dungeon_stamina_max")
     .reduce((s, b) => s + (b.value || 0), 0);
 }
 
 // 公會建築（訓練場）+ 世界事件 的整數百分比加成。
-function clubBuildingPct(club, type) {
+function clubBuildingPct(club: ClubLike | null, type: string): number {
   if (!club) return 0;
-  const buildingService = require("../guild_club/buildingService");
+  const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
   const buffs = buildingService.buildingsBuffs(club);
   return buffs[type] || 0;
 }
-function worldEventPct(type) {
-  const worldEventBuffs = require("../world_event/worldEventBuffs");
+function worldEventPct(type: string): number {
+  const worldEventBuffs = require("../world_event/worldEventBuffs") as typeof import("../world_event/worldEventBuffs");
   return worldEventBuffs.getCachedBuffs()[type] || 0;
 }
 
-function staminaMax(member, club = null) {
+export function staminaMax(member?: MemberLike, club: ClubLike | null = null): number {
   const base = dungeon?.staminaMax ?? 10;
   // 世界事件「聖光降臨」等事件可給 dungeon_stamina_max
-  const worldEventBuffs = require("../world_event/worldEventBuffs");
+  const worldEventBuffs = require("../world_event/worldEventBuffs") as typeof import("../world_event/worldEventBuffs");
   const worldStamina = worldEventBuffs.getCachedBuffs().dungeon_stamina_max || 0;
   return base + staminaBonus(member) + staminaGuildBonus(club) + worldStamina;
 }
 
 // 惰性回復：依離線時間補體力。回傳 { stamina, updatedAt, nextRegenAt }。
 // 滿體力時 updatedAt 視為 0（計時器停擺），nextRegenAt = null。
-function resolveStamina(profile, max = staminaMax()) {
+export interface StaminaState {
+  stamina: number;
+  updatedAt: number;
+  nextRegenAt: number | null;
+}
+
+export function resolveStamina(
+  profile: Partial<MiningProfile> | null | undefined,
+  max: number = staminaMax(),
+): StaminaState {
   const regenMs = dungeon?.staminaRegenMs ?? 3600000;
   let stamina = typeof profile?.stamina === "number" ? profile.stamina : max;
   let updatedAt = profile?.stamina_updated_at || 0;
@@ -114,8 +236,28 @@ function resolveStamina(profile, max = staminaMax()) {
   return { stamina, updatedAt, nextRegenAt: updatedAt + regenMs };
 }
 
+export type RestoreStaminaResult =
+  | { ok: false; reason: "disabled" }
+  | {
+      ok: true;
+      full: boolean;
+      restored: number;
+      staminaBefore: number;
+      staminaAfter: number;
+      max: number;
+      nextRegenAt?: number | null;
+    };
+
 // 立即恢復體力（體力藥水用）。回傳恢復前後數值；已滿時 full=true 不寫庫。
-async function restoreStamina(client, { userId, guildId, member, amount }) {
+export async function restoreStamina(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    amount,
+  }: { userId: string; guildId: string; member?: MemberLike; amount: number },
+): Promise<RestoreStaminaResult> {
   if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
@@ -151,20 +293,45 @@ async function restoreStamina(client, { userId, guildId, member, amount }) {
 }
 
 // 體力藥水分級：小 / 中 / 大，各自對應 shop type 與 profile 欄位。
-const STAMINA_POTION_TIERS = {
+export type StaminaTier = "small" | "medium" | "large";
+
+export type UseStaminaPotionResult =
+  | {
+      ok: true;
+      tier: StaminaTier;
+      tierName: string;
+      staminaBefore: number;
+      staminaAfter: number;
+      restored: number;
+      max: number;
+      potionLeft: number;
+      totalPotionLeft: number;
+      nextRegenAt?: number | null;
+    }
+  | { ok: false; reason: "disabled" | "no_potion" | "retry" }
+  | { ok: false; reason: "full"; staminaBefore: number; max: number };
+
+interface StaminaTierMeta {
+  field: "stamina_potion_count" | "stamina_potion_medium_count" | "stamina_potion_large_count";
+  type: string;
+  name: string;
+}
+
+export const STAMINA_POTION_TIERS: Record<StaminaTier, StaminaTierMeta> = {
   small:  { field: "stamina_potion_count",        type: "mining_stamina_potion",        name: "體力藥水（小）" },
   medium: { field: "stamina_potion_medium_count", type: "mining_stamina_potion_medium", name: "體力藥水（中）" },
   large:  { field: "stamina_potion_large_count",  type: "mining_stamina_potion_large",  name: "體力藥水（大）" },
 };
-const STAMINA_TIER_BY_SIZE_DESC = ["large", "medium", "small"];
+const STAMINA_TIER_BY_SIZE_DESC: StaminaTier[] = ["large", "medium", "small"];
 
-function staminaPotionRestore(tier) {
+export function staminaPotionRestore(tier: StaminaTier): number {
   const meta = STAMINA_POTION_TIERS[tier];
-  const item = (shop?.items || []).find((i) => i.type === meta?.type);
+  const items = (shop.items || []) as { type?: string; payload?: { restore?: number } }[];
+  const item = items.find((i) => i.type === meta?.type);
   return item?.payload?.restore || 0;
 }
 
-function totalStaminaPotions(profile) {
+export function totalStaminaPotions(profile: Partial<MiningProfile> | null | undefined): number {
   return Object.values(STAMINA_POTION_TIERS).reduce(
     (s, m) => s + (profile?.[m.field] || 0),
     0,
@@ -172,7 +339,7 @@ function totalStaminaPotions(profile) {
 }
 
 // 未指定 tier 時（緊急快捷補體力），優先用持有中「最大」的那瓶。
-function bestStaminaTier(profile) {
+function bestStaminaTier(profile: Partial<MiningProfile> | null | undefined): StaminaTier | null {
   for (const t of STAMINA_TIER_BY_SIZE_DESC) {
     if ((profile?.[STAMINA_POTION_TIERS[t].field] || 0) > 0) return t;
   }
@@ -181,14 +348,22 @@ function bestStaminaTier(profile) {
 
 // 使用一瓶體力藥水：扣 1 罐 + 補體力。庫存或體力滿時各自回傳對應 reason。
 // tier 可選（small/medium/large）；未指定則用持有中最大的一瓶。
-async function useStaminaPotion(client, { userId, guildId, member, tier }) {
+export async function useStaminaPotion(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    tier,
+  }: { userId: string; guildId: string; member?: MemberLike; tier?: StaminaTier },
+): Promise<UseStaminaPotionResult> {
   if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
   const profile = await getOrCreate(client, userId, guildId);
 
-  const useTier = STAMINA_POTION_TIERS[tier] ? tier : bestStaminaTier(profile);
+  const useTier = tier && STAMINA_POTION_TIERS[tier] ? tier : bestStaminaTier(profile);
   if (!useTier) return { ok: false, reason: "no_potion" };
   const meta = STAMINA_POTION_TIERS[useTier];
 
@@ -207,10 +382,14 @@ async function useStaminaPotion(client, { userId, guildId, member, tier }) {
     { $inc: { [meta.field]: -1 }, $set: { updatedAt: new Date() } },
     { returnDocument: "after" },
   );
-  const updatedDoc = updated?.value || updated;
-  if (!updatedDoc) return { ok: false, reason: "retry" };
+  if (!updated) return { ok: false, reason: "retry" };
+  const updatedDoc = updated;
 
-  const restored = await restoreStamina(client, { userId, guildId, member, amount: restore });
+  // 這支函式開頭已經確認過 miningProfilesCollection 存在，所以 restoreStamina
+  // 不可能回 { ok: false, reason: "disabled" }。
+  const restored = (await restoreStamina(client, {
+    userId, guildId, member, amount: restore,
+  })) as Extract<RestoreStaminaResult, { ok: true }>;
   return {
     ok: true,
     tier: useTier,
@@ -227,12 +406,15 @@ async function useStaminaPotion(client, { userId, guildId, member, tier }) {
 
 // 自動喝體力藥水：依偏好挑一瓶（回傳 tier 或 null）。
 // 偏好同生命藥水設定：smallest / largest / small / medium / large。
-function pickAutoStaminaTier(profile, tierPref = "smallest") {
-  const has = (t) => (profile?.[STAMINA_POTION_TIERS[t].field] || 0) > 0;
-  if (["small", "medium", "large"].includes(tierPref)) {
+function pickAutoStaminaTier(
+  profile: Partial<MiningProfile> | null | undefined,
+  tierPref = "smallest",
+): StaminaTier | null {
+  const has = (t: StaminaTier) => (profile?.[STAMINA_POTION_TIERS[t].field] || 0) > 0;
+  if (tierPref === "small" || tierPref === "medium" || tierPref === "large") {
     return has(tierPref) ? tierPref : null;
   }
-  const order = tierPref === "largest"
+  const order: StaminaTier[] = tierPref === "largest"
     ? ["large", "medium", "small"]
     : ["small", "medium", "large"];
   return order.find(has) || null;
@@ -240,8 +422,17 @@ function pickAutoStaminaTier(profile, tierPref = "smallest") {
 
 // 進場前體力不足時自動補：連續喝體力藥水直到夠進場（或喝光 / 補滿）。
 // 回傳喝掉的瓶數與明細，交給呼叫端顯示。
-async function autoDrinkStaminaFor(client, { userId, guildId, member, needed, tierPref }) {
-  const tiers = [];
+async function autoDrinkStaminaFor(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    needed,
+    tierPref,
+  }: { userId: string; guildId: string; member?: MemberLike; needed: number; tierPref?: string },
+): Promise<{ drank: number; tiers: StaminaTier[] }> {
+  const tiers: StaminaTier[] = [];
   for (let i = 0; i < 12; i += 1) {
     const club = await getMemberClub(client, userId, guildId);
     const max = staminaMax(member, club);
@@ -259,7 +450,10 @@ async function autoDrinkStaminaFor(client, { userId, guildId, member, needed, ti
 
 // 估算「體力補滿」的 epoch ms。已滿回 0；用於到點通知與 /通知設定 面板。
 // member 可選，用於把 Twitch 訂閱的體力上限加乘算進去。
-async function staminaFullAt(client, { userId, guildId, member }) {
+export async function staminaFullAt(
+  client: Client,
+  { userId, guildId, member }: { userId: string; guildId: string; member?: MemberLike },
+): Promise<number> {
   if (!client?.miningProfilesCollection) return 0;
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
@@ -275,38 +469,53 @@ async function staminaFullAt(client, { userId, guildId, member }) {
 }
 
 // 戰鬥力 = baseAtk + 武器 ATK + 食物 buff（鎬子不再貢獻戰鬥力，純採集）。
-function playerAtk(profile) {
-  const base = dungeon?.baseAtk ?? 20;
-  const weapons = dungeon?.weapons || {};
-  const wdef = weapons[profile?.weapon] || weapons.fist || {};
+export function playerAtk(profile: MiningProfile | null | undefined): number {
+  const base = dungeon.baseAtk ?? 20;
+  const weapons = (dungeon.weapons || {}) as Record<string, CombatGearDef>;
+  const wdef: CombatGearDef = (profile?.weapon ? weapons[profile.weapon] : undefined) || weapons.fist || {};
   const weaponAtk = base + (wdef.atk || 0);
   return weaponAtk + getFoodAtkBonus(profile, weaponAtk);
 }
 
 // 是否持有可用武器（非赤手）。打怪硬門檻：必須先打造劍。
-function hasWeapon(profile) {
+export function hasWeapon(profile: MiningProfile | null | undefined): boolean {
   return !!profile?.weapon && profile.weapon !== "fist";
 }
 
-function rollMonster() {
-  const list = dungeon?.monsters || [];
+function rollMonster(): MonsterLike & { hp: number } {
+  const list = (dungeon.monsters || []) as MonsterLike[];
   const m = list.length
     ? list[Math.floor(Math.random() * list.length)]
     : { name: "地穴怪物", emoji: "👾" };
-  const hpMin = dungeon?.monsterHpMin ?? 50;
-  const hpMax = dungeon?.monsterHpMax ?? 200;
+  const hpMin = dungeon.monsterHpMin ?? 50;
+  const hpMax = dungeon.monsterHpMax ?? 200;
   const hp = Math.floor(Math.random() * (hpMax - hpMin + 1)) + hpMin;
   return { ...m, hp };
 }
 
-function clamp(v, lo, hi) {
+function clamp(v: number, lo: number, hi: number): number {
   return Math.max(lo, Math.min(hi, v));
 }
 
 // 進地下城戰鬥一次。回傳結果交由指令層呈現。
-async function enterDungeon(client, { userId, guildId, member, username, allowOverflow = false }) {
-  if (!dungeon?.enabled) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+export async function enterDungeon(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    allowOverflow = false,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    username?: string;
+    allowOverflow?: boolean;
+  }
+) {
+  if (!dungeon?.enabled) return { ok: false as const, reason: "disabled" };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" };
 
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
@@ -317,7 +526,7 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
 
   if (st.stamina <= 0) {
     return {
-      ok: false,
+      ok: false as const,
       reason: "no_stamina",
       nextRegenAt: st.nextRegenAt,
       max,
@@ -330,7 +539,7 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (used >= cap && !allowOverflow) {
-    return { ok: false, reason: "backpack_full", used, cap };
+    return { ok: false as const, reason: "backpack_full", used, cap };
   }
 
   // 消耗 1 點體力；若原本是滿的，從現在開始起算回復計時。
@@ -367,22 +576,23 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
   const crit = Math.random() < critRate; // 暴擊保證命中要害 → 直接獲勝
   const won = Math.random() < winRate || crit;
 
-  const set = {
+  const set: ProfileSet = {
     stamina: newStamina,
     stamina_updated_at: newUpdatedAt,
     updatedAt: new Date(),
   };
-  const inc = { dungeon_count: 1 };
+  const inc: ProfileInc = { dungeon_count: 1 };
 
   // 武器耐久：打怪時消耗（與鎬子挖礦時消耗同模式）；歸 0 退回赤手。
   let weaponBroke = false;
-  let weaponDurabilityAfter = null;
-  let weaponDurabilityWarnCrossed = null;
+  let weaponDurabilityAfter: number | null = null;
+  let weaponDurabilityWarnCrossed: "critical" | "low" | null = null;
   const weaponBefore = profile.weapon;
   const hasWeaponDurability =
     profile.weapon !== "fist" && typeof profile.weapon_durability === "number";
   if (hasWeaponDurability) {
-    const before = profile.weapon_durability;
+    // hasWeaponDurability 已經確認過是 number
+    const before = profile.weapon_durability as number;
     // 亡靈制詛咒：每場多扣武器耐久，讓兵刃更快崩壞。
     const durCost = 1 + swordBreakService.undeadExtraDurabilityCost(profile);
     const saved = rollDurabilitySave(
@@ -410,15 +620,15 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
   }
 
   // 戰利品（僅勝利時）
-  let loot = { id: "nothing", kind: "nothing" };
+  let loot: LootDef = { id: "nothing", kind: "nothing" };
   let coinsGained = 0;
-  let oreGained = null; // { ore, qty }
+  let oreGained: { ore: string; qty: number } | null = null;
   let oreOverflowToCoins = false;
   let legendaryGained = 0;
   let potionGained = 0;
   let ticketGained = 0;
   let slimeGained = 0;
-  let seedGained = null; // { seedKey, qty }
+  let seedGained: { seedKey: string; qty: number } | null = null;
 
   if (won) {
     const legendaryDropPct = worldEventPct("dungeon_legendary_drop_pct");
@@ -478,7 +688,7 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
     { $inc: inc, $set: set }
   );
 
-  let balance = null;
+  let balance: number | null = null;
   let coinsGrantedTotal = coinsGained;
   if (coinsGained > 0) {
     const grant = await grantCoins(client, {
@@ -494,8 +704,8 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
     if (grant?.granted) coinsGrantedTotal = grant.granted;
   }
 
-  const result = {
-    ok: true,
+  const base = {
+    ok: true as const,
     won,
     crit,
     usingFist,
@@ -528,17 +738,20 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
     legendarySwordBroke: weaponBroke && swordBreakService.isTrackedSword(weaponBefore),
     foodBuffLines: formatFoodBuffLines(profile, "dungeon"),
   };
+  const result: typeof base & ResultExtras = base;
 
   // 傳說級以上的劍斷裂：記錄斷劍榜 + 公開播報（fire-and-forget，自帶錯誤吞掉）
   if (result.legendarySwordBroke) {
     swordBreakService
-      .handleLegendaryBreak(client, { userId, guildId, weapon: weaponBefore })
+      .handleLegendaryBreak(client, { userId, guildId, weapon: weaponBefore } as NonNullable<
+        Parameters<typeof swordBreakService.handleLegendaryBreak>[1]
+      >)
       .catch(() => {});
   }
 
   // 世界事件觸發 roll（僅勝利時觸發）：fire-and-forget
   if (won) {
-    require("../world_event/worldEventService")
+    (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
       .rollTrigger(client, "dungeon_clear", {})
       .catch(() => {});
   }
@@ -551,7 +764,7 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
     dungeonCount: result.dungeonCount,
   });
   if (won) {
-    if (oreGained?.qty > 0 && !oreOverflowToCoins) {
+    if (oreGained && oreGained.qty > 0 && !oreOverflowToCoins) {
       bus.emit("item.gained", {
         userId, guildId,
         itemType: "ore",
@@ -596,7 +809,7 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
         source: "dungeon",
       });
     }
-    if (seedGained?.qty > 0) {
+    if (seedGained && seedGained.qty > 0) {
       bus.emit("item.gained", {
         userId, guildId,
         itemType: "seed",
@@ -640,14 +853,23 @@ async function enterDungeon(client, { userId, guildId, member, username, allowOv
 // 失敗時回滾：把 enterDungeon 寫入的體力、武器耐久、戰利品、金幣全部退回。
 // 用於 /地下城 指令在 enterDungeon 之後出錯（rendering / editReply 等），
 // 讓玩家不會白白損失資源。突發事件的副作用不在這裡處理（範圍小且為盡力而為）。
-async function rollbackDungeon(client, { userId, guildId, username, member }, result) {
+export async function rollbackDungeon(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    member,
+  }: { userId: string; guildId: string; username?: string; member?: MemberLike },
+  result: Awaited<ReturnType<typeof enterDungeon>> | null | undefined
+) {
   if (!result?.ok) return;
   if (!client?.miningProfilesCollection) return;
 
   const club = await getMemberClub(client, userId, guildId);
   const max = staminaMax(member, club);
-  const inc = {};
-  const set = { updatedAt: new Date() };
+  const inc: ProfileInc = {};
+  const set: ProfileSet = { updatedAt: new Date() };
 
   inc.dungeon_count = -1;
 
@@ -666,7 +888,7 @@ async function rollbackDungeon(client, { userId, guildId, username, member }, re
   if (result.potionGained > 0) inc.luck_potion_uses = -result.potionGained;
   if (result.ticketGained > 0) inc.cd_ticket_count = -result.ticketGained;
   if (result.slimeGained > 0) inc["backpack.monster_slime"] = -result.slimeGained;
-  if (result.seedGained?.qty > 0) {
+  if (result.seedGained && result.seedGained.qty > 0) {
     inc[`seed_bag.${result.seedGained.seedKey}`] = -result.seedGained.qty;
   }
 
@@ -700,12 +922,6 @@ async function rollbackDungeon(client, { userId, guildId, username, member }, re
 // Phase H+：HP 多回合戰鬥入口（與既有 enterDungeon 並存，玩家用 subcommand 選擇）。
 // ────────────────────────────────────────────────────────────────────────────
 
-const battleEngine = require("../dungeon/battleEngine");
-const floorService = require("../dungeon/floorService");
-const hpService = require("../dungeon/hpService");
-const swordBreakService = require("../dungeon/swordBreakService");
-const { getFoodDefBonus, getFoodHpMaxBonus } = require("../fishing/cookService");
-const { ObjectId } = require("mongodb");
 
 function pickMonsterForFloor(theme, floor) {
   const f = (dungeon?.floors || []).find((x) => x.floor === floor);
@@ -721,7 +937,11 @@ function pickMonsterForFloor(theme, floor) {
   return { id, name: def.name, emoji: def.emoji, hp, atk, skills: def.skills || [], def: 0 };
 }
 
-async function getPlayerLevel(client, userId, guildId) {
+export async function getPlayerLevel(
+  client: Client,
+  userId: string,
+  guildId: string
+): Promise<number> {
   if (!client?.userLevelsCollection) return 0;
   const doc = await client.userLevelsCollection
     .findOne({ userId, guildId })
@@ -729,7 +949,7 @@ async function getPlayerLevel(client, userId, guildId) {
   if (!doc) return 0;
   if (typeof doc.level === "number") return doc.level;
   try {
-    const { getLevelProgress } = require("../../utils/levelMath");
+    const { getLevelProgress } = require("../../utils/levelMath") as typeof import("../../utils/levelMath");
     return getLevelProgress(doc.totalXp || 0).level || 0;
   } catch {
     return 0;
@@ -738,10 +958,29 @@ async function getPlayerLevel(client, userId, guildId) {
 
 // 玩家有效血量上限：base + 等級 + 食物 / 公會 / 世界事件 dungeon_hp_max buff。
 // 地下城面板、實戰、決鬥三邊都走這支，確保數值一致；帶入已取好的 profile/club/level 可省查詢。
-async function effectiveHpMax(client, { userId, guildId, profile, club, level } = {}) {
-  const lv = typeof level === "number" ? level : await getPlayerLevel(client, userId, guildId);
-  const p = profile || (await getOrCreate(client, userId, guildId));
-  const cl = club !== undefined ? club : await getMemberClub(client, userId, guildId);
+export async function effectiveHpMax(
+  client: Client,
+  {
+    userId,
+    guildId,
+    profile,
+    club,
+    level,
+  }: {
+    userId?: string;
+    guildId?: string;
+    profile?: MiningProfile | null;
+    club?: ClubLike | null;
+    level?: number;
+  } = {}
+) {
+  const lv =
+    typeof level === "number"
+      ? level
+      : await getPlayerLevel(client, userId as string, guildId as string);
+  const p = profile || (await getOrCreate(client, userId as string, guildId as string));
+  const cl =
+    club !== undefined ? club : await getMemberClub(client, userId as string, guildId as string);
   return (
     hpService.hpMax(lv, {
       food: getFoodHpMaxBonus(p),
@@ -753,12 +992,28 @@ async function effectiveHpMax(client, { userId, guildId, profile, club, level } 
 
 // 進入 HP 多回合戰鬥。回傳給呼叫端（指令層）一份完整結果，含戰鬥日誌。
 // 體力 / 武器耐久 / 盾耐久 / HP / 戰利品 / DB 寫入 / event / quest 一次處理完。
-async function enterDungeonHp(client, {
-  userId, guildId, member, username,
-  themeId = "mine", floor = 1,
-  isMiniBoss = false,
-  allowOverflow = false,
-}) {
+export async function enterDungeonHp(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    themeId = "mine",
+    floor = 1,
+    isMiniBoss = false,
+    allowOverflow = false,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    username?: string;
+    themeId?: string;
+    floor?: number;
+    isMiniBoss?: boolean;
+    allowOverflow?: boolean;
+  }
+) {
   if (!dungeon?.enabled) return { ok: false, reason: "disabled" };
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
 
@@ -768,14 +1023,14 @@ async function enterDungeonHp(client, {
   let profile = await getOrCreate(client, userId, guildId);
 
   // mini-BOSS 路徑：解鎖檢查走 floorService.miniBossUnlockState；非樓層解鎖。
-  let miniBossDef = null;
+  let miniBossDef: MiniBossLike | null = null;
   let f;
   if (isMiniBoss) {
     const mbState = floorService.miniBossUnlockState(profile, level, themeId);
     if (!mbState.unlocked) {
       return { ok: false, reason: "mini_boss_locked", miniBossState: mbState, level };
     }
-    miniBossDef = mbState.miniBoss;
+    miniBossDef = mbState.miniBoss as MiniBossLike;
     // 體力 / 武器耐久消耗依 mini-BOSS def，無 prereqClears 更新
     f = {
       floor: 5,
@@ -800,7 +1055,7 @@ async function enterDungeonHp(client, {
   // 2) 體力檢查（不足時，若玩家開了「自動喝體力藥水」就先自動補到夠再進場）
   const staCost = f.staminaCost || 1;
   let st = resolveStamina(profile, staMaxV);
-  let autoStamina = null;
+  let autoStamina: Awaited<ReturnType<typeof autoDrinkStaminaFor>> | null = null;
   if (
     st.stamina < staCost &&
     profile.dungeon_auto_stamina === true &&
@@ -848,9 +1103,9 @@ async function enterDungeonHp(client, {
   const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
 
   const weapons = dungeon?.weapons || {};
-  const wdef = weapons[profile.weapon] || weapons.fist || {};
+  const wdef = weapons[profile.weapon as string] || weapons.fist || {};
   const shields = dungeon?.shields || {};
-  const sdef = shields[profile.shield] || {};
+  const sdef = shields[profile.shield as string] || {};
 
   const critPct = clubBuildingPct(club, "crit_rate_pct");
   const critRate = (wdef.critRate || 0) + (critPct / 100);
@@ -861,7 +1116,12 @@ async function enterDungeonHp(client, {
     (worldEventPct("dungeon_def") || 0); // 世界事件「鋼鐵防線」
 
   let monster;
-  let miniBossArg = null;
+  let miniBossArg: {
+    phase2HpRatio?: number;
+    phase2AtkMult?: number;
+    armorTurns?: number;
+    paralyzeChance?: number;
+  } | null = null;
   if (isMiniBoss && miniBossDef) {
     monster = {
       id: miniBossDef.id,
@@ -912,17 +1172,17 @@ async function enterDungeonHp(client, {
 
   // 6) 武器耐久（按樓層階梯扣，與既有同模式）
   let weaponBroke = false;
-  let weaponDurabilityAfter = null;
-  let weaponDurabilityWarnCrossed = null;
+  let weaponDurabilityAfter: number | null = null;
+  let weaponDurabilityWarnCrossed: "critical" | "low" | null = null;
   const weaponBefore = profile.weapon;
   const wdurCost = f.weaponDurabilityCost || 1;
   const hasWeaponDurability =
     profile.weapon !== "fist" && typeof profile.weapon_durability === "number";
 
   // 7) 戰利品（僅勝利時，套樓層倍率）
-  let loot = { id: "nothing", kind: "nothing" };
+  let loot: LootDef = { id: "nothing", kind: "nothing" };
   let coinsGained = 0;
-  let oreGained = null;
+  let oreGained: { ore: string; qty: number } | null = null;
   let oreOverflowToCoins = false;
   let legendaryGained = 0;
   let potionGained = 0;
@@ -930,13 +1190,13 @@ async function enterDungeonHp(client, {
   let slimeGained = 0;
   let clearRewardCoins = 0;
   // C1：把這兩個變數提到 outer scope（原本 var 在分支裡 hoist，雖能跑但 ESLint 會 warn）
-  let floorEvents = [];
-  let deathDrop = null;
-  let seedGained = null;
-  let undeadCurse = null;
+  let floorEvents: { theme: string; floor: number }[] = [];
+  let deathDrop: { kind: string; key: string; qty: number } | null = null;
+  let seedGained: { seedKey: string; qty: number } | null = null;
+  let undeadCurse: ReturnType<typeof swordBreakService.rollUndeadCurse> = null;
 
-  const inc = { dungeon_count: 1 };
-  const set = {
+  const inc: ProfileInc = { dungeon_count: 1 };
+  const set: ProfileSet = {
     stamina: st.stamina - staCost,
     stamina_updated_at: st.stamina >= staMaxV ? Date.now() : st.updatedAt,
     hp_current: Math.max(0, battle.playerEnd.hp_current),
@@ -961,7 +1221,8 @@ async function enterDungeonHp(client, {
   }
 
   if (hasWeaponDurability) {
-    const before = profile.weapon_durability;
+    // hasWeaponDurability 已經確認過是 number
+    const before = profile.weapon_durability as number;
     // 亡靈制詛咒：在樓層本身的耐久消耗上再多扣，讓兵刃更快崩壞。
     const effWdurCost = wdurCost + swordBreakService.undeadExtraDurabilityCost(profile);
     const saved = rollDurabilitySave(
@@ -1078,7 +1339,7 @@ async function enterDungeonHp(client, {
     // 失敗：25% 機率隨機掉 1 個非工具類道具（魚/礦/作物等，不掉裝備）
     const dropChance = dungeon?.hp?.deathDropChance ?? 0.25;
     if (Math.random() < dropChance) {
-      const candidates = [];
+      const candidates: { kind: string; key: string }[] = [];
       const bp = profile.backpack || {};
       for (const k of ["stone", "coal", "iron", "gold", "diamond", "monster_slime"]) {
         if ((bp[k] || 0) > 0) candidates.push({ kind: "ore", key: k });
@@ -1113,7 +1374,7 @@ async function enterDungeonHp(client, {
     { $inc: inc, $set: set },
   );
 
-  let balance = null;
+  let balance: number | null = null;
   let coinsGrantedTotal = coinsGained;
   if (coinsGained > 0) {
     const grant = await grantCoins(client, {
@@ -1156,7 +1417,7 @@ async function enterDungeonHp(client, {
     }).catch((e) => console.log(`[WARN] DungeonRuns insert: ${e.message}`.yellow));
   }
 
-  const result = {
+  const base = {
     ok: true,
     runId,
     theme: themeId,
@@ -1218,17 +1479,20 @@ async function enterDungeonHp(client, {
     dungeonCount: (profile.dungeon_count || 0) + 1,
     foodBuffLines: formatFoodBuffLines(profile, "dungeon"),
   };
+  const result: typeof base & ResultExtras = base;
 
   // 傳說級以上的劍斷裂：記錄斷劍榜 + 公開播報（fire-and-forget，自帶錯誤吞掉）
   if (result.legendarySwordBroke) {
     swordBreakService
-      .handleLegendaryBreak(client, { userId, guildId, weapon: weaponBefore })
+      .handleLegendaryBreak(client, { userId, guildId, weapon: weaponBefore } as NonNullable<
+        Parameters<typeof swordBreakService.handleLegendaryBreak>[1]
+      >)
       .catch(() => {});
   }
 
   // 事件 / 世界事件
   if (won) {
-    require("../world_event/worldEventService")
+    (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
       .rollTrigger(client, "dungeon_clear", { theme: themeId, floor })
       .catch(() => {});
   }
@@ -1252,7 +1516,7 @@ async function enterDungeonHp(client, {
   }
 
   if (won) {
-    if (oreGained?.qty > 0 && !oreOverflowToCoins) {
+    if (oreGained && oreGained.qty > 0 && !oreOverflowToCoins) {
       bus.emit("item.gained", { userId, guildId, itemType: "ore", itemId: oreGained.ore, qty: oreGained.qty, source: "dungeon" });
     }
     if (legendaryGained > 0) {
@@ -1267,7 +1531,7 @@ async function enterDungeonHp(client, {
     if (slimeGained > 0) {
       bus.emit("item.gained", { userId, guildId, itemType: "monster_drop", itemId: "monster_slime", qty: slimeGained, source: "dungeon" });
     }
-    if (seedGained?.qty > 0) {
+    if (seedGained && seedGained.qty > 0) {
       bus.emit("item.gained", { userId, guildId, itemType: "seed", itemId: seedGained.seedKey, qty: seedGained.qty, source: "dungeon" });
     }
   }
@@ -1286,7 +1550,7 @@ async function enterDungeonHp(client, {
         staminaMax: result.staminaMax,
       },
       encounterRatePct: f.encounterRatePct,
-      themeId,
+      themeId: themeId as DungeonKey,
       battleResult: battle.result, // C2: 戰敗時略過 HP 回復類事件
     })
     .catch(() => null);
@@ -1303,7 +1567,7 @@ async function enterDungeonHp(client, {
   if (!result.encounter && !isMiniBoss) {
     const choiceCfg = dungeon?.choiceEvents;
     if (choiceCfg?.enabled && Math.random() < (choiceCfg.chance || 0)) {
-      const choiceEventService = require("../dungeon/choiceEventService");
+      const choiceEventService = require("../dungeon/choiceEventService") as typeof import("../dungeon/choiceEventService");
       const picked = choiceEventService.pickChoiceEvent();
       if (picked) result.choiceEvent = picked;
     }
@@ -1321,7 +1585,10 @@ async function enterDungeonHp(client, {
 }
 
 // 查 HP 狀態（給 /地下城 狀態、entry 面板用）
-async function getDungeonStatus(client, { userId, guildId, member }) {
+export async function getDungeonStatus(
+  client: Client,
+  { userId, guildId, member }: { userId: string; guildId: string; member?: MemberLike }
+) {
   const club = await getMemberClub(client, userId, guildId);
   const staMaxV = staminaMax(member, club);
   const level = await getPlayerLevel(client, userId, guildId);
@@ -1369,9 +1636,26 @@ async function getDungeonStatus(client, { userId, guildId, member }) {
 }
 
 // Phase H+ 設定面板：寫入自動藥水偏好。
-async function setAutoPotionPref(client, { userId, guildId, autoPotion, tier, autoStamina, staminaTier }) {
+export async function setAutoPotionPref(
+  client: Client,
+  {
+    userId,
+    guildId,
+    autoPotion,
+    tier,
+    autoStamina,
+    staminaTier,
+  }: {
+    userId: string;
+    guildId: string;
+    autoPotion?: boolean;
+    tier?: string;
+    autoStamina?: boolean;
+    staminaTier?: string;
+  }
+) {
   if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
-  const set = { updatedAt: new Date() };
+  const set: ProfileSet = { updatedAt: new Date() };
   const VALID_TIERS = ["smallest", "largest", "small", "medium", "large"];
   if (typeof autoPotion === "boolean") set.dungeon_auto_potion = autoPotion;
   if (tier && VALID_TIERS.includes(tier)) set.dungeon_auto_potion_tier = tier;
@@ -1381,26 +1665,3 @@ async function setAutoPotionPref(client, { userId, guildId, autoPotion, tier, au
   await client.miningProfilesCollection.updateOne({ userId, guildId }, { $set: set });
   return { ok: true };
 }
-
-module.exports = {
-  enterDungeon,
-  enterDungeonHp,
-  getDungeonStatus,
-  getPlayerLevel,
-  effectiveHpMax,
-  setAutoPotionPref,
-  rollbackDungeon,
-  resolveStamina,
-  restoreStamina,
-  useStaminaPotion,
-  totalStaminaPotions,
-  staminaPotionRestore,
-  STAMINA_POTION_TIERS,
-  staminaMax,
-  staminaBonus,
-  staminaGuildBonus,
-  getMemberClub,
-  staminaFullAt,
-  playerAtk,
-  hasWeapon,
-};
