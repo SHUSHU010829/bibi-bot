@@ -10,3 +10,4 @@ export * from "./boss";
 export * from "./counter";
 export * from "./marketplace";
 export * from "./theft";
+export * from "./casino";

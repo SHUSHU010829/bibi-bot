@@ -1,38 +1,54 @@
 // 把 Casino Hold'em state 渲染成 Discord 訊息 payload。
 // 開局（flop）用 跟注 / 蓋牌 按鈕；結算後用「再來一局」按鈕。
 
-const {
+import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-  AttachmentBuilder,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const { categoryLabel } = require("../poker/hand");
-const { anteOddsMultiplier } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const generateCasinoHoldemCard = require("../../../utils/generateCasinoHoldemCard");
+import { categoryLabel } from "../poker/hand";
+import type { Card } from "../poker/deck";
+import { anteOddsMultiplier } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import type { CasinoHoldemGameDoc } from "../../../types/db/casino";
+import generateCasinoHoldemCard = require("../../../utils/generateCasinoHoldemCard");
 
-const SUIT_EMOJI = { S: "♠", H: "♥", D: "♦", C: "♣" };
-const RANK_LABEL = {
+export { anteOddsMultiplier };
+
+/**
+ * renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位）。
+ * 閒置清理標成 abandoned 的局只發 DM、不會再重畫訊息，所以這裡排除掉。
+ */
+type HoldemDoc = Extract<
+  CasinoHoldemGameDoc,
+  { status: "playing" | "settled" }
+> & { _id?: ObjectId };
+/** 已結算（含蓋牌）的 doc */
+type SettledDoc = Extract<HoldemDoc, { status: "settled" }>;
+
+const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function formatCard(card) {
+export function formatCard(card: Card): string {
   return `${RANK_LABEL[card[0]]}${SUIT_EMOJI[card[1]]}`;
 }
 
-function cardsLine(cards) {
+function cardsLine(cards: Card[]): string {
   return cards.map((c) => `[ ${formatCard(c)} ]`).join(" ");
 }
 
-function buildActionRow(state) {
+function buildActionRow(state: HoldemDoc): ActionRowBuilder<ButtonBuilder> {
   const gameId = state.gameId;
   const callBet = state.ante * 2;
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`ch_call_${gameId}`)
       .setLabel(`跟注（押 ${callBet.toLocaleString()}）`)
@@ -47,7 +63,7 @@ function buildActionRow(state) {
 }
 
 // 進行中（flop）：揭露玩家 2 底牌 + 3 公共牌，莊家暗牌。
-function playingLines(state) {
+function playingLines(state: HoldemDoc): string[] {
   const flop = state.community.slice(0, 3);
   return [
     `🤵 莊家：[ ?? ] [ ?? ]`,
@@ -59,7 +75,7 @@ function playingLines(state) {
   ];
 }
 
-function outcomeHeadline(state) {
+function outcomeHeadline(state: SettledDoc): string {
   const ante = state.ante;
   if (state.result === "fold") {
     return `🏳️ **你蓋牌了** －${ante.toLocaleString()} ${MONEY_EMOJI}（棄底注）`;
@@ -86,7 +102,7 @@ function outcomeHeadline(state) {
   }
 }
 
-function settledLines(state) {
+function settledLines(state: Extract<SettledDoc, { folded: false }>): string[] {
   const lines = [
     `🤵 莊家：${cardsLine(state.dealer)}　→ ${categoryLabel(state.dealerScore)}`,
     `🃏 你的底牌：${cardsLine(state.player)}`,
@@ -98,7 +114,7 @@ function settledLines(state) {
 }
 
 // 蓋牌結算：不揭露莊家，只說明結果。
-function foldedLines(state) {
+function foldedLines(state: SettledDoc): string[] {
   return [
     `🤵 莊家：[ ?? ] [ ?? ]（你已蓋牌）`,
     `🃏 你的底牌：${cardsLine(state.player)}`,
@@ -106,7 +122,10 @@ function foldedLines(state) {
   ];
 }
 
-function settleOutcome(state) {
+function settleOutcome(state: HoldemDoc): {
+  outcome: CasinoOutcome;
+  net: number | undefined;
+} {
   if (state.status !== "settled") return { outcome: "neutral", net: undefined };
   const ante = state.ante;
   if (state.result === "fold") {
@@ -115,7 +134,7 @@ function settleOutcome(state) {
   const callBet = state.callBet || ante * 2;
   const stake = ante + callBet;
   const net = (state.payout || 0) - stake;
-  let outcome;
+  let outcome: CasinoOutcome;
   if (net > 0) {
     const cat = state.playerScore?.[0];
     outcome = cat >= 7 ? "jackpot" : "win"; // 葫蘆以上 → 金色 jackpot
@@ -124,17 +143,30 @@ function settleOutcome(state) {
   return { outcome, net };
 }
 
-function totalStakeOf(state) {
+function totalStakeOf(state: HoldemDoc): number {
   if (state.status === "playing") return state.ante;
   if (state.result === "fold") return state.ante;
   return state.ante + (state.callBet || state.ante * 2);
 }
 
-async function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  state: HoldemDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const isPlaying = state.status === "playing";
 
-  let lines;
-  let headline = null;
+  let lines: string[];
+  let headline: string | null = null;
   if (isPlaying) {
     lines = playingLines(state);
   } else if (state.result === "fold") {
@@ -153,7 +185,7 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
       ? [buildReplayRow("casinoHoldem", state.userId, { name: username })]
       : [];
 
-  let attachment = null;
+  let attachment: AttachmentBuilder | null = null;
   try {
     const buf = await generateCasinoHoldemCard(state, { username, balance, net });
     attachment = new AttachmentBuilder(buf, {
@@ -161,7 +193,7 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
     });
   } catch (cardErr) {
     console.log(
-      `[WARN] casinoHoldem card render failed, falling back to text: ${cardErr.message}`
+      `[WARN] casinoHoldem card render failed, falling back to text: ${(cardErr as Error).message}`
     );
   }
 
@@ -175,7 +207,7 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
     net: isPlaying ? undefined : net,
     balance: isPlaying || typeof balance !== "number" ? undefined : balance,
     footer: isPlaying ? "跟注或蓋牌？" : undefined,
-    imageName: attachment?.name,
+    imageName: attachment?.name ?? undefined,
   });
 
   return {
@@ -186,4 +218,3 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
   };
 }
 
-module.exports = { renderMessage, formatCard, anteOddsMultiplier };

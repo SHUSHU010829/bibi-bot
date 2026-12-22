@@ -1,4 +1,3 @@
-// @ts-check
 // 德州撲克手牌評估：7 張取 5 張最佳。
 // 評分結構：[category, ...tiebreakers]，element-wise 比大小即可。
 // category 越大越好。
@@ -13,14 +12,20 @@
 // 2 ONE_PAIR          [2, pairRank, k1, k2, k3]
 // 1 HIGH_CARD         [1, r1, r2, r3, r4, r5]
 
-const { rankOf, suitOf } = require("./deck");
+import { rankOf, suitOf, type Card, type Suit } from "./deck";
 
-const RANK_VALUE = {
+/**
+ * 評分結構：[category, ...tiebreakers]，element-wise 比大小即可。
+ * tiebreaker 的個數隨 category 而異（見檔頭對照表），所以型別只能是 number[]。
+ */
+export type HandScore = number[];
+
+export const RANK_VALUE: Record<string, number> = {
   "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 7, "8": 8, "9": 9,
   T: 10, J: 11, Q: 12, K: 13, A: 14,
 };
 
-const CATEGORY_LABEL = {
+export const CATEGORY_LABEL: Record<number, string> = {
   9: "同花順",
   8: "四條",
   7: "葫蘆",
@@ -32,12 +37,12 @@ const CATEGORY_LABEL = {
   1: "高牌",
 };
 
-function valueOf(card) {
+function valueOf(card: Card): number {
   return RANK_VALUE[rankOf(card)];
 }
 
 // 從 ranks（已排序、已去重、由大至小）裡找最大連續 5 張的最高點。回傳 topRank 或 null。
-function findStraightTop(rankSetDesc) {
+function findStraightTop(rankSetDesc: number[]): number | null {
   // rankSetDesc 是 number[] desc，已 unique
   // 處理輪 (A-2-3-4-5)：若有 A(=14)，再補一張 1
   const arr = rankSetDesc.includes(14) ? [...rankSetDesc, 1] : rankSetDesc;
@@ -56,7 +61,7 @@ function findStraightTop(rankSetDesc) {
   return null;
 }
 
-function evaluate7(cards) {
+export function evaluate7(cards: Card[]): HandScore {
   if (!cards || cards.length < 5) {
     throw new Error("poker: evaluate7 needs >=5 cards");
   }
@@ -65,12 +70,12 @@ function evaluate7(cards) {
   const suits = cards.map((c) => suitOf(c));
 
   // 依 suit 分組找 flush
-  const bySuit = { S: [], H: [], D: [], C: [] };
+  const bySuit: Record<Suit, number[]> = { S: [], H: [], D: [], C: [] };
   for (let i = 0; i < cards.length; i += 1) {
-    bySuit[suits[i]].push(values[i]);
+    bySuit[suits[i] as Suit].push(values[i]);
   }
-  let flushSuit = null;
-  for (const s of Object.keys(bySuit)) {
+  let flushSuit: Suit | null = null;
+  for (const s of Object.keys(bySuit) as Suit[]) {
     if (bySuit[s].length >= 5) {
       flushSuit = s;
       break;
@@ -78,7 +83,7 @@ function evaluate7(cards) {
   }
 
   // 依 rank 分組計次
-  const countByRank = new Map();
+  const countByRank = new Map<number, number>();
   for (const v of values) {
     countByRank.set(v, (countByRank.get(v) || 0) + 1);
   }
@@ -102,7 +107,8 @@ function evaluate7(cards) {
   // 四條
   if (groups[0][1] === 4) {
     const quad = groups[0][0];
-    const kicker = uniqDesc.find((v) => v !== quad);
+    // 7 張裡扣掉四條還有 3 張，kicker 必然存在
+    const kicker = uniqDesc.find((v) => v !== quad) as number;
     return [8, quad, kicker];
   }
 
@@ -134,7 +140,8 @@ function evaluate7(cards) {
   if (groups[0][1] === 2 && groups[1] && groups[1][1] === 2) {
     const hi = groups[0][0];
     const lo = groups[1][0];
-    const kicker = uniqDesc.find((v) => v !== hi && v !== lo);
+    // 7 張裡扣掉兩對還有 3 張，kicker 必然存在
+    const kicker = uniqDesc.find((v) => v !== hi && v !== lo) as number;
     return [3, hi, lo, kicker];
   }
 
@@ -149,7 +156,7 @@ function evaluate7(cards) {
   return [1, ...uniqDesc.slice(0, 5)];
 }
 
-function compareScores(a, b) {
+export function compareScores(a: HandScore, b: HandScore): number {
   const len = Math.max(a.length, b.length);
   for (let i = 0; i < len; i += 1) {
     const av = a[i] ?? 0;
@@ -159,14 +166,9 @@ function compareScores(a, b) {
   return 0;
 }
 
-function categoryLabel(score) {
-  return CATEGORY_LABEL[score?.[0]] || "?";
+export function categoryLabel(score: HandScore | null | undefined): string {
+  const category = score?.[0];
+  if (category === undefined) return "?";
+  return CATEGORY_LABEL[category] || "?";
 }
 
-module.exports = {
-  evaluate7,
-  compareScores,
-  categoryLabel,
-  RANK_VALUE,
-  CATEGORY_LABEL,
-};

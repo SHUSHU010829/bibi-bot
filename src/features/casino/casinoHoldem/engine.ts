@@ -1,6 +1,5 @@
-// @ts-check
 // Casino Hold'em（單人對莊家德州撲克）核心邏輯。
-// 重用德州撲克的 7 取 5 評估器（poker/hand.js）與牌堆（poker/deck.js）。
+// 重用德州撲克的 7 取 5 評估器（poker/hand.ts）與牌堆（poker/deck.ts）。
 //
 // 規則：
 //  1. 玩家下底注（ante），發 2 張底牌給玩家、2 張給莊家（暗）、翻 3 張公共牌（flop）。
@@ -15,15 +14,68 @@
 // 賠率表（底注獲勝時的「淨贏倍數」）：
 //   皇家同花順 100:1、同花順 20:1、四條 10:1、葫蘆 3:1、同花 2:1、順子(含)以下 1:1。
 
-const { freshShuffledDeck } = require("../poker/deck");
-const { evaluate7, compareScores } = require("../poker/hand");
+import { freshShuffledDeck, type Card } from "../poker/deck";
+import { evaluate7, compareScores, type HandScore } from "../poker/hand";
+
+/** 結算結果；fold = 玩家蓋牌棄底注 */
+export type CasinoHoldemResult =
+  | "fold"
+  | "dealer_no_qualify"
+  | "win"
+  | "push"
+  | "lose";
+
+/** 開局（flop 階段，等玩家決定跟注或蓋牌） */
+export interface CasinoHoldemOpen {
+  ante: number;
+  deck: Card[];
+  player: Card[];
+  dealer: Card[];
+  /** 一次發滿 5 張，flop 階段只揭露前 3 */
+  community: Card[];
+  stage: "flop";
+  status: "playing";
+}
+
+/** 結算狀態共有的欄位 */
+interface CasinoHoldemSettleBase {
+  stage: "river";
+  status: "settled";
+  /** 應發還給玩家的金額（含退回的本金）；net = payout -（ante + callBet） */
+  payout: number;
+  callBet: number;
+}
+
+/**
+ * 蓋牌或跟注後的結算狀態。
+ * 以 `result` 當判別子：蓋牌時莊家牌沒開，所以沒有 playerScore / dealerScore，
+ * `dealerQualified` 只能是 null。
+ */
+export type CasinoHoldemSettled = Omit<CasinoHoldemOpen, "stage" | "status"> &
+  CasinoHoldemSettleBase &
+  (
+    | {
+        result: "fold";
+        folded: true;
+        dealerQualified: null;
+      }
+    | {
+        result: Exclude<CasinoHoldemResult, "fold">;
+        folded: false;
+        dealerQualified: boolean;
+        playerScore: HandScore;
+        dealerScore: HandScore;
+      }
+  );
+
+export type CasinoHoldemState = CasinoHoldemOpen | CasinoHoldemSettled;
 
 // 莊家合格門檻：一對 4（category 2、pairRank >= 4）以上。
 // score 結構 [category, ...]，一對的 pairRank 在 score[1]。
-const DEALER_QUALIFY_SCORE = [2, 4, 0, 0, 0];
+export const DEALER_QUALIFY_SCORE: HandScore = [2, 4, 0, 0, 0];
 
-// 底注賠率（淨贏倍數）。key 為 poker/hand.js 的 category（皇家同花順額外判斷）。
-function anteOddsMultiplier(score) {
+// 底注賠率（淨贏倍數）。key 為 poker/hand.ts 的 category（皇家同花順額外判斷）。
+export function anteOddsMultiplier(score: HandScore): number {
   const category = score[0];
   if (category === 9) {
     // 同花順；topRank 14 = 皇家同花順
@@ -35,22 +87,22 @@ function anteOddsMultiplier(score) {
   return 1; // 順子（5）及以下
 }
 
-function dealerQualifies(dealerScore) {
+export function dealerQualifies(dealerScore: HandScore): boolean {
   return compareScores(dealerScore, DEALER_QUALIFY_SCORE) >= 0;
 }
 
 // 開局：發牌、翻 flop。community 一次發滿 5 張，flop 階段只揭露前 3。
-function startGame({ ante }) {
+export function startGame({ ante }: { ante: number }): CasinoHoldemOpen {
   const deck = freshShuffledDeck();
-  const player = [deck.shift(), deck.shift()];
-  const dealer = [deck.shift(), deck.shift()];
+  const player = [deck.shift(), deck.shift()] as Card[];
+  const dealer = [deck.shift(), deck.shift()] as Card[];
   const community = [
     deck.shift(),
     deck.shift(),
     deck.shift(),
     deck.shift(),
     deck.shift(),
-  ];
+  ] as Card[];
   return {
     ante,
     deck,
@@ -63,7 +115,7 @@ function startGame({ ante }) {
 }
 
 // 蓋牌：棄底注，無賠付。
-function resolveFold(state) {
+export function resolveFold(state: CasinoHoldemOpen): CasinoHoldemSettled {
   return {
     ...state,
     stage: "river",
@@ -80,7 +132,7 @@ function resolveFold(state) {
 // 跟注並結算。callBet = 2×ante 已在外層扣款。
 // payout 為「應發還給玩家的金額」（含退回的本金）：
 //   net = payout - (ante + callBet)
-function resolveCall(state) {
+export function resolveCall(state: CasinoHoldemOpen): CasinoHoldemSettled {
   const ante = state.ante;
   const callBet = ante * 2;
   const playerScore = evaluate7([...state.player, ...state.community]);
@@ -88,7 +140,7 @@ function resolveCall(state) {
   const qualified = dealerQualifies(dealerScore);
   const cmp = compareScores(playerScore, dealerScore); // >0 玩家勝
 
-  let result;
+  let result: CasinoHoldemResult;
   let payout = 0;
   const anteMult = anteOddsMultiplier(playerScore);
 
@@ -123,12 +175,3 @@ function resolveCall(state) {
     payout,
   };
 }
-
-module.exports = {
-  startGame,
-  resolveFold,
-  resolveCall,
-  anteOddsMultiplier,
-  dealerQualifies,
-  DEALER_QUALIFY_SCORE,
-};

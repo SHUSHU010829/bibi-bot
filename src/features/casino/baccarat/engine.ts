@@ -1,8 +1,7 @@
-// @ts-check
 // 百家樂（Baccarat）純邏輯：發牌、補牌規則、結算。
 // 無 DB / Discord 依賴，純函式方便模擬驗證。
 
-const RANK_LABELS = {
+export const RANK_LABELS: Record<number, string> = {
   1: "A",
   2: "2",
   3: "3",
@@ -20,32 +19,74 @@ const RANK_LABELS = {
 
 const SUITS = ["♠", "♥", "♦", "♣"];
 
-function randInt(min, max) {
+export interface BaccaratCard {
+  /** 1-13，A=1、J/Q/K=11/12/13 */
+  rank: number;
+  /** 純美觀，不影響點數 */
+  suit: string;
+}
+
+/** 一局的開牌結果 */
+export interface BaccaratResult {
+  player: BaccaratCard[];
+  banker: BaccaratCard[];
+  playerTotal: number;
+  bankerTotal: number;
+  outcome: "player" | "banker" | "tie";
+  playerPair: boolean;
+  bankerPair: boolean;
+}
+
+/** 可下的注種 */
+export type BaccaratBetType =
+  | "banker"
+  | "player"
+  | "tie"
+  | "banker_pair"
+  | "player_pair";
+
+export interface BaccaratBet {
+  type: BaccaratBetType;
+  amount: number;
+}
+
+/** 單注結算：payout 含本金，multiplier 是純獎金倍率 */
+export interface BaccaratBetSettlement {
+  won: boolean;
+  push: boolean;
+  payout: number;
+  multiplier: number;
+}
+
+function randInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
 // 從無限牌靴抽一張牌：rank 1-13 均勻，隨機花色（純美觀）。
-function drawCard() {
+export function drawCard(): BaccaratCard {
   return { rank: randInt(1, 13), suit: SUITS[randInt(0, SUITS.length - 1)] };
 }
 
 // 牌面點數：A=1，2-9 照面值，10/J/Q/K=0。
-function cardValue(card) {
+export function cardValue(card: BaccaratCard): number {
   if (card.rank >= 10) return 0;
   return card.rank;
 }
 
-function handTotal(cards) {
+export function handTotal(cards: BaccaratCard[]): number {
   return cards.reduce((s, c) => s + cardValue(c), 0) % 10;
 }
 
-function cardLabel(card) {
+export function cardLabel(card: BaccaratCard): string {
   return `${RANK_LABELS[card.rank]}${card.suit}`;
 }
 
 // 莊家標準補牌表：依莊家前兩張點數與閒家第三張牌的點數（0-9）決定是否補牌。
 // playerThirdValue 為 null 代表閒家沒補（莊家在 0-5 補、6-7 停）。
-function bankerShouldDraw(bankerTotal, playerThirdValue) {
+export function bankerShouldDraw(
+  bankerTotal: number,
+  playerThirdValue: number | null
+): boolean {
   if (bankerTotal <= 2) return true;
   if (playerThirdValue === null) {
     return bankerTotal <= 5;
@@ -65,7 +106,7 @@ function bankerShouldDraw(bankerTotal, playerThirdValue) {
 }
 
 // 發一局，回傳完整牌局結果。
-function deal() {
+export function deal(): BaccaratResult {
   const player = [drawCard(), drawCard()];
   const banker = [drawCard(), drawCard()];
 
@@ -74,7 +115,7 @@ function deal() {
 
   const natural = playerTotal >= 8 || bankerTotal >= 8;
 
-  let playerThirdValue = null;
+  let playerThirdValue: number | null = null;
   if (!natural) {
     if (playerTotal <= 5) {
       const third = drawCard();
@@ -88,7 +129,7 @@ function deal() {
     }
   }
 
-  let outcome;
+  let outcome: BaccaratResult["outcome"];
   if (playerTotal > bankerTotal) outcome = "player";
   else if (bankerTotal > playerTotal) outcome = "banker";
   else outcome = "tie";
@@ -110,9 +151,17 @@ function deal() {
 // 結算單一注，回傳 { won, push, payout, multiplier }。
 //   payout 是「拿回的總額」（含本金）；輸 = 0；和局 PUSH = 退回本金。
 //   multiplier 是純獎金倍率（不含本金），輸 / push 為 0。
-function settleBet(bet, result) {
+export function settleBet(
+  bet: BaccaratBet,
+  result: BaccaratResult
+): BaccaratBetSettlement {
   const amount = bet.amount;
-  const lose = { won: false, push: false, payout: 0, multiplier: 0 };
+  const lose: BaccaratBetSettlement = {
+    won: false,
+    push: false,
+    payout: 0,
+    multiplier: 0,
+  };
 
   switch (bet.type) {
     case "banker": {
@@ -162,7 +211,7 @@ function settleBet(bet, result) {
   }
 }
 
-function settleRound(bets, result) {
+export function settleRound(bets: BaccaratBet[], result: BaccaratResult) {
   const results = bets.map((bet) => ({
     bet,
     ...settleBet(bet, result),
@@ -172,14 +221,3 @@ function settleRound(bets, result) {
   return { result, totalBet, totalPayout, results };
 }
 
-module.exports = {
-  drawCard,
-  cardValue,
-  handTotal,
-  cardLabel,
-  bankerShouldDraw,
-  deal,
-  settleBet,
-  settleRound,
-  RANK_LABELS,
-};

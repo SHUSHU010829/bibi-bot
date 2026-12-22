@@ -6,17 +6,51 @@
 // - 下注／賠付／淨輸贏／餘額以欄位呈現
 // - 既有的遊戲圖片用 setImage 放進 embed（attachment://<檔名>）
 
-const {
-  EmbedBuilder,
+import type { APIEmbedField } from "discord.js";
+import {
+  ActionRowBuilder,
+  ButtonBuilder,
   ContainerBuilder,
-  TextDisplayBuilder,
-  SeparatorBuilder,
+  EmbedBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+  SeparatorBuilder,
+  TextDisplayBuilder,
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const CASINO_COLORS = {
+/** 決定 accent / embed 顏色 */
+export type CasinoOutcome = "win" | "lose" | "neutral" | "jackpot";
+
+/** 呈現在標頭的玩家資訊 */
+export interface CasinoEmbedUser {
+  id?: string;
+  displayName?: string;
+  avatarURL?: string | null;
+}
+
+export interface CasinoEmbedOptions {
+  /** 遊戲標題，如 "🎴 HI-LO" */
+  game?: string;
+  user?: CasinoEmbedUser | null;
+  outcome?: CasinoOutcome;
+  /** 一行結果標題 */
+  headline?: string | null;
+  /** 額外狀態敘述，逐行 */
+  lines?: string[];
+  bet?: number;
+  /** 贏得金額（沒有 net 時顯示） */
+  payout?: number;
+  /** 淨輸贏（有就優先顯示，帶正負） */
+  net?: number;
+  balance?: number;
+  /** 放進 embed / media gallery 的附件檔名 */
+  imageName?: string;
+  /** 頁尾文字（只有 embed 版有） */
+  footer?: string;
+}
+
+export const CASINO_COLORS: Record<CasinoOutcome, number> = {
   win: 0x2ecc71,
   lose: 0xe74c3c,
   neutral: 0x5865f2,
@@ -24,24 +58,24 @@ const CASINO_COLORS = {
 };
 
 // net 帶正負號的金額字串（淨輸贏）。
-function signedAmount(net) {
+export function signedAmount(net: number): string {
   const sign = net > 0 ? "＋" : net < 0 ? "－" : "±";
   return `${sign}${Math.abs(net).toLocaleString()} ${MONEY_EMOJI}`;
 }
 
-function buildCasinoEmbed({
-  game, // 遊戲標題，如 "🎴 HI-LO"
-  user, // { id, displayName, avatarURL }
-  outcome = "neutral", // win | lose | neutral | jackpot → 決定顏色
-  headline, // 一行結果標題（可選）
-  lines = [], // 額外狀態敘述（陣列，逐行）
-  bet, // 下注金額
-  payout, // 贏得金額（沒有 net 時顯示）
-  net, // 淨輸贏（有就優先顯示，帶正負）
-  balance, // 餘額
-  imageName, // 放進 embed 的附件檔名
-  footer, // 頁尾文字
-} = {}) {
+export function buildCasinoEmbed({
+  game,
+  user,
+  outcome = "neutral",
+  headline,
+  lines = [],
+  bet,
+  payout,
+  net,
+  balance,
+  imageName,
+  footer,
+}: CasinoEmbedOptions = {}): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(
     CASINO_COLORS[outcome] || CASINO_COLORS.neutral
   );
@@ -55,12 +89,12 @@ function buildCasinoEmbed({
   }
 
   // 玩家名稱已由 embed 標頭（author）呈現，內文不再重複標註
-  const descParts = [];
+  const descParts: string[] = [];
   if (headline) descParts.push(headline);
   if (lines.length) descParts.push(lines.join("\n"));
   if (descParts.length) embed.setDescription(descParts.join("\n").slice(0, 4096));
 
-  const fields = [];
+  const fields: APIEmbedField[] = [];
   if (typeof bet === "number") {
     fields.push({
       name: "下注",
@@ -96,24 +130,27 @@ function buildCasinoEmbed({
 // 全部收進一個 ContainerBuilder，讓賭場結果訊息有一致的卡片外觀。
 // 用法與 buildCasinoEmbed 幾乎相同，差別在回傳 ContainerBuilder，
 // 送出時需帶 flags: MessageFlags.IsComponentsV2。
-function buildCasinoContainer({
-  game, // 遊戲標題，如 "🎡 倍率轉盤"
-  user, // { id, displayName }
-  outcome = "neutral", // win | lose | neutral | jackpot → 決定 accent 顏色
-  headline, // 一行結果標題（可選）
-  lines = [], // 額外狀態敘述（陣列，逐行）
-  bet, // 下注金額
-  payout, // 贏得金額（沒有 net 時顯示）
-  net, // 淨輸贏（有就優先顯示，帶正負）
-  balance, // 餘額
-  imageName, // 放進 media gallery 的附件檔名
-  actionRow, // 收進容器底部的 ActionRowBuilder（如重玩按鈕）
-} = {}) {
+export function buildCasinoContainer({
+  game,
+  user,
+  outcome = "neutral",
+  headline,
+  lines = [],
+  bet,
+  payout,
+  net,
+  balance,
+  imageName,
+  /** 收進容器底部的 ActionRowBuilder（如重玩按鈕） */
+  actionRow,
+}: CasinoEmbedOptions & {
+  actionRow?: ActionRowBuilder<ButtonBuilder>;
+} = {}): ContainerBuilder {
   const container = new ContainerBuilder().setAccentColor(
     CASINO_COLORS[outcome] || CASINO_COLORS.neutral
   );
 
-  const titleParts = [];
+  const titleParts: string[] = [];
   if (game) titleParts.push(`## ${game}`);
   if (user?.id) titleParts.push(`-# <@${user.id}>`);
   if (titleParts.length) {
@@ -122,7 +159,7 @@ function buildCasinoContainer({
     );
   }
 
-  const body = [];
+  const body: string[] = [];
   if (headline) body.push(headline);
   if (lines.length) body.push(lines.join("\n"));
   if (body.length) {
@@ -140,7 +177,7 @@ function buildCasinoContainer({
     );
   }
 
-  const stats = [];
+  const stats: string[] = [];
   if (typeof bet === "number") {
     stats.push(`下注 **${bet.toLocaleString()} ${MONEY_EMOJI}**`);
   }
@@ -166,9 +203,3 @@ function buildCasinoContainer({
   return container;
 }
 
-module.exports = {
-  buildCasinoEmbed,
-  buildCasinoContainer,
-  CASINO_COLORS,
-  signedAmount,
-};
