@@ -16,9 +16,24 @@ export interface FoodBuffCharge {
   uses: number;
 }
 
-/** active_food_buffs 的單筆（契約見 features/fishing/cookService.js 檔頭註解） */
+/**
+ * 食物 buff 的效果類型。來源是 config/fishing.json 的 recipes[].buff.type / coalBuff.type，
+ * 讀取端是 features/fishing/cookService 的各支 getFoodXxxBonus。
+ */
+export type FoodBuffType =
+  | "work_income"
+  | "dungeon_atk"
+  | "dungeon_def"
+  | "dungeon_hp_max"
+  | "mine_luck"
+  | "all_boost"
+  | "fish_fortune"
+  | "fish_haste"
+  | "farm_yield";
+
+/** active_food_buffs 的單筆（契約見 features/fishing/cookService.ts 檔頭註解） */
 export interface ActiveFoodBuff {
-  type: "work_income" | "dungeon_atk" | "mine_luck" | "all_boost" | "fish_fortune";
+  type: FoodBuffType;
   value: number;
   /** ms timestamp；null = 不過期（依 uses_left） */
   expires_at: number | null;
@@ -26,6 +41,10 @@ export interface ActiveFoodBuff {
   uses_left: number | null;
   /** 只有次數型才有 */
   charges?: FoodBuffCharge[];
+  /** 套用當下那份食物的食譜（顯示用，舊資料沒有） */
+  recipeId?: string;
+  /** 套用的是煤炭烤製版（顯示用，舊資料沒有） */
+  useCoal?: boolean;
 }
 
 /** food_bag 的單筆（烤好的一份食物） */

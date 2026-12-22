@@ -21,6 +21,7 @@ import type {
   MineLog,
   DuelGame,
   DungeonRun,
+  FishLog,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -101,7 +102,7 @@ declare module "discord.js" {
     /** FarmPlots */
     farmPlotsCollection: Collection<Document>;
     /** FishLogs */
-    fishLogsCollection: Collection<Document>;
+    fishLogsCollection: Collection<FishLog>;
     /** FreeGamesPushed */
     freeGamesCollection: Collection<Document>;
     /** GameRooms */

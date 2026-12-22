@@ -848,15 +848,15 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 3 第三批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 3 第四批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **73** / 793 | 80 / 793 | 500 / 793 | 793 / 793 |
+| `.ts` 檔案數 / 總數 | **80** / 794 | 80 / 794 | 500 / 794 | 794 / 794 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **416**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **755**（721 行） | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **8** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 有宣告回傳 union 的 service | **28** | 30 | — | — |
+| 有 `// @ts-check` 的 `.js` | **414**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **757**（233 檔） | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **9** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 有宣告回傳 union 的 service | **36** | 30 ✅ | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
@@ -1069,7 +1069,54 @@ export 形狀比對 21 個模組全數一致。行為快照比對擴充到 1,907
 （新增體力回復 / 體力藥水 / 玩家攻擊力 / 四種裝備修復成本 / 折扣換算 / 通行證生效判定），
 差異全部為 0。
 
-下一步：Phase 3 第四批。
+### Phase 3 第四批：`src/features/fishing/` 全部 6 個模組（已完成）
+
+釣魚 + 烹飪 + 食物倉庫，2,412 行、71 個 checkJs 錯誤。整個資料夾一次轉完，沒有拆 PR：
+`fishService` 的回傳型別整個長在 `cookView` / `foodBagView` 上，view 留著當 `.js`
+等於把剛宣告好的聯集又退化成 `any`（同第一批 buff 解析鏈的理由）。
+
+- **`ActiveFoodBuff.type` 的聯集漏了四種**：Phase 1 寫的型別只有 5 種，但 config 的食譜
+  實際用到 9 種（`dungeon_def` / `dungeon_hp_max` / `fish_haste` / `farm_yield`），
+  而 `cookService` 的 `getFoodDefBonus` / `getFoodHpMaxBonus` / `getFoodFishingCdBonus` /
+  `getFoodFarmYieldBonus` 一直在讀它們。抽成 `FoodBuffType` 並補齊；`applyFoodInstances`
+  寫入的 `recipeId` / `useCoal` 兩個欄位型別也漏了，一併補成選填。
+  **這就是 §2.4「硬寫出來的 interface 會是猜的」那個風險的實例**——型別看起來有，其實少了一半。
+- **config 的 JSON 推導不出 union，而且形狀不齊**：`recipes[].buff.type` 推成 `string`、
+  `nonFishCatch.junk[]` 沒有 `material`（只有 treasure 有）、`locations` / `rods` / `fish`
+  各自的欄位在不同項目間不一致。宣告了 `CookRecipe` / `FoodBuffDef` / `NonFishDef` /
+  `LocationDef` / `RodDef` / `FishDef` / `RareDropDef` 七個介面，並把 cast 集中成
+  `recipeTable()` / `locationsCfg()` / `fishDefs()` / `rareItemDropsCfg()` 四支 helper，
+  不讓 command / view / handler 各自 cast 一份。
+- **`FishLog` 補上 document interface**（第 9 個），`client.fishLogsCollection` 從
+  `Collection<Document>` 收斂成 `Collection<FishLog>`。
+- **8 支 service 補上回傳 union**：`fish`（4 種失敗 + 共用成功欄位 + 非魚物 / 釣到魚兩組
+  後補欄位）、`fishBatch`、`cook`、`useFood` / `useFoodPortions` / `applyFoodInstances`
+  共用的 `UseFoodResult`、`useCdTicket`、`toggleRareBaitAuto`。
+- **`buildErrorView(reason)` 其實是選填的**：`handleFoodBagButton` 的 catch-all 呼叫時
+  一個參數都沒給（`foodBagView.buildErrorView()`），tsc 立刻報 TS2554。這是轉檔才看得到的
+  真實呼叫，不是推論——改成 `reason?: string`（行為等價：走最後的通用訊息）。
+- **`buffShortDesc` 的 `+NaN%` 路徑刻意沒修**：呼叫端是 `buffShortDesc(buffDef?.type,
+  buffDef?.value)`，食譜沒有 `buff` 時 value 是 undefined，輸出會是「打工收入 +NaN%」。
+  這一批只做轉換，所以用 `value as number` 把原行為留著並在原地註明，不在同一個 PR 裡改掉。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 24/24、smoke 5/5（111 指令檔 / 88 註冊 / 193 handler
+與轉換前一致）、`madge --circular` 維持 2 條沒有新增。export 形狀比對 6 個模組逐一對照全數
+一致（`applyFoodInstances` 原本就沒有 export，轉檔時一度多加了 `export`，比對當場抓到）。
+行為快照比對 2,046 組（鎖定 `Math.random` / `Date`，涵蓋 12 種 profile × 4 個釣點 × 3 種等級的
+單次釣魚、6 種情境 × 2 釣點 × 2 批量的連續釣魚、所有食譜 × 普通/煤炭 × 4 種份數的烹飪、
+10 種 buff 型別 × 8 種資料形狀的加成換算、新鮮度 12 個時間邊界 × 煤炭倍率、
+以及 9 支 view 函式的完整元件樹），差異全部為 0。
+
+**一個比對上的坑**（之後幾批都會遇到）：舊版把 `buffResolver` / `worldEventService` 寫成
+「函式內 lazy require」，轉成 `.ts` 的頂層 import 之後，`bson` 在載入時呼叫的那一次
+`Math.random`（ObjectId 的 `PROCESS_UNIQUE`）就從「第一次釣魚的中途」移到了「模組載入時」，
+害整條亂數序列錯開一格，看起來像行為變了。實際執行時 mongodb 早就載好了，不影響；
+**比對 harness 要先把這些模組載起來再設種子**。
+
+**刻意沒做的**：`|| {}` 防禦寫法沒有整批清（同 economy / mining，單軸原則）。本批淨 +3 處，
+都在上面那四支 config 取用 helper 裡，等於把散在各處的同一個寫法收斂成四個點。
+
+下一步：Phase 3 第五批（`features/guild_club/*`）。
 
 ---
 

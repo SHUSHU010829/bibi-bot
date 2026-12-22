@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -8,22 +8,29 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
+import type { InteractionReplyOptions } from "discord.js";
 
-const { fishing } = require("../../config");
-const foodBag = require("./foodBag");
+import { fishing } from "../../config";
+import * as foodBag from "./foodBag";
+import type { FreshFoodItem } from "./foodBag";
+import type { CookRecipe, FoodBuffPreview, UseFoodResult } from "./cookService";
+import type { ActiveFoodBuff, FoodBuffType, MiningProfile } from "../../types/db";
+
+const recipeTable = (): Record<string, CookRecipe> =>
+  (fishing?.recipes || {}) as unknown as Record<string, CookRecipe>;
 
 // customId prefix（給 handler / cook 成功訊息共用）
-const OPEN_PREFIX     = "food_open_";     // food_open_<userId>
-const USE_ONE_PREFIX  = "food_useone_";   // food_useone_<userId>_<instanceId>
-const USE_OK_PREFIX   = "food_useok_";    // food_useok_<userId>_<instanceId>
-const USE_CANCEL_PREFIX = "food_usecancel_"; // food_usecancel_<userId>
+export const OPEN_PREFIX     = "food_open_";     // food_open_<userId>
+export const USE_ONE_PREFIX  = "food_useone_";   // food_useone_<userId>_<instanceId>
+export const USE_OK_PREFIX   = "food_useok_";    // food_useok_<userId>_<instanceId>
+export const USE_CANCEL_PREFIX = "food_usecancel_"; // food_usecancel_<userId>
 // 次數型食物：選份數食用（recipeId 內含底線，故 qty 一律放在 recipeId 前面）
-const QTY_OPEN_PREFIX = "food_useqty_";   // food_useqty_<userId>_<recipeId>
-const QTY_SELECT_PREFIX = "food_qtysel_"; // food_qtysel_<userId>_<recipeId>（value = qty）
-const QTY_OK_PREFIX   = "food_qtyok_";    // food_qtyok_<userId>_<qty>_<recipeId>
+export const QTY_OPEN_PREFIX = "food_useqty_";   // food_useqty_<userId>_<recipeId>
+export const QTY_SELECT_PREFIX = "food_qtysel_"; // food_qtysel_<userId>_<recipeId>（value = qty）
+export const QTY_OK_PREFIX   = "food_qtyok_";    // food_qtyok_<userId>_<qty>_<recipeId>
 
-function freshnessTag(fresh) {
+export function freshnessTag(fresh: number): string {
   const pct = Math.round(fresh * 100);
   if (fresh >= 0.8) return `🟢 新鮮（${pct}%）`;
   if (fresh >= 0.5) return `🟡 普通（${pct}%）`;
@@ -31,18 +38,36 @@ function freshnessTag(fresh) {
   return `🔴 快壞了（${pct}%）`;
 }
 
-function buffShortDesc(type, value) {
-  if (type === "work_income") return `打工收入 +${Math.round(value * 100)}%`;
-  if (type === "dungeon_atk") return `地下城 ATK +${Math.round(value)}`;
-  if (type === "mine_luck") return `挖礦幸運 +${Math.round(value * 100)}%`;
-  if (type === "all_boost") return `全屬性 +${Math.round(value * 100)}%`;
-  if (type === "fish_fortune") return `釣魚成功率 +${Math.round(value * 100)}%`;
-  if (type === "farm_yield") return `農場收成 +${Math.round(value * 100)}%`;
+// value 可能是 undefined（呼叫端是 buffDef?.value，食譜沒有 buff 時就會這樣），
+// 此時輸出會是 "+NaN%"。這一批只做轉換，維持原行為不動。
+export function buffShortDesc(
+  type: FoodBuffType | string | undefined,
+  value: number | undefined,
+): string {
+  const v = value as number;
+  if (type === "work_income") return `打工收入 +${Math.round(v * 100)}%`;
+  if (type === "dungeon_atk") return `地下城 ATK +${Math.round(v)}`;
+  if (type === "mine_luck") return `挖礦幸運 +${Math.round(v * 100)}%`;
+  if (type === "all_boost") return `全屬性 +${Math.round(v * 100)}%`;
+  if (type === "fish_fortune") return `釣魚成功率 +${Math.round(v * 100)}%`;
+  if (type === "farm_yield") return `農場收成 +${Math.round(v * 100)}%`;
   return `${type}`;
 }
 
 // okCustomId：確認覆蓋後要觸發的按鈕 customId（單份走 instance、多份走 qty+recipe）。
-function buildOverwriteConfirmView({ userId, existingBuffs, preview, okCustomId, qty = 1 }) {
+export function buildOverwriteConfirmView({
+  userId,
+  existingBuffs,
+  preview,
+  okCustomId,
+  qty = 1,
+}: {
+  userId: string;
+  existingBuffs: ActiveFoodBuff[];
+  preview: FoodBuffPreview;
+  okCustomId: string;
+  qty?: number;
+}): InteractionReplyOptions {
   const recipe = preview.recipe;
   const newDesc = buffShortDesc(preview.type, preview.value);
   const existingLines = existingBuffs.map((b) => {
@@ -80,7 +105,7 @@ function buildOverwriteConfirmView({ userId, existingBuffs, preview, okCustomId,
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(okCustomId)
           .setLabel("✅ 確認食用（覆蓋）")
@@ -96,7 +121,17 @@ function buildOverwriteConfirmView({ userId, existingBuffs, preview, okCustomId,
 }
 
 // 次數型食物選份數食用的中間視圖（StringSelect 選 1..N 份）。
-function buildQtyChooserView({ userId, recipeId, recipe, items }) {
+export function buildQtyChooserView({
+  userId,
+  recipeId,
+  recipe,
+  items,
+}: {
+  userId: string;
+  recipeId: string;
+  recipe: CookRecipe;
+  items: FreshFoodItem[];
+}): InteractionReplyOptions {
   const oldest = items[0];
   const buffDef = oldest.useCoal && (recipe.coalFuel || 0) > 0 && recipe.coalBuff
     ? recipe.coalBuff
@@ -105,7 +140,7 @@ function buildQtyChooserView({ userId, recipeId, recipe, items }) {
   const total = items.length;
   const maxPick = Math.min(total, 25);
 
-  const options = [];
+  const options: { label: string; description: string; value: string }[] = [];
   for (let n = 1; n <= maxPick; n++) {
     options.push({
       label: `食用 ${n} 份`,
@@ -130,7 +165,7 @@ function buildQtyChooserView({ userId, recipeId, recipe, items }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`${QTY_SELECT_PREFIX}${userId}_${recipeId}`)
           .setPlaceholder("選擇食用份數")
@@ -138,7 +173,7 @@ function buildQtyChooserView({ userId, recipeId, recipe, items }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${USE_CANCEL_PREFIX}${userId}`)
           .setLabel("❌ 取消")
@@ -149,7 +184,13 @@ function buildQtyChooserView({ userId, recipeId, recipe, items }) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-function buildUseSuccessView({ userId, result }) {
+export function buildUseSuccessView({
+  userId,
+  result,
+}: {
+  userId: string;
+  result: Extract<UseFoodResult, { ok: true }>;
+}): InteractionReplyOptions {
   const { preview, newBuff, overwritten, accumulated, qty = 1 } = result;
   const recipe = preview.recipe;
   const freshPct = Math.round(preview.freshness * 100);
@@ -179,7 +220,7 @@ function buildUseSuccessView({ userId, result }) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${OPEN_PREFIX}${userId}`)
           .setLabel("🥡 返回食物倉庫")
@@ -190,8 +231,16 @@ function buildUseSuccessView({ userId, result }) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-function buildBagView({ userId, profile, sweepInfo }) {
-  const recipes = fishing?.recipes || {};
+export function buildBagView({
+  userId,
+  profile,
+  sweepInfo,
+}: {
+  userId: string;
+  profile: MiningProfile;
+  sweepInfo?: { removed: number } | null;
+}): InteractionReplyOptions {
+  const recipes = recipeTable();
   const fresh = foodBag.listFresh(profile);
   const groups = foodBag.groupByRecipe(fresh);
 
@@ -203,10 +252,11 @@ function buildBagView({ userId, profile, sweepInfo }) {
       )
     );
 
-  if (sweepInfo?.removed > 0) {
+  const sweptAway = sweepInfo?.removed || 0;
+  if (sweptAway > 0) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# 🗑 剛清掉 ${sweepInfo.removed} 份腐壞食物 → +${sweepInfo.removed} 廚餘堆肥`
+        `-# 🗑 剛清掉 ${sweptAway} 份腐壞食物 → +${sweptAway} 廚餘堆肥`
       )
     );
   }
@@ -264,7 +314,7 @@ function buildBagView({ userId, profile, sweepInfo }) {
     // 次數型且有多份 → 選份數食用；否則單份食用最舊那份。
     if (isUseBased && items.length > 1) {
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${QTY_OPEN_PREFIX}${userId}_${recipeId}`)
             .setLabel(`🍽️ 選份數食用（1–${items.length} 份）`)
@@ -273,7 +323,7 @@ function buildBagView({ userId, profile, sweepInfo }) {
       );
     } else {
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${USE_ONE_PREFIX}${userId}_${oldest.id}`)
             .setLabel(`✨ 食用 1 份（${oldestPct}%）`)
@@ -295,7 +345,7 @@ function buildBagView({ userId, profile, sweepInfo }) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-function buildCanceledView() {
+export function buildCanceledView(): InteractionReplyOptions {
   const container = new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(
@@ -304,7 +354,8 @@ function buildCanceledView() {
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-function buildErrorView(reason) {
+// reason 省略 = 未知失敗（handleFoodBagButton 的 catch-all 就是這樣呼叫），走最後的通用訊息。
+export function buildErrorView(reason?: string): InteractionReplyOptions {
   const text =
     reason === "spoiled" ? "這份食物已經腐壞，無法食用（下次打開倉庫會被清成堆肥）。"
     : reason === "not_found" ? "這份食物已經不在你的倉庫了。"
@@ -318,21 +369,3 @@ function buildErrorView(reason) {
     );
   return { components: [container], flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
-
-module.exports = {
-  OPEN_PREFIX,
-  USE_ONE_PREFIX,
-  USE_OK_PREFIX,
-  USE_CANCEL_PREFIX,
-  QTY_OPEN_PREFIX,
-  QTY_SELECT_PREFIX,
-  QTY_OK_PREFIX,
-  freshnessTag,
-  buffShortDesc,
-  buildBagView,
-  buildOverwriteConfirmView,
-  buildQtyChooserView,
-  buildUseSuccessView,
-  buildCanceledView,
-  buildErrorView,
-};

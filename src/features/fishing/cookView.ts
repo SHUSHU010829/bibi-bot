@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -9,12 +9,29 @@ const {
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
+import type { Client, InteractionReplyOptions } from "discord.js";
 
-const { fishing } = require("../../config");
-const { getOrCreate } = require("../mining/miningProfile");
-const cookService = require("./cookService");
-const { COAL_EMOJI, fishLabel, veggieLabel } = require("./cookMaterials");
+import { fishing } from "../../config";
+import { getOrCreate } from "../mining/miningProfile";
+import * as cookService from "./cookService";
+import type { CookRecipe, CookResult, FoodBuffDef } from "./cookService";
+import { COAL_EMOJI, fishLabel, veggieLabel } from "./cookMaterials";
+import type { MiningProfile } from "../../types/db";
+
+/** 分類分頁的一格（一種食譜只屬一類，依 buff.type 歸類） */
+interface CookCategory {
+  id: string;
+  label: string;
+  emoji: string;
+  types: string[];
+}
+
+/** 列表中的一道食譜 */
+interface RecipeEntry {
+  id: string;
+  recipe: CookRecipe;
+}
 
 // customId 規約：
 //   cookTab_<userId>_<category>                       — 切換效果分類分頁
@@ -23,15 +40,15 @@ const { COAL_EMOJI, fishLabel, veggieLabel } = require("./cookMaterials");
 //   cookCancel_<userId>_<category>                    — 取消確認，回到廚房分頁
 //   cookCustom_<userId>_<recipeId>                    — 開啟「自訂份數」modal
 //   cookModal_<recipeId>                              — modal 送出（份數 + 煤炭烤製）
-const COOK_TAB_PREFIX = "cookTab_";
-const COOK_CONFIRM_PREFIX = "cookConfirm_";
-const COOK_GO_PREFIX = "cookGo_";
-const COOK_CANCEL_PREFIX = "cookCancel_";
-const COOK_CUSTOM_PREFIX = "cookCustom_";
-const COOK_MODAL_PREFIX = "cookModal_";
+export const COOK_TAB_PREFIX = "cookTab_";
+export const COOK_CONFIRM_PREFIX = "cookConfirm_";
+export const COOK_GO_PREFIX = "cookGo_";
+export const COOK_CANCEL_PREFIX = "cookCancel_";
+export const COOK_CUSTOM_PREFIX = "cookCustom_";
+export const COOK_MODAL_PREFIX = "cookModal_";
 
 // 依 buff.type 分類食譜（一種食譜只屬一類）。
-const COOK_CATS = [
+export const COOK_CATS: CookCategory[] = [
   { id: "mine", label: "挖礦", emoji: "⛏️", types: ["mine_luck"] },
   { id: "fish", label: "釣魚", emoji: "🎣", types: ["fish_fortune", "fish_haste"] },
   { id: "work", label: "打工", emoji: "💼", types: ["work_income"] },
@@ -39,18 +56,18 @@ const COOK_CATS = [
   { id: "farm", label: "農場", emoji: "🌾", types: ["farm_yield"] },
   { id: "all", label: "全能", emoji: "✨", types: ["all_boost"] },
 ];
-const COOK_CAT_IDS = COOK_CATS.map((c) => c.id);
+export const COOK_CAT_IDS: string[] = COOK_CATS.map((c) => c.id);
 
-function recipesForCategory(catId) {
+function recipesForCategory(catId: string): RecipeEntry[] {
   const cat = COOK_CATS.find((c) => c.id === catId);
   if (!cat) return [];
-  const recipes = fishing?.recipes || {};
+  const recipes = (fishing?.recipes || {}) as unknown as Record<string, CookRecipe>;
   return Object.entries(recipes)
-    .filter(([, r]) => cat.types.includes(r.buff?.type))
+    .filter(([, r]) => cat.types.includes(r.buff?.type ?? ""))
     .map(([id, r]) => ({ id, recipe: r }));
 }
 
-function describeBuff(buff) {
+function describeBuff(buff: FoodBuffDef | null | undefined): string {
   if (!buff) return "";
   if (buff.label) return buff.label;
   if (buff.type === "work_income") return `打工收入 +${Math.round(buff.value * 100)}%`;
@@ -65,11 +82,11 @@ function describeBuff(buff) {
   return `${buff.type} +${buff.value}`;
 }
 
-function materialsText(recipe, profile) {
-  const fishBag = profile.fish_bag || {};
-  const veggieBag = profile.veggie_bag || {};
-  const backpack = profile.backpack || {};
-  const lines = [];
+function materialsText(recipe: CookRecipe, profile: MiningProfile): string {
+  const fishBag: Record<string, number> = profile.fish_bag || {};
+  const veggieBag: Record<string, number> = profile.veggie_bag || {};
+  const backpack: Record<string, number> = profile.backpack || {};
+  const lines: string[] = [];
   for (const [key, need] of Object.entries(recipe.materials || {})) {
     const have = fishBag[key] || 0;
     lines.push(`${have >= need ? "✅" : "❌"} ${fishLabel(key)} ×${need}（有 ${have}）`);
@@ -78,7 +95,7 @@ function materialsText(recipe, profile) {
     const have = veggieBag[key] || 0;
     lines.push(`${have >= need ? "✅" : "❌"} ${veggieLabel(key)} ×${need}（有 ${have}）`);
   }
-  if (recipe.coalFuel > 0) {
+  if ((recipe.coalFuel || 0) > 0) {
     const have = backpack.coal || 0;
     lines.push(`${COAL_EMOJI} 煤炭 ×${recipe.coalFuel} / 份（有 ${have}・煤炭烤製用）`);
   }
@@ -88,7 +105,7 @@ function materialsText(recipe, profile) {
 // ─── 分類分頁選單 ──────────────────────────────────────────────────────────────
 // 用一個 StringSelectMenu 取代 6 顆按鈕，省下 6 個元件，避免「全能」分類
 // 6 道食譜時撞到 Discord 40 元件上限。
-function tabSelectRow(userId, current) {
+function tabSelectRow(userId: string, current: string): ActionRowBuilder<StringSelectMenuBuilder> {
   const currentCat = COOK_CATS.find((c) => c.id === current) || COOK_CATS[0];
   const select = new StringSelectMenuBuilder()
     .setCustomId(`${COOK_TAB_PREFIX}${userId}`)
@@ -102,10 +119,15 @@ function tabSelectRow(userId, current) {
           .setDefault(cat.id === current),
       ),
     );
-  return new ActionRowBuilder().addComponents(select);
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
 }
 
-function renderRecipe(container, { id, recipe }, profile, userId) {
+function renderRecipe(
+  container: ContainerBuilder,
+  { id, recipe }: RecipeEntry,
+  profile: MiningProfile,
+  userId: string,
+): void {
   const normalMax = cookService.maxCookable(profile, recipe, { useCoal: false });
   const hasCoal = (recipe.coalFuel || 0) > 0;
   const coalMax = hasCoal ? cookService.maxCookable(profile, recipe, { useCoal: true }) : 0;
@@ -123,7 +145,7 @@ function renderRecipe(container, { id, recipe }, profile, userId) {
 
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
 
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   row.addComponents(
     new ButtonBuilder()
       .setCustomId(`${COOK_CONFIRM_PREFIX}${userId}_${id}_n_1`)
@@ -153,11 +175,19 @@ function renderRecipe(container, { id, recipe }, profile, userId) {
 }
 
 // ─── 烹飪工坊（分頁 + 按鈕）─────────────────────────────────────────────────────
-async function buildWorkshopView(client, { userId, guildId, displayName, category = "mine" }) {
+export async function buildWorkshopView(
+  client: Client,
+  {
+    userId,
+    guildId,
+    displayName,
+    category = "mine",
+  }: { userId: string; guildId: string; displayName: string; category?: string },
+): Promise<InteractionReplyOptions> {
   if (!COOK_CAT_IDS.includes(category)) category = "mine";
   const profile = await getOrCreate(client, userId, guildId);
 
-  const cat = COOK_CATS.find((c) => c.id === category);
+  const cat = COOK_CATS.find((c) => c.id === category) || COOK_CATS[0];
   const container = new ContainerBuilder().setAccentColor(0xe67e22);
   container.addActionRowComponents(tabSelectRow(userId, category));
   container
@@ -195,7 +225,24 @@ async function buildWorkshopView(client, { userId, guildId, displayName, categor
 }
 
 // ─── 確認步驟（先選煤炭烤製 + 份數，確認才烹飪）─────────────────────────────────
-function buildConfirmView({ recipe, recipeId, profile, userId, category, mode, qtySpec }) {
+export function buildConfirmView({
+  recipe,
+  recipeId,
+  profile,
+  userId,
+  category,
+  mode,
+  qtySpec,
+}: {
+  recipe: CookRecipe;
+  recipeId: string;
+  profile: MiningProfile;
+  userId: string;
+  category: string;
+  mode: string;
+  /** "all" 或份數字串 */
+  qtySpec: string;
+}): InteractionReplyOptions {
   const hasCoal = (recipe.coalFuel || 0) > 0;
   const useCoal = mode === "c" && hasCoal;
   const max = cookService.maxCookable(profile, recipe, { useCoal });
@@ -209,14 +256,14 @@ function buildConfirmView({ recipe, recipeId, profile, userId, category, mode, q
   const buffDef = useCoal && recipe.coalBuff ? recipe.coalBuff : recipe.buff;
   const effect = describeBuff(buffDef);
 
-  const costLines = [];
+  const costLines: string[] = [];
   for (const [key, need] of Object.entries(recipe.materials || {})) {
     costLines.push(`${fishLabel(key)} ×${need * qty}`);
   }
   for (const [key, need] of Object.entries(recipe.veggies || {})) {
     costLines.push(`${veggieLabel(key)} ×${need * qty}`);
   }
-  if (useCoal) costLines.push(`${COAL_EMOJI} 煤炭 ×${recipe.coalFuel * qty}`);
+  if (useCoal) costLines.push(`${COAL_EMOJI} 煤炭 ×${(recipe.coalFuel || 0) * qty}`);
 
   const modeLabel = useCoal ? "🔥 煤炭烤製（效果加強・保鮮更久）" : "🍳 普通烤製";
 
@@ -245,7 +292,7 @@ function buildConfirmView({ recipe, recipeId, profile, userId, category, mode, q
     );
   }
 
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   if (hasCoal) {
     row.addComponents(
       new ButtonBuilder()
@@ -286,14 +333,22 @@ function buildConfirmView({ recipe, recipeId, profile, userId, category, mode, q
 }
 
 // ─── 失敗訊息 ────────────────────────────────────────────────────────────────
-function buildErrorView({ recipe, result }) {
+export function buildErrorView({
+  recipe,
+  result,
+}: {
+  recipe: CookRecipe;
+  result: Extract<CookResult, { ok: false }>;
+}): InteractionReplyOptions {
   if (result.reason === "insufficient_fish" || result.reason === "insufficient_veggies") {
-    const missing = result.reason === "insufficient_fish" ? result.missingFish : result.missingVeggies;
+    const missing: { key: string; need: number; have: number }[] =
+      result.reason === "insufficient_fish"
+        ? result.missingFish.map((m) => ({ key: m.fish, need: m.need, have: m.have }))
+        : result.missingVeggies.map((m) => ({ key: m.veggie, need: m.need, have: m.have }));
     const labelOf = result.reason === "insufficient_fish" ? fishLabel : veggieLabel;
-    const lines = missing.map((m) => {
-      const key = m.fish ?? m.veggie;
-      return `${labelOf(key)} ×${m.need}（你有 ${m.have}，還缺 ${m.need - m.have}）`;
-    });
+    const lines = missing.map(
+      (m) => `${labelOf(m.key)} ×${m.need}（你有 ${m.have}，還缺 ${m.need - m.have}）`,
+    );
     const hint = result.reason === "insufficient_veggies"
       ? "前往 /農場 種植與收成取得蔬菜！"
       : "前往 /釣魚 蒐集更多魚吧！";
@@ -338,14 +393,22 @@ function buildErrorView({ recipe, result }) {
 }
 
 // ─── 成功訊息 ────────────────────────────────────────────────────────────────
-function buildSuccessView({ recipe, result, userId }) {
+export function buildSuccessView({
+  recipe,
+  result,
+  userId,
+}: {
+  recipe: CookRecipe;
+  result: Extract<CookResult, { ok: true }>;
+  userId: string;
+}): InteractionReplyOptions {
   const { isCoalEnhanced, coalUsed, buffDef, instance, qty = 1 } = result;
   const accentColor = isCoalEnhanced ? 0xff6b35 : 0x2ecc71;
   const effectLabel = buffDef?.label || describeBuff(buffDef);
 
   const coalLine = isCoalEnhanced
     ? `\n🔥 消耗 ${COAL_EMOJI} 煤炭 ×${coalUsed}（每份 ${recipe.coalFuel}），保鮮時間 ×${fishing.foodStorage?.coalMultiplier || 1.5}`
-    : recipe.coalFuel > 0
+    : (recipe.coalFuel || 0) > 0
       ? `\n-# 💡 加 ${recipe.coalFuel} 煤炭 / 份可升級效果＋延長保鮮（按「煤炭烤製」）`
       : "";
 
@@ -368,7 +431,7 @@ function buildSuccessView({ recipe, result, userId }) {
       ),
     );
 
-  const actionRow = new ActionRowBuilder().addComponents(
+  const actionRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`food_open_${userId}`)
       .setLabel("🥡 查看食物倉庫")
@@ -386,18 +449,3 @@ function buildSuccessView({ recipe, result, userId }) {
 
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
-
-module.exports = {
-  COOK_TAB_PREFIX,
-  COOK_CONFIRM_PREFIX,
-  COOK_GO_PREFIX,
-  COOK_CANCEL_PREFIX,
-  COOK_CUSTOM_PREFIX,
-  COOK_MODAL_PREFIX,
-  COOK_CAT_IDS,
-  COOK_CATS,
-  buildWorkshopView,
-  buildConfirmView,
-  buildErrorView,
-  buildSuccessView,
-};
