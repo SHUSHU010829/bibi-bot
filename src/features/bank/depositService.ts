@@ -1,42 +1,56 @@
-require("colors");
-const crypto = require("crypto");
-const { coinSystem, bank } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const twitchPerks = require("../mining/twitchPerks");
-const creditService = require("./creditService");
+import "colors";
+import crypto from "crypto";
+import type { Client, GuildMember } from "discord.js";
+import { coinSystem, bank } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import * as twitchPerks from "../mining/twitchPerks";
+import * as creditService from "./creditService";
 
 // 定期存款：把金幣鎖進定存，到期領回本金+利息；提前解約扣違約金。
 // 業務邏輯集中在此，指令/按鈕層只呈現。
 
-function cfg() {
-  return coinSystem?.deposit || {};
+interface DepositConfig {
+  enabled?: boolean;
+  minAmount?: number;
+  maxAmount?: number;
+  maxActivePerUser?: number;
+  earlyWithdrawPenaltyRate?: number;
+  terms?: { days: number; rate: number }[];
 }
 
-function termRate(days) {
+// JSON 推論出來是逐條的 literal union，在這裡 cast 一次。
+function cfg(): DepositConfig {
+  return (coinSystem?.deposit || {}) as unknown as DepositConfig;
+}
+
+function termRate(days: number): number | null {
   const term = (cfg().terms || []).find((t) => t.days === days);
   return term ? term.rate : null;
 }
 
-function termChoices() {
+function termChoices(): { name: string; value: number }[] {
   return (cfg().terms || []).map((t) => ({
     name: `${t.days} 天（年化 ${(t.rate * (365 / t.days) * 100).toFixed(1)}%，到期 +${(t.rate * 100).toFixed(1)}%）`,
     value: t.days,
   }));
 }
 
-function earlyPenaltyAmount(principal) {
+function earlyPenaltyAmount(principal: number): number {
   const penaltyRate = cfg().earlyWithdrawPenaltyRate ?? 0.1;
   return Math.floor(principal * penaltyRate);
 }
 
 // 提前解約會扣的信用分（config 名目值，正數；credit 未啟用回 0）。
-function earlyCreditPenalty() {
+function earlyCreditPenalty(): number {
   if (!bank?.credit?.enabled) return 0;
   return Math.abs((creditService.cfg().scoring || {}).early_withdraw || 0);
 }
 
 // 不寫入、只算「若現在領回會發生什麼」，給二次確認用。
-async function previewClaim(client, { userId, guildId, depositId }) {
+async function previewClaim(
+  client: Client,
+  { userId, guildId, depositId }: { userId: string; guildId: string; depositId: string },
+) {
   const doc = await client.coinDepositsCollection.findOne({ depositId, userId, guildId });
   if (!doc) return { ok: false, reason: "notfound" };
   if (doc.status !== "active") return { ok: false, reason: "claimed" };
@@ -67,7 +81,12 @@ async function previewClaim(client, { userId, guildId, depositId }) {
   };
 }
 
-async function maxActive(client, userId, guildId, member) {
+async function maxActive(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+): Promise<number> {
   const slotBonus = twitchPerks.resolvePerks(member)?.depositSlotBonus || 0;
   const creditBonus = bank?.credit?.enabled
     ? (await creditService.getLimits(client, userId, guildId, member)).depositSlotBonus
@@ -75,7 +94,26 @@ async function maxActive(client, userId, guildId, member) {
   return (cfg().maxActivePerUser ?? 5) + slotBonus + creditBonus;
 }
 
-async function open(client, { userId, guildId, username, member, avatarHash, amount, days }) {
+async function open(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    member,
+    avatarHash,
+    amount,
+    days,
+  }: {
+    userId: string;
+    guildId: string;
+    username?: string;
+    member?: GuildMember | null;
+    avatarHash?: string | null;
+    amount: number;
+    days: number;
+  },
+) {
   const c = cfg();
   const min = c.minAmount ?? 100;
   const max = c.maxAmount ?? 100000;
@@ -136,21 +174,38 @@ async function open(client, { userId, guildId, username, member, avatarHash, amo
 }
 
 // 不截筆數：筆數上限由 maxActive() 在開戶時把關，這裡截斷會讓額度 > 20 的玩家看不到後面的定存
-async function list(client, userId, guildId) {
+async function list(client: Client, userId: string, guildId: string) {
   return client.coinDepositsCollection
     .find({ userId, guildId, status: "active" })
     .sort({ maturesAt: 1 })
     .toArray();
 }
 
-async function claim(client, { userId, guildId, username, member, avatarHash, depositId }) {
+async function claim(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    member,
+    avatarHash,
+    depositId,
+  }: {
+    userId: string;
+    guildId: string;
+    username?: string;
+    member?: GuildMember | null;
+    avatarHash?: string | null;
+    depositId: string;
+  },
+) {
   const doc = await client.coinDepositsCollection.findOne({ depositId, userId, guildId });
   if (!doc) return { ok: false, reason: "notfound" };
   if (doc.status !== "active") return { ok: false, reason: "claimed" };
 
   const now = new Date();
   const matured = new Date(doc.maturesAt).getTime() <= now.getTime();
-  let payout;
+  let payout: number;
   let penaltyAmount = 0;
 
   if (matured) {
@@ -165,7 +220,10 @@ async function claim(client, { userId, guildId, username, member, avatarHash, de
     { $set: { status: matured ? "claimed" : "early_claimed", claimedAt: now, payout, penaltyAmount } },
     { returnDocument: "after" },
   );
-  if (!(upd.value || upd)) return { ok: false, reason: "race" };
+  // mongodb v6 的 findOneAndUpdate 直接回文件；沒命中（另一個請求已經領走）時是 null，
+  // 舊寫法 `upd.value || upd` 會先對 null 取屬性而拋 TypeError，
+  // 剛好就是這一行想處理的並發情境。
+  if (!upd) return { ok: false, reason: "race" };
 
   if (doc.principal > 0) {
     await grantCoins(client, {
@@ -221,4 +279,4 @@ async function claim(client, { userId, guildId, username, member, avatarHash, de
   };
 }
 
-module.exports = { cfg, termRate, termChoices, maxActive, open, list, previewClaim, claim };
+export { cfg, termRate, termChoices, maxActive, open, list, previewClaim, claim };

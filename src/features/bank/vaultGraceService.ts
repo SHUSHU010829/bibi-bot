@@ -1,5 +1,8 @@
-require("colors");
-const goldService = require("./goldService");
+import "colors";
+import type { Client, GuildMember } from "discord.js";
+import type { Collection } from "mongodb";
+import * as goldService from "./goldService";
+import type { GoldHoldingDoc } from "../../types/db";
 
 // 金庫容量上限上線時，既有持有者一定有人已經超出上限。不直接沒收 / 折現，
 // 而是給一段寬限期：先通知，期限內自己處理（賣出或提升信用評等擴容），
@@ -9,19 +12,23 @@ const goldService = require("./goldService");
 // 這是「這個金庫自己的處理期限」，不是玩家當前狀態換算出來的加成，所以存欄位是對的；
 // 容量本身仍然是 compute-on-read。
 
-function graceCfg() {
+function graceCfg(): NonNullable<NonNullable<ReturnType<typeof goldService.vaultCfg>>["grace"]> {
   return goldService.vaultCfg().grace || {};
 }
 
-function graceDays() {
+function graceDays(): number {
   return graceCfg().days ?? 3;
 }
 
-function remindIntervalMs() {
+function remindIntervalMs(): number {
   return (graceCfg().remindIntervalHours ?? 20) * 3600000;
 }
 
-async function clearFlags(col, userId, guildId) {
+async function clearFlags(
+  col: Collection<GoldHoldingDoc>,
+  userId: string,
+  guildId: string,
+): Promise<void> {
   await col
     .updateOne(
       { userId, guildId },
@@ -32,21 +39,37 @@ async function clearFlags(col, userId, guildId) {
 
 // 粗篩用的容量：不帶 member（沒有年資加成）→ 只會低估容量，寧可多抓再精算，
 // 也不要對每個持有者都打一次 members.fetch。
-async function resolveMember(client, guildId, userId) {
+async function resolveMember(
+  client: Client,
+  guildId: string,
+  userId: string,
+): Promise<GuildMember | null> {
   const guild = await client.guilds.fetch(guildId).catch(() => null);
   if (!guild) return null;
   return guild.members.fetch(userId).catch(() => null);
 }
 
 // 掃出所有「現在就有超出容量、且賣得掉」的金庫。
-async function scan(client) {
+/** scan() 掃出來的一筆超額金庫，step() 會據此決定這輪要做什麼。 */
+interface OverCapEntry {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member: GuildMember;
+  status: Awaited<ReturnType<typeof goldService.getVaultStatus>>;
+  deadline: Date | null;
+  remindedAt: Date | null;
+}
+
+async function scan(client: Client): Promise<OverCapEntry[]> {
   const col = client.goldHoldingsCollection;
   if (!col) return [];
 
-  const found = [];
+  const found: OverCapEntry[] = [];
   const cursor = col.find({ units: { $gt: 0 } });
   while (await cursor.hasNext()) {
     const doc = await cursor.next();
+    if (!doc) continue;
     const { userId, guildId } = doc;
 
     const rough = await goldService.getVaultStatus(client, userId, guildId, null);
@@ -81,7 +104,7 @@ async function scan(client) {
 }
 
 // 對單一超額金庫決定這輪要做什麼：開寬限期 / 提醒 / 到期折現 / 什麼都不做。
-async function step(client, entry) {
+async function step(client: Client, entry: OverCapEntry) {
   const col = client.goldHoldingsCollection;
   const { userId, guildId, member, status } = entry;
   const now = new Date();
@@ -126,10 +149,13 @@ async function step(client, entry) {
   };
 }
 
-async function sweep(client, onResult) {
+async function sweep(
+  client: Client,
+  onResult?: (res: Awaited<ReturnType<typeof step>>) => unknown | Promise<unknown>,
+) {
   if (graceCfg().enabled === false) return { skipped: "disabled" };
   const entries = await scan(client);
-  const results = [];
+  const results: Awaited<ReturnType<typeof step>>[] = [];
   for (const entry of entries) {
     const res = await step(client, entry).catch((e) => {
       console.log(`[GOLD-CAP] ${entry.userId} 處理失敗：${e.message}`.red);
@@ -147,4 +173,4 @@ async function sweep(client, onResult) {
   return { results, scanned: entries.length };
 }
 
-module.exports = { graceCfg, graceDays, scan, step, sweep };
+export { graceCfg, graceDays, scan, step, sweep };

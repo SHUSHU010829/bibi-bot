@@ -1,19 +1,38 @@
-require("colors");
-const crypto = require("crypto");
-const { bank } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const creditService = require("./creditService");
+import "colors";
+import crypto from "crypto";
+import type { Client, GuildMember } from "discord.js";
+import type { Filter } from "mongodb";
+import { bank } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import * as creditService from "./creditService";
+import type { LoanDoc } from "../../types/db";
 
 // 貸款：憑信用分額度借款，到期一次還本息。逾期每日加罰並扣信用分，
 // 超過寬限天數視為違約（大幅扣信用分、封鎖新貸款直到還清）。
 
-function cfg() {
-  return bank?.loan || {};
+interface LoanConfig {
+  enabled?: boolean;
+  maxActivePerUser?: number;
+  minAmount?: number;
+  interestRate?: number;
+  termDays?: number;
+  overdueDailyPenaltyRate?: number;
+  defaultAfterDays?: number;
+  blockNewOnDefault?: boolean;
+  freezeWithdrawOnOverdue?: boolean;
+  creditMinHoldDays?: number;
+  /** 準時還清的信用分獎勵，依本金級距 */
+  creditByPrincipal?: { min: number; credit: number }[];
+}
+
+// JSON 推論出來是逐條的 literal union，在這裡 cast 一次。
+function cfg(): LoanConfig {
+  return (bank?.loan || {}) as unknown as LoanConfig;
 }
 
 // 準時還清的信用分獎勵：持有未滿最短天數（防即借即還刷分）不給分；
 // 給分金額依貸款本金級距換算（大額借款＝更高利息成本，才給較高信用分）。
-function repayCredit(loan) {
+function repayCredit(loan: LoanDoc): number {
   const c = cfg();
   const heldDays = (Date.now() - new Date(loan.disbursedAt).getTime()) / 86400000;
   if (heldDays < (c.creditMinHoldDays ?? 0)) return 0;
@@ -25,20 +44,24 @@ function repayCredit(loan) {
   return credit;
 }
 
-async function listActive(client, userId, guildId) {
+async function listActive(client: Client, userId: string, guildId: string) {
   return client.loansCollection
     .find({ userId, guildId, status: { $in: ["active", "defaulted"] } })
     .sort({ dueAt: 1 })
     .toArray();
 }
 
-async function hasDefault(client, userId, guildId) {
+async function hasDefault(client: Client, userId: string, guildId: string): Promise<boolean> {
   const n = await client.loansCollection.countDocuments({ userId, guildId, status: "defaulted" });
   return n > 0;
 }
 
 // 逾期（已過期未還）或已違約的貸款 → 用來凍結提領。回傳 { loanId, outstanding, defaulted } 或 null。
-async function repaymentBlock(client, userId, guildId) {
+async function repaymentBlock(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<{ loanId: string; outstanding: number; defaulted: boolean } | null> {
   if (!cfg().freezeWithdrawOnOverdue) return null;
   const col = client.loansCollection;
   if (!col) return null;
@@ -58,7 +81,24 @@ async function repaymentBlock(client, userId, guildId) {
   };
 }
 
-async function take(client, { userId, guildId, member, username, avatarHash, amount }) {
+async function take(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    avatarHash,
+    amount,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: GuildMember | null;
+    username?: string;
+    avatarHash?: string | null;
+    amount: number;
+  },
+) {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
   const minAmount = c.minAmount ?? 1000;
@@ -119,8 +159,31 @@ async function take(client, { userId, guildId, member, username, avatarHash, amo
   return { ok: true, loanId, amount, interest, dueAmount, dueAt, walletAfter: credit.doc?.totalCoins };
 }
 
-async function repay(client, { userId, guildId, member, username, avatarHash, loanId, amount }) {
-  const query = { userId, guildId, status: { $in: ["active", "defaulted"] } };
+async function repay(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    username,
+    avatarHash,
+    loanId,
+    amount,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: GuildMember | null;
+    username?: string;
+    avatarHash?: string | null;
+    loanId?: string;
+    amount?: number;
+  },
+) {
+  const query: Filter<LoanDoc> = {
+    userId,
+    guildId,
+    status: { $in: ["active", "defaulted"] },
+  };
   if (loanId) query.loanId = loanId;
   const loan = await client.loansCollection.findOne(query, { sort: { dueAt: 1 } });
   if (!loan) return { ok: false, reason: "notfound" };
@@ -177,7 +240,7 @@ async function repay(client, { userId, guildId, member, username, avatarHash, lo
 }
 
 // 排程用：處理所有逾期貸款，加罰、扣信用、標記違約。回傳處理統計。
-async function processOverdue(client) {
+async function processOverdue(client: Client) {
   const col = client.loansCollection;
   if (!col) return { penalized: 0, defaulted: 0 };
   const c = cfg();
@@ -209,12 +272,4 @@ async function processOverdue(client) {
   return { penalized, defaulted };
 }
 
-module.exports = {
-  cfg,
-  listActive,
-  hasDefault,
-  repaymentBlock,
-  take,
-  repay,
-  processOverdue,
-};
+export { cfg, listActive, hasDefault, repaymentBlock, take, repay, processOverdue };

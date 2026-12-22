@@ -1,24 +1,53 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { bank, coinSystem } = require("../../config");
+import "colors";
+import type { Client, GuildMember } from "discord.js";
+import { DateTime } from "luxon";
+import { bank, coinSystem } from "../../config";
+import type { CreditProfileDoc } from "../../types/db";
 
 // 信用分：只存「累積分數」這個來源，實際額度/次數/定存加開/貸款額度一律讀取時由 tier 換算，
 // 伺服器年資加成也在讀取時即時算（compute-on-read，不寫死進 DB）。
 
-function cfg() {
-  return bank?.credit || {};
+/** 一個信用評等級距：達到 min 分就適用，各項額度都由這裡換算。 */
+export interface CreditTier {
+  min: number;
+  name: string;
+  emoji: string;
+  transferMax: number;
+  dailyCap: number;
+  dailyCount: number;
+  depositSlotBonus?: number;
+  loanCap?: number;
+  /** 金庫容量加成（克） */
+  vaultBonus?: number;
 }
 
-function timezone() {
+interface CreditConfig {
+  enabled?: boolean;
+  baseScore?: number;
+  minScore?: number;
+  maxScore?: number;
+  tenureBonusPerDay?: number;
+  tenureBonusCap?: number;
+  scoring?: Record<string, number>;
+  dailyGainCap?: number;
+  tiers?: CreditTier[];
+}
+
+// JSON 推論出來是逐條的 literal union，在這裡 cast 一次。
+function cfg(): CreditConfig {
+  return (bank?.credit || {}) as unknown as CreditConfig;
+}
+
+function timezone(): string {
   return coinSystem?.daily?.resetTimezone || "Asia/Taipei";
 }
 
-function tiers() {
+function tiers(): CreditTier[] {
   const list = cfg().tiers || [];
   return [...list].sort((a, b) => a.min - b.min);
 }
 
-function resolveTier(score) {
+function resolveTier(score: number): CreditTier {
   const list = tiers();
   let cur = list[0] || { name: "信用", emoji: "⚪", transferMax: 0, dailyCap: 0, dailyCount: 1, depositSlotBonus: 0, loanCap: 0 };
   for (const t of list) {
@@ -27,11 +56,11 @@ function resolveTier(score) {
   return cur;
 }
 
-function nextTier(score) {
+function nextTier(score: number): CreditTier | null {
   return tiers().find((t) => t.min > score) || null;
 }
 
-function tenureBonus(member) {
+function tenureBonus(member: GuildMember | null | undefined): number {
   const joinedTs = member?.joinedTimestamp;
   if (!joinedTs) return 0;
   const days = (Date.now() - joinedTs) / 86400000;
@@ -40,13 +69,17 @@ function tenureBonus(member) {
   return Math.min(cap, Math.floor(days * per));
 }
 
-function clampScore(score) {
+function clampScore(score: number): number {
   const min = cfg().minScore ?? 0;
   const max = cfg().maxScore ?? 1000;
   return Math.max(min, Math.min(max, score));
 }
 
-async function getProfile(client, userId, guildId) {
+async function getProfile(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<CreditProfileDoc> {
   const col = client.creditProfilesCollection;
   if (!col) return { userId, guildId, score: cfg().baseScore ?? 100 };
   const now = new Date();
@@ -65,18 +98,28 @@ async function getProfile(client, userId, guildId) {
     },
     { upsert: true, returnDocument: "after" },
   );
-  return res.value || res;
+  return res!;
 }
 
 // 綜合分數（累積分 + 年資加成），clamp 到範圍。member 可省略。
-async function effectiveScore(client, userId, guildId, member) {
+async function effectiveScore(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+): Promise<number> {
   const profile = await getProfile(client, userId, guildId);
   const base = typeof profile.score === "number" ? profile.score : cfg().baseScore ?? 100;
   return clampScore(base + tenureBonus(member));
 }
 
 // 讀取端一次算出所有銀行相關額度。
-async function getLimits(client, userId, guildId, member) {
+async function getLimits(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+) {
   const score = await effectiveScore(client, userId, guildId, member);
   const tier = resolveTier(score);
   return {
@@ -93,7 +136,13 @@ async function getLimits(client, userId, guildId, member) {
 
 // 依 reason 調整分數。正向增益受每日上限限制；扣分不受限。回傳 { score, delta }。
 // opts.amount：動態獎勵（例如貸款依本金級距換算），有給就蓋過 scoring 表的固定值。
-async function award(client, userId, guildId, reason, opts = {}) {
+async function award(
+  client: Client,
+  userId: string,
+  guildId: string,
+  reason: string,
+  opts: { amount?: number; member?: GuildMember | null; mult?: number } = {},
+) {
   if (!cfg().enabled) return null;
   const col = client.creditProfilesCollection;
   if (!col) return null;
@@ -116,7 +165,7 @@ async function award(client, userId, guildId, reason, opts = {}) {
   }
 
   const nextScore = clampScore((profile.score || 0) + delta);
-  const update = {
+  const update: { $set: Partial<CreditProfileDoc> } = {
     $set: { score: nextScore, updatedAt: new Date() },
   };
   if (baseDelta > 0) {
@@ -131,7 +180,13 @@ async function award(client, userId, guildId, reason, opts = {}) {
 }
 
 // 多次同 reason 扣分（例如逾期天數）——扣分不受每日上限。
-async function penalize(client, userId, guildId, reason, times = 1) {
+async function penalize(
+  client: Client,
+  userId: string,
+  guildId: string,
+  reason: string,
+  times = 1,
+) {
   const col = client.creditProfilesCollection;
   if (!col) return null;
   const per = (cfg().scoring || {})[reason];
@@ -146,7 +201,7 @@ async function penalize(client, userId, guildId, reason, times = 1) {
 }
 
 // 被判定洗幣：一天最多扣一次（避免同一對來回轉帳每筆都重複扣分）。
-async function flagSuspicious(client, userId, guildId) {
+async function flagSuspicious(client: Client, userId: string, guildId: string) {
   const col = client.creditProfilesCollection;
   if (!col) return null;
   const per = (cfg().scoring || {}).suspicious_flag;
@@ -166,7 +221,7 @@ async function flagSuspicious(client, userId, guildId) {
 }
 
 // 復原誤扣：把 points（正數）加回，並清掉今日洗幣標記。
-async function restore(client, userId, guildId, points) {
+async function restore(client: Client, userId: string, guildId: string, points: number) {
   const col = client.creditProfilesCollection;
   if (!col) return null;
   const p = Math.abs(Number(points) || 0);
@@ -182,7 +237,7 @@ async function restore(client, userId, guildId, points) {
   return { score: nextScore, restored: p };
 }
 
-module.exports = {
+export {
   cfg,
   tiers,
   resolveTier,

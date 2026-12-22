@@ -1,28 +1,79 @@
-require("colors");
-const crypto = require("crypto");
-const { DateTime } = require("luxon");
-const { bank, coinSystem } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const creditService = require("./creditService");
-const loanService = require("./loanService");
+import "colors";
+import crypto from "crypto";
+import type { Client, GuildMember } from "discord.js";
+import { DateTime } from "luxon";
+import { bank, coinSystem } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import * as creditService from "./creditService";
+import type { CreditTier } from "./creditService";
+import * as loanService from "./loanService";
+import type { GoldDepositDoc, GoldHoldingDoc } from "../../types/db";
 
 // 黃金存摺（純金）：純金是高單價貴金屬，價格獨立於便宜的黃金礦，每日 seeded 浮動、全服一致。
 // 純金無法直接把礦丟進來，必須用「黃金礦 + 煤炭（燃料）精煉」才能入庫（見 refine）。
 // 金庫持有量以「克」記；買/賣才動用錢包，精煉只消耗挖礦原料。
 
-function cfg() {
-  return bank?.gold || {};
+interface GoldTerm {
+  days: number;
+  rate: number;
 }
 
-function timezone() {
+interface GoldConfig {
+  enabled?: boolean;
+  unitLabel?: string;
+  emoji?: string;
+  basePrice?: number;
+  minFactor?: number;
+  maxFactor?: number;
+  buySpread?: number;
+  sellSpread?: number;
+  minTradeUnits?: number;
+  maxTradeUnits?: number;
+  vault?: {
+    enabled?: boolean;
+    baseCapacity?: number;
+    grace?: {
+      enabled?: boolean;
+      days?: number;
+      cronSchedule?: string;
+      timezone?: string;
+      dmEnabled?: boolean;
+      remindIntervalHours?: number;
+      startupDelayMs?: number;
+    };
+  };
+  refine?: {
+    enabled?: boolean;
+    oreKey?: string;
+    orePerUnit?: number;
+    coalKey?: string;
+    coalPerUnit?: number;
+    maxBatch?: number;
+  };
+  term?: {
+    enabled?: boolean;
+    maxActivePerUser?: number;
+    minUnits?: number;
+    earlyWithdrawPenaltyRate?: number;
+    terms?: GoldTerm[];
+  };
+  [key: string]: unknown;
+}
+
+// JSON 推論出來是逐條的 literal union，在這裡 cast 一次。
+function cfg(): GoldConfig {
+  return (bank?.gold || {}) as unknown as GoldConfig;
+}
+
+function timezone(): string {
   return coinSystem?.daily?.resetTimezone || "Asia/Taipei";
 }
 
-function todayDate() {
+function todayDate(): string {
   return DateTime.now().setZone(timezone()).toFormat("yyyyMMdd");
 }
 
-function hashStr(str) {
+function hashStr(str: string): number {
   let h = 5381;
   for (let i = 0; i < str.length; i += 1) {
     h = ((h << 5) + h + str.charCodeAt(i)) >>> 0;
@@ -30,7 +81,7 @@ function hashStr(str) {
   return h >>> 0;
 }
 
-function mulberry32(seed) {
+function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return function next() {
     a |= 0;
@@ -42,7 +93,7 @@ function mulberry32(seed) {
 }
 
 // 純金每日現貨價：由日期 seed 決定，同一天全服固定。
-function spotPrice(dateStr = todayDate()) {
+function spotPrice(dateStr: string = todayDate()): number {
   const c = cfg();
   const base = c.basePrice ?? 3000;
   const min = typeof c.minFactor === "number" ? c.minFactor : 0.75;
@@ -53,6 +104,8 @@ function spotPrice(dateStr = todayDate()) {
   return Math.max(1, Math.round(base * factor));
 }
 
+// 不吃參數：舊版簽章是 getPrices()，但 buy / sell 這兩個呼叫端多傳了 client
+// 進來（一直被忽略），轉型別時一併清掉。
 async function getPrices() {
   const spot = spotPrice();
   const buySpread = cfg().buySpread ?? 0.04;
@@ -65,7 +118,7 @@ async function getPrices() {
   };
 }
 
-async function getHolding(client, userId, guildId) {
+async function getHolding(client: Client, userId: string, guildId: string): Promise<number> {
   const col = client.goldHoldingsCollection;
   if (!col) return 0;
   const doc = await col.findOne({ userId, guildId }).catch(() => null);
@@ -74,10 +127,16 @@ async function getHolding(client, userId, guildId) {
 
 // 加庫存並累計成本：unitCost = 每克入庫成本（買進價 / 精煉現貨價 / 定存還原成本）。
 // 平均成本採「移動平均」：只存來源（units 總量 + costBasis 總成本），均價與損益都讀取時才算。
-async function addHolding(client, userId, guildId, delta, unitCost = 0) {
+async function addHolding(
+  client: Client,
+  userId: string,
+  guildId: string,
+  delta: number,
+  unitCost = 0,
+): Promise<number> {
   const col = client.goldHoldingsCollection;
   const now = new Date();
-  const inc = { units: delta };
+  const inc: { units: number; costBasis?: number } = { units: delta };
   if (delta > 0 && unitCost > 0) inc.costBasis = Math.round(delta * unitCost);
   const res = await col.findOneAndUpdate(
     { userId, guildId },
@@ -88,12 +147,21 @@ async function addHolding(client, userId, guildId, delta, unitCost = 0) {
     },
     { upsert: true, returnDocument: "after" },
   );
-  return (res.value || res)?.units || 0;
+  return res?.units || 0;
 }
 
 // 有條件扣減：庫存足夠才扣，避免並發把庫存扣成負數（憑空變幣）。
 // 同步按均價扣掉對應成本（costBasis），回傳被扣掉的成本 removedCost 供顯示損益 / 回滾。
-async function tryDeduct(client, userId, guildId, units) {
+type DeductResult =
+  | { ok: false }
+  | { ok: true; holding: number; removedCost: number; avgCost: number };
+
+async function tryDeduct(
+  client: Client,
+  userId: string,
+  guildId: string,
+  units: number,
+): Promise<DeductResult> {
   const col = client.goldHoldingsCollection;
   const doc = await col.findOne({ userId, guildId }).catch(() => null);
   const have = doc?.units || 0;
@@ -106,24 +174,34 @@ async function tryDeduct(client, userId, guildId, units) {
     { $inc: { units: -units, costBasis: -removedCost }, $set: { updatedAt: new Date() } },
     { returnDocument: "after" },
   );
-  const updated = res.value || res;
+  // mongodb v6 的 findOneAndUpdate 直接回文件；沒命中（並發已被扣光）時是 null，
+  // 舊寫法 `res.value || res` 在這裡會對 null 取屬性而整支拋 TypeError。
+  const updated = res;
   if (!updated) return { ok: false };
   // 全數賣光後成本歸零，避免比例四捨五入的殘值長期累積。
-  if (updated.units <= 0 && (updated.costBasis || 0) !== 0) {
+  // units 在 $inc 之後必定存在；型別上仍是選填，所以顯式判 null（原本的
+  // `updated.units <= 0` 在 undefined 時是 false，等同不進這個分支）。
+  const holding = updated.units;
+  if (holding != null && holding <= 0 && (updated.costBasis || 0) !== 0) {
     await col.updateOne({ userId, guildId }, { $set: { costBasis: 0 } }).catch(() => {});
     updated.costBasis = 0;
   }
-  return { ok: true, holding: updated.units, removedCost, avgCost };
+  return { ok: true, holding: holding ?? 0, removedCost, avgCost };
 }
 
 // ── 金庫容量 ────────────────────────────────────────────────────────────────
 // 金庫存量有上限，純金不能無限囤：放不下的財富只能留在錢包，照樣被每週財富稅課到。
 // 容量＝基礎容量＋信用評等加成，讀取時即時算（compute-on-read，不寫進 DB）。
-function vaultCfg() {
+function vaultCfg(): NonNullable<GoldConfig["vault"]> {
   return cfg().vault || {};
 }
 
-async function getCapacity(client, userId, guildId, member) {
+async function getCapacity(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+): Promise<number> {
   const v = vaultCfg();
   if (v.enabled === false) return Infinity;
   const base = v.baseCapacity ?? 200;
@@ -133,27 +211,32 @@ async function getCapacity(client, userId, guildId, member) {
 }
 
 // 最高信用評等能開到的容量（文案用，不要在各處寫死數字）。
-function maxCapacity() {
+function maxCapacity(): { capacity: number; tier: CreditTier | undefined } {
   const base = vaultCfg().baseCapacity ?? 200;
   const top = creditService.tiers().at(-1);
   return { capacity: base + (top?.vaultBonus || 0), tier: top };
 }
 
 // 定存鎖倉的克數也算佔用容量，否則定存會變成繞過上限的無限倉庫。
-async function getLockedUnits(client, userId, guildId) {
+async function getLockedUnits(client: Client, userId: string, guildId: string): Promise<number> {
   const col = client.goldDepositsCollection;
   if (!col) return 0;
   const rows = await col
     .aggregate([
       { $match: { userId, guildId, status: "active" } },
       { $group: { _id: null, units: { $sum: "$units" } } },
-    ])
+    ] as const)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as { _id: null; units: number }[]);
   return rows[0]?.units || 0;
 }
 
-async function getVaultStatus(client, userId, guildId, member) {
+async function getVaultStatus(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null,
+) {
   const [position, locked, capacity] = await Promise.all([
     getPosition(client, userId, guildId),
     getLockedUnits(client, userId, guildId),
@@ -178,7 +261,7 @@ async function getVaultStatus(client, userId, guildId, member) {
 }
 
 // 讀取黃金部位：持有量、總成本、移動平均成本。
-async function getPosition(client, userId, guildId) {
+async function getPosition(client: Client, userId: string, guildId: string) {
   const col = client.goldHoldingsCollection;
   if (!col) return { units: 0, costBasis: 0, avgCost: 0 };
   const doc = await col.findOne({ userId, guildId }).catch(() => null);
@@ -192,8 +275,20 @@ async function getPosition(client, userId, guildId) {
   };
 }
 
+interface TradeOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: GuildMember | null;
+  avatarHash?: string | null;
+  units: number;
+}
+
 // 買進黃金：扣錢包、加金庫。回傳 { ok, reason, ... }。
-async function buy(client, { userId, guildId, username, member, avatarHash, units }) {
+async function buy(
+  client: Client,
+  { userId, guildId, username, member, avatarHash, units }: TradeOpts,
+) {
   const c = cfg();
   const min = c.minTradeUnits ?? 1;
   const max = c.maxTradeUnits ?? 2000;
@@ -204,7 +299,7 @@ async function buy(client, { userId, guildId, username, member, avatarHash, unit
   if (units > vault.free) {
     return { ok: false, reason: "capacity", vault };
   }
-  const prices = await getPrices(client);
+  const prices = await getPrices();
   const cost = units * prices.buy;
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
   const balance = before?.totalCoins || 0;
@@ -238,14 +333,17 @@ async function buy(client, { userId, guildId, username, member, avatarHash, unit
 }
 
 // 賣出黃金：扣金庫、加錢包。
-async function sell(client, { userId, guildId, username, member, avatarHash, units }) {
+async function sell(
+  client: Client,
+  { userId, guildId, username, member, avatarHash, units }: TradeOpts,
+) {
   const c = cfg();
   const min = c.minTradeUnits ?? 1;
   const holding = await getHolding(client, userId, guildId);
   if (units < min) return { ok: false, reason: "min", min };
   if (holding < units) return { ok: false, reason: "holding", holding };
 
-  const prices = await getPrices(client);
+  const prices = await getPrices();
   const gain = units * prices.sell;
   const deducted = await tryDeduct(client, userId, guildId, units);
   if (!deducted.ok) return { ok: false, reason: "holding", holding };
@@ -280,10 +378,13 @@ async function sell(client, { userId, guildId, username, member, avatarHash, uni
 
 // 超出容量的強制折現（寬限期到期）：扣金庫、按當日賣出價入錢包。
 // 走 gold_overflow 記帳，與「黃金定存到期塞不下」同一個來源，玩家看得到是被折現而非賣出。
-async function liquidate(client, { userId, guildId, username, avatarHash, member, units, reason }) {
-  if (units < 1) return { ok: false, reason: "min" };
+async function liquidate(
+  client: Client,
+  { userId, guildId, username, avatarHash, member, units, reason }: TradeOpts & { reason?: string },
+) {
+  if (units < 1) return { ok: false as const, reason: "min" };
   const deducted = await tryDeduct(client, userId, guildId, units);
-  if (!deducted.ok) return { ok: false, reason: "holding" };
+  if (!deducted.ok) return { ok: false as const, reason: "holding" };
 
   const prices = await getPrices();
   const gain = units * prices.sell;
@@ -299,10 +400,10 @@ async function liquidate(client, { userId, guildId, username, avatarHash, member
   });
   if (!credit) {
     await addHolding(client, userId, guildId, units, deducted.removedCost / units);
-    return { ok: false, reason: "credit" };
+    return { ok: false as const, reason: "credit" };
   }
   return {
-    ok: true,
+    ok: true as const,
     units,
     gain,
     prices,
@@ -325,7 +426,15 @@ function refineRecipe() {
 
 // 精煉：用黃金礦 + 煤炭（燃料）煉出 units 克純金存進金庫（不動錢包）。
 // units = 要煉出的克數；每克消耗 orePerUnit 黃金礦 + coalPerUnit 煤炭。
-async function refine(client, { userId, guildId, member, units }) {
+async function refine(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    units,
+  }: { userId: string; guildId: string; member?: GuildMember | null; units: number },
+) {
   const r = refineRecipe();
   if (!r.enabled) return { ok: false, reason: "disabled" };
   if (units < 1) return { ok: false, reason: "min" };
@@ -348,8 +457,12 @@ async function refine(client, { userId, guildId, member, units }) {
     return { ok: false, reason: "coal", haveCoal, needCoal, r };
   }
 
-  const filter = { userId, guildId, [`backpack.${r.oreKey}`]: { $gte: needOre } };
-  const dec = { [`backpack.${r.oreKey}`]: -needOre };
+  const filter: Record<string, unknown> = {
+    userId,
+    guildId,
+    [`backpack.${r.oreKey}`]: { $gte: needOre },
+  };
+  const dec: Record<string, number> = { [`backpack.${r.oreKey}`]: -needOre };
   if (r.coalPerUnit > 0) {
     filter[`backpack.${r.coalKey}`] = { $gte: needCoal };
     dec[`backpack.${r.coalKey}`] = -needCoal;
@@ -363,15 +476,24 @@ async function refine(client, { userId, guildId, member, units }) {
 }
 
 // ── 黃金定存 ────────────────────────────────────────────────────────────────
-function termCfg() {
+function termCfg(): NonNullable<GoldConfig["term"]> {
   return cfg().term || {};
 }
 
-function findTerm(days) {
+function findTerm(days: number): GoldTerm | null {
   return (termCfg().terms || []).find((t) => t.days === days) || null;
 }
 
-async function openTerm(client, { userId, guildId, member, units, days }) {
+async function openTerm(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    units,
+    days,
+  }: { userId: string; guildId: string; member?: GuildMember | null; units: number; days: number },
+) {
   const tc = termCfg();
   if (!tc.enabled) return { ok: false, reason: "disabled" };
   const minUnits = tc.minUnits ?? 1;
@@ -408,14 +530,31 @@ async function openTerm(client, { userId, guildId, member, units, days }) {
   return { ok: true, depositId, units, days, rate: term.rate, interestUnits, maturesAt };
 }
 
-async function listTerms(client, userId, guildId) {
+async function listTerms(client: Client, userId: string, guildId: string) {
   return client.goldDepositsCollection
     .find({ userId, guildId, status: "active" })
     .sort({ maturesAt: 1 })
     .toArray();
 }
 
-async function claimTerm(client, { userId, guildId, username, avatarHash, member, depositId }) {
+async function claimTerm(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    avatarHash,
+    member,
+    depositId,
+  }: {
+    userId: string;
+    guildId: string;
+    username?: string;
+    avatarHash?: string | null;
+    member?: GuildMember | null;
+    depositId: string;
+  },
+) {
   const block = await loanService.repaymentBlock(client, userId, guildId);
   if (block) return { ok: false, reason: "loan_frozen", block };
 
@@ -425,7 +564,7 @@ async function claimTerm(client, { userId, guildId, username, avatarHash, member
 
   const now = new Date();
   const matured = new Date(doc.maturesAt).getTime() <= now.getTime();
-  let payoutUnits;
+  let payoutUnits: number;
   let penaltyUnits = 0;
   if (matured) {
     payoutUnits = doc.units + doc.interestUnits;
@@ -440,7 +579,10 @@ async function claimTerm(client, { userId, guildId, username, avatarHash, member
     { $set: { status: matured ? "claimed" : "early_claimed", claimedAt: now, payoutUnits, penaltyUnits } },
     { returnDocument: "after" },
   );
-  if (!(upd.value || upd)) return { ok: false, reason: "race" };
+  // 同上：沒命中（另一個請求已經領走）時 mongodb v6 回 null，
+  // 舊寫法 `upd.value || upd` 會先對 null 取屬性而拋 TypeError，
+  // 剛好就是這一行想處理的並發情境。
+  if (!upd) return { ok: false, reason: "race" };
 
   // 還原鎖倉時帶走的成本：到期＝本金成本原樣（利息為免費金，稀釋均價）；
   // 提前解約＝按實領比例還原成本。
@@ -494,7 +636,7 @@ async function claimTerm(client, { userId, guildId, username, avatarHash, member
   };
 }
 
-module.exports = {
+export {
   cfg,
   vaultCfg,
   termCfg,
