@@ -271,10 +271,39 @@ Node 的 CJS resolver **不會**把 `.ts` 加進 extensionless 的副檔名搜�
 
 ```
 Phase 1  strict: false + noImplicitThis + alwaysStrict          （基準線 1,994 錯）
-Phase 3  + strictNullChecks（只對 .ts 檔生效，因為 checkJs: false）
+Phase 3  + strictNullChecks（實測全專案 172 錯，其中 .ts 只有 4 個）
 Phase 5  + noImplicitAny
 Phase 7  strict: true + noUncheckedIndexedAccess（可選）
 ```
+
+**`strictNullChecks` 的實測數字（Phase 2 後半量的）**：`tsc --noEmit --strictNullChecks`
+全專案 **172 個錯誤**，遠低於 full strict 的 14,878。其中 `.ts` 檔只佔 4 個（全在
+`xpGuards.ts`，都是 `config.whitelistChannelIds?.length` 這種防禦寫法造成的）；其餘
+168 個在已經掛 `// @ts-check` 的 `.js`（`checkJs: false` 不會豁免掛了 `@ts-check` 的檔案），
+最集中的是 `economyDailyReportScheduler.js`（28）、`handleDuelButton.js`（14）、
+`surrender.js`（10）。也就是說這個開關的成本是「清 168 個既有 `.js` 的 null 檢查」，
+不是型別系統本身的問題。
+
+#### ⚠️ `strictNullChecks` 關著的時候，discriminated union 只窄得掉「成功支」
+
+這條直接影響 §11 規則 5（service 一律回傳 discriminated union）。實測（`--strict false`）：
+
+```ts
+type R = { ok: true; amount: number } | { ok: false; reason: string };
+
+if (r.ok) return r.amount;          // ✅ 窄化成功支：可以
+if (!r.ok) throw ...; r.amount;     // ✅ 窄化成功支：可以
+if (r.ok) throw ...; r.reason;      // ❌ TS2339：失敗支窄不掉
+if (!r.ok) return r.reason;         // ❌ TS2339：失敗支窄不掉
+
+if (r.ok === false) return r.reason;  // ✅ 改用 === / !== 比較就可以
+if (r.ok !== true) throw ...;         // ✅
+```
+
+原因是真假值窄化在 `strictNullChecks` 關著時無法把 `{ ok: true }` 從「falsy 分支」
+排除掉。**所以在這個開關打開之前，凡是要讀失敗支（`reason` / `candidates`）的地方，
+條件一律寫 `r.ok === false` 或 `r.ok !== true`，不要只寫 `!r.ok`。** 讀成功支維持
+`if (!r.ok) return` 即可。`strictNullChecks` 一打開這條限制就消失。
 
 ### 4.5 三個已驗證的地雷
 
@@ -744,7 +773,7 @@ jobs:
 | 有 `// @ts-check` 的 `.js` | **431**（轉成 `.ts` 的不再需要） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | 768 | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 單元測試檔案數 | 0 | 3 | 10 | — |
+| 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
 `getAllFiles` 副檔名過濾 / 446 個 `@ts-check`，另外順帶把執行環境升到 Node 24 LTS。
@@ -785,8 +814,18 @@ Phase 2 後半（葉節點轉換）已完成：`src/constants/*` 4 檔 + `src/ut
 退化成 console wrapper」的 fallback —— pino 在 `dependencies` 裡，那層 try/catch 是
 純防禦空轉。要轉它得先決定拆不拆 fallback，那是行為變更，依單軸原則另開 PR。
 
-下一步：`levelMath` / `choiceInput` / `parseBetAmount` 的 `node:test` 單元測試
-（把 `npm test` 從 `exit 1` 變成真的會跑），然後進 Phase 3。
+Phase 2 的單元測試已完成：`levelMath` / `parseBetAmount` / `choiceInput` 三個檔案、
+24 個 test case，用 Node 內建 `node:test`，沒有引入外部測試框架。`npm test` 從
+`exit 1` 變成 build 後真的會跑，CI 也加了一關。測試檔放 `src/**/*.test.ts`（編譯後
+`dist/**/*.test.js`，靠 `isModuleFile()` 不會被載入器當成 handler）。
+
+三個測試都做過突變驗證（改壞來源再跑，確認會紅）：`xpForLevel` 的係數 50→60、
+百分比上限 100→1000、`filterChoices` 拿掉「輸入含選項」那個方向 —— 各自都有對應的
+test case 轉紅，還原後全綠。
+
+下一步進 Phase 3（核心 feature service 轉換）。開始之前值得先評估把
+`strictNullChecks` 打開：實測只有 172 個錯誤（見 §4.4），而且在它打開之前
+discriminated union 的失敗支窄化是壞的，愈早打開愈省事。
 
 一行指令量測：
 
@@ -804,7 +843,7 @@ echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) gu
 2. **`module.exports = fn` 形狀的檔案（event / command / handler）轉 TS 一律用 `export =`**，禁止 `export default`。
 3. **禁止 `as any` 與 `@ts-ignore`**；真的需要跳過檢查用 `// @ts-expect-error <原因>`。
 4. **禁止新增 `|| {}` / `?? {}` 防禦寫法**（既有規則「不做防禦性空轉」的具體化）。
-5. **service 的回傳值一律寫成 discriminated union**（`{ ok: false; reason: string } | { ok: true; ... }`），不要靠呼叫端自己猜形狀。
+5. **service 的回傳值一律寫成 discriminated union**（`{ ok: false; reason: string } | { ok: true; ... }`），不要靠呼叫端自己猜形狀。要讀失敗支的 `reason` 時條件寫 `result.ok === false`，不能只寫 `!result.ok`（`strictNullChecks` 打開前窄不掉，原因見 §4.4）。
 6. **新增 collection 時，同步在 `src/types/client.d.ts` 宣告並寫 document interface**（和既有「新增 collection 要建索引」規則並列）。
 7. **新增 eventBus 事件時，同步更新 `BusEvents` 型別表**（取代目前寫在註解裡的 payload 契約）。
 8. **改 DB 欄位時，`defaultProfile()`（或等價的 schema 來源）與 `src/types/db/` 的 interface 要一起改**；tsc 會雙向擋，但別為了讓它過就把欄位改成 optional。

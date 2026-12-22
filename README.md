@@ -274,9 +274,18 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 npm run typecheck   # tsc --noEmit，型別退步會擋在這裡（CI 也會跑）
 npm run build       # 清空 dist/ → tsc 編譯 src/ → 複製 JSON 資產
 npm run build:dev   # 同上但不清空（增量編譯，start:dev 用的就是這個）
+npm test            # build 後跑 node:test 單元測試
+npm run test:dist   # 只跑單元測試，不重新 build（CI 跑的是這個）
 npm run smoke       # build 後跑不連 Discord / MongoDB 的啟動煙霧測試
 npm run smoke:dist  # 只跑煙霧測試，不重新 build（CI 已經 build 過，跑的是這個）
 ```
+
+單元測試用 Node 內建的 `node:test`，沒有外部測試框架。測試檔跟著原始碼放在
+`src/**/*.test.ts`（編譯後是 `dist/**/*.test.js`），目錄掃描型載入器靠
+`src/utils/moduleFiles.ts` 的 `isModuleFile()` 排除 `.test.js`，不會把測試檔當成
+指令或 event handler 載進來。目前涵蓋 `levelMath`（等級換算）、`parseBetAmount`
+（下注金額解析）、`choiceInput`（autocomplete 貼整行還原，見下方 UX 檢查 #10）。
+
 
 在**已部署的容器裡**驗的時候要用 `smoke:dist`，不能用 `smoke`：
 
