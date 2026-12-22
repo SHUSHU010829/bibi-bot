@@ -62,6 +62,7 @@ function isCapacityLimited(itemType) {
   return normalizeType(itemType) === "ore";
 }
 
+/** @param {number|null} [qty] 帶數量時顯示「×N」，不帶就只顯示名稱 */
 function itemLabel(itemType, key, qty = null) {
   const def = getItemDef(itemType, key) || {};
   const base = `${def.emoji || "📦"} ${def.name || key || "未知物品"}`;

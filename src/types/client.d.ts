@@ -16,6 +16,8 @@ import type {
   UserCoinsDoc,
   UserLevelsDoc,
   CoinTransaction,
+  MarketSale,
+  PendingTransfer,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -160,7 +162,7 @@ declare module "discord.js" {
     /** MarketListings */
     marketListingsCollection: Collection<Document>;
     /** MarketSales */
-    marketSalesCollection: Collection<Document>;
+    marketSalesCollection: Collection<MarketSale>;
     /** MarketplaceMailbox */
     marketplaceMailboxCollection: Collection<Document>;
     /** MessageStats */
@@ -176,7 +178,7 @@ declare module "discord.js" {
     /** OreMarketPrices */
     oreMarketPricesCollection: Collection<Document>;
     /** PendingTransfers */
-    pendingTransfersCollection: Collection<Document>;
+    pendingTransfersCollection: Collection<PendingTransfer>;
     /** PokerGames */
     pokerGamesCollection: Collection<Document>;
     /** QuestAssignments */

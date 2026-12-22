@@ -1,9 +1,17 @@
-require("colors");
-const { MessageFlags } = require("discord.js");
-const { coinSystem, gift } = require("../../config");
-const transferService = require("./transferService");
-const giftService = require("../mining/giftService");
-const { buildOfferContainer, summaryOf } = require("./pendingTransferView");
+import "colors";
+import { MessageFlags } from "discord.js";
+import type { Client, GuildMember, User } from "discord.js";
+import { coinSystem, gift } from "../../config";
+import * as transferService from "./transferService";
+import * as giftService from "../mining/giftService";
+import { buildOfferContainer, summaryOf } from "./pendingTransferView";
+import { fields } from "../../types/mongo";
+import type {
+  PendingCoinTransfer,
+  PendingItemTransfer,
+  PendingTransfer,
+  PendingTransferStatus,
+} from "../../types/db";
 
 // 待收轉帳 / 贈送：寄件方送出時先「託管」（扣款 / 扣物），收件方在 24 小時內
 // 可選擇「收下」或「拒收」，逾時未答覆由 scheduler 自動退回。
@@ -18,11 +26,11 @@ function giftCfg() {
   return gift || {};
 }
 
-function genOfferId(senderId, recipientId) {
+function genOfferId(senderId: string, recipientId: string): string {
   return `ptx-${Date.now()}-${String(senderId).slice(-5)}${String(recipientId).slice(-5)}`;
 }
 
-async function countPending(client, guildId, senderId) {
+async function countPending(client: Client, guildId: string, senderId: string): Promise<number> {
   if (!client.pendingTransfersCollection) return 0;
   return client.pendingTransfersCollection.countDocuments({
     guild_id: guildId,
@@ -31,30 +39,39 @@ async function countPending(client, guildId, senderId) {
   });
 }
 
-async function getOffer(client, offerId) {
+export async function getOffer(client: Client, offerId: string): Promise<PendingTransfer | null> {
   if (!client.pendingTransfersCollection) return null;
   return client.pendingTransfersCollection.findOne({ offer_id: offerId });
 }
 
 // 送出後把訊息位置寫回，讓 scheduler / handler 能編輯原訊息移除按鈕。
-async function setOfferMessage(client, offerId, channelId, messageId, isDm = false) {
+export async function setOfferMessage(
+  client: Client,
+  offerId: string,
+  channelId: string,
+  messageId: string,
+  isDm = false,
+): Promise<void> {
   if (!client.pendingTransfersCollection) return;
   await client.pendingTransfersCollection
     .updateOne(
       { offer_id: offerId },
-      { $set: { channel_id: channelId, message_id: messageId, dm: !!isDm } }
+      { $set: fields<PendingTransfer>({ channel_id: channelId, message_id: messageId, dm: !!isDm }) }
     )
     .catch(() => {});
 }
 
-async function guildNameOf(client, guildId) {
+async function guildNameOf(client: Client, guildId: string): Promise<string | null> {
   const g = client.guilds?.cache?.get(guildId) || (await client.guilds?.fetch(guildId).catch(() => null));
   return g?.name || null;
 }
 
 // DM 收款人待收邀請（含收下 / 拒收按鈕）。成功回 { via:"dm" } 並記錄 DM 訊息位置；
 // 對方關閉私訊 / 抓不到使用者則回 { via:"dm_failed" }，交由呼叫端 fallback 到頻道。
-async function notifyRecipient(client, offer) {
+export async function notifyRecipient(
+  client: Client,
+  offer: PendingTransfer,
+): Promise<{ via: "dm" | "dm_failed" }> {
   try {
     const user = await client.users.fetch(offer.recipient_id);
     const guildName = await guildNameOf(client, offer.guild_id);
@@ -64,13 +81,17 @@ async function notifyRecipient(client, offer) {
     });
     await setOfferMessage(client, offer.offer_id, msg.channelId, msg.id, true);
     return { via: "dm" };
-  } catch (_) {
+  } catch {
     return { via: "dm_failed" };
   }
 }
 
 // /待收 清單：我要收的（incoming）＋ 我送出的（outgoing），只列仍有效的 pending。
-async function listForUser(client, guildId, userId) {
+export async function listForUser(
+  client: Client,
+  guildId: string,
+  userId: string,
+): Promise<{ incoming: PendingTransfer[]; outgoing: PendingTransfer[] }> {
   if (!client.pendingTransfersCollection) return { incoming: [], outgoing: [] };
   const now = new Date();
   const [incoming, outgoing] = await Promise.all([
@@ -88,7 +109,20 @@ async function listForUser(client, guildId, userId) {
 
 // ── 建立邀請 ──────────────────────────────────────────────────────────────
 
-async function createCoinOffer(client, { senderMember, targetMember, amount, note }) {
+export async function createCoinOffer(
+  client: Client,
+  {
+    senderMember,
+    targetMember,
+    amount,
+    note,
+  }: { senderMember: GuildMember; targetMember: GuildMember; amount: number; note?: string | null },
+): Promise<
+  | { ok: false; reason: "no_db" }
+  | { ok: false; reason: "too_many_pending"; max: number }
+  | Extract<transferService.HoldResult, { ok: false }>
+  | { ok: true; offer: PendingCoinTransfer; held: Extract<transferService.HoldResult, { ok: true }> }
+> {
   if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
 
   const guildId = senderMember.guild.id;
@@ -104,7 +138,7 @@ async function createCoinOffer(client, { senderMember, targetMember, amount, not
 
   const now = Date.now();
   const expiresMs = (coinCfg().offerExpiresHours ?? 24) * 3600 * 1000;
-  const offer = {
+  const offer: PendingCoinTransfer = {
     offer_id: genOfferId(senderId, targetMember.user.id),
     guild_id: guildId,
     kind: "coin",
@@ -130,7 +164,33 @@ async function createCoinOffer(client, { senderMember, targetMember, amount, not
   return { ok: true, offer, held };
 }
 
-async function createItemOffer(client, { giverMember, recipientUser, recipientMember, value, qty }) {
+export async function createItemOffer(
+  client: Client,
+  {
+    giverMember,
+    recipientUser,
+    recipientMember,
+    value,
+    qty,
+  }: {
+    giverMember: GuildMember;
+    recipientUser: User;
+    recipientMember?: GuildMember | null;
+    value: string;
+    qty: number;
+  },
+): Promise<
+  | { ok: false; reason: "disabled" }
+  | { ok: false; reason: "too_many_pending"; max: number }
+  | Extract<Awaited<ReturnType<typeof giftService.holdGift>>, { ok: false }>
+  | {
+      ok: true;
+      offer: PendingItemTransfer;
+      label: string;
+      usedToday: number;
+      dailyMax: number;
+    }
+> {
   if (!client.pendingTransfersCollection) return { ok: false, reason: "disabled" };
 
   const guildId = giverMember.guild.id;
@@ -146,7 +206,7 @@ async function createItemOffer(client, { giverMember, recipientUser, recipientMe
 
   const now = Date.now();
   const expiresMs = (giftCfg().offerExpiresHours ?? 24) * 3600 * 1000;
-  const offer = {
+  const offer: PendingItemTransfer = {
     offer_id: genOfferId(giverId, recipientUser.id),
     guild_id: guildId,
     kind: "item",
@@ -170,24 +230,24 @@ async function createItemOffer(client, { giverMember, recipientUser, recipientMe
 
 // ── 樂觀鎖：pending → settling，搶到才處理 ─────────────────────────────────
 
-async function lockOffer(client, offerId) {
-  const locked = await client.pendingTransfersCollection.findOneAndUpdate(
+async function lockOffer(client: Client, offerId: string): Promise<PendingTransfer | null> {
+  // mongodb v6 的 findOneAndUpdate 直接回文件，原本的 `locked?.value || locked` 是 v5 殘留。
+  return client.pendingTransfersCollection.findOneAndUpdate(
     { offer_id: offerId, status: "pending" },
-    { $set: { status: "settling", updated_at: new Date() } },
+    { $set: fields<PendingTransfer>({ status: "settling", updated_at: new Date() }) },
     { returnDocument: "after" }
   );
-  return locked?.value || locked;
 }
 
-async function finalize(client, offerId, status) {
+async function finalize(client: Client, offerId: string, status: PendingTransferStatus): Promise<void> {
   await client.pendingTransfersCollection.updateOne(
     { offer_id: offerId },
-    { $set: { status, settled_at: new Date(), updated_at: new Date() } }
+    { $set: fields<PendingTransfer>({ status, settled_at: new Date(), updated_at: new Date() }) }
   );
 }
 
 // 退回託管（拒收 / 逾時 / 交付失敗共用）。
-async function refundEscrow(client, offer, reason) {
+async function refundEscrow(client: Client, offer: PendingTransfer, reason: string) {
   if (offer.kind === "coin") {
     return transferService.refundTransfer(client, {
       senderId: offer.sender_id,
@@ -210,7 +270,14 @@ async function refundEscrow(client, offer, reason) {
 
 // ── 收下 / 拒收 / 取消 / 逾時 ──────────────────────────────────────────────
 
-async function acceptOffer(client, { offerId, actorUser, actorMember }) {
+export async function acceptOffer(
+  client: Client,
+  {
+    offerId,
+    actorUser,
+    actorMember,
+  }: { offerId: string; actorUser: User; actorMember?: GuildMember | null },
+) {
   if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
   const offer = await lockOffer(client, offerId);
   if (!offer) return { ok: false, reason: "gone" };
@@ -266,7 +333,7 @@ async function acceptOffer(client, { offerId, actorUser, actorMember }) {
   };
 }
 
-async function rejectOffer(client, { offerId }) {
+export async function rejectOffer(client: Client, { offerId }: { offerId: string }) {
   if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
   const offer = await lockOffer(client, offerId);
   if (!offer) return { ok: false, reason: "gone" };
@@ -275,7 +342,7 @@ async function rejectOffer(client, { offerId }) {
   return { ok: true, offer };
 }
 
-async function cancelOffer(client, { offerId }) {
+export async function cancelOffer(client: Client, { offerId }: { offerId: string }) {
   if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
   const offer = await lockOffer(client, offerId);
   if (!offer) return { ok: false, reason: "gone" };
@@ -285,13 +352,13 @@ async function cancelOffer(client, { offerId }) {
 }
 
 // scheduler：撈出所有過期 pending，逐一退回。回傳已退回的 offer 清單供通知 / 編輯訊息。
-async function sweepExpired(client) {
+export async function sweepExpired(client: Client): Promise<PendingTransfer[]> {
   if (!client.pendingTransfersCollection) return [];
   const expired = await client.pendingTransfersCollection
     .find({ status: "pending", expires_at: { $lte: new Date() } })
     .toArray();
 
-  const done = [];
+  const done: PendingTransfer[] = [];
   for (const raw of expired) {
     const offer = await lockOffer(client, raw.offer_id);
     if (!offer) continue;
@@ -304,14 +371,14 @@ async function sweepExpired(client) {
   return done;
 }
 
-function reminderIntervalMs(kind) {
+function reminderIntervalMs(kind: PendingTransfer["kind"]): number {
   const hours = kind === "coin" ? coinCfg().reminderIntervalHours : giftCfg().reminderIntervalHours;
   return (hours ?? 6) * 3600 * 1000;
 }
 
 // scheduler：對仍未回覆、距上次提醒已超過間隔的 pending offer 再 DM 提醒一次收款人。
 // 回傳實際發出的提醒數。
-async function sweepReminders(client) {
+export async function sweepReminders(client: Client): Promise<number> {
   if (!client.pendingTransfersCollection) return 0;
   const now = Date.now();
   const pending = await client.pendingTransfersCollection
@@ -333,26 +400,16 @@ async function sweepReminders(client) {
           `<t:${expiresEpoch}:R> 到期後會自動退回對方。到私訊或用 \`/待收\` 收下 / 拒收。`,
       });
       sent += 1;
-    } catch (_) {
+    } catch {
       // 對方關私訊就跳過，不影響到期退回
     }
     await client.pendingTransfersCollection
-      .updateOne({ offer_id: offer.offer_id, status: "pending" }, { $set: { last_reminded_at: new Date(now) } })
+      .updateOne(
+        { offer_id: offer.offer_id, status: "pending" },
+        { $set: fields<PendingTransfer>({ last_reminded_at: new Date(now) }) },
+      )
       .catch(() => {});
   }
   return sent;
 }
 
-module.exports = {
-  createCoinOffer,
-  createItemOffer,
-  setOfferMessage,
-  notifyRecipient,
-  listForUser,
-  getOffer,
-  acceptOffer,
-  rejectOffer,
-  cancelOffer,
-  sweepExpired,
-  sweepReminders,
-};

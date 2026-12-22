@@ -1,36 +1,69 @@
-// @ts-check
-require("colors");
-const crypto = require("crypto");
-const {
-  EmbedBuilder,
+import "colors";
+import crypto from "crypto";
+import {
+  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-  ActionRowBuilder,
-} = require("discord.js");
-const { coinSystem, bank } = require("../../config");
-const creditService = require("../bank/creditService");
+  EmbedBuilder,
+  type Client,
+  type TextBasedChannel,
+} from "discord.js";
+import { coinSystem, bank } from "../../config";
+import * as creditService from "../bank/creditService";
 
 // 可疑金流告警：扣涉事者信用分、記錄可復原的 flag、發 embed + 「誤報復原」按鈕。
 // 三種來源（雙向對敲 pair / 圈狀 ring / 市集溢價 market）共用。
 
-const KIND_META = {
+export type SuspicionKind = "pair" | "ring" | "market";
+
+/** 告警欄位，與 EmbedBuilder.addFields 的形狀一致 */
+export interface SuspicionField {
+  name: string;
+  value: string;
+  inline?: boolean;
+}
+
+export interface RaiseSuspicionOpts {
+  guildId: string;
+  kind: SuspicionKind;
+  users: string[];
+  description: string;
+  fields?: SuspicionField[];
+}
+
+/** CreditFlags collection 的文件：扣分可由「誤報復原」按鈕還原，所以欄位要留得住 */
+export interface CreditFlag {
+  flagId: string;
+  guildId: string;
+  kind: SuspicionKind;
+  description: string;
+  fields: SuspicionField[];
+  /** userId → 本次實際扣掉的分（負數） */
+  deltas: Record<string, number>;
+  restored: boolean;
+  createdAt: Date;
+}
+
+const KIND_META: Record<SuspicionKind, { title: string; color: number }> = {
   pair: { title: "⚠️ 可疑雙向轉帳", color: 0xe67e22 },
   ring: { title: "⚠️ 可疑圈狀轉帳", color: 0xe74c3c },
   market: { title: "⚠️ 可疑市集成交", color: 0xe67e22 },
 };
 
-async function alertChannel(client) {
+export async function alertChannel(client: Client): Promise<TextBasedChannel | null> {
   const channelId =
     coinSystem?.adminGrant?.auditLogChannelId || coinSystem?.dailyEconomyReport?.channelId;
   if (!channelId) return null;
   const channel = await client.channels.fetch(channelId).catch(() => null);
-  return channel?.isTextBased?.() ? channel : null;
+  return channel?.isTextBased() ? channel : null;
 }
 
-// { guildId, kind, users:[id...], description, fields?:[{name,value}] }
-async function raiseSuspicion(client, { guildId, kind, users, description, fields }) {
-  const deltas = {};
-  const scores = {};
+export async function raiseSuspicion(
+  client: Client,
+  { guildId, kind, users, description, fields }: RaiseSuspicionOpts,
+): Promise<{ flagId: string; deltas: Record<string, number> }> {
+  const deltas: Record<string, number> = {};
+  const scores: Record<string, number> = {};
   if (bank?.credit?.enabled) {
     for (const uid of users) {
       const r = await creditService.flagSuspicious(client, uid, guildId).catch(() => null);
@@ -47,7 +80,7 @@ async function raiseSuspicion(client, { guildId, kind, users, description, field
   }
 
   const flagId = `flag_${crypto.randomBytes(5).toString("hex")}`;
-  const flag = { flagId, guildId, kind, description, fields: fields || [], deltas, restored: false, createdAt: new Date() };
+  const flag: CreditFlag = { flagId, guildId, kind, description, fields: fields || [], deltas, restored: false, createdAt: new Date() };
   if (client.creditFlagsCollection) {
     await client.creditFlagsCollection.insertOne(flag).catch(() => {});
   }
@@ -56,7 +89,7 @@ async function raiseSuspicion(client, { guildId, kind, users, description, field
   if (coinSystem?.suspiciousImmediateAlert === false) return { flagId, deltas };
 
   const channel = await alertChannel(client);
-  if (!channel) return { flagId, deltas };
+  if (!channel || !channel.isSendable()) return { flagId, deltas };
   const { embed, row } = buildFlagMessage(flag);
   await channel
     .send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } })
@@ -65,7 +98,10 @@ async function raiseSuspicion(client, { guildId, kind, users, description, field
 }
 
 // 由 flag 紀錄重建告警 embed + 復原按鈕（即時告警與每日日報共用）。
-function buildFlagMessage(flag) {
+export function buildFlagMessage(flag: CreditFlag): {
+  embed: EmbedBuilder;
+  row: ActionRowBuilder<ButtonBuilder>;
+} {
   const meta = KIND_META[flag.kind] || { title: "⚠️ 可疑金流", color: 0xe67e22 };
   const embed = new EmbedBuilder()
     .setColor(flag.restored ? 0x2ecc71 : meta.color)
@@ -85,7 +121,7 @@ function buildFlagMessage(flag) {
       : "（涉事者今日已扣過，本次未再扣）",
   });
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`creditrestore_${flag.flagId}`)
       .setLabel(flag.restored ? "已復原" : "誤報，復原扣分")
@@ -97,7 +133,7 @@ function buildFlagMessage(flag) {
 }
 
 // 扣分後私訊涉事玩家（非阻塞、送不到就吞掉）。
-function dmDocked(client, userId, kind, delta, score) {
+function dmDocked(client: Client, userId: string, kind: SuspicionKind, delta: number, score: number): void {
   Promise.resolve()
     .then(async () => {
       const user = await client.users.fetch(userId).catch(() => null);
@@ -119,5 +155,3 @@ function dmDocked(client, userId, kind, delta, score) {
     })
     .catch((e) => console.log(`[SUSP] 扣分 DM 失敗 ${userId}: ${e?.message || e}`.yellow));
 }
-
-module.exports = { raiseSuspicion, alertChannel, buildFlagMessage };

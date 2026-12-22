@@ -9,6 +9,16 @@ export interface ActiveCoinBuff {
   source: string | null;
 }
 
+/**
+ * 聊天 / 語音 / 表情金幣的緩衝區（features/economy/chatRewardBuffer.ts）：
+ * 每則訊息只 inc pending，累積到門檻或每日 cron 才寫進 CoinTransactions。
+ */
+export interface ChatBuffer {
+  pending?: Partial<Record<"message" | "voice" | "reaction", number>>;
+  lastAt?: Partial<Record<"message" | "voice" | "reaction", Date>>;
+  lastFlushAt?: Date;
+}
+
 export interface UserCoins {
   userId: string;
   guildId: string;
@@ -18,6 +28,7 @@ export interface UserCoins {
   /** 只累計負向支出（存正數） */
   lifetimeSpent?: number;
   activeBuffs?: ActiveCoinBuff[];
+  chatBuffer?: ChatBuffer;
   username?: string;
   avatarHash?: string | null;
   createdAt?: Date;
@@ -43,3 +54,69 @@ export interface CoinTransaction {
   date: string;
   createdAt: Date;
 }
+
+/**
+ * MarketSales：市集 / 拍賣 / 交易所每筆成交的單價樣本，供反洗幣的「近期成交中位數」用。
+ * item_type / item_key 是 DB 原有的 snake_case 欄位名，照 DB 原樣。
+ */
+export interface MarketSale {
+  guildId: string;
+  item_type: string;
+  item_key: string;
+  qty: number;
+  unitPrice: number;
+  totalPaid: number;
+  buyerId: string;
+  sellerId: string;
+  listingType: string;
+  settledAt: Date;
+}
+
+/**
+ * PendingTransfers：待收轉帳 / 贈送邀請（features/economy/pendingTransferService.ts）。
+ * 欄位為 snake_case（照 DB 原樣）。kind 把金幣與物品兩種形狀分開，
+ * 呼叫端 `if (offer.kind === "coin")` 之後才讀得到 amount / fee。
+ */
+export type PendingTransferStatus =
+  | "pending"
+  | "settling"
+  | "accepted"
+  | "rejected"
+  | "cancelled"
+  | "expired"
+  | "failed";
+
+interface PendingTransferBase {
+  offer_id: string;
+  guild_id: string;
+  sender_id: string;
+  sender_name: string;
+  recipient_id: string;
+  recipient_name: string;
+  status: PendingTransferStatus;
+  channel_id: string | null;
+  message_id: string | null;
+  dm: boolean;
+  last_reminded_at: Date | null;
+  created_at: Date;
+  expires_at: Date;
+  settled_at: Date | null;
+  updated_at?: Date;
+}
+
+export interface PendingCoinTransfer extends PendingTransferBase {
+  kind: "coin";
+  amount: number;
+  fee: number;
+  fee_rate: number;
+  note: string | null;
+  transfer_id: string;
+}
+
+/** item.value 是 itemRegistry 的 registry value（例："bag:ore:coal"） */
+export interface PendingItemTransfer extends PendingTransferBase {
+  kind: "item";
+  item: { value: string; qty: number };
+}
+
+export type PendingTransfer = PendingCoinTransfer | PendingItemTransfer;

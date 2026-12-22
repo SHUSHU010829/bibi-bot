@@ -1,15 +1,34 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { coinSystem, bank } = require("../../config");
-const grantCoins = require("./grantCoins");
-const { checkServerTenure } = require("./eligibility");
-const creditService = require("../bank/creditService");
-const { fireImmediateCheck: fireSuspiciousTransferCheck } = require("./suspiciousTransferDetector");
+import "colors";
+import type { Client, GuildMember, User } from "discord.js";
+import { DateTime } from "luxon";
+import { coinSystem, bank } from "../../config";
+import grantCoins = require("./grantCoins");
+import { checkServerTenure } from "./eligibility";
+import * as creditService from "../bank/creditService";
+import { fireImmediateCheck as fireSuspiciousTransferCheck } from "./suspiciousTransferDetector";
+import { requireIsoDate } from "../../utils/isoDate";
+import { fields } from "../../types/mongo";
+import type { CoinTransaction } from "../../types/db";
 
 // 玩家轉帳核心邏輯，/轉帳 指令與 /銀行 轉帳按鈕共用。回傳結構化結果，呈現交給呼叫端。
 
-function computeFee(amount, cfg) {
+/** grantCoins 的回傳（`export =` 不能併 export 型別，所以在這裡用簽章取回來） */
+type GrantResult = Awaited<ReturnType<typeof grantCoins>>;
+
+/** 轉帳額度上限：開信用分時走 creditService 算出的動態額度，否則走 config 的靜態值 */
+export interface TransferLimits {
+  transferMax: number;
+  dailyCap: number;
+  dailyCount: number;
+}
+
+export interface TransferFeeConfig {
+  feeRate?: number;
+  feeRateHigh?: number;
+  highFeeThreshold?: number;
+}
+
+export function computeFee(amount: number, cfg?: TransferFeeConfig | null): { fee: number; rate: number } {
   const baseRate = cfg?.feeRate ?? 0.02;
   const highRate = cfg?.feeRateHigh ?? 0.05;
   const threshold = cfg?.highFeeThreshold ?? 1000;
@@ -17,13 +36,13 @@ function computeFee(amount, cfg) {
   return { fee: Math.floor(amount * rate), rate };
 }
 
-function today() {
+function today(): string {
   const tz = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
-  return DateTime.now().setZone(tz).toISODate();
+  return requireIsoDate(DateTime.now().setZone(tz));
 }
 
 // 被拒收 / 逾時 / 取消退回的轉帳（meta.refunded=true）不計入當日次數與額度。
-async function todayCount(client, userId, guildId) {
+async function todayCount(client: Client, userId: string, guildId: string): Promise<number> {
   if (!client.coinTransactionsCollection) return 0;
   return client.coinTransactionsCollection.countDocuments({
     userId,
@@ -34,10 +53,10 @@ async function todayCount(client, userId, guildId) {
   });
 }
 
-async function todayOut(client, userId, guildId) {
+async function todayOut(client: Client, userId: string, guildId: string): Promise<number> {
   if (!client.coinTransactionsCollection) return 0;
   const agg = await client.coinTransactionsCollection
-    .aggregate([
+    .aggregate<{ total: number }>([
       { $match: { userId, guildId, source: "transfer_out", date: today(), "meta.refunded": { $ne: true } } },
       { $group: { _id: null, total: { $sum: "$meta.amount" } } },
     ])
@@ -47,39 +66,50 @@ async function todayOut(client, userId, guildId) {
 
 // 轉帳前的唯讀驗證：不動任何資料，回傳 { ok:true, ...ctx } 或 { ok:false, reason }。
 // 供 /轉帳 建立待收邀請時先驗證，以及 performTransfer 實際執行前重跑一次。
-/**
- * @returns {Promise<
- *   | {
- *       ok: false;
- *       reason:
- *         | "disabled_system" | "disabled_feature" | "no_db" | "no_member" | "bot" | "self";
- *     }
- *   | { ok: false; reason: "tenure_sender"; message: string }
- *   | { ok: false; reason: "range"; min: number; max: number; amount: number; limits: unknown }
- *   | { ok: false; reason: "balance"; need: number; balance: number; amount: number; fee: number }
- *   | { ok: false; reason: "count"; countToday: number; dailyCount: number; limits: unknown }
- *   | { ok: false; reason: "cap"; usedToday: number; dailyCap: number; amount: number }
- *   | { ok: false; reason: "tenure_recipient"; minDays: number; eligibleEpoch: number | undefined }
- *   | {
- *       ok: true;
- *       senderId: string;
- *       guildId: string;
- *       senderName: string;
- *       target: import("discord.js").User;
- *       note2: string;
- *       fee: number;
- *       feeRate: number;
- *       totalDeduct: number;
- *       balance: number;
- *       countToday: number;
- *       usedToday: number;
- *       dailyCap: number;
- *       dailyCount: number;
- *       creditEnabled: boolean | undefined;
- *     }
- * >}
- */
-async function precheckTransfer(client, { senderMember, targetMember, amount, note }) {
+/** 轉帳前驗證結果。失敗支的 reason 是字面值聯集，呼叫端才能按 reason 分支呈現。 */
+export type PrecheckResult =
+  | {
+      ok: false;
+      reason: "disabled_system" | "disabled_feature" | "no_db" | "no_member" | "bot" | "self";
+    }
+  | { ok: false; reason: "tenure_sender"; message: string }
+  | { ok: false; reason: "range"; min: number; max: number; amount: number; limits: TransferLimits | null }
+  | { ok: false; reason: "balance"; need: number; balance: number; amount: number; fee: number }
+  | { ok: false; reason: "count"; countToday: number; dailyCount: number; limits: TransferLimits | null }
+  | { ok: false; reason: "cap"; usedToday: number; dailyCap: number; amount: number }
+  | { ok: false; reason: "tenure_recipient"; minDays: number; eligibleEpoch: number | undefined }
+  | {
+      ok: true;
+      senderId: string;
+      guildId: string;
+      senderName: string;
+      target: User;
+      note2: string;
+      fee: number;
+      feeRate: number;
+      totalDeduct: number;
+      balance: number;
+      countToday: number;
+      usedToday: number;
+      dailyCap: number;
+      dailyCount: number;
+      creditEnabled: boolean | undefined;
+    };
+
+export async function precheckTransfer(
+  client: Client,
+  {
+    senderMember,
+    targetMember,
+    amount,
+    note,
+  }: {
+    senderMember: GuildMember;
+    targetMember: GuildMember | null | undefined;
+    amount: number;
+    note?: string | null;
+  },
+): Promise<PrecheckResult> {
   const cfg = coinSystem?.transfer;
   if (!coinSystem?.enabled) return { ok: false, reason: "disabled_system" };
   if (!cfg?.enabled) return { ok: false, reason: "disabled_feature" };
@@ -153,10 +183,45 @@ async function precheckTransfer(client, { senderMember, targetMember, amount, no
   };
 }
 
+/** 託管結果。失敗時沿用 precheck 的失敗支，另加兩個託管階段自己的失敗原因。 */
+export type HoldResult =
+  | Extract<PrecheckResult, { ok: false }>
+  | { ok: false; reason: "debit" | "fee_debit" }
+  | {
+      ok: true;
+      transferId: string;
+      senderId: string;
+      guildId: string;
+      senderName: string;
+      targetId: string;
+      amount: number;
+      fee: number;
+      feeRate: number;
+      note: string;
+      senderAfter: number;
+      usedTodayAfter: number;
+      dailyCap: number;
+      countAfter: number;
+      dailyCount: number;
+    };
+
 // 託管：扣寄件方本金 + 手續費（先託管，尚未撥給收款人）。
 // 用於 /轉帳 建立待收邀請時先扣款；收款人按「收下」才 deliverTransfer，
 // 拒收 / 逾時則 refundTransfer 退回本金 + 手續費。
-async function holdTransfer(client, { senderMember, targetMember, amount, note }) {
+export async function holdTransfer(
+  client: Client,
+  {
+    senderMember,
+    targetMember,
+    amount,
+    note,
+  }: {
+    senderMember: GuildMember;
+    targetMember: GuildMember | null | undefined;
+    amount: number;
+    note?: string | null;
+  },
+): Promise<HoldResult> {
   const pre = await precheckTransfer(client, { senderMember, targetMember, amount, note });
   if (!pre.ok) return pre;
 
@@ -190,7 +255,7 @@ async function holdTransfer(client, { senderMember, targetMember, amount, note }
   });
   if (!debit) return { ok: false, reason: "debit" };
 
-  let feeDebit = null;
+  let feeDebit: GrantResult = null;
   if (fee > 0) {
     feeDebit = await grantCoins(client, {
       userId: senderId,
@@ -237,7 +302,26 @@ async function holdTransfer(client, { senderMember, targetMember, amount, note }
 // 撥款給收款人（收下時呼叫）。回傳 { ok, recipientAfter }。
 // 洗幣偵測與轉帳信用分都掛在這裡而不是託管時：託管只是把錢凍住，收款人拒收 / 逾時就會整筆退回，
 // 那種金流從未成立，在託管時就告警會讓拒收方無辜被扣信用分。
-async function deliverTransfer(client, { targetUser, targetMember, guildId, senderId, amount, note, transferId }) {
+export async function deliverTransfer(
+  client: Client,
+  {
+    targetUser,
+    targetMember,
+    guildId,
+    senderId,
+    amount,
+    note,
+    transferId,
+  }: {
+    targetUser: User;
+    targetMember: GuildMember | null | undefined;
+    guildId: string;
+    senderId: string;
+    amount: number;
+    note?: string | null;
+    transferId?: string;
+  },
+): Promise<{ ok: false } | { ok: true; recipientAfter: number | undefined }> {
   const credit = await grantCoins(client, {
     userId: targetUser.id,
     guildId,
@@ -269,7 +353,28 @@ async function deliverTransfer(client, { targetUser, targetMember, guildId, send
 
 // 退回託管的本金 + 手續費（拒收 / 逾時 / 撥款失敗時呼叫）。回傳 { ok, senderAfter }。
 // 同時把當初託管的 transfer_out / transfer_fee 紀錄標記 refunded，讓當日次數 / 額度不計入。
-async function refundTransfer(client, { senderId, guildId, senderName, member, amount, fee, transferId, reason }) {
+export async function refundTransfer(
+  client: Client,
+  {
+    senderId,
+    guildId,
+    senderName,
+    member,
+    amount,
+    fee,
+    transferId,
+    reason,
+  }: {
+    senderId: string;
+    guildId: string;
+    senderName: string;
+    member?: GuildMember | null;
+    amount: number;
+    fee?: number;
+    transferId?: string;
+    reason?: string;
+  },
+): Promise<{ ok: false } | { ok: true; senderAfter: number | undefined }> {
   const refund = await grantCoins(client, {
     userId: senderId,
     guildId,
@@ -292,8 +397,39 @@ async function refundTransfer(client, { senderId, guildId, senderName, member, a
   return { ok: true, senderAfter: refund.doc?.totalCoins };
 }
 
+/** 立即轉帳的結果。credit_fail = 託管成功但撥款失敗（已自動退款）。 */
+export type PerformResult =
+  | Extract<HoldResult, { ok: false }>
+  | { ok: false; reason: "credit_fail" }
+  | {
+      ok: true;
+      targetId: string;
+      amount: number;
+      fee: number;
+      feeRate: number;
+      note: string;
+      senderAfter: number;
+      usedTodayAfter: number;
+      dailyCap: number;
+      countAfter: number;
+      dailyCount: number;
+    };
+
 // 立即轉帳（託管 + 立刻撥款）。/銀行 快速轉帳仍走這條；撥款失敗自動退款。
-async function performTransfer(client, { senderMember, targetMember, amount, note }) {
+export async function performTransfer(
+  client: Client,
+  {
+    senderMember,
+    targetMember,
+    amount,
+    note,
+  }: {
+    senderMember: GuildMember;
+    targetMember: GuildMember;
+    amount: number;
+    note?: string | null;
+  },
+): Promise<PerformResult> {
   const held = await holdTransfer(client, { senderMember, targetMember, amount, note });
   if (!held.ok) return held;
 
@@ -335,11 +471,3 @@ async function performTransfer(client, { senderMember, targetMember, amount, not
   };
 }
 
-module.exports = {
-  performTransfer,
-  precheckTransfer,
-  holdTransfer,
-  deliverTransfer,
-  refundTransfer,
-  computeFee,
-};

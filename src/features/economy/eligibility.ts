@@ -1,36 +1,38 @@
-// @ts-check
-const { coinSystem, welfareSystem } = require("../../config");
+import type { GuildMember, User } from "discord.js";
+import { coinSystem, welfareSystem } from "../../config";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const getMinServerTenureDays = () =>
+const getMinServerTenureDays = (): number =>
   coinSystem?.eligibility?.minServerTenureDays ?? 7;
 
-const getMinAccountAgeDays = () =>
+const getMinAccountAgeDays = (): number =>
   welfareSystem?.minAccountAgeDays ?? 30;
 
 /**
  * 入伺 / 帳號年資檢查結果。no_join_data、no_account_data 查不到時間，所以沒有 eligibleEpoch。
- * @typedef {| { ok: true }
- *   | {
- *       ok: false;
- *       reason: "no_join_data" | "no_account_data";
- *       minDays: number;
- *       remainingDays: number;
- *       message: string;
- *     }
- *   | {
- *       ok: false;
- *       reason: "server_tenure" | "account_age";
- *       minDays: number;
- *       remainingDays: number;
- *       eligibleEpoch: number;
- *       message: string;
- *     }} EligibilityResult
  */
+export type EligibilityResult =
+  | { ok: true }
+  | {
+      ok: false;
+      reason: "no_join_data" | "no_account_data";
+      minDays: number;
+      remainingDays: number;
+      message: string;
+    }
+  | {
+      ok: false;
+      reason: "server_tenure" | "account_age";
+      minDays: number;
+      remainingDays: number;
+      eligibleEpoch: number;
+      message: string;
+    };
 
-/** @returns {EligibilityResult} */
-const checkServerTenure = (member) => {
+export const checkServerTenure = (
+  member: Pick<GuildMember, "joinedTimestamp"> | null | undefined,
+): EligibilityResult => {
   const minDays = getMinServerTenureDays();
   if (!minDays || minDays <= 0) return { ok: true };
   const joinedAt = member?.joinedTimestamp;
@@ -58,8 +60,9 @@ const checkServerTenure = (member) => {
   };
 };
 
-/** @returns {EligibilityResult} */
-const checkAccountAge = (user) => {
+export const checkAccountAge = (
+  user: Pick<User, "createdTimestamp"> | null | undefined,
+): EligibilityResult => {
   const minDays = getMinAccountAgeDays();
   if (!minDays || minDays <= 0) return { ok: true };
   const createdAt = user?.createdTimestamp;
@@ -85,9 +88,4 @@ const checkAccountAge = (user) => {
       `🕒 Discord 帳號需建立滿 **${minDays}** 天才能領取救濟金。\n` +
       `可領取時間：<t:${eligibleEpoch}:R>（<t:${eligibleEpoch}:f>）`,
   };
-};
-
-module.exports = {
-  checkServerTenure,
-  checkAccountAge,
 };

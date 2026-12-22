@@ -1,29 +1,47 @@
-const {
-  ContainerBuilder,
-  TextDisplayBuilder,
-  SeparatorBuilder,
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { MONEY_EMOJI, COIN_EMOJI } = require("../../constants/coin");
-const { offerLabel } = require("../mining/giftService");
+  ContainerBuilder,
+  SeparatorBuilder,
+  TextDisplayBuilder,
+} from "discord.js";
+import { MONEY_EMOJI, COIN_EMOJI } from "../../constants/coin";
+import { offerLabel } from "../mining/giftService";
+import type {
+  PendingCoinTransfer,
+  PendingItemTransfer,
+  PendingTransfer,
+} from "../../types/db";
 
-const ACCEPT_PREFIX = "ptx_accept_";
-const REJECT_PREFIX = "ptx_reject_";
-const CANCEL_PREFIX = "ptx_cancel_";
+export const ACCEPT_PREFIX = "ptx_accept_";
+export const REJECT_PREFIX = "ptx_reject_";
+export const CANCEL_PREFIX = "ptx_cancel_";
 
-const COIN_COLOR = 0x5865f2;
-const ITEM_COLOR = 0xfaa61a;
+export const COIN_COLOR = 0x5865f2;
+export const ITEM_COLOR = 0xfaa61a;
 const REFUND_COLOR = 0x95a5a6;
-const FAIL_COLOR = 0xe74c3c;
+export const FAIL_COLOR = 0xe74c3c;
 const SUCCESS_COLOR = 0x1abc9c;
 
-function expiresEpoch(offer) {
+/** acceptOffer 的回傳（兩種 kind 各自帶不同欄位），buildAcceptedContainer 用它決定文案 */
+export type AcceptedResult =
+  | { kind: "coin"; offer: PendingCoinTransfer }
+  | {
+      kind: "item";
+      offer: PendingItemTransfer;
+      deliveredQty: number;
+      overflowQty: number;
+      overflowCoins: number;
+    };
+
+export type RefundKind = "rejected" | "cancelled" | "expired";
+
+function expiresEpoch(offer: PendingTransfer): number {
   return Math.floor(new Date(offer.expires_at).getTime() / 1000);
 }
 
-function offerLines(offer) {
+function offerLines(offer: PendingTransfer): string {
   if (offer.kind === "coin") {
     const lines = [
       `<@${offer.sender_id}> 想轉給你 **${offer.amount.toLocaleString()}** ${MONEY_EMOJI}`,
@@ -40,7 +58,10 @@ function offerLines(offer) {
 
 // 待收邀請訊息。DM 給收款人時 includeCancel=false（寄件方不在場，改用 /待收 取消）；
 // 頻道退回情境 includeCancel=true 讓寄件方能就地取消。
-function buildOfferContainer(offer, { includeCancel = false, guildName } = {}) {
+export function buildOfferContainer(
+  offer: PendingTransfer,
+  { includeCancel = false, guildName }: { includeCancel?: boolean; guildName?: string | null } = {},
+): ContainerBuilder {
   const isCoin = offer.kind === "coin";
   const container = new ContainerBuilder()
     .setAccentColor(isCoin ? COIN_COLOR : ITEM_COLOR)
@@ -62,7 +83,7 @@ function buildOfferContainer(offer, { includeCancel = false, guildName } = {}) {
       )
     );
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${ACCEPT_PREFIX}${offer.recipient_id}_${offer.offer_id}`)
       .setLabel("收下")
@@ -87,7 +108,19 @@ function buildOfferContainer(offer, { includeCancel = false, guildName } = {}) {
 }
 
 // 結算後的定版訊息（無按鈕）。
-function buildSettledContainer({ color, title, body, extraLines = [], channelRow }) {
+export function buildSettledContainer({
+  color,
+  title,
+  body,
+  extraLines = [],
+  channelRow,
+}: {
+  color: number;
+  title: string;
+  body?: string;
+  extraLines?: string[];
+  channelRow?: ActionRowBuilder<ButtonBuilder> | null;
+}): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -103,9 +136,9 @@ function buildSettledContainer({ color, title, body, extraLines = [], channelRow
 }
 
 // 收下成功訊息
-function buildAcceptedContainer(result) {
-  const offer = result.offer;
+export function buildAcceptedContainer(result: AcceptedResult): ContainerBuilder {
   if (result.kind === "coin") {
+    const offer = result.offer;
     return buildSettledContainer({
       color: SUCCESS_COLOR,
       title: "✅ 已收下轉帳",
@@ -114,7 +147,8 @@ function buildAcceptedContainer(result) {
         (offer.note ? `\n📝 備註：${offer.note}` : ""),
     });
   }
-  const lines = [];
+  const offer = result.offer;
+  const lines: string[] = [];
   if (result.overflowQty > 0) {
     lines.push(
       result.deliveredQty > 0
@@ -131,8 +165,8 @@ function buildAcceptedContainer(result) {
 }
 
 // 拒收 / 取消 / 逾時的定版訊息
-function buildRefundContainer(offer, kindOfEnd) {
-  const titleMap = {
+export function buildRefundContainer(offer: PendingTransfer, kindOfEnd: RefundKind): ContainerBuilder {
+  const titleMap: Record<RefundKind, string> = {
     rejected: "✋ 已拒收",
     cancelled: "↩️ 寄件方已取消",
     expired: "⌛ 逾時未收，已退回",
@@ -149,7 +183,7 @@ function buildRefundContainer(offer, kindOfEnd) {
 }
 
 // offer 內容一句話摘要（給提醒 / 清單用）
-function summaryOf(offer) {
+export function summaryOf(offer: PendingTransfer): string {
   if (offer.kind === "coin") {
     return `${offer.amount.toLocaleString()} ${MONEY_EMOJI}（含手續費 ${offer.fee.toLocaleString()}）`;
   }
@@ -159,7 +193,13 @@ function summaryOf(offer) {
 const STATUS_LIST_LIMIT = 4;
 
 // /待收 清單：我要收的（收下/拒收）＋ 我送出的（狀態/取消）。
-function buildStatusContainer({ incoming = [], outgoing = [] }) {
+export function buildStatusContainer({
+  incoming = [],
+  outgoing = [],
+}: {
+  incoming?: PendingTransfer[];
+  outgoing?: PendingTransfer[];
+}): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(COIN_COLOR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("# 📮 待收清單"));
@@ -176,7 +216,7 @@ function buildStatusContainer({ incoming = [], outgoing = [] }) {
         )
       );
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${ACCEPT_PREFIX}${offer.recipient_id}_${offer.offer_id}`)
             .setLabel("收下").setEmoji("✅").setStyle(ButtonStyle.Success),
@@ -203,7 +243,7 @@ function buildStatusContainer({ incoming = [], outgoing = [] }) {
         )
       );
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${CANCEL_PREFIX}${offer.sender_id}_${offer.offer_id}`)
             .setLabel("取消並取回").setEmoji("↩️").setStyle(ButtonStyle.Secondary)
@@ -217,17 +257,3 @@ function buildStatusContainer({ incoming = [], outgoing = [] }) {
   return container;
 }
 
-module.exports = {
-  ACCEPT_PREFIX,
-  REJECT_PREFIX,
-  CANCEL_PREFIX,
-  COIN_COLOR,
-  ITEM_COLOR,
-  FAIL_COLOR,
-  summaryOf,
-  buildOfferContainer,
-  buildSettledContainer,
-  buildAcceptedContainer,
-  buildRefundContainer,
-  buildStatusContainer,
-};

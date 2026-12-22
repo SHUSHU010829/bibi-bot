@@ -189,7 +189,10 @@ async function doWork(client, { userId, guildId, member, username, workTypeKey }
   const newCount = workCount + 1;
   const nextLevelInfo = resolveWorkLevel(newCount);
 
-  const guildWorkBonus = (grant.guildWorkMultiplier || 1) - 1;
+  // source 是 "work"，grantCoins 不會走聊天 buffer，所以一定是帶 guildWorkMultiplier 的那一支；
+  // `in` 只是讓型別上的另一支（AddToBufferResult）也說得通。
+  const guildWorkBonus =
+    (("guildWorkMultiplier" in grant ? grant.guildWorkMultiplier : 1) || 1) - 1;
   return {
     ok: true,
     job,

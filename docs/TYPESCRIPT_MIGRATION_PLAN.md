@@ -817,15 +817,15 @@ jobs:
 `find src -name '*.ts' | wc -l`、`grep -rn '|| {}' src --include=*.js --include=*.ts | wc -l`、
 `grep -rln '@ts-check' src --include=*.js | wc -l`。
 
-| 指標 | 現況（Phase 3 第一批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 3 第二批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **37** / 789 | 60 / 789 | 500 / 789 | 789 / 789 |
+| `.ts` 檔案數 / 總數 | **53** / 791 | 60 / 791 | 500 / 791 | 791 / 791 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **429**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **724** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 有宣告回傳 union 的 service | **12** | 25 | — | — |
+| 有 `// @ts-check` 的 `.js` | **424**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **723** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **6** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 有宣告回傳 union 的 service | **18** | 25 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
@@ -904,7 +904,43 @@ test case 轉紅，還原後全綠。
 實測過行為不變（`displayWidth`、`similarity`、`qtyArg` 判定、`claimed` 判定、
 `luckBonus` 判定、stock `totals` 欄位都做過新舊逐組比對）。
 
-下一步進 Phase 3（核心 feature service 轉換）。
+### Phase 3 第一批：buff 解析鏈（已完成，#826）
+
+`src/features/buff/` 的 `buffResolver` / `buffLabels` / `roleCdPerks` 轉成 `.ts`。
+
+### Phase 3 第二批：`src/features/economy/` 15 檔（已完成）
+
+金幣系統的整個 feature 目錄轉成 `.ts`（3,890 行）。重點：
+
+- **`grantCoins` 用 `export =`**。它是裸函式匯出、約 100 個呼叫端直接 `grantCoins(client, opts)`，
+  用 `export default` 會讓每一處都變成 `grantCoins.default(...)` 而靜默失效（§9 風險表第一條）。
+  連帶限制：`export =` 不能與其他 export 並存（TS2309），所以 `GrantCoinsOpts` /
+  `GrantCoinsResult` 不對外 export，需要具名時呼叫端用 `Parameters<typeof grantCoins>[1]` /
+  `Awaited<ReturnType<typeof grantCoins>>`（`transferService` 就是這樣取回 `GrantResult`）。
+- **兩個 collection 補上 document interface**：`MarketSale`（市集成交單價樣本）、
+  `PendingTransfer`（待收轉帳 / 贈送，以 `kind` 做 discriminated union，
+  呼叫端 `if (offer.kind === "coin")` 之後才讀得到 `amount` / `fee`）。
+  `UserCoins` 另外補上 `chatBuffer` 的巢狀型別。
+- **6 支 service 補上回傳 union**：`transferService.holdTransfer` / `performTransfer`、
+  `pendingTransferService.createCoinOffer` / `createItemOffer`、
+  `giftService.precheckGift` / `holdGift`（後兩支是 `.js`，用 JSDoc `@returns` 寫，
+  否則 `createItemOffer` 無法把 `holdGift` 的失敗支併進自己的 union）。
+- **`requireIsoDate()`（`src/utils/isoDate.ts`）**：luxon 的 `toISODate()` 型別是 `string | null`，
+  而這個 ISO date 是每日上限 / 日報 / 金流紀錄的鍵，寫進 `null` 會讓每日上限整個失效。
+  economy 底下有 8 處用到，收斂成一個 fail-fast 的窄化點，而不是每處各寫一次判斷。
+- **驗證補了一層「export 形狀比對」**：轉換前後各跑一次
+  `Object.keys(require(mod))` + `typeof`，15 個模組逐一比對。
+  實測抓到 `economyDashboard` 的 `KNOWN_SOURCES` / `MARKET_GROUPS` 在改寫
+  `module.exports = {...}` 時漏掉 `export` —— `tsc` 不會報（沒有 `@ts-check` 的呼叫端讀它們），
+  行為上會變成 `undefined`。這一關之後的轉換都要跑。
+- 另外比對了 47 組行為快照（純函式 + 假 collection 的早退路徑），轉換前後完全一致；
+  `madge --circular` 從 4 條降到 2 條（降的 2 條是 #827 的功勞），沒有新增。
+
+**刻意沒做的**：`src/features/economy` 底下仍有 `|| {}` 寫法留著沒清（只清掉
+`aggregateStockMarket` 裡 `markets.find() || {}` 那一處，因為它擋住型別窄化）。
+清防禦寫法是行為變更，依單軸原則不混進轉型別的 PR。
+
+下一步：Phase 3 第三批（挑下一個 feature 目錄）。
 
 一行指令量測：
 
