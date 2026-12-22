@@ -1,24 +1,22 @@
-require("colors");
-const axios = require("axios");
-const {
-  AttachmentBuilder,
+import "colors";
+import axios from "axios";
+import {
+AttachmentBuilder,
   ContainerBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
-  MessageFlags,
-} = require("discord.js");
+  MessageFlags
+} from "discord.js";
 
-const { rssWeeklySchedule } = require("../../config");
-const { parseDateRange } = require("../../features/rssWeeklyThreads/dateRange");
-const { weekWindowsFor } = require("../../features/rssWeeklyThreads/weekWindow");
-const {
-  getOrCreateWeeklyThread,
-} = require("../../features/rssWeeklyThreads/threadManager");
+import { rssWeeklySchedule } from "../../config";
+import { parseDateRange } from "../../features/rssWeeklyThreads/dateRange";
+import { weekWindowsFor } from "../../features/rssWeeklyThreads/weekWindow";
+import { getOrCreateWeeklyThread } from "../../features/rssWeeklyThreads/threadManager";
 
 const MAX_IMAGES = 4;
 
 const collectImageUrls = (message) => {
-  const urls = [];
+  const urls: string[] = [];
   for (const att of message.attachments?.values?.() || []) {
     const isImage =
       att.contentType?.startsWith("image/") ||
@@ -51,7 +49,7 @@ const downloadImage = async (url, filename) => {
 };
 
 const buildImageMessage = async (imageUrls) => {
-  const files = [];
+  const files: AttachmentBuilder[] = [];
   const gallery = new MediaGalleryBuilder();
   for (let i = 0; i < imageUrls.length; i++) {
     const url = imageUrls[i];
@@ -73,7 +71,7 @@ const buildImageMessage = async (imageUrls) => {
   return { container, files };
 };
 
-module.exports = async (client, message) => {
+async function weeklyScheduleForward(client, message) {
   const cfg = rssWeeklySchedule?.discordForward;
   if (!cfg?.enabled) return;
   if (message.channelId !== cfg.sourceChannelId) return;
@@ -157,4 +155,6 @@ module.exports = async (client, message) => {
       );
     }
   }
-};
+}
+
+export = weeklyScheduleForward;

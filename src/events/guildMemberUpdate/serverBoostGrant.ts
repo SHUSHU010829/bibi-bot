@@ -1,9 +1,8 @@
-// @ts-check
-require("colors");
-const { levelSystem } = require("../../config");
-const grantXp = require("../../features/leveling/grantXp");
+import "colors";
+import { levelSystem } from "../../config";
+import grantXp = require("../../features/leveling/grantXp");
 
-module.exports = async (client, oldMember, newMember) => {
+async function serverBoostGrant(client, oldMember, newMember) {
   try {
     const cfg = levelSystem?.serverBoostBonus;
     if (!levelSystem?.enabled) return;
@@ -55,4 +54,6 @@ module.exports = async (client, oldMember, newMember) => {
   } catch (error) {
     console.log(`[ERROR] serverBoostGrant:\n${error}\n${error.stack}`.red);
   }
-};
+}
+
+export = serverBoostGrant;

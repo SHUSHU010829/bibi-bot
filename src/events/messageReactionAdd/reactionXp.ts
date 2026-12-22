@@ -1,15 +1,14 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { levelSystem, coinSystem, questSystem } = require("../../config");
-const grantXp = require("../../features/leveling/grantXp");
-const grantCoins = require("../../features/economy/grantCoins");
-const questService = require("../../features/quests/questService");
-const notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
+import "colors";
+import { DateTime } from "luxon";
+import { levelSystem, coinSystem, questSystem } from "../../config";
+import grantXp = require("../../features/leveling/grantXp");
+import grantCoins = require("../../features/economy/grantCoins");
+import * as questService from "../../features/quests/questService";
+import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 
 const COOLDOWN_MS = 30 * 1000;
 
-module.exports = async (client, reaction, user) => {
+async function reactionXp(client, reaction, user) {
   try {
     if (!levelSystem?.enabled) return;
     if (!client.userLevelsCollection || !client.levelTransactionsCollection) return;
@@ -183,3 +182,5 @@ async function tryGrantReactionCoin(client, message, authorMember, today, reacto
     member: authorMember,
   });
 }
+
+export = reactionXp;

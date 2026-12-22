@@ -1,17 +1,16 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { levelSystem, coinSystem, questSystem } = require("../../config");
-const { isMessageXpEligible, isMessageRepetitive } = require("../../utils/xpGuards");
-const { randomInt } = require("../../utils/levelMath");
-const grantXp = require("../../features/leveling/grantXp");
-const grantCoins = require("../../features/economy/grantCoins");
-const chatRewardBuffer = require("../../features/economy/chatRewardBuffer");
-const questService = require("../../features/quests/questService");
-const notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
-const { getQuestById } = require("../../features/quests/questDefinitions");
+import "colors";
+import { DateTime } from "luxon";
+import { levelSystem, coinSystem, questSystem } from "../../config";
+import { isMessageXpEligible, isMessageRepetitive } from "../../utils/xpGuards";
+import { randomInt } from "../../utils/levelMath";
+import grantXp = require("../../features/leveling/grantXp");
+import grantCoins = require("../../features/economy/grantCoins");
+import * as chatRewardBuffer from "../../features/economy/chatRewardBuffer";
+import * as questService from "../../features/quests/questService";
+import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
+import { getQuestById } from "../../features/quests/questDefinitions";
 
-module.exports = async (client, message) => {
+async function messageXp(client, message) {
   try {
     if (!levelSystem?.enabled) return;
     if (!client.userLevelsCollection) return;
@@ -150,3 +149,5 @@ async function tryUpdateMessageQuests(client, message) {
     console.log(`[ERROR] tryUpdateMessageQuests: ${e}`.red);
   }
 }
+
+export = messageXp;

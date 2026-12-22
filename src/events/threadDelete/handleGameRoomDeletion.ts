@@ -1,9 +1,8 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const { isGameRoom, closeRoom } = require("../../features/gameRoom/service");
+import { isGameRoom, closeRoom } from "../../features/gameRoom/service";
 
-module.exports = async (client, thread) => {
+async function handleGameRoomDeletion(client, thread) {
   try {
     if (!thread?.id || !isGameRoom(thread.id)) return;
     await closeRoom(client, thread.id, { reason: "thread_deleted" });
@@ -11,4 +10,6 @@ module.exports = async (client, thread) => {
   } catch (err) {
     console.log(`[ERROR] handleGameRoomDeletion:\n${err}\n${err.stack}`.red);
   }
-};
+}
+
+export = handleGameRoomDeletion;

@@ -1,9 +1,8 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const getLocalCommands = require("../../utils/getLocalCommands");
+import getLocalCommands = require("../../utils/getLocalCommands");
 
-module.exports = async (client, interaction) => {
+async function autocompleteHandler(client, interaction) {
   if (!interaction.isAutocomplete()) return;
 
   const localCommands = getLocalCommands();
@@ -20,4 +19,6 @@ module.exports = async (client, interaction) => {
       `[ERROR] Autocomplete error in ${interaction.commandName}:\n${err}`.red
     );
   }
-};
+}
+
+export = autocompleteHandler;

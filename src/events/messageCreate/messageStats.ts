@@ -1,8 +1,7 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
+import "colors";
+import { DateTime } from "luxon";
 
-module.exports = async (client, message) => {
+async function messageStats(client, message) {
   // 忽略機器人的訊息
   if (message.author.bot) return;
 
@@ -59,4 +58,6 @@ module.exports = async (client, message) => {
   } catch (error) {
     console.log(`[ERROR] Message stats tracking error:\n${error}`.red);
   }
-};
+}
+
+export = messageStats;

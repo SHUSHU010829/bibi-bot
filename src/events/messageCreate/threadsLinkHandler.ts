@@ -1,15 +1,14 @@
-// @ts-check
-const { MessageFlags } = require("discord.js");
+import { MessageFlags } from "discord.js";
 
-const {
-  fetchThreadsData,
+import {
+fetchThreadsData,
   extractThreadsUrl,
   circuitOpen,
   recordFailure,
-  recordSuccess,
-} = require("../../features/threads/threadsScraper");
-const { buildThreadsPreview } = require("../../features/threads/threadsPreview");
-const { maskHiddenSegments } = require("../../utils/hiddenLinks");
+  recordSuccess
+} from "../../features/threads/threadsScraper";
+import { buildThreadsPreview } from "../../features/threads/threadsPreview";
+import { maskHiddenSegments } from "../../utils/hiddenLinks";
 
 // ============================================================
 // Threads Embed Handler - 支援 Carousel 多圖 + 影片
@@ -19,7 +18,7 @@ const { maskHiddenSegments } = require("../../utils/hiddenLinks");
 // ============================================================
 
 // 主要 handler
-module.exports = async (client, message) => {
+async function threadsLinkHandler(client, message) {
   if (message.author.bot) return;
 
   const threadsUrl = extractThreadsUrl(maskHiddenSegments(message.content));
@@ -50,4 +49,6 @@ module.exports = async (client, message) => {
   } catch (error) {
     console.log(`[ERROR] Threads link handler 發生錯誤：\n${error}`);
   }
-};
+}
+
+export = threadsLinkHandler;

@@ -1,11 +1,10 @@
-// @ts-check
-require("colors");
+import "colors";
 
-const { ChannelType, PermissionFlagsBits } = require("discord.js");
-const { createVoiceChannelId, voiceChannel } = require("../../config");
-const dynamicChannels = require("../../utils/dynamicChannelStore");
+import { ChannelType, PermissionFlagsBits } from "discord.js";
+import { createVoiceChannelId, voiceChannel } from "../../config";
+import * as dynamicChannels from "../../utils/dynamicChannelStore";
 
-module.exports = async (client, oldState, newState) => {
+async function dynamicVoiceChannel(client, oldState, newState) {
   try {
     // 從 config.json 讀取"點選新增頻道"的 ID
     const CREATE_CHANNEL_ID = createVoiceChannelId;
@@ -147,4 +146,6 @@ module.exports = async (client, oldState, newState) => {
       `[ERROR] Error in dynamic voice channel handler: ${error}`.red
     );
   }
-};
+}
+
+export = dynamicVoiceChannel;
