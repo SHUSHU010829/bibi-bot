@@ -1,6 +1,6 @@
 import "colors";
 import type { Filter } from "mongodb";
-import type { MiningProfile } from "../../types/db";
+import type { MiningProfileDoc } from "../../types/db";
 import { gameTitles, farming } from "../../config";
 import * as eventEngine from "./eventEngine";
 import { getOrCreate } from "../mining/miningProfile";
@@ -221,7 +221,7 @@ export async function redeem(
   const costQty = x.cost.qty * times;
 
   // 原子：扣魚 + 計次，兩者同時受守衛（魚量足夠、剩餘上限夠換 times 份）
-  const filter: Filter<MiningProfile> = {
+  const filter: Filter<MiningProfileDoc> = {
     userId,
     guildId,
     [`fish_bag.${x.cost.fish}`]: { $gte: costQty },

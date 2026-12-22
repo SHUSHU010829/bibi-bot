@@ -8,7 +8,7 @@ import {
   SeparatorSpacingSize,
   MessageFlags,
 } from "discord.js";
-import config from "../../../config";
+import * as config from "../../../config";
 import { loadPanels, savePanels } from "../../../utils/suggestionPanelsStore";
 
 export async function run(client, interaction) {

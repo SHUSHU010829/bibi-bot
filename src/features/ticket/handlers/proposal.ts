@@ -10,7 +10,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import { randomUUID } from "crypto";
-import config from "../../../config";
+import * as config from "../../../config";
 import { finalizeProposal } from "../../voting/finalizeProposal";
 
 const PROPOSAL_TYPE_TO_TEMPLATE = {

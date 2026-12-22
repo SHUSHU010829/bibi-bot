@@ -1,4 +1,3 @@
-// @ts-check
 // /檔案 分頁註冊。
 //
 // /檔案 永遠是本人、公開訊息，所以這裡不再需要 viewOther / publicSafe 規則，

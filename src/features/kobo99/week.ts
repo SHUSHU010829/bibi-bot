@@ -1,4 +1,3 @@
-// @ts-check
 import { DateTime } from "luxon";
 
 const THURSDAY = 4;
