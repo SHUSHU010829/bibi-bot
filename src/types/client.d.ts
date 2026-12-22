@@ -16,6 +16,11 @@ import type {
   UserCoinsDoc,
   UserLevelsDoc,
   CoinTransaction,
+  CoinDepositDoc,
+  CreditProfileDoc,
+  GoldDepositDoc,
+  GoldHoldingDoc,
+  LoanDoc,
   ShopRoleCacheDoc,
   ShopTransactionDoc,
   UserInventoryDoc,
@@ -114,7 +119,7 @@ declare module "discord.js" {
     /** ChannelActivity */
     channelActivityCollection: Collection<Document>;
     /** CoinDeposits */
-    coinDepositsCollection: Collection<Document>;
+    coinDepositsCollection: Collection<CoinDepositDoc>;
     /** CoinTransactions */
     coinTransactionsCollection: Collection<CoinTransaction>;
     /** FoodList */
@@ -132,7 +137,7 @@ declare module "discord.js" {
     /** CreditFlags */
     creditFlagsCollection: Collection<Document>;
     /** CreditProfiles */
-    creditProfilesCollection: Collection<Document>;
+    creditProfilesCollection: Collection<CreditProfileDoc>;
     /** CronJobLog */
     cronJobLogCollection: Collection<Document>;
     /** DailyCheckin */
@@ -166,9 +171,9 @@ declare module "discord.js" {
     /** GaslightPost */
     gaslightCollection: Collection<Document>;
     /** GoldDeposits */
-    goldDepositsCollection: Collection<Document>;
+    goldDepositsCollection: Collection<GoldDepositDoc>;
     /** GoldHoldings */
-    goldHoldingsCollection: Collection<Document>;
+    goldHoldingsCollection: Collection<GoldHoldingDoc>;
     /** GuildClubApplications */
     guildClubApplicationsCollection: Collection<GuildClubApplication>;
     /** GuildClubContributions */
@@ -210,7 +215,7 @@ declare module "discord.js" {
     /** LevelTransactions */
     levelTransactionsCollection: Collection<Document>;
     /** Loans */
-    loansCollection: Collection<Document>;
+    loansCollection: Collection<LoanDoc>;
     /** LotteryDraws */
     lotteryDrawsCollection: Collection<LotteryDrawDoc>;
     /** LotterySubscriptions */

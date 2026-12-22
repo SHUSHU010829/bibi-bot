@@ -12,3 +12,4 @@ export * from "./marketplace";
 export * from "./theft";
 export * from "./casino";
 export * from "./shop";
+export * from "./bank";
