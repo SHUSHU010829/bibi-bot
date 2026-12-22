@@ -57,6 +57,8 @@ import type {
   CasinoHoldemGameDoc,
   CasinoLastBetDoc,
   PokerGameDoc,
+  JackpotPoolDoc,
+  DragonGateGameDoc,
   TheftLogDoc,
 } from "./db";
 
@@ -124,7 +126,7 @@ declare module "discord.js" {
     /** DonationSessions */
     donationSessionsCollection: Collection<Document>;
     /** DragonGateGames */
-    dragonGateGamesCollection: Collection<Document>;
+    dragonGateGamesCollection: Collection<DragonGateGameDoc>;
     /** DuelGames */
     duelGamesCollection: Collection<DuelGame>;
     /** DungeonRuns */
@@ -180,7 +182,7 @@ declare module "discord.js" {
     /** InviteRecords */
     inviteRecordsCollection: Collection<Document>;
     /** JackpotPool */
-    jackpotPoolCollection: Collection<Document>;
+    jackpotPoolCollection: Collection<JackpotPoolDoc>;
     /** KenoGames */
     kenoGamesCollection: Collection<Document>;
     /** Kobo99Weeks */

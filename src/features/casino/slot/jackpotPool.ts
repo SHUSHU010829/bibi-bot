@@ -2,17 +2,23 @@
 // - 每筆下注：amount * contributionRate 進池
 // - 七七七 jackpot：原本 base payout + 整池金額一次帶走，剩 seedAmount 重置
 
-const { casino } = require("../../../config");
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { casino } from "../../../config";
+import type { JackpotPoolDoc } from "../../../types/db/casino";
 
-function getCfg() {
+export function getCfg() {
   return casino?.slot?.jackpotPool || {};
 }
 
-async function getPool(client, guildId) {
+export async function getPool(
+  client: Client,
+  guildId: string
+): Promise<WithId<JackpotPoolDoc> | null> {
   if (!client.jackpotPoolCollection) return null;
   const cfg = getCfg();
   const seed = cfg.seedAmount ?? 5000;
-  const doc = await client.jackpotPoolCollection.findOneAndUpdate(
+  return client.jackpotPoolCollection.findOneAndUpdate(
     { guildId, game: "slot" },
     {
       $setOnInsert: {
@@ -25,10 +31,13 @@ async function getPool(client, guildId) {
     },
     { upsert: true, returnDocument: "after" }
   );
-  return doc?.value || doc || null;
 }
 
-async function contribute(client, guildId, bet) {
+export async function contribute(
+  client: Client,
+  guildId: string,
+  bet: number
+): Promise<number> {
   const cfg = getCfg();
   if (!cfg.enabled) return 0;
   if (!client.jackpotPoolCollection) return 0;
@@ -61,7 +70,10 @@ async function contribute(client, guildId, bet) {
 }
 
 // 爆池：把當前 pool 取出（扣回 seed），原子操作避免併發。
-async function bustPool(client, guildId) {
+export async function bustPool(
+  client: Client,
+  guildId: string
+): Promise<number> {
   const cfg = getCfg();
   if (!client.jackpotPoolCollection) return 0;
   const seed = cfg.seedAmount ?? 5000;
@@ -94,5 +106,3 @@ async function bustPool(client, guildId) {
   );
   return won;
 }
-
-module.exports = { getPool, contribute, bustPool, getCfg };

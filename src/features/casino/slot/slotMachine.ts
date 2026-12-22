@@ -1,4 +1,4 @@
-const {
+import {
   SYMBOLS,
   TOTAL_WEIGHT,
   TRIPLE_PAYOUTS,
@@ -6,12 +6,39 @@ const {
   TWO_MATCH_MULTIPLIER,
   TWO_CHERRY_BONUS,
   PAYLINES,
-} = require("./paytable");
+  type SlotSymbol,
+} from "./paytable";
 
-const ROWS = 3;
-const COLS = 3;
+export const ROWS = 3;
+export const COLS = 3;
 
-function pickSymbol() {
+/** 一條線的比對結果，由弱到強：none < double < double_cherry < triple < jackpot */
+export type SlotMatchType =
+  | "none"
+  | "double"
+  | "double_cherry"
+  | "triple"
+  | "jackpot";
+
+/** 畫面上顯示的格子（只需要 id 與 emoji，不帶權重） */
+export interface SlotCell {
+  id: string;
+  emoji: string;
+}
+
+export interface SlotLineResult {
+  index: number;
+  id: string;
+  name: string;
+  cells: [number, number][];
+  cellSymbols: SlotCell[];
+  matchType: SlotMatchType;
+  multiplier: number;
+  matchedSymbol: string | null;
+  payout: number;
+}
+
+export function pickSymbol(): SlotSymbol {
   let roll = Math.random() * TOTAL_WEIGHT;
   for (const sym of SYMBOLS) {
     roll -= sym.weight;
@@ -20,17 +47,21 @@ function pickSymbol() {
   return SYMBOLS[SYMBOLS.length - 1];
 }
 
-function spinGrid() {
-  const grid = [];
+export function spinGrid(): SlotSymbol[][] {
+  const grid: SlotSymbol[][] = [];
   for (let r = 0; r < ROWS; r++) {
-    const row = [];
+    const row: SlotSymbol[] = [];
     for (let c = 0; c < COLS; c++) row.push(pickSymbol());
     grid.push(row);
   }
   return grid;
 }
 
-function evaluateLine(symbols) {
+export function evaluateLine(symbols: SlotCell[]): {
+  matchType: SlotMatchType;
+  multiplier: number;
+  matchedSymbol: string | null;
+} {
   const [a, b, c] = symbols;
   const allSame = a.id === b.id && b.id === c.id;
 
@@ -43,13 +74,13 @@ function evaluateLine(symbols) {
     };
   }
 
-  let matchedSymbol = null;
+  let matchedSymbol: string | null = null;
   if (a.id === b.id || a.id === c.id) matchedSymbol = a.id;
   else if (b.id === c.id) matchedSymbol = b.id;
 
   if (matchedSymbol) {
     let multiplier = TWO_MATCH_MULTIPLIER;
-    let matchType = "double";
+    let matchType: SlotMatchType = "double";
     if (matchedSymbol === "cherry") {
       multiplier += TWO_CHERRY_BONUS;
       matchType = "double_cherry";
@@ -60,37 +91,22 @@ function evaluateLine(symbols) {
   return { matchType: "none", multiplier: 0, matchedSymbol: null };
 }
 
-const TIER = { none: 0, double: 1, double_cherry: 2, triple: 3, jackpot: 4 };
+const TIER: Record<SlotMatchType, number> = {
+  none: 0,
+  double: 1,
+  double_cherry: 2,
+  triple: 3,
+  jackpot: 4,
+};
 
-/**
- * 跑一次 3x3 抽獎。
- * 下注金額會平均分到 5 條 payline（每線 bet = floor(bet/5)，至少 1）。
- *
- * @param {{ bet: number }} opts
- * @returns {{
- *   grid: Array<Array<{id:string, emoji:string}>>,
- *   lines: Array<{
- *     index:number, id:string, name:string,
- *     cells:Array<[number,number]>,
- *     cellSymbols:Array<{id:string, emoji:string}>,
- *     matchType:string, multiplier:number, payout:number, matchedSymbol:string|null,
- *   }>,
- *   matchType: "jackpot"|"triple"|"double_cherry"|"double"|"none",
- *   multiplier: number,
- *   payout: number,
- *   matchKey: string,
- *   matchedSymbol: string|null,
- *   perLineBet: number,
- *   winLineCount: number,
- *   jackpotLineCount: number,
- * }}
- */
-function spin({ bet }) {
+// 跑一次 3x3 抽獎。
+// 下注金額會平均分到 5 條 payline（每線 bet = floor(bet/5)，至少 1）。
+export function spin({ bet }: { bet: number }) {
   const grid = spinGrid();
   const lineCount = PAYLINES.length;
   const perLineBet = Math.max(1, Math.floor(bet / lineCount));
 
-  const lines = PAYLINES.map((pl, idx) => {
+  const lines: SlotLineResult[] = PAYLINES.map((pl, idx) => {
     const cellSymbols = pl.cells.map(([r, c]) => grid[r][c]);
     const ev = evaluateLine(cellSymbols);
     return {
@@ -110,7 +126,7 @@ function spin({ bet }) {
   const winLines = lines.filter((l) => l.payout > 0);
   const jackpotLines = lines.filter((l) => l.matchType === "jackpot");
 
-  const bestLine = lines.reduce(
+  const bestLine = lines.reduce<SlotLineResult | null>(
     (best, cur) => (TIER[cur.matchType] > TIER[best?.matchType ?? "none"] ? cur : best),
     null
   );
@@ -137,4 +153,3 @@ function spin({ bet }) {
   };
 }
 
-module.exports = { spin, evaluateLine, spinGrid, pickSymbol, ROWS, COLS };

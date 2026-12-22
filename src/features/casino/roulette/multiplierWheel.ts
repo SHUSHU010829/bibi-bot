@@ -1,4 +1,3 @@
-// @ts-check
 // 倍率轉盤核心引擎：純函數，不接觸 DB / Discord。
 //
 // 玩法：一個由等分扇形組成的環，每個扇形帶一個倍率 mult（0 = 沒中）。
@@ -16,7 +15,12 @@
 // 0 扇形刻意散佈在各倍率群之間，讓「沒中」的格子在轉盤上四處可見，
 // 而不是擠成一塊。
 
-const DEFAULT_SEGMENTS = [
+/** 轉盤上的一格；mult 0 = 沒中 */
+export interface WheelSegment {
+  mult: number;
+}
+
+export const DEFAULT_SEGMENTS: WheelSegment[] = [
   { mult: 2 },
   { mult: 2 },
   { mult: 0 },
@@ -41,11 +45,21 @@ const DEFAULT_SEGMENTS = [
   { mult: 5 },
 ];
 
-function normalize(segments) {
+function normalize(segments?: WheelSegment[]): WheelSegment[] {
   return Array.isArray(segments) && segments.length ? segments : DEFAULT_SEGMENTS;
 }
 
-function spin({ bet, choice, segments = DEFAULT_SEGMENTS, rng = Math.random }) {
+export function spin({
+  bet,
+  choice,
+  segments = DEFAULT_SEGMENTS,
+  rng = Math.random,
+}: {
+  bet: number;
+  choice: number;
+  segments?: WheelSegment[];
+  rng?: () => number;
+}) {
   const ring = normalize(segments);
   const pick = Number(choice) || 0;
   const winningIndex = Math.floor(rng() * ring.length) % ring.length;
@@ -63,24 +77,21 @@ function spin({ bet, choice, segments = DEFAULT_SEGMENTS, rng = Math.random }) {
 }
 
 // 各倍率選擇的理論 RTP：P(landedMult === choice) × choice。
-function rtpByChoice(segments = DEFAULT_SEGMENTS) {
+export function rtpByChoice(
+  segments: WheelSegment[] = DEFAULT_SEGMENTS
+): Record<number, number> {
   const ring = normalize(segments);
   const total = ring.length;
-  const counts = new Map();
+  const counts = new Map<number, number>();
   for (const seg of ring) {
     const m = Number(seg?.mult) || 0;
     if (m <= 0) continue;
     counts.set(m, (counts.get(m) || 0) + 1);
   }
-  const out = {};
+  const out: Record<number, number> = {};
   for (const [mult, count] of counts) {
     out[mult] = (count / total) * mult;
   }
   return out;
 }
 
-module.exports = {
-  DEFAULT_SEGMENTS,
-  spin,
-  rtpByChoice,
-};

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Client } from "discord.js";
 import { runScan } from "./triggerService";
+import { stockSystem } from "../../config";
 
 // 回歸測試：兩個 guild 的同一支股票價格不同，各自的停損 / 停利要用自己 guild 的報價判斷。
 // 舊版把報價表 key 成 symbol，後掃到的 guild 會蓋掉前一個，前者的停損就永遠不會成交。
@@ -108,7 +109,20 @@ test("停損 / 停利用的是該部位所屬 guild 的報價，不會被另一�
     channels: { fetch: async () => null },
   } as unknown as Client;
 
-  const result = await runScan(client);
+  // runScan 第一關是 isMarketOpen()，它讀的是系統時鐘：測試跑在台北時間 21:00 之後
+  // 就會整筆跳過，scanned 變 0。這題要驗的是報價表的 key，不是交易時段，所以測試期間
+  // 把時段放成全天。
+  const openHour = stockSystem.marketOpenHour;
+  const closeHour = stockSystem.marketCloseHour;
+  stockSystem.marketOpenHour = 0;
+  stockSystem.marketCloseHour = 24;
+  let result;
+  try {
+    result = await runScan(client);
+  } finally {
+    stockSystem.marketOpenHour = openHour;
+    stockSystem.marketCloseHour = closeHour;
+  }
 
   assert.equal(result.scanned, 2);
   assert.equal(result.triggered, 1, "GA 的停損應該成交，GB 的不該動");

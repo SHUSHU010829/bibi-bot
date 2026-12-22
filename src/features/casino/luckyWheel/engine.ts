@@ -1,4 +1,3 @@
-// @ts-check
 // 幸運轉盤核心引擎：純函數，不接觸 DB / Discord。
 //
 // 玩法：一個由多個加權扇形組成的轉盤，每個扇形帶一個倍率（含 < 1 的「少賠」格）。
@@ -9,7 +8,14 @@
 // 含稀有大獎 ×25 / ×50 / ×100。
 // 順序＝轉盤上的視覺排列：< 1 的「少賠」格刻意穿插在中獎格之間，不集中成一塊
 //（機率只看 weight，與排列無關）。
-const DEFAULT_SEGMENTS = [
+/** 轉盤上的一格。weight 決定機率，label 是玩家看到的字 */
+export interface LuckySegment {
+  mult: number;
+  weight: number;
+  label: string;
+}
+
+export const DEFAULT_SEGMENTS: LuckySegment[] = [
   { mult: 0.5, weight: 231, label: "×0.5" },
   { mult: 2, weight: 52, label: "×2" },
   { mult: 100, weight: 0.25, label: "大獎 ×100" },
@@ -29,11 +35,14 @@ const DEFAULT_SEGMENTS = [
   { mult: 10, weight: 5, label: "×10" },
 ];
 
-function floorPayout(bet, mult) {
+export function floorPayout(bet: number, mult: number): number {
   return Math.floor(bet * mult + 1e-9);
 }
 
-function pickSegment(segments, rng = Math.random) {
+export function pickSegment(
+  segments: LuckySegment[],
+  rng: () => number = Math.random
+): { segment: LuckySegment; index: number } {
   const total = segments.reduce((s, p) => s + p.weight, 0);
   let r = rng() * total;
   for (let i = 0; i < segments.length; i++) {
@@ -44,7 +53,15 @@ function pickSegment(segments, rng = Math.random) {
   return { segment: segments[last], index: last };
 }
 
-function spin({ bet, segments = DEFAULT_SEGMENTS, rng = Math.random }) {
+export function spin({
+  bet,
+  segments = DEFAULT_SEGMENTS,
+  rng = Math.random,
+}: {
+  bet: number;
+  segments?: LuckySegment[];
+  rng?: () => number;
+}) {
   const list = Array.isArray(segments) && segments.length ? segments : DEFAULT_SEGMENTS;
   const { segment, index } = pickSegment(list, rng);
   const mult = Number(segment.mult) || 0;
@@ -61,16 +78,9 @@ function spin({ bet, segments = DEFAULT_SEGMENTS, rng = Math.random }) {
   };
 }
 
-function rtp(segments = DEFAULT_SEGMENTS) {
+export function rtp(segments: LuckySegment[] = DEFAULT_SEGMENTS): number {
   const total = segments.reduce((s, p) => s + p.weight, 0);
   const weighted = segments.reduce((s, p) => s + p.weight * p.mult, 0);
   return weighted / total;
 }
 
-module.exports = {
-  DEFAULT_SEGMENTS,
-  pickSegment,
-  spin,
-  rtp,
-  floorPayout,
-};

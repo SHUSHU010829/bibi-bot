@@ -12,6 +12,7 @@ import type {
   CasinoHoldemOpen,
   CasinoHoldemSettled,
 } from "../../features/casino/casinoHoldem/engine";
+import type { DragonGateState } from "../../features/casino/dragonGate/engine";
 
 /** 牌局 doc 共有的 Discord / 生命週期綁定欄位 */
 export interface CasinoGameBase {
@@ -163,3 +164,36 @@ export interface PokerSettle {
   /** 免攤牌時 score 為 null */
   scores: { userId: string; score: number[] | null; holeCards: string[] }[];
 }
+
+/**
+ * JackpotPool：每個 guild 一筆的拉霸累積彩池。
+ * 目前只有拉霸在用，所以 `game` 固定是 "slot"（留著是為了之後別款遊戲也能累積）。
+ */
+export interface JackpotPoolDoc {
+  guildId: string;
+  game: "slot";
+  /** 當前池量（含 seed） */
+  amount: number;
+  /** 爆池後重置回的底金 */
+  seed: number;
+  /** 已經播報過的里程碑金額，避免同一關播兩次 */
+  announcedMilestones?: number[];
+  /** 累計投入與累計派出，純統計 */
+  totalContributed?: number;
+  totalPaid?: number;
+  bustCount?: number;
+  lastBustAt?: Date;
+  createdAt: Date;
+  updatedAt?: Date;
+}
+
+/**
+ * DragonGateGames（單人射龍門）。
+ * 閒置清理會把還在等玩家決定的局標成 abandoned。
+ */
+export type DragonGateGameDoc = CasinoGameBase &
+  Omit<DragonGateState, "status" | "result"> & {
+    status: DragonGateState["status"] | "abandoned";
+    /** cron 退款時會寫入 abandoned_* 之類的標記 */
+    result: DragonGateState["result"] | string;
+  };

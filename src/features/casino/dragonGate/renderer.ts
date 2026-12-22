@@ -1,33 +1,41 @@
 // 射龍門 Discord 訊息 payload 渲染。
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const { classifyDeck, valueOf } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generateDragonGateCard = require("../../../utils/generateDragonGateCard");
+import { classifyDeck, valueOf } from "./engine";
+import type { Card } from "../blackjack/deck";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { DragonGateGameDoc } from "../../../types/db/casino";
+import generateDragonGateCard = require("../../../utils/generateDragonGateCard");
 
-const SUIT_EMOJI = { S: "♠", H: "♥", D: "♦", C: "♣" };
-const RANK_LABEL = {
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type DgDoc = DragonGateGameDoc & { _id?: ObjectId };
+
+const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
+const RANK_LABEL: Record<string, string> = {
   A: "A", T: "10", J: "J", Q: "Q", K: "K",
   2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9",
 };
 
-function formatCard(card) {
+export function formatCard(card: Card | null | undefined): string {
   if (!card) return "🂠";
   return `${RANK_LABEL[card[0]]}${SUIT_EMOJI[card[1]]}`;
 }
 
-function buildButtons(state) {
+export function buildButtons(
+  state: DgDoc
+): ActionRowBuilder<ButtonBuilder> | null {
   const gameId = state.gameId;
   if (state.status !== "awaitingChoice") return null;
 
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`dg_bet_${gameId}`)
       .setLabel(`補（×${(state.multiplier || 0).toFixed(2)}）`)
@@ -41,7 +49,7 @@ function buildButtons(state) {
   );
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: DgDoc): string {
   switch (state.result) {
     case "between": {
       const profit = state.payout - state.lock;
@@ -58,7 +66,10 @@ function settleHeadline(state) {
   }
 }
 
-function renderText(state, { username, balance } = {}) {
+export function renderText(
+  state: DgDoc,
+  { username, balance }: { username?: string; balance?: number } = {}
+): string {
   const awaiting = state.status === "awaitingChoice";
   const handle = username ? `@${username}` : "";
   const tieCount = state.pushHistory?.length || 0;
@@ -97,18 +108,21 @@ function renderText(state, { username, balance } = {}) {
   return lines.join("\n");
 }
 
-function buildSettleHeadlineLine(state) {
+function buildSettleHeadlineLine(state: DgDoc): string | null {
   if (state.status !== "settled") return null;
   return settleHeadline(state);
 }
 
 // 結算時的輸贏判定：回傳顏色用的 outcome 與淨輸贏 net。
 // net = 派彩 - 本局總投入（入場費 ante + 鎖倉 lock），入場費一律不退。
-function settleOutcome(state) {
+function settleOutcome(state: DgDoc): {
+  outcome: CasinoOutcome;
+  net: number | undefined;
+} {
   if (state.status !== "settled") return { outcome: "neutral", net: undefined };
   const staked = (state.ante || 0) + (state.lock || 0);
   const net = (state.payout || 0) - staked;
-  let outcome;
+  let outcome: CasinoOutcome;
   if (net > 0) outcome = "win";
   else if (net < 0) outcome = "lose";
   else outcome = "neutral";
@@ -116,7 +130,7 @@ function settleOutcome(state) {
 }
 
 // 圖片渲染失敗時，把柱牌狀況寫進 embed 內文的備援文字行。
-function gameStatusLines(state) {
+function gameStatusLines(state: DgDoc): string[] {
   const awaiting = state.status === "awaitingChoice";
   const lines = [
     `龍門：[ ${formatCard(state.gateLow)} ] ─── [ ${formatCard(state.gateHigh)} ]`,
@@ -134,9 +148,19 @@ function gameStatusLines(state) {
   return lines;
 }
 
-async function renderMessage(
-  state,
-  { username, balance, userId, avatarURL } = {}
+export async function renderMessage(
+  state: DgDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
 ) {
   const buttons = buildButtons(state);
   const components = buttons
@@ -148,9 +172,9 @@ async function renderMessage(
   const awaiting = state.status === "awaitingChoice";
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateDragonGateCard({
       username,
@@ -161,7 +185,7 @@ async function renderMessage(
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
     console.log(
-      `[WARN] dragonGate card render failed, falling back to text: ${e.message}`
+      `[WARN] dragonGate card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = gameStatusLines(state);
   }
@@ -185,10 +209,3 @@ async function renderMessage(
   return { content: "", embeds: [embed], components, files };
 }
 
-module.exports = {
-  renderMessage,
-  renderText,
-  buildButtons,
-  settleHeadline,
-  formatCard,
-};

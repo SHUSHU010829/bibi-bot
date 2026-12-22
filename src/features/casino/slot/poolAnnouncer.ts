@@ -1,19 +1,30 @@
 // 拉霸 Jackpot Pool 里程碑播報：彩池跨閾值時即時播報。
 
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
-  TextDisplayBuilder,
   MessageFlags,
-} = require("discord.js");
+  TextDisplayBuilder,
+  type Client,
+  type SendableChannels,
+} from "discord.js";
+import type { WithId } from "mongodb";
 
-const { casino } = require("../../../config");
+import { casino } from "../../../config";
+import type { JackpotPoolDoc } from "../../../types/db/casino";
 
-const MILESTONE_TEMPLATES = [
+/** 一個里程碑的文案模板；threshold 以下用前一個模板 */
+interface MilestoneTemplate {
+  threshold: number;
+  accentColor: number;
+  build: (pool: number) => string;
+}
+
+const MILESTONE_TEMPLATES: MilestoneTemplate[] = [
   {
     threshold: 10000,
     accentColor: 0x3d6f6a,
-    build: (pool) =>
+    build: (pool: number) =>
       `# 🎰 拉霸 Jackpot 突破 10,000\n` +
       `當前彩池:**${pool.toLocaleString()}** credits\n\n` +
       `想搏一搏?指令:\`/賭場 拉霸\``,
@@ -21,7 +32,7 @@ const MILESTONE_TEMPLATES = [
   {
     threshold: 25000,
     accentColor: 0xd94c2a,
-    build: (pool) =>
+    build: (pool: number) =>
       `# 🎰 拉霸 Jackpot 達 25,000\n` +
       `當前彩池:**${pool.toLocaleString()}** credits\n` +
       `中七七七即可獨得整池!\n\n` +
@@ -30,7 +41,7 @@ const MILESTONE_TEMPLATES = [
   {
     threshold: 50000,
     accentColor: 0xc9302c,
-    build: (pool) =>
+    build: (pool: number) =>
       `# 🎰 拉霸 Jackpot 達 50,000\n` +
       `當前彩池:**${pool.toLocaleString()}** credits\n` +
       `中七七七即可獨得整池!\n\n` +
@@ -39,7 +50,7 @@ const MILESTONE_TEMPLATES = [
   {
     threshold: 100000,
     accentColor: 0xd4a437,
-    build: (pool) =>
+    build: (pool: number) =>
       `# 🎰 拉霸 Jackpot 突破 100,000!\n` +
       `當前彩池:**${pool.toLocaleString()}** credits\n` +
       `史詩級爆池在即!\n\n` +
@@ -51,12 +62,11 @@ function getCfg() {
   return casino?.slot?.jackpotPool || {};
 }
 
-/**
- * 檢查指定 guild 的拉霸 jackpot pool 是否跨過里程碑,跨了就廣播。
- * @param {object} client
- * @param {string} guildId
- */
-async function checkAndAnnouncePoolMilestones(client, guildId) {
+// 檢查指定 guild 的拉霸 jackpot pool 是否跨過里程碑,跨了就廣播。
+export async function checkAndAnnouncePoolMilestones(
+  client: Client,
+  guildId: string
+): Promise<void> {
   if (!client.jackpotPoolCollection) return;
 
   const cfg = getCfg();
@@ -70,7 +80,7 @@ async function checkAndAnnouncePoolMilestones(client, guildId) {
   if (!doc) return;
 
   const announced = new Set(doc.announcedMilestones || []);
-  let toAnnounce = null;
+  let toAnnounce: number | null = null;
   for (const m of milestones) {
     if ((doc.amount || 0) >= m && !announced.has(m)) {
       toAnnounce = m;
@@ -79,7 +89,7 @@ async function checkAndAnnouncePoolMilestones(client, guildId) {
   if (toAnnounce === null) return;
 
   // atomic claim:race condition 防護
-  const result = await client.jackpotPoolCollection.findOneAndUpdate(
+  const updated = await client.jackpotPoolCollection.findOneAndUpdate(
     {
       guildId,
       game: "slot",
@@ -89,21 +99,26 @@ async function checkAndAnnouncePoolMilestones(client, guildId) {
     { returnDocument: "after" }
   );
 
-  const updated = result?.value || result;
   if (!updated || !updated.announcedMilestones?.includes(toAnnounce)) return;
   if ((doc.announcedMilestones || []).includes(toAnnounce)) return;
 
   await announcePoolMilestone(client, updated, toAnnounce);
 }
 
-async function announcePoolMilestone(client, doc, milestone) {
+async function announcePoolMilestone(
+  client: Client,
+  doc: WithId<JackpotPoolDoc>,
+  milestone: number
+): Promise<void> {
   const cfg = getCfg();
   const channelId = cfg.announceChannelId;
   if (!channelId) return;
 
-  const channel =
-    client.channels.cache.get(channelId) ||
-    (await client.channels.fetch(channelId).catch(() => null));
+  // isTextBased() 窄化後含沒有 send() 的 PartialGroupDMChannel，照既有做法另存一份
+  const channel = (client.channels.cache.get(channelId) ||
+    (await client.channels.fetch(channelId).catch(() => null))) as
+    | SendableChannels
+    | null;
   if (!channel) {
     console.log(`[SLOT] 找不到 jackpot 播報頻道 ${channelId}`.red);
     return;
@@ -132,6 +147,3 @@ async function announcePoolMilestone(client, doc, milestone) {
   }
 }
 
-module.exports = {
-  checkAndAnnouncePoolMilestones,
-};

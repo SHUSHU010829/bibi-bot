@@ -1,11 +1,27 @@
-// @ts-check
-const { TOTAL_PAYOUTS } = require("./paytable");
+import { TOTAL_PAYOUTS, type SicboBetType } from "./paytable";
+
+export interface SicboBet {
+  type: SicboBetType | string;
+  amount: number;
+  /** single / total / double / triple_specific 才有 */
+  value?: number | null;
+}
+
+/** payout 含本金，輸 = 0；multiplier 是純獎金倍率 */
+export interface SicboBetSettlement {
+  won: boolean;
+  payout: number;
+  multiplier: number;
+}
 
 // 結算單一注。
 // 回傳 { won, payout, multiplier }
 //   payout 是「拿回的總額」（含本金）；輸 = 0
 //   multiplier 是純獎金倍率（不含本金），輸時為 0
-function settleBet(bet, dice) {
+export function settleBet(
+  bet: SicboBet,
+  dice: number[]
+): SicboBetSettlement {
   const sum = dice[0] + dice[1] + dice[2];
   const isTriple = dice[0] === dice[1] && dice[1] === dice[2];
   const amount = bet.amount;
@@ -68,7 +84,7 @@ function settleBet(bet, dice) {
   }
 }
 
-function settleRound(bets, dice) {
+export function settleRound(bets: SicboBet[], dice: number[]) {
   const results = bets.map((bet) => ({
     bet,
     ...settleBet(bet, dice),
@@ -78,4 +94,3 @@ function settleRound(bets, dice) {
   return { dice, totalBet, totalPayout, results };
 }
 
-module.exports = { settleBet, settleRound };
