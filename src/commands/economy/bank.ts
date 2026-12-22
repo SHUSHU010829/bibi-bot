@@ -1,13 +1,13 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { coinSystem } = require("../../config");
-const { ctxOf, renderTab, payload } = require("../../features/bank/bankHandlers");
+import { coinSystem } from "../../config";
+import { ctxOf, renderTab, payload } from "../../features/bank/bankHandlers";
+import type { BibiCommand } from "../../types/command";
 
 // 指令只負責「開頁」；買/賣/存/借等動作全部在頁面上用按鈕 + Modal 完成（見 bankModals / handleBankButton / handleBankModal）。
 const SUB_TO_TAB = {
@@ -18,7 +18,7 @@ const SUB_TO_TAB = {
   貸款: "loan",
 };
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("銀行")
@@ -48,3 +48,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

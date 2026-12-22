@@ -1,20 +1,20 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { welfareSystem } = require("../../config");
-const welfareService = require("../../features/welfare/welfareService");
-const { checkAccountAge } = require("../../features/economy/eligibility");
-const { COIN_EMOJI, MONEY_EMOJI } = require("../../constants/coin");
+import { welfareSystem } from "../../config";
+import welfareService = require("../../features/welfare/welfareService");
+import { checkAccountAge } from "../../features/economy/eligibility";
+import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("乞討")
@@ -38,7 +38,7 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       // 嘗試領取
       const result = await welfareService.claim(
@@ -73,6 +73,8 @@ module.exports = {
     }
   },
 };
+
+export = command;
 
 function replyClaimSuccess(interaction, result) {
   const container = new ContainerBuilder()

@@ -1,17 +1,19 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossView = require("../../features/boss/bossView");
-const bossBoard = require("../../features/boss/bossBoard");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossView = require("../../features/boss/bossView");
+import bossBoard = require("../../features/boss/bossBoard");
+import type { SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -23,7 +25,7 @@ module.exports = {
   run: async (client, interaction) => {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      const active = await bossEngine.getActiveBoss(client, interaction.guildId);
+      const active = await bossEngine.getActiveBoss(client, interaction.guildId as string);
       if (!active) {
         return interaction.editReply({
           components: [
@@ -47,19 +49,20 @@ module.exports = {
         },
       );
       // 清除也算魔王離場，啟動防連續出場冷卻。
-      await bossEngine.markBossEnded(client, interaction.guildId);
+      await bossEngine.markBossEnded(client, interaction.guildId as string);
 
       console.log(
         `[BOSS] manual abort by ${interaction.user.id}: ${active.boss_id} hp=${active.current_hp}/${active.max_hp}`.cyan,
       );
 
-      await bossBoard.finalize(client, interaction.guildId);
+      await bossBoard.finalize(client, interaction.guildId as string);
 
       const announceId = boss?.announceChannelId;
       if (announceId) {
         const ch = await client.channels.fetch(announceId).catch(() => null);
         if (ch?.isTextBased?.()) {
-          await ch
+          // isTextBased() 窄化後的聯集含 PartialGroupDMChannel，它沒有 send
+          await (ch as SendableChannels)
             .send({
               content: `🧹 **${active.emoji} ${active.name}** 已被管理員清除，本場不發放獎勵。`,
               allowedMentions: { parse: [] },
@@ -68,10 +71,7 @@ module.exports = {
         }
       }
 
-      return interaction.editReply({
-        content: `✅ 已清除 ${active.emoji} **${active.name}**（HP ${(active.current_hp ?? 0).toLocaleString()}/${(active.max_hp ?? 0).toLocaleString()}）\n-# 此場不結算、不發獎`,
-        flags: MessageFlags.Ephemeral,
-      });
+      return interaction.editReply(`✅ 已清除 ${active.emoji} **${active.name}**（HP ${(active.current_hp ?? 0).toLocaleString()}/${(active.max_hp ?? 0).toLocaleString()}）\n-# 此場不結算、不發獎`);
     } catch (e) {
       console.log(`[BOSS] /clearboss 失敗：${e.stack || e.message}`.red);
       return interaction.editReply({
@@ -86,3 +86,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

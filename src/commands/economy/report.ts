@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,11 +9,11 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { theft } = require("../../config");
-const theftService = require("../../features/theft/theftService");
-const {
+import { theft } from "../../config";
+import theftService = require("../../features/theft/theftService");
+import {
   errorContainer,
   broadcast,
   reportBadEventContainer,
@@ -22,7 +22,7 @@ const {
   reportFishingBroadcast,
   reportDrunkContainer,
   reportDrunkBroadcast,
-} = require("../../features/theft/theftView");
+} from "../../features/theft/theftView";
 
 // 抓錯人事件：從公會成員裡挑一個無辜路人當代罪羔羊（純呈現，不對他做任何事）
 function pickInnocent(interaction) {
@@ -36,9 +36,11 @@ function pickInnocent(interaction) {
     return null;
   }
 }
-const { COIN_EMOJI } = require("../../constants/coin");
+import { COIN_EMOJI } from "../../constants/coin";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: (() => {
     const builder = new SlashCommandBuilder()
@@ -67,13 +69,13 @@ module.exports = {
       }
 
       const result = await theftService.report(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: interaction.user.id,
-        username: interaction.member?.displayName || interaction.user.username,
+        username: displayNameOf(interaction.member, interaction.user.username),
         tierKey: interaction.options.getString("偵探") || undefined,
       });
 
-      const tierLabel = result.tier ? `${result.tier.emoji} ${result.tier.name}` : "偵探";
+      const tierLabel = "tier" in result ? `${result.tier.emoji} ${result.tier.name}` : "偵探";
 
       if (!result.ok) {
         if (result.reason === "insufficient") {
@@ -95,7 +97,7 @@ module.exports = {
       }
 
       // 好事件・釣魚執法：終局，偵探幫你設下陷阱（沒揪兇手）
-      if (result.goodEvent === "fishing") {
+      if (result.kind === "good_event") {
         broadcast(client, reportFishingBroadcast(interaction.user.id)).catch(() => {});
         return interaction.editReply({
           components: [reportFishingContainer({ stingLeft: result.stingLeft })],
@@ -104,15 +106,15 @@ module.exports = {
       }
 
       // 壞事件・偵探喝掛：終局，無後續選擇
-      if (result.badEvent === "drunk") {
+      if (result.kind === "bad_event" && result.badEvent === "drunk") {
         broadcast(client, reportDrunkBroadcast(interaction.user.id)).catch(() => {});
         return interaction.editReply({
-          components: [reportDrunkContainer({ refunded: result.refunded })],
+          components: [reportDrunkContainer({ refunded: result.refunded || 0 })],
           flags: MessageFlags.IsComponentsV2,
         });
       }
 
-      if (result.badEvent) {
+      if (result.kind === "bad_event") {
         const extra = result.extraStolen || result.araleLoss || 0;
         const accused = result.badEvent === "misid" ? pickInnocent(interaction) : null;
         broadcast(
@@ -133,7 +135,7 @@ module.exports = {
         });
       }
 
-      if (result.noCase) {
+      if (result.kind === "no_case") {
         return interaction.editReply({
           components: [
             new ContainerBuilder()
@@ -175,7 +177,7 @@ module.exports = {
             result.freeReport ? "（內應免費）" : ` 收了 **${result.fee.toLocaleString()}** ${COIN_EMOJI}，`
           }查出以下嫌犯：` +
             (result.informant ? "\n🐦 **線人爆料**，直接鎖定了主嫌！" : "") +
-            (result.counterRob?.amount > 0
+            ((result.counterRob?.amount || 0) > 0 && result.counterRob
               ? `\n💎 **黑吃黑反殺**，偵探從主嫌搶了 **${result.counterRob.amount.toLocaleString()}** ${COIN_EMOJI} 賠給你！`
               : "")
         )
@@ -191,7 +193,7 @@ module.exports = {
             )
           )
           .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
               new ButtonBuilder()
                 .setCustomId(`theft_revenge_${interaction.user.id}_${c.actorId}`)
                 .setLabel(`強制決鬥討回 ${recover.toLocaleString()}`)
@@ -229,3 +231,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

@@ -1,6 +1,5 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   MessageFlags,
@@ -8,13 +7,15 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { DateTime } = require("luxon");
+} from "discord.js";
+import { DateTime } from "luxon";
 
-const grantCoins = require("../../features/economy/grantCoins");
-const { coinSystem } = require("../../config");
+import grantCoins = require("../../features/economy/grantCoins");
+import { coinSystem } from "../../config";
+import type { Guild, SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("give-coins")
     .setDescription("[ADMIN] Grant coins to a member (use a negative amount to deduct)")
@@ -50,8 +51,8 @@ module.exports = {
         return interaction.editReply("🔧 金幣系統尚未啟動！");
       }
 
-      const targetUser = interaction.options.getUser("user");
-      const amount = interaction.options.getInteger("amount");
+      const targetUser = interaction.options.getUser("user", true);
+      const amount = interaction.options.getInteger("amount", true);
       const reason = interaction.options.getString("reason") || null;
 
       if (amount === 0) {
@@ -67,7 +68,7 @@ module.exports = {
           .aggregate([
             {
               $match: {
-                guildId: interaction.guildId,
+                guildId: interaction.guildId as string,
                 source: "admin",
                 "meta.operatorId": interaction.user.id,
                 date: today,
@@ -90,13 +91,13 @@ module.exports = {
         }
       }
 
-      const member = await interaction.guild.members
+      const member = await (interaction.guild as Guild).members
         .fetch(targetUser.id)
         .catch(() => null);
 
       const result = await grantCoins(client, {
         userId: targetUser.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: targetUser.username,
         avatarHash: targetUser.avatar,
         amount,
@@ -128,6 +129,8 @@ module.exports = {
             .fetch(auditChannelId)
             .catch(() => null);
           if (auditChannel?.isTextBased?.()) {
+            // isTextBased() 窄化後的聯集含 PartialGroupDMChannel，它沒有 send
+            const sendable = auditChannel as SendableChannels;
             const container = new ContainerBuilder()
               .setAccentColor(amount >= 0 ? 0x57f287 : 0xed4245)
               .addTextDisplayComponents(
@@ -164,7 +167,7 @@ module.exports = {
                   `-# <t:${Math.floor(Date.now() / 1000)}:f>`,
                 ),
               );
-            await auditChannel
+            await sendable
               .send({
                 components: [container],
                 flags: MessageFlags.IsComponentsV2,
@@ -183,3 +186,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

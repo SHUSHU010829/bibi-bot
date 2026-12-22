@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,15 +9,16 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { theft } = require("../../config");
-const theftService = require("../../features/theft/theftService");
-const { COIN_EMOJI } = require("../../constants/coin");
+import { theft } from "../../config";
+import theftService = require("../../features/theft/theftService");
+import { COIN_EMOJI } from "../../constants/coin";
+import type { BibiCommand } from "../../types/command";
 
 const MAX_SHOWN = 6;
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("通緝榜")
@@ -32,7 +33,7 @@ module.exports = {
         return interaction.editReply("🔧 盜賊系統尚未啟動！");
       }
 
-      const rows = await theftService.listWanted(client, interaction.guildId);
+      const rows = await theftService.listWanted(client, interaction.guildId as string);
 
       const container = new ContainerBuilder()
         .setAccentColor(0xe67e22)
@@ -54,17 +55,21 @@ module.exports = {
 
       const shown = rows.slice(0, MAX_SHOWN);
       for (const w of shown) {
-        const expiresEpoch = Math.floor(new Date(w.expires_at).getTime() / 1000);
+        // expires_at 理論上一定有，缺漏時不要印出 <t:NaN:R>
+        const expiresEpoch = w.expires_at
+          ? Math.floor(new Date(w.expires_at).getTime() / 1000)
+          : null;
+        const expiresPart = expiresEpoch ? `　|　時效 <t:${expiresEpoch}:R>` : "";
         container
           .addSeparatorComponents(new SeparatorBuilder())
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
               `<@${w.userId}>\n` +
-                `賞金 **${w.bounty.toLocaleString()}** ${COIN_EMOJI}　|　錢包 ${w.wallet.toLocaleString()}　|　時效 <t:${expiresEpoch}:R>`
+                `賞金 **${w.bounty.toLocaleString()}** ${COIN_EMOJI}　|　錢包 ${w.wallet.toLocaleString()}${expiresPart}`
             )
           )
           .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
+            new ActionRowBuilder<ButtonBuilder>().addComponents(
               new ButtonBuilder()
                 .setCustomId(`theft_hunt_${w.userId}`)
                 .setLabel("追捕")
@@ -92,3 +97,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

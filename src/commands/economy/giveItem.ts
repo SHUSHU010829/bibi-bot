@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   MessageFlags,
@@ -7,19 +7,21 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { coinSystem } = require("../../config");
-const itemRegistry = require("../../features/economy/itemRegistry");
-const { getOrCreate } = require("../../features/mining/miningProfile");
-const { buildChoices, respondChoices, resolveChoice } = require("../../utils/choiceInput");
-const { buildChoiceErrorContainer } = require("../../utils/choiceErrorContainer");
+import { coinSystem } from "../../config";
+import itemRegistry = require("../../features/economy/itemRegistry");
+import { getOrCreate } from "../../features/mining/miningProfile";
+import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
+import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
+import type { SendableChannels } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
 function itemChoices() {
   return buildChoices(itemRegistry.listAll(), (r) => ({ name: r.name, value: r.value }));
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("give-item")
     .setDescription("[ADMIN] Grant items to a member（礦石／魚／作物／道具／碎片）")
@@ -58,9 +60,9 @@ module.exports = {
         return interaction.editReply("🔧 物品系統尚未啟動！");
       }
 
-      const targetUser = interaction.options.getUser("user");
-      const itemValue = interaction.options.getString("item");
-      const qty = interaction.options.getInteger("qty");
+      const targetUser = interaction.options.getUser("user", true);
+      const itemValue = interaction.options.getString("item", true);
+      const qty = interaction.options.getInteger("qty", true);
 
       if (!qty || qty <= 0) {
         return interaction.editReply("數量必須是正整數。");
@@ -80,9 +82,9 @@ module.exports = {
       }
 
       // 確保玩家 profile 存在且已 normalize（避免 upsert 出殘缺文件）
-      await getOrCreate(client, targetUser.id, interaction.guildId);
+      await getOrCreate(client, targetUser.id, interaction.guildId as string);
 
-      await itemRegistry.grant(client, targetUser.id, interaction.guildId, itemValue, qty);
+      await itemRegistry.grant(client, targetUser.id, interaction.guildId as string, itemValue, qty);
 
       await interaction.editReply(
         `✅ 已給 ${targetUser} **${item.label} ×${qty.toLocaleString()}**`,
@@ -94,6 +96,8 @@ module.exports = {
         try {
           const auditChannel = await client.channels.fetch(auditChannelId).catch(() => null);
           if (auditChannel?.isTextBased?.()) {
+            // isTextBased() 窄化後的聯集含 PartialGroupDMChannel，它沒有 send
+            const sendable = auditChannel as SendableChannels;
             const container = new ContainerBuilder()
               .setAccentColor(0x57f287)
               .addTextDisplayComponents(
@@ -114,7 +118,7 @@ module.exports = {
               .addTextDisplayComponents(
                 new TextDisplayBuilder().setContent(`-# <t:${Math.floor(Date.now() / 1000)}:f>`),
               );
-            await auditChannel
+            await sendable
               .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
               .catch(() => {});
           }
@@ -128,3 +132,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

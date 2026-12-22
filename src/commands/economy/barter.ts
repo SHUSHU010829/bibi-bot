@@ -1,20 +1,20 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { barter } = require("../../config");
-const barterService = require("../../features/barter/barterService");
-const { isGameRoom } = require("../../features/gameRoom/service");
-const {
+import { barter } from "../../config";
+import barterService = require("../../features/barter/barterService");
+import { isGameRoom } from "../../features/gameRoom/service";
+import {
   buildOwnerContainer,
   errorContainer,
-} = require("../../features/barter/barterView");
+} from "../../features/barter/barterView";
+import type { BibiCommand } from "../../types/command";
 
 function channelGuard(interaction) {
   const allowed = barter?.allowedChannelId;
@@ -46,7 +46,7 @@ function movedNotice() {
     );
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("交易所")
     .setDescription("（已整合進 /市集）查看 / 下架舊的物物交換掛單 🔁")
@@ -79,19 +79,19 @@ module.exports = {
       if (sub === "取消") return runCancel(client, interaction);
     } catch (error) {
       console.log(`[ERROR] /交易所 ${sub}:\n${error}\n${error.stack}`.red);
-      const reply = {
-        content: "🔧 操作失敗，請呼叫舒舒！",
-        flags: MessageFlags.Ephemeral,
-      };
+      // editReply 吃不到 Ephemeral（ephemeral 在 defer 時就定了），只有第一次回覆才帶
+      const content = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.deferred || interaction.replied) {
-        await interaction.editReply(reply).catch(() => {});
+        await interaction.editReply(content).catch(() => {});
       } else {
-        await interaction.reply(reply).catch(() => {});
+        await interaction.reply({ content, flags: MessageFlags.Ephemeral }).catch(() => {});
       }
     }
   },
   channelBuckets: ["marketplace"],
 };
+
+export = command;
 
 async function runList(client, interaction) {
   await interaction.reply({
@@ -102,7 +102,7 @@ async function runList(client, interaction) {
 
 async function runMine(client, interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const listings = await barterService.listByOwner(client, interaction.guildId, interaction.user.id);
+  const listings = await barterService.listByOwner(client, interaction.guildId as string, interaction.user.id);
   if (!listings.length) {
     return interaction.editReply({
       components: [movedNotice()],
@@ -121,7 +121,7 @@ async function runCancel(client, interaction) {
   const listingId = interaction.options.getInteger("編號");
   const result = await barterService.cancelListing(client, {
     listingId,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     userId: interaction.user.id,
   });
   if (!result.ok) {

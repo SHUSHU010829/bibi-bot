@@ -1,17 +1,18 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { boss } = require("../../config");
-const bossEngine = require("../../features/boss/bossEngine");
-const bossView = require("../../features/boss/bossView");
-const bossAnnouncer = require("../../features/boss/bossAnnouncer");
+import { boss } from "../../config";
+import bossEngine = require("../../features/boss/bossEngine");
+import bossView = require("../../features/boss/bossView");
+import bossAnnouncer = require("../../features/boss/bossAnnouncer");
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -63,7 +64,7 @@ module.exports = {
       const durationMs = durationMinutes != null ? durationMinutes * 60 * 1000 : undefined;
 
       const res = await bossEngine.spawnBoss(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         name,
         emoji,
         hp,
@@ -103,10 +104,7 @@ module.exports = {
         `[BOSS] manual spawn by ${interaction.user.id}: ${res.boss.boss_id} hp=${res.boss.max_hp}`.cyan,
       );
 
-      return interaction.editReply({
-        content: `✅ 已召喚 ${res.boss.emoji} **${res.boss.name}**（HP ${res.boss.max_hp.toLocaleString()}）`,
-        flags: MessageFlags.Ephemeral,
-      });
+      return interaction.editReply(`✅ 已召喚 ${res.boss.emoji} **${res.boss.name}**（HP ${res.boss.max_hp.toLocaleString()}）`);
     } catch (e) {
       console.log(`[BOSS] /spawnboss 失敗：${e.stack || e.message}`.red);
       return interaction.editReply({
@@ -121,3 +119,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

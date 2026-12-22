@@ -1,37 +1,46 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { guildClub, guildWarehouse } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const guildClubService = require("../../features/guild_club/guildClubService");
-const guildClubMembership = require("../../features/guild_club/guildClubMembership");
-const guildClubQuest = require("../../features/guild_club/guildClubQuest");
-const guildClubView = require("../../features/guild_club/guildClubView");
-const guildClubAnnouncer = require("../../features/guild_club/guildClubAnnouncer");
-const guildClubDm = require("../../features/guild_club/guildClubDm");
-const warehouseService = require("../../features/guild_club/warehouse/warehouseService");
-const warehouseView = require("../../features/guild_club/warehouse/warehouseView");
-const warehouseSettings = require("../../features/guild_club/warehouse/warehouseSettings");
-const warehouseEligibility = require("../../features/guild_club/warehouse/warehouseEligibility");
-const guildWarehouseListingService = require("../../features/guild_club/warehouse/guildWarehouseListingService");
-const expansionView = require("../../features/guild_club/expansionView");
-const { buildChoices, respondChoices, resolveChoice } = require("../../utils/choiceInput");
-const { buildChoiceErrorContainer } = require("../../utils/choiceErrorContainer");
+import { guildClub, guildWarehouse } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import guildClubService = require("../../features/guild_club/guildClubService");
+import guildClubMembership = require("../../features/guild_club/guildClubMembership");
+import guildClubQuest = require("../../features/guild_club/guildClubQuest");
+import guildClubView = require("../../features/guild_club/guildClubView");
+import guildClubAnnouncer = require("../../features/guild_club/guildClubAnnouncer");
+import guildClubDm = require("../../features/guild_club/guildClubDm");
+import warehouseService = require("../../features/guild_club/warehouse/warehouseService");
+import warehouseView = require("../../features/guild_club/warehouse/warehouseView");
+import warehouseSettings = require("../../features/guild_club/warehouse/warehouseSettings");
+import warehouseEligibility = require("../../features/guild_club/warehouse/warehouseEligibility");
+import guildWarehouseListingService = require("../../features/guild_club/warehouse/guildWarehouseListingService");
+import expansionView = require("../../features/guild_club/expansionView");
+import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
+import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { InteractionEditReplyOptions, InteractionReplyOptions } from "discord.js";
+import type { WithId } from "mongodb";
+import type { GuildClub } from "../../types/db";
+import type {
+  WarehouseSummary,
+  InventoryEntry,
+} from "../../features/guild_club/warehouse/warehouseService";
+import type { BibiCommand } from "../../types/command";
 
 // 「（可寄售 N）」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上物品名
 const WAREHOUSE_STRIP = [/\(可寄售[^)]*\)/g];
 
 // 選單依子指令過濾（寄售只列倉庫有貨的），但解析輸入要用完整清單，
 // 沒貨才走得到 service 的「庫存不足」而不是「找不到物品」。
-function warehouseItemChoices(availableMap = null) {
+function warehouseItemChoices(availableMap: Record<string, number> | null = null) {
   const items = warehouseSettings
     .allItemIds()
     .map((id) => ({ id, def: warehouseSettings.itemDef(id) }))
-    .filter(({ def }) => !def?.craftedOnly)
+    .filter((x): x is { id: string; def: NonNullable<typeof x.def> } => !!x.def && !x.def.craftedOnly)
     .filter(({ id }) => !availableMap || (availableMap[id] || 0) > 0);
   return buildChoices(items, ({ id, def }) => ({
     name: availableMap ? `${def.name}（可寄售 ${availableMap[id]}）` : def.name,
@@ -88,7 +97,7 @@ const SUB_BUILDINGS = "建築";
 
 // 解散 / 踢人 / 轉讓 / 指派副會長 / 撤銷副會長 已合併到 /公會 資訊 的「⚙️ 公會管理」按鈕區。
 
-module.exports = {
+const command: BibiCommand = {
   // /公會 自己會檢查 allowedCategoryIds，跳過全域桶分流以免兩層互打。
   skipChannelGuard: true,
   data: new SlashCommandBuilder()
@@ -246,10 +255,10 @@ module.exports = {
     const term = (focused.value || "").toLowerCase();
 
     // 寄售只顯示目前倉庫有 available_qty 的物品
-    let availableMap = null;
+    let availableMap: Record<string, number> | null = null;
     if (sub === SUB_CONSIGN) {
       const membership = await guildClubService
-        .getMembership(client, interaction.user.id, interaction.guildId)
+        .getMembership(client, interaction.user.id, interaction.guildId as string)
         .catch(() => null);
       if (membership) {
         const inv = await warehouseService
@@ -312,7 +321,7 @@ module.exports = {
       if (sub === SUB_BUILDINGS) return runBuildings(client, interaction);
     } catch (e) {
       console.log(`[GUILD_CLUB] /公會 ${sub} 失敗：${e.stack || e.message}`.red);
-      const reply = {
+      const reply: InteractionEditReplyOptions & InteractionReplyOptions = {
         components: [
           guildClubView.buildErrorContainer({
             title: "❌ 操作失敗",
@@ -329,6 +338,8 @@ module.exports = {
     }
   },
 };
+
+export = command;
 
 function createErrorView(result) {
   const { reason } = result;
@@ -390,7 +401,7 @@ async function runCreate(client, interaction) {
 
   const result = await guildClubService.create(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     name,
     member: interaction.member,
   });
@@ -418,11 +429,11 @@ async function runInfo(client, interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const queryName = interaction.options.getString("名稱");
 
-  let club = null;
+  let club: WithId<GuildClub> | null = null;
   if (queryName) {
     club = await guildClubService.getClubByName(
       client,
-      interaction.guildId,
+      interaction.guildId as string,
       queryName.trim()
     );
     if (!club) {
@@ -480,8 +491,8 @@ async function runInfo(client, interaction) {
   const viewerRole = isMember ? viewerMembership.role : null;
   const isLeader = viewerRole === "leader";
 
-  let warehouseSummary = null;
-  let warehouseInventory = null;
+  let warehouseSummary: WarehouseSummary | null = null;
+  let warehouseInventory: InventoryEntry[] = [];
   if (isMember && (club.level || 1) >= (guildWarehouse?.unlockLevel || 2)) {
     warehouseSummary = await warehouseService
       .getSummary(client, club.guild_club_id)
@@ -537,7 +548,7 @@ async function runInvite(client, interaction) {
 
   const result = await guildClubMembership.invite(client, {
     leaderId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     inviteeId: invitee.id,
   });
 
@@ -571,7 +582,7 @@ async function runApply(client, interaction) {
 
   const result = await guildClubMembership.apply(client, {
     applicantId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     clubName: name,
     message,
   });
@@ -596,7 +607,7 @@ async function runLeave(client, interaction) {
 
   const result = await guildClubMembership.leave(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
 
   if (!result.ok) {
@@ -609,7 +620,7 @@ async function runLeave(client, interaction) {
   guildClubDm
     .notifyLeaverCooldown(client, {
       leaverId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       clubName: result.club.name,
       rejoinReadyAt: result.rejoinReadyAt,
     })
@@ -618,7 +629,7 @@ async function runLeave(client, interaction) {
   guildClubDm
     .notifyManagersOfLeave(client, {
       managerIds: result.managerIds || [],
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       leaverId: interaction.user.id,
       clubName: result.club.name,
     })
@@ -643,7 +654,7 @@ async function runDonate(client, interaction) {
 
   const result = await guildClubService.donate(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     amount,
   });
@@ -680,7 +691,7 @@ async function runQuest(client, interaction) {
 
   const status = await guildClubQuest.getQuestStatus(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   if (!status.ok) {
     return interaction.editReply({
@@ -709,7 +720,7 @@ async function runRank(client, interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const clubs = await guildClubQuest.getLeaderboard(client, {
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     limit: 10,
   });
 
@@ -985,7 +996,7 @@ async function runDeposit(client, interaction) {
 
   const result = await warehouseService.deposit(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     itemId,
     qty,
@@ -1036,7 +1047,7 @@ async function runWithdraw(client, interaction) {
 
   const result = await warehouseService.withdraw(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     itemId,
     qty,
@@ -1230,8 +1241,8 @@ async function runConsign(client, interaction) {
 
   const result = await guildWarehouseListingService.createListing(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    sellerName: interaction.member?.displayName || interaction.user.username,
+    guildId: interaction.guildId as string,
+    sellerName: displayNameOf(interaction.member, interaction.user.username),
     itemId,
     qty,
     price,
@@ -1265,10 +1276,15 @@ async function loadClubForViewer(client, interaction) {
     interaction.user.id,
     interaction.guildId
   );
-  if (!membership) return { ok: false, reason: "not_in_club" };
+  if (!membership) return { ok: false as const, reason: "not_in_club" as const };
   const club = await guildClubService.getClubById(client, membership.guild_club_id);
-  if (!club) return { ok: false, reason: "club_missing" };
-  return { ok: true, club, membership, isManager: guildClubService.isManager(membership.role) };
+  if (!club) return { ok: false as const, reason: "club_missing" as const };
+  return {
+    ok: true as const,
+    club,
+    membership,
+    isManager: guildClubService.isManager(membership.role),
+  };
 }
 
 async function runForge(client, interaction) {

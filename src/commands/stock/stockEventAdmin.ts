@@ -1,6 +1,5 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   MessageFlags,
@@ -8,14 +7,16 @@ const {
   TextDisplayBuilder,
   SeparatorBuilder,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { stockSystem } = require("../../config");
-const {
+import { stockSystem } from "../../config";
+import {
   fireEvent,
   getMergedEventDefs,
   getStaticEventDefs,
-} = require("../../features/stock/eventEngine");
+} from "../../features/stock/eventEngine";
+import type { StockEventDir } from "../../types/db";
+import type { BibiCommand } from "../../types/command";
 
 const TARGET_ALL = "ALL";
 
@@ -48,7 +49,7 @@ function targetLabel(target) {
   return stockSystem?.sectors?.[target]?.name || target;
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("stock-event")
     .setDescription("[ADMIN] Manage stock market events (one-time fire or add to event book)")
@@ -154,12 +155,12 @@ module.exports = {
       }
 
       const sub = interaction.options.getSubcommand();
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       if (sub === "fire") {
-        const name = interaction.options.getString("name").trim();
-        const pct = interaction.options.getNumber("change");
-        const target = normalizeSymbol(interaction.options.getString("target"));
+        const name = interaction.options.getString("name", true).trim();
+        const pct = interaction.options.getNumber("change", true);
+        const target = normalizeSymbol(interaction.options.getString("target", true));
         const force = interaction.options.getBoolean("skip-cooldown") ?? true;
 
         if (pct === 0) return interaction.editReply("❌ 漲跌幅不能為 0。");
@@ -172,7 +173,7 @@ module.exports = {
           name,
           effect,
           stock: target,
-          dir: /** @type {"up" | "dn"} */ (effect >= 0 ? "up" : "dn"),
+          dir: (effect >= 0 ? "up" : "dn") as StockEventDir,
         };
         const result = await fireEvent(client, guildId, def.id, {
           force,
@@ -191,7 +192,7 @@ module.exports = {
       }
 
       if (sub === "fire-by-id") {
-        const eventId = interaction.options.getString("id").trim();
+        const eventId = interaction.options.getString("id", true).trim();
         const force = interaction.options.getBoolean("skip-cooldown") ?? true;
         const result = await fireEvent(client, guildId, eventId, {
           force,
@@ -212,9 +213,9 @@ module.exports = {
         if (!client.stockEventDefsCollection) {
           return interaction.editReply("🔧 事件簿尚未就緒（StockEventDefs collection 不存在）。");
         }
-        const name = interaction.options.getString("name").trim();
-        const pct = interaction.options.getNumber("change");
-        const target = normalizeSymbol(interaction.options.getString("target"));
+        const name = interaction.options.getString("name", true).trim();
+        const pct = interaction.options.getNumber("change", true);
+        const target = normalizeSymbol(interaction.options.getString("target", true));
         const rawId = interaction.options.getString("id");
         const fireNow = interaction.options.getBoolean("fire-now") ?? false;
 
@@ -242,7 +243,7 @@ module.exports = {
           name,
           effect,
           stock: target,
-          dir: effect >= 0 ? "up" : "dn",
+          dir: (effect >= 0 ? "up" : "dn") as StockEventDir,
           enabled: true,
           createdAt: new Date(),
           createdBy: interaction.user.id,
@@ -277,7 +278,7 @@ module.exports = {
         if (!client.stockEventDefsCollection) {
           return interaction.editReply("🔧 事件簿尚未就緒。");
         }
-        const id = interaction.options.getString("id").trim();
+        const id = interaction.options.getString("id", true).trim();
         const res = await client.stockEventDefsCollection.deleteOne({ guildId, id });
         if (res.deletedCount === 0) {
           return interaction.editReply(`⚠️ 找不到自訂事件 \`${id}\`（預設事件無法移除）。`);
@@ -335,3 +336,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

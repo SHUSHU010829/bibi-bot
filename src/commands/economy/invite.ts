@@ -1,23 +1,23 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { inviteSystem } = require("../../config");
-const {
+import { MONEY_EMOJI } from "../../constants/coin";
+import { inviteSystem } from "../../config";
+import {
   computeReward,
   countTodayRewardedInvites,
   getDailyCap,
-} = require("../../features/invite/rewardFormula");
+} from "../../features/invite/rewardFormula";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("邀請")
@@ -36,7 +36,7 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       const agg = await client.inviteRecordsCollection
         .aggregate([
@@ -135,3 +135,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

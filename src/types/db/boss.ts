@@ -11,7 +11,8 @@
 export type BossPhase = "normal" | "broken" | "enraged";
 
 /** 一場魔王戰的狀態 */
-export type BossStatus = "active" | "defeated" | "expired";
+/** aborted 是 /clearboss 清場寫的狀態（不結算、不發獎） */
+export type BossStatus = "active" | "defeated" | "expired" | "aborted";
 
 /** 魔王從哪來：週六固定場 / 社群召喚 / 管理員手動 */
 export type BossSpawnSource = "scheduled" | "summon" | "manual";
