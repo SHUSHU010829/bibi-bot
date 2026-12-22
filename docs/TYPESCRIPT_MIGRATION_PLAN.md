@@ -441,7 +441,7 @@ async function h() {}; export = h;     →  typeof = function                   
 2. features/economy/*       ✅ 第二批（#827 解循環 + #829 轉 15 檔）
 3. features/mining/*        ← 下一個（miningProfile / equipDurability / craftMaterials）
 4. features/fishing/*
-5. features/guild_club/*
+5. features/guild_club/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
 6. features/stock/*
 7. features/boss/*、features/dungeon/*
 8. features/marketplace/*、features/theft/*（錯誤最多，放最後）
@@ -1144,7 +1144,71 @@ export 形狀比對 21 個模組全數一致。行為快照比對擴充到 1,907
 認不得的 type → 未知的食物效果 63、「釣魚成功率」統一補上「・稀有度提升」23），
 無法歸類的 0 處。單元測試檔案數因此從 3 變成 4（29 個 test case）。
 
-下一步：Phase 3 第五批（`features/guild_club/*`）。
+### 第五批：公會系統（已完成）
+
+**PR**：#838（service 15 檔）→ #839（view 3 檔）。拆兩個是因為 service 的回傳聯集要先定好，
+view 才有東西可以吃；兩個 PR 都各自跑完整驗收後才合併。
+
+**Phase 1 收尾**：補齊 10 個公會 collection 的 document interface（`src/types/db/guildClub.ts`），
+`client.*` 的 10 個 `Collection<Document>` 全部收斂。欄位聯集是拿 config 與 repo 裡每一處
+`$set` / `$inc` 逐一對過才寫的，沒有信既有型別（fishing 那批的教訓）。
+
+**service（#838，15 檔）**：`guildClubService` / `guildClubMembership` / `guildClubQuest` /
+`guildClubChat` / `guildClubDm` / `guildClubContribution` / `guildClubAnnouncer` /
+`buildingService` / `banquetService` / `forgeService`，以及 `warehouse/` 下的
+`warehouseSettings` / `warehouseEligibility` / `warehouseSettingsService` /
+`warehouseService` / `guildWarehouseListingService`。
+
+- `buildingService` 的 buff 回傳改成具名的 `BuildingBuffs` interface，順手把
+  `mining/mineService` 與 `fishing/cookService` 裡 6 處
+  `type BuildingBuffs = Awaited<ReturnType<...>>` 的權宜寫法拿掉。
+- config 物件一律在模組內 cast 一次（`as unknown as BuildingsCfg`），不要為了讓 JSON
+  推論過而把欄位型別放寬成 `Record<string, number>`——JSON 推論出來的是逐條的 literal union，
+  放寬欄位只會把問題推到呼叫端。
+
+**附帶修正（#838）**：`upgradeBuilding()` 在建築已滿級時回的是
+`{ ok: false, reason: "insufficient_resources" }` 而且 `lacks` 是 `undefined`，
+`handleGuildExpansionButton` 的 `result.lacks.map(...)` 會直接 TypeError，玩家只看到
+「系統錯誤」——即使那支 handler 本來就有 `max_level_reached` 分支會畫出「🏆 已達最高等級」。
+改成原樣往上傳。行為快照比對正好把這一條抓出來：
+
+```
+< upgrade/mine4-maxed => {"ok":false,"reason":"insufficient_resources"}
+> upgrade/mine4-maxed => {"ok":false,"reason":"max_level_reached","current":3}
+```
+
+**view（#839，3 檔約 2,700 行）**：`guildClubView` / `expansionView` /
+`warehouse/warehouseView`。手法是 `git mv` 之後只修 `tsc` 報的點，函式本體維持原樣。
+
+- **把 `.js` 改名成 `.ts` 會先撞 TS6200**（"Definitions conflict with those in another file"）：
+  沒有頂層 `import` / `export` 的檔案在 TS 眼中是 script 不是 module，頂層 `const` 會在
+  全域互相撞名。先把檔頭的 `require` 與檔尾的 `module.exports` 改成 ES module 語法再修其他的。
+- 改檔頭時要小心**函式體內的 lazy `require` 不能一起被改成 `import`**（TS1232）：
+  `guildClubView` 裡那個 `require("./warehouse/warehouseView")` 是刻意拿來斷
+  `guildClubView ↔ warehouseView` 循環的，要留著。
+- `new ActionRowBuilder()` 補泛型、未標註的 `const x = []` 補元素型別，
+  `buildWarehouseContainer` 的參數補完整型別（`todayItemsTaken = []` 原本被推成 `never[]`）。
+
+**附帶修正（#839）**：`guildClubView` 自己養了一份只有 6 種的 buff 名稱表，其餘走
+`` `${b.type}: ${b.value}` `` fallback，會把 `mining_qty_bonus` 這種 key 直接印給玩家看
+（CLAUDE.md #9：名稱表只能有一份）。改成一律走 `buff/buffLabels.formatBuff`，
+連帶 4 條文案變化（挖礦每次數量 +1 → 挖礦額外產出 +1 個、打工收入 +10% → 打工金幣 ×1.10、
+世界王攻擊力 → 世界王攻擊、挖礦 luck +5%（吃 luckCap）→ 挖礦幸運 +5%）。
+**這已經是第三批出現「同一張名稱表複製多份、其中一份漏更新」的 bug**（economy、fishing、
+guild_club），轉每一批時都值得先 grep 一次有沒有本地名稱表。
+
+**驗收結果**：兩個 PR 都是 `tsc` 0 錯、`npm test` 29/29、smoke 5/5
+（111 指令檔 / 88 註冊 / 193 handler 與轉換前一致）、`madge --circular` 維持 2 條沒有新增。
+export 形狀 18 個模組逐一比對全數一致（`forgeService.ensureRecipeUnlocked` 轉檔時
+多 export 了一個，比對當場抓到）。行為快照比對：service 批 1,708 組
+（1,558 組純函式 + 150 組走假 collection 的非同步流程），view 批 374 組
+（48 種 `buildInfoContainer` 情境、倉庫 6 種分頁 × 權限 × 已領取、24 種倉庫錯誤碼、
+14 種上架錯誤碼、5 種宴會菜單、6 種建築），差異全部只有上面兩個刻意的修正。
+
+**假 collection 的坑**：`clone()` 用 `JSON.parse(JSON.stringify())` 會把 `Date` 變成字串，
+讀取端 `.getTime()` 當場爆。改用 `structuredClone`。
+
+下一步：Phase 3 第六批（`features/stock/*`）。
 
 ---
 
