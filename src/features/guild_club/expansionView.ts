@@ -1,6 +1,6 @@
 // 公會擴張面板：熔爐 / 精煉站 / 建築 統一視圖
 // 元件預算：每個 view ≤ 35 元件，使用 Select Menu 收斂配方/建築選擇
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -9,14 +9,15 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
-} = require("discord.js");
+} from "discord.js";
 
-const { guildForge, guildBuildings, guildWarehouse } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const guildClubService = require("./guildClubService");
-const forgeService = require("./forgeService");
-const buildingService = require("./buildingService");
-const banquetService = require("./banquetService");
+import { guildForge, guildBuildings, guildWarehouse } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import * as guildClubService from "./guildClubService";
+import * as forgeService from "./forgeService";
+import * as buildingService from "./buildingService";
+import * as banquetService from "./banquetService";
+import { formatBuff } from "../buff/buffLabels";
 
 const COLOR_GOLD = 0xf1c40f;
 const COLOR_ERROR = 0xe74c3c;
@@ -26,8 +27,8 @@ const COLOR_INFO = 0x3498db;
 const itemLabel = (id) => guildWarehouse?.items?.[id]?.name || id;
 const itemEmoji = (id) => guildWarehouse?.items?.[id]?.emoji || "📦";
 
-const formatCost = (cost) => {
-  const out = [];
+const formatCost = (cost: Record<string, number> | null | undefined) => {
+  const out: string[] = [];
   for (const [k, v] of Object.entries(cost || {})) {
     if (k === "coins") out.push(`${v.toLocaleString()} ${COIN_EMOJI}`);
     else out.push(`${itemEmoji(k)} ${itemLabel(k)} ×${v}`);
@@ -35,10 +36,9 @@ const formatCost = (cost) => {
   return out.join("・");
 };
 
-const formatBuffList = (buffs) => {
-  const { formatBuff } = require("../buff/buffLabels");
-  return (buffs || []).map((b) => formatBuff(b.type, b.value)).join("・");
-};
+const formatBuffList = (
+  buffs: Array<{ type: string; value: number }> | null | undefined,
+) => (buffs || []).map((b) => formatBuff(b.type, b.value)).join("・");
 
 // ───────────────────── 熔爐主面板 ─────────────────────
 function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
@@ -76,7 +76,8 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
 
   // 已達等級但尚未蓋熔爐
   if (forgeLv === 0) {
-    const next = forgeService.upgradeForgeRow(0);
+    // config 的 forge.upgrades 一定有 fromLevel 0 這一列
+    const next = forgeService.upgradeForgeRow(0)!;
     const canPay = (club.treasury_current || 0) >= next.cost;
     c.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -87,7 +88,7 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
     );
     if (isManager) {
       c.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`gcx_forge_up|${viewerId}|${club.guild_club_id}`)
             .setLabel(canPay ? `建造熔爐（-${next.cost.toLocaleString()}）` : `公會資金不足`)
@@ -105,15 +106,15 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
   const wh = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
-  const options = [];
+  const options: StringSelectMenuOptionBuilder[] = [];
   for (const key of recipeKeys) {
     const recipe = forgeCfg.recipes[key];
     const locked = forgeLv < (recipe.requiresForgeLevel || 1);
-    const inputs = forgeService.getEffectiveInputs(key, refineryLv);
+    const inputs = forgeService.getEffectiveInputs(key, refineryLv)!;
     const inputText = Object.entries(inputs)
       .map(([k, v]) => `${itemLabel(k)}×${v}`)
       .join(" + ");
-    const lackLines = [];
+    const lackLines: string[] = [];
     for (const [k, v] of Object.entries(inputs)) {
       if ((wh[k] || 0) < v) lackLines.push(`${itemLabel(k)}缺 ${v - (wh[k] || 0)}`);
     }
@@ -146,7 +147,7 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
 
   if (options.length > 0) {
     c.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(`gcx_forge_pick|${viewerId}|${club.guild_club_id}`)
           .setPlaceholder("選擇要製造的物品")
@@ -157,7 +158,7 @@ function buildForgePanel({ viewerId, club, warehouseRows, isManager }) {
 
   // 會長 / 副會長：升級熔爐 / 精煉站按鈕
   if (isManager) {
-    const row = new ActionRowBuilder();
+    const row = new ActionRowBuilder<ButtonBuilder>();
     const nextForge = forgeService.upgradeForgeRow(forgeLv);
     if (nextForge) {
       const canPay = (club.treasury_current || 0) >= nextForge.cost;
@@ -230,7 +231,7 @@ function buildForgeQtyPanel({ viewerId, club, recipeKey, maxQty }) {
   );
   const choices = [1, 10, Math.min(maxQty, 50), Math.min(maxQty, 100), maxQty]
     .filter((v, i, arr) => v > 0 && v <= maxQty && arr.indexOf(v) === i);
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   for (const q of choices.slice(0, 5)) {
     row.addComponents(
       new ButtonBuilder()
@@ -271,9 +272,9 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
   const wh = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
-  const upgradeRows = [];
+  const upgradeRows: Array<{ kind: string; buttonLabel: string; emoji: string }> = [];
   for (const kind of buildingService.allKinds()) {
-    const def = buildingService.kindDef(kind);
+    const def = buildingService.kindDef(kind)!;
     const unlockNeed = buildingService.unlockClubLevelOf(kind);
     const lv = bl[kind] || 0;
 
@@ -299,7 +300,7 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
       if (next.buffs) lines.push(`-# 升級後效果：${formatBuffList(next.buffs)}`);
       if (next.capacity_bonus)
         lines.push(`-# 升級後再 +${next.capacity_bonus} 容量`);
-      const lacks = [];
+      const lacks: string[] = [];
       for (const [k, v] of Object.entries(next.cost || {})) {
         const have = k === "coins" ? club.treasury_current || 0 : wh[k] || 0;
         if (have < v)
@@ -355,7 +356,7 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
         )
       );
       c.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`gcx_banquet_open|${viewerId}|${club.guild_club_id}`)
             .setLabel("召集宴會")
@@ -386,7 +387,9 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
       );
     }
     c.addSeparatorComponents(new SeparatorBuilder());
-    c.addActionRowComponents(new ActionRowBuilder().addComponents(sel));
+    c.addActionRowComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(sel),
+  );
   } else if (!isManager) {
     c.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(`-# 公會建築升級須由會長 / 副會長操作。`)
@@ -398,7 +401,7 @@ function buildBuildingsPanel({ viewerId, club, warehouseRows, isManager }) {
 
 function buildBuildingConfirmPanel({ viewerId, club, kind, next, cost }) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
-  const def = buildingService.kindDef(kind);
+  const def = buildingService.kindDef(kind)!;
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `# ${def.emoji} 升級「${def.label}」至 Lv.${next}\n消耗：${formatCost(cost)}`
@@ -406,7 +409,7 @@ function buildBuildingConfirmPanel({ viewerId, club, kind, next, cost }) {
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_bld_confirm|${viewerId}|${club.guild_club_id}|${kind}`)
         .setLabel(`確認升級`)
@@ -435,10 +438,13 @@ function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
   const wh = {};
   for (const r of warehouseRows || []) wh[r.item_id] = r.available_qty || 0;
 
-  const menus = banquetService.menuEntries();
+  // menuEntries 從 config 的 menus 展開，normalizeMenu 只有輸入 undefined 才回 null
+  const menus = banquetService.menuEntries() as Array<
+    [string, NonNullable<ReturnType<typeof banquetService.menuDef>>]
+  >;
   for (const [, menu] of menus) {
-    const matList = [];
-    const lackList = [];
+    const matList: string[] = [];
+    const lackList: string[] = [];
     for (const [itemId, need] of Object.entries(menu.materials || {})) {
       const have = wh[itemId] || 0;
       const label = banquetService.itemLabel(itemId);
@@ -469,9 +475,11 @@ function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
     );
   }
   c.addSeparatorComponents(new SeparatorBuilder());
-  c.addActionRowComponents(new ActionRowBuilder().addComponents(sel));
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(sel),
+  );
+  c.addActionRowComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_bld_back|${club.guild_club_id}`)
         .setLabel("返回建築")
@@ -483,7 +491,7 @@ function buildBanquetMenuPanel({ viewerId, club, warehouseRows }) {
 
 function buildBanquetConfirmPanel({ viewerId, club, menuId, menu, warehouseRows }) {
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
-  const matList = [];
+  const matList: string[] = [];
   for (const [itemId, need] of Object.entries(menu.materials || {})) {
     matList.push(`${banquetService.itemEmoji(itemId)} ${banquetService.itemLabel(itemId)} ×${need}`);
   }
@@ -497,7 +505,7 @@ function buildBanquetConfirmPanel({ viewerId, club, menuId, menu, warehouseRows 
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_banquet_confirm|${viewerId}|${club.guild_club_id}|${menuId}`)
         .setLabel("確認召集")
@@ -529,7 +537,7 @@ function buildBanquetSuccessPanel({ club, menu, banquet }) {
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_bld_back|${club.guild_club_id}`)
         .setLabel("回建築面板")
@@ -565,7 +573,7 @@ function buildForgeSuccess({ club, recipe, qty, outputQty, inputsUsed, discountP
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_forge_back|${club.guild_club_id}`)
         .setLabel(`回熔爐`)
@@ -583,7 +591,7 @@ function buildForgeSuccess({ club, recipe, qty, outputQty, inputsUsed, discountP
 
 function buildBuildingUpgradeSuccess({ club, kind, fromLevel, toLevel }) {
   const c = new ContainerBuilder().setAccentColor(COLOR_SUCCESS);
-  const def = buildingService.kindDef(kind);
+  const def = buildingService.kindDef(kind)!;
   const row = buildingService.levelRow(kind, toLevel);
   let effect = "";
   if (row?.buffs) effect = `\n新效果：${formatBuffList(row.buffs)}`;
@@ -596,7 +604,7 @@ function buildBuildingUpgradeSuccess({ club, kind, fromLevel, toLevel }) {
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_bld_back|${club.guild_club_id}`)
         .setLabel(`回建築面板`)
@@ -617,7 +625,7 @@ function buildForgeUpgradeSuccess({ club, target, fromLevel, toLevel }) {
   );
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`gcx_forge_back|${club.guild_club_id}`)
         .setLabel(`回熔爐`)
@@ -628,7 +636,7 @@ function buildForgeUpgradeSuccess({ club, target, fromLevel, toLevel }) {
   return c;
 }
 
-module.exports = {
+export {
   buildForgePanel,
   buildForgeQtyPanel,
   buildBuildingsPanel,
