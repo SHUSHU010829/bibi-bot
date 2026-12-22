@@ -1,26 +1,28 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { newGame } = require("../../features/casino/keno/engine");
-const { renderMessage } = require("../../features/casino/keno/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { startGame } from "../../features/casino/mines/engine";
+import { renderMessage } from "../../features/casino/mines/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-function getKenoConfig() {
-  return casino?.keno || {};
+function getMinesConfig() {
+  return casino?.mines || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
-    .setName("尋寶")
-    .setDescription("挑 5 格找寶藏！全中 400 倍 💎")
+    .setName("踩地雷")
+    .setDescription("逐格翻開避開地雷，倍率越翻越高，隨時可收手 💣")
     .setContexts(InteractionContextType.Guild)
     .addStringOption((opt) =>
       opt
@@ -42,37 +44,41 @@ module.exports = {
       if (
         !client.userCoinsCollection ||
         !client.coinTransactionsCollection ||
-        !client.kenoGamesCollection
+        !client.minesGamesCollection
       ) {
         return interaction.editReply("🔧 金幣系統尚未啟動，請聯絡舒舒！");
       }
 
-      const cfg = getKenoConfig();
+      const cfg = getMinesConfig();
       if (cfg.enabled === false) {
-        return interaction.editReply("🔧 尋寶暫時關閉中！");
+        return interaction.editReply("🔧 踩地雷暫時關閉中！");
       }
 
       const minBet = cfg.minBet ?? 10;
+      const cols = cfg.cols ?? 5;
+      const rows = cfg.rows ?? 4;
+      const n = cols * rows;
       const ttlSec = cfg.gameTtlSeconds ?? 300;
-      const paytable = Array.isArray(cfg.paytable) ? cfg.paytable : undefined;
+      const houseEdge = cfg.houseEdge ?? 0.02;
+      const defaultMines = cfg.defaultMines ?? 3;
 
       const rawBet = interaction.options.getString("下注");
+      // 雷數固定為設定值（中等風險），不開放玩家自選。
+      const mines = Math.max(1, Math.min(n - 1, defaultMines));
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
-      // 同時只能有一局 selecting
-      const existing = await client.kenoGamesCollection.findOne({
+      const existing = await client.minesGamesCollection.findOne({
         userId,
         guildId,
-        status: "selecting",
+        status: "playing",
       });
       if (existing) {
         return interaction.editReply(
-          "🗺️ 你還有一張尋寶圖沒收尾！先把上一局打完再開新局。"
+          "💣 你還有一盤地雷沒收尾！先把上一局打完再開新局。"
         );
       }
 
@@ -107,14 +113,14 @@ module.exports = {
         amount: -bet,
         source: "bet",
         member,
-        meta: { game: "keno", gameId },
+        meta: { game: "mines", gameId, mines },
       });
       if (!betResult) {
         return interaction.editReply("🔧 下注失敗，請稍後再試。");
       }
       const balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
 
-      const initial = newGame({ bet, paytable });
+      const initial = startGame({ bet, mines, cols, rows, houseEdge });
       const now = new Date();
       const doc = {
         gameId,
@@ -123,31 +129,32 @@ module.exports = {
         username,
         bet: initial.bet,
         status: initial.status,
-        boardSize: initial.boardSize,
-        pickCount: initial.pickCount,
-        treasureCount: initial.treasureCount,
-        treasures: initial.treasures,
-        picks: initial.picks,
-        paytable: initial.paytable,
-        hitCount: initial.hitCount,
+        cols: initial.cols,
+        rows: initial.rows,
+        n: initial.n,
+        mines: initial.mines,
+        mineSet: initial.mineSet,
+        revealed: initial.revealed,
+        hitTile: initial.hitTile,
         multiplier: initial.multiplier,
-        payout: initial.payout,
+        houseEdge: initial.houseEdge,
         result: initial.result,
+        payout: initial.payout,
         createdAt: now,
         updatedAt: now,
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
       };
 
-      await client.kenoGamesCollection.insertOne(doc);
+      await client.minesGamesCollection.insertOne(doc);
 
       await saveLastBet(client, {
         userId,
         guildId,
-        game: "keno",
+        game: "mines",
         payload: { options: { 下注: bet } },
       });
 
-      const payload = renderMessage(doc, {
+      const payload = await renderMessage(doc, {
         username,
         balance: balanceAfter,
         userId,
@@ -155,10 +162,12 @@ module.exports = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /尋寶:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /踩地雷:\n${error}\n${error.stack}`.red);
       await interaction
-        .editReply("🔧 尋寶執行失敗，請呼叫舒舒！")
+        .editReply("🔧 踩地雷執行失敗，請呼叫舒舒！")
         .catch(() => {});
     }
   },
 };
+
+export = command;

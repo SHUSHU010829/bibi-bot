@@ -1,24 +1,27 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const {
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import {
   SYMBOLS,
   SYMBOL_BY_KEY,
   rollThree,
   symbolLabel,
   settleRound,
-} = require("../../features/casino/fishPrawnCrab/engine");
-const generateFishPrawnCrabCard = require("../../utils/generateFishPrawnCrabCard");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
-const { buildCasinoEmbed } = require("../../features/casino/casinoEmbed");
+} from "../../features/casino/fishPrawnCrab/engine";
+import generateFishPrawnCrabCard = require("../../utils/generateFishPrawnCrabCard");
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type { FpcBet } from "../../features/casino/fishPrawnCrab/engine";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const BET_CHOICES = SYMBOLS.map((s) => ({
   name: `${s.emoji} ${s.name}`,
@@ -52,7 +55,7 @@ const builder = new SlashCommandBuilder()
   .setContexts(InteractionContextType.Guild);
 for (let i = 1; i <= MAX_BETS; i += 1) buildBetOptionGroup(builder, i);
 
-module.exports = {
+const command: BibiCommand = {
   data: builder.toJSON(),
 
   subcommandOnly: true,
@@ -71,14 +74,14 @@ module.exports = {
       const cfg = casino?.fishPrawnCrab || {};
       const minBet = cfg.minBet ?? 10;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
       const balance = before?.totalCoins || 0;
 
-      const bets = [];
+      const bets: FpcBet[] = [];
       for (let i = 1; i <= MAX_BETS; i += 1) {
         const suffix = i === 1 ? "" : String(i);
         const symbol = interaction.options.getString(`押法${suffix}`);
@@ -169,13 +172,12 @@ module.exports = {
 
       const net = round.totalPayout - totalBet;
 
-      let attachment = null;
+      let attachment: AttachmentBuilder | null = null;
       try {
         const buf = await generateFishPrawnCrabCard({
           userId,
           username,
           roll,
-          bets,
           results: round.results,
           totalPayout: round.totalPayout,
           betAmount: totalBet,
@@ -231,7 +233,7 @@ module.exports = {
         game: "🦀 魚蝦蟹",
         user: {
           id: interaction.user.id,
-          displayName: interaction.member?.displayName || interaction.user.username,
+          displayName: displayNameOf(interaction.member, interaction.user.username),
           avatarURL: interaction.user.displayAvatarURL(),
         },
         outcome,
@@ -257,3 +259,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

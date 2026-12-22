@@ -1,26 +1,31 @@
 // /賭場 左輪 — 開一桌俄羅斯輪盤，大家押相同賭注進池，開轉後隨機一人中彈輸光，其餘平分。
 
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { coinSystem, casino } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { buildWaitingPayload } = require("../../features/casino/russianRoulette/render");
-const { startGame, cancelAndRefund } = require("../../features/casino/russianRoulette/service");
-const { MODES } = require("../../features/casino/russianRoulette/engine");
+import { coinSystem, casino } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { buildWaitingPayload } from "../../features/casino/russianRoulette/render";
+import { startGame, cancelAndRefund } from "../../features/casino/russianRoulette/service";
+import { MODES } from "../../features/casino/russianRoulette/engine";
+import type { SendableChannels } from "discord.js";
+import type { RussianRouletteGameDoc } from "../../types/db/casino";
+import type { RouletteModeKey } from "../../features/casino/russianRoulette/engine";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getCfg() {
   return casino?.russianRoulette || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("左輪")
     .setDescription("🔫 開一桌俄羅斯輪盤！押注進池，中彈者輸光，倖存者平分")
@@ -74,20 +79,21 @@ module.exports = {
       if (!announceChannelId) {
         return interaction.editReply("🔧 左輪公佈頻道未設定，請聯絡舒舒！");
       }
-      const announceChannel = await client.channels
+      const fetchedChannel = await client.channels
         .fetch(announceChannelId)
         .catch(() => null);
-      if (!announceChannel?.isTextBased?.()) {
+      if (!fetchedChannel?.isTextBased?.()) {
         return interaction.editReply("🔧 左輪公佈頻道無法存取，請聯絡舒舒！");
       }
 
       const rawAnte = interaction.options.getString("賭注");
-      const mode = interaction.options.getString("模式") || "standard";
+      const mode = (interaction.options.getString("模式") ||
+        "standard") as RouletteModeKey;
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const channelId = announceChannelId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const username = displayNameOf(interaction.member, interaction.user.username);
 
       // 公佈頻道一次只能有一桌等候中
       const existing = await client.russianRouletteGamesCollection.findOne({
@@ -131,7 +137,9 @@ module.exports = {
 
       const now = new Date();
       const expiresAt = new Date(now.getTime() + windowSec * 1000);
-      const state = {
+      const announceChannel = fetchedChannel as SendableChannels;
+
+      const state: RussianRouletteGameDoc = {
         gameId,
         guildId,
         channelId,
@@ -173,3 +181,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

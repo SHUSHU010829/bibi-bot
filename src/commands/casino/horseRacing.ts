@@ -7,25 +7,29 @@
 //   4) 開賽：simulateRace 跑動畫，到結尾依各筆下注分別 grantCoins 派彩
 //   5) 0 人下注 → 直接取消、不跑動畫
 
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { coinSystem, casino } = require("../../config");
-const {
+import { coinSystem, casino } from "../../config";
+import {
   renderBettingPhase,
-} = require("../../features/casino/horseRacing/renderer");
-const { startRaceIfDue } = require("../../features/casino/horseRacing/raceRunner");
+} from "../../features/casino/horseRacing/renderer";
+import { startRaceIfDue } from "../../features/casino/horseRacing/raceRunner";
+import type { SendableChannels } from "discord.js";
+import type { HorseRaceGameDoc } from "../../types/db/casino";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getCfg() {
   return casino?.horseRacing || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("賽馬")
     .setDescription("🐎 開一場賽馬！售票期內大家進來押注，時間到自動開賽")
@@ -53,27 +57,29 @@ module.exports = {
         return interaction.editReply("🔧 賽馬暫時關閉中！");
       }
 
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const userId = interaction.user.id;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       // 開盤者頭像：存進 state 供 renderer 當 embed author 圖示
       const hostAvatarURL = interaction.user.displayAvatarURL();
 
       // 取播報頻道（沒設定 / 抓不到就退回到指令當下頻道）
       const announceChannelId = cfg.announceChannelId;
-      let announceChannel = null;
+      // isTextBased() 窄化後仍含沒有 send() 的 PartialGroupDMChannel，另存一個
+      // SendableChannels 讓後續的 send / id 讀取有型別。
+      let announceChannel: SendableChannels;
       if (announceChannelId) {
-        announceChannel = await client.channels
+        const fetched = await client.channels
           .fetch(announceChannelId)
           .catch(() => null);
-        if (!announceChannel?.isTextBased?.()) {
+        if (!fetched?.isTextBased?.()) {
           return interaction.editReply(
             "🔧 賽馬播報頻道設定錯誤，請通知舒舒檢查 `casino.horseRacing.announceChannelId`。",
           );
         }
+        announceChannel = fetched as SendableChannels;
       } else {
-        announceChannel = interaction.channel;
+        announceChannel = interaction.channel as SendableChannels;
       }
       const channelId = announceChannel.id;
 
@@ -93,7 +99,7 @@ module.exports = {
       const expiresAt = new Date(now.getTime() + windowSec * 1000);
       const gameId = crypto.randomUUID();
 
-      const state = {
+      const state: HorseRaceGameDoc = {
         gameId,
         guildId,
         channelId,
@@ -149,3 +155,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

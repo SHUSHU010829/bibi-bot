@@ -1,18 +1,21 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { deal, settleRound, cardLabel } = require("../../features/casino/baccarat/engine");
-const generateBaccaratCard = require("../../utils/generateBaccaratCard");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
-const { buildCasinoEmbed } = require("../../features/casino/casinoEmbed");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { deal, settleRound, cardLabel } from "../../features/casino/baccarat/engine";
+import generateBaccaratCard = require("../../utils/generateBaccaratCard");
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type { BaccaratBet } from "../../features/casino/baccarat/engine";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const BET_CHOICES = [
   { name: "莊 (1:0.95)", value: "banker" },
@@ -61,7 +64,7 @@ const builder = new SlashCommandBuilder()
   .setContexts(InteractionContextType.Guild);
 for (let i = 1; i <= MAX_BETS; i += 1) buildBetOptionGroup(builder, i);
 
-module.exports = {
+const command: BibiCommand = {
   data: builder.toJSON(),
 
   subcommandOnly: true,
@@ -80,17 +83,19 @@ module.exports = {
       const cfg = casino?.baccarat || {};
       const minBet = cfg.minBet ?? 10;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
       const balance = before?.totalCoins || 0;
 
-      const bets = [];
+      const bets: BaccaratBet[] = [];
       for (let i = 1; i <= MAX_BETS; i += 1) {
         const suffix = i === 1 ? "" : String(i);
-        const type = interaction.options.getString(`押法${suffix}`);
+        const type = interaction.options.getString(
+          `押法${suffix}`,
+        ) as BaccaratBet["type"] | null;
         const amountRaw = interaction.options.getString(`金額${suffix}`);
         if (!type) continue;
         if (amountRaw === null || amountRaw === undefined) {
@@ -223,7 +228,7 @@ module.exports = {
 
       const outcome = net > 0 ? "win" : net < 0 ? "lose" : "neutral";
 
-      let attachment = null;
+      let attachment: AttachmentBuilder | null = null;
       try {
         const buf = await generateBaccaratCard({
           player: dealResult.player,
@@ -281,3 +286,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

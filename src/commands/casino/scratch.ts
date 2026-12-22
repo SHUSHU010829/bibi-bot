@@ -1,24 +1,38 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { startGame } = require("../../features/casino/scratch/engine");
-const { renderMessage } = require("../../features/casino/scratch/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { startGame } from "../../features/casino/scratch/engine";
+import { renderMessage } from "../../features/casino/scratch/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getScratchConfig() {
   return casino?.scratch || {};
 }
 
+/** 一種刮刮樂款式。config 的 themes 可以只覆寫部分欄位，缺的讀取端回落到頂層 config。 */
+interface ScratchTheme {
+  key: string;
+  name: string | null;
+  emoji: string | null;
+  minBet?: number;
+  luckyCount?: number;
+  numberMax?: number;
+  prizes?: { matches: number[]; weight: number }[];
+  decoyPrizes?: number[];
+}
+
 // 把 config 的 themes 正規化成「款式」清單；沒設定 themes 時退回舊的頂層 config（款式 classic）。
-function getThemes(cfg = getScratchConfig()) {
+function getThemes(cfg = getScratchConfig()): ScratchTheme[] {
   if (Array.isArray(cfg.themes) && cfg.themes.length > 0) return cfg.themes;
   return [
     {
@@ -35,7 +49,10 @@ function getThemes(cfg = getScratchConfig()) {
 }
 
 // 依款式 key 解析；找不到就回第一個（預設款）。
-function resolveTheme(cfg, key) {
+function resolveTheme(
+  cfg: ReturnType<typeof getScratchConfig>,
+  key: string | null,
+): ScratchTheme {
   const themes = getThemes(cfg);
   return themes.find((t) => t.key === key) || themes[0];
 }
@@ -75,7 +92,7 @@ function buildScratchBuilder() {
   return builder;
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: buildScratchBuilder().toJSON(),
 
   subcommandOnly: true,
@@ -115,9 +132,8 @@ module.exports = {
       const rawBet = interaction.options.getString("下注");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const existing = await client.scratchGamesCollection.findOne({
@@ -224,3 +240,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

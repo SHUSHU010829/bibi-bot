@@ -2,9 +2,9 @@
 //
 // 各子指令的實作邏輯維持與原本獨立指令相同；這個檔案只負責 SlashCommandBuilder 與 dispatch。
 
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   ActionRowBuilder,
   ButtonBuilder,
@@ -16,12 +16,12 @@ const {
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const {
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import {
   getLotteryConfig,
   pickRandomNumbers,
   validateNumbers,
@@ -30,23 +30,28 @@ const {
   hasSecondZone,
   pickRandomSpecial,
   validateSpecial,
-} = require("../../features/casino/lottery/numbers");
-const {
+} from "../../features/casino/lottery/numbers";
+import {
   calculateWheelingCost,
   expandWheel,
-} = require("../../features/casino/lottery/wheeling");
-const {
+} from "../../features/casino/lottery/wheeling";
+import {
   getCurrentOpenDraw,
   ensureNextDraw,
-} = require("../../features/casino/lottery/runDraw");
-const {
+} from "../../features/casino/lottery/runDraw";
+import {
   checkAndAnnouncePoolMilestones,
-} = require("../../features/casino/lottery/poolAnnouncer");
-const {
+} from "../../features/casino/lottery/poolAnnouncer";
+import {
   addTickets,
   buildComboKey,
-} = require("../../features/casino/lottery/ticketStore");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
+} from "../../features/casino/lottery/ticketStore";
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { Filter, WithId } from "mongodb";
+import type { LotteryTypeKey } from "../../features/casino/lottery/numbers";
+import type { LotteryDrawDoc, LotteryTicketDoc } from "../../types/db/casino";
+import type { BibiCommand } from "../../types/command";
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -69,8 +74,23 @@ const PRIZE_LABEL = {
   eighth: "8️⃣ 八獎",
   ninth: "9️⃣ 九獎",
 };
-const TYPE_LABEL = { "6_49": "大樂透", "3_20": "小樂透", power_38_8: "威力彩" };
-const RESULT_LABEL = { won: "中獎", lost: "未中", pending: "等開獎" };
+const TYPE_LABEL: Record<LotteryTypeKey, string> = {
+  "6_49": "大樂透",
+  "3_20": "小樂透",
+  power_38_8: "威力彩",
+};
+const RESULT_LABEL: Record<TicketResultFilter, string> = {
+  won: "中獎",
+  lost: "未中",
+  pending: "等開獎",
+};
+
+/** /樂透 紀錄 的篩選狀態（玩法 + 中獎結果），由按鈕 customId 帶回來 */
+type TicketResultFilter = "won" | "lost" | "pending";
+interface TicketFilters {
+  lotteryType: LotteryTypeKey | null;
+  result: TicketResultFilter | null;
+}
 
 const HISTORY_TIMEOUT_MS = 3 * 60 * 1000;
 const HISTORY_PAGE_SIZE = 15;
@@ -93,7 +113,7 @@ const MAX_TICKETS_PER_BUY = Math.max(MAX_TICKETS_RANDOM, MAX_TICKETS_FIXED);
 const MAX_TICKETS_PER_DRAW = LOTTERY_LIMITS.maxTicketsPerDraw || 100;
 const MAX_SUB_DRAWS = LOTTERY_LIMITS.maxSubscriptionDraws || 52;
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("彩券")
     .setDescription("彩券系統 🎟")
@@ -221,6 +241,8 @@ module.exports = {
   },
 };
 
+export = command;
+
 function buildTicketLimitContainer(count, maxTickets, fixedNumbers) {
   const mode = fixedNumbers ? "自選號碼" : "隨機選號";
   const hint = fixedNumbers
@@ -314,7 +336,7 @@ async function runBuy(client, interaction) {
       if (!v.ok) {
         return interaction.editReply(`❌ ${v.error}`);
       }
-      let special = null;
+      let special: number | null = null;
       if (withSpecial) {
         const sv = validateSpecial(
           specialInput != null ? String(specialInput) : "",
@@ -348,8 +370,8 @@ async function runBuy(client, interaction) {
     }
 
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
-    const username = interaction.member?.displayName || interaction.user.username;
+    const guildId = interaction.guildId as string;
+    const username = displayNameOf(interaction.member, interaction.user.username);
     const member = interaction.member;
 
     const before = await client.userCoinsCollection.findOne({ userId, guildId });
@@ -537,8 +559,8 @@ async function runWheel(client, interaction) {
     }
 
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
-    const username = interaction.member?.displayName || interaction.user.username;
+    const guildId = interaction.guildId as string;
+    const username = displayNameOf(interaction.member, interaction.user.username);
 
     const before = await client.userCoinsCollection.findOne({ userId, guildId });
     const balance = before?.totalCoins || 0;
@@ -659,7 +681,7 @@ async function runStatus(client, interaction) {
       return interaction.editReply("🔧 樂透系統尚未啟動。");
     }
 
-    const lines = [];
+    const lines: string[] = [];
     for (const t of listLotteryTypes()) {
       const cfg = getLotteryConfig(t);
       const draw = await client.lotteryDrawsCollection.findOne({
@@ -705,7 +727,7 @@ async function runHistory(client, interaction) {
     const pageSize = HISTORY_PAGE_SIZE;
     const baseFilter = {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     };
 
     const grandTotal =
@@ -714,8 +736,8 @@ async function runHistory(client, interaction) {
       return interaction.editReply("你還沒買過任何樂透票!");
     }
 
-    const buildMongoFilter = async (filters) => {
-      const f = { ...baseFilter };
+    const buildMongoFilter = async (filters: TicketFilters) => {
+      const f: Filter<LotteryTicketDoc> = { ...baseFilter };
       if (filters.lotteryType) f.lotteryType = filters.lotteryType;
 
       if (filters.result === "won") {
@@ -742,7 +764,7 @@ async function runHistory(client, interaction) {
       return f;
     };
 
-    const computeView = async (filters, desiredPage) => {
+    const computeView = async (filters: TicketFilters, desiredPage: number) => {
       const mongoFilter = await buildMongoFilter(filters);
       const total =
         await client.lotteryTicketsCollection.countDocuments(mongoFilter);
@@ -774,14 +796,17 @@ async function runHistory(client, interaction) {
       return { filters, mongoFilter, total, agg, totalPages, page };
     };
 
-    const filterFooter = (filters) =>
+    const filterFooter = (filters: TicketFilters) =>
       "🔍 " +
       [
         `玩法:${filters.lotteryType ? TYPE_LABEL[filters.lotteryType] : "全部"}`,
         `結果:${filters.result ? RESULT_LABEL[filters.result] : "全部"}`,
       ].join(" ・ ");
 
-    const buildEmbed = async (view, { showFilter }) => {
+    const buildEmbed = async (
+      view: Awaited<ReturnType<typeof computeView>>,
+      { showFilter }: { showFilter: boolean },
+    ) => {
       const { mongoFilter, total, agg, totalPages, page, filters } = view;
       const embed = new EmbedBuilder().setColor(0xf1c40f).setTitle("📚 樂透紀錄");
 
@@ -802,7 +827,9 @@ async function runHistory(client, interaction) {
       const draws = await client.lotteryDrawsCollection
         .find({ drawId: { $in: drawIds } })
         .toArray();
-      const drawById = new Map(draws.map((d) => [d.drawId, d]));
+      const drawById = new Map<string, WithId<LotteryDrawDoc>>(
+        draws.map((d) => [d.drawId, d]),
+      );
 
       const lines = tickets.map((t) => {
         const cfg = getLotteryConfig(t.lotteryType);
@@ -813,7 +840,7 @@ async function runHistory(client, interaction) {
           t.numbers.join(" ・ ") +
           (t.special != null ? ` ＋${t.special}` : "") +
           qtyStr;
-        const bonusTags = [];
+        const bonusTags: string[] = [];
         if (t.bonusFlags?.bonusBall) bonusTags.push("🎯加碼球");
         if (t.bonusFlags?.consecutive) bonusTags.push("🔗連號");
         const bonusStr =
@@ -1036,8 +1063,8 @@ async function runSubscribe(client, interaction) {
     await client.lotterySubscriptionsCollection.insertOne({
       subscriptionId,
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       lotteryType,
       numbers,
       ticketsPerDraw,
@@ -1079,7 +1106,7 @@ async function runSubscriptions(client, interaction) {
     const subs = await client.lotterySubscriptionsCollection
       .find({
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         status: { $in: ["active", "insufficient"] },
       })
       .sort({ createdAt: -1 })
@@ -1091,8 +1118,8 @@ async function runSubscriptions(client, interaction) {
       );
     }
 
-    const lines = [];
-    const components = [];
+    const lines: string[] = [];
+    const components: ActionRowBuilder<ButtonBuilder>[] = [];
     for (const s of subs) {
       const cfg = getLotteryConfig(s.lotteryType);
       const label = cfg?.label || s.lotteryType;
@@ -1100,7 +1127,7 @@ async function runSubscriptions(client, interaction) {
         `**${label}** ・ 號碼 ${s.numbers.join(" ・ ")}\n` +
           `剩餘 ${s.drawsRemaining}/${s.totalDraws} 期 × ${s.ticketsPerDraw} 張 ・ 已花費 ${(s.totalSpent || 0).toLocaleString()} ・ 已得 ${(s.totalWon || 0).toLocaleString()}`
       );
-      const row = new ActionRowBuilder().addComponents(
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`lotterysub_cancel_${s.subscriptionId}`)
           .setLabel(`取消 ${label} 訂閱`)
@@ -1130,7 +1157,7 @@ async function runUnsubscribeAll(client, interaction) {
     }
     const filter = {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       status: { $in: ["active", "insufficient"] },
     };
     const count = await client.lotterySubscriptionsCollection.countDocuments(filter);

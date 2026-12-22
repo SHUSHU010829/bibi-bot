@@ -1,26 +1,28 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { startGame } = require("../../features/casino/mines/engine");
-const { renderMessage } = require("../../features/casino/mines/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { startGame } from "../../features/casino/hilo/engine";
+import { renderMessage } from "../../features/casino/hilo/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-function getMinesConfig() {
-  return casino?.mines || {};
+function getHiloConfig() {
+  return casino?.hilo || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
-    .setName("踩地雷")
-    .setDescription("逐格翻開避開地雷，倍率越翻越高，隨時可收手 💣")
+    .setName("猜大小")
+    .setDescription("下一張比底牌大、小、還是相同？🎴")
     .setContexts(InteractionContextType.Guild)
     .addStringOption((opt) =>
       opt
@@ -42,42 +44,37 @@ module.exports = {
       if (
         !client.userCoinsCollection ||
         !client.coinTransactionsCollection ||
-        !client.minesGamesCollection
+        !client.hiloGamesCollection
       ) {
         return interaction.editReply("🔧 金幣系統尚未啟動，請聯絡舒舒！");
       }
 
-      const cfg = getMinesConfig();
+      const cfg = getHiloConfig();
       if (cfg.enabled === false) {
-        return interaction.editReply("🔧 踩地雷暫時關閉中！");
+        return interaction.editReply("🔧 HI-LO 暫時關閉中！");
       }
 
       const minBet = cfg.minBet ?? 10;
-      const cols = cfg.cols ?? 5;
-      const rows = cfg.rows ?? 4;
-      const n = cols * rows;
       const ttlSec = cfg.gameTtlSeconds ?? 300;
-      const houseEdge = cfg.houseEdge ?? 0.02;
-      const defaultMines = cfg.defaultMines ?? 3;
+      const houseEdge = cfg.houseEdge ?? 0.05;
+      const maxRounds = cfg.maxRounds ?? 10;
 
       const rawBet = interaction.options.getString("下注");
-      // 雷數固定為設定值（中等風險），不開放玩家自選。
-      const mines = Math.max(1, Math.min(n - 1, defaultMines));
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
-      const existing = await client.minesGamesCollection.findOne({
+      // 同時只能有一局 playing
+      const existing = await client.hiloGamesCollection.findOne({
         userId,
         guildId,
         status: "playing",
       });
       if (existing) {
         return interaction.editReply(
-          "💣 你還有一盤地雷沒收尾！先把上一局打完再開新局。"
+          "🎴 你還有一局 HI-LO 沒收尾！先把上一局打完再開新局。"
         );
       }
 
@@ -112,14 +109,14 @@ module.exports = {
         amount: -bet,
         source: "bet",
         member,
-        meta: { game: "mines", gameId, mines },
+        meta: { game: "hilo", gameId },
       });
       if (!betResult) {
         return interaction.editReply("🔧 下注失敗，請稍後再試。");
       }
       const balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
 
-      const initial = startGame({ bet, mines, cols, rows, houseEdge });
+      const initial = startGame({ bet, houseEdge, maxRounds });
       const now = new Date();
       const doc = {
         gameId,
@@ -128,15 +125,13 @@ module.exports = {
         username,
         bet: initial.bet,
         status: initial.status,
-        cols: initial.cols,
-        rows: initial.rows,
-        n: initial.n,
-        mines: initial.mines,
-        mineSet: initial.mineSet,
-        revealed: initial.revealed,
-        hitTile: initial.hitTile,
-        multiplier: initial.multiplier,
+        deck: initial.deck,
+        baseCard: initial.baseCard,
+        history: initial.history,
+        accMultiplier: initial.accMultiplier,
+        wins: initial.wins,
         houseEdge: initial.houseEdge,
+        maxRounds: initial.maxRounds,
         result: initial.result,
         payout: initial.payout,
         createdAt: now,
@@ -144,12 +139,12 @@ module.exports = {
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
       };
 
-      await client.minesGamesCollection.insertOne(doc);
+      await client.hiloGamesCollection.insertOne(doc);
 
       await saveLastBet(client, {
         userId,
         guildId,
-        game: "mines",
+        game: "hilo",
         payload: { options: { 下注: bet } },
       });
 
@@ -161,10 +156,12 @@ module.exports = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /踩地雷:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /猜大小:\n${error}\n${error.stack}`.red);
       await interaction
-        .editReply("🔧 踩地雷執行失敗，請呼叫舒舒！")
+        .editReply("🔧 HI-LO 執行失敗，請呼叫舒舒！")
         .catch(() => {});
     }
   },
 };
+
+export = command;

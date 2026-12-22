@@ -1,32 +1,46 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { startGame } = require("../../features/casino/blackjack/engine");
-const { renderMessage } = require("../../features/casino/blackjack/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { startGame, DIFFICULTIES, DEFAULT_DIFFICULTY } from "../../features/casino/tower/engine";
+import { renderMessage } from "../../features/casino/tower/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-function getBjConfig() {
-  return casino?.blackjack || {};
+function getTowerConfig() {
+  return casino?.tower || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
-    .setName("二十一點")
-    .setDescription("跟莊家比 21 點 🃏")
+    .setName("爬塔")
+    .setDescription("一層一層往上爬，避開陷阱、倍率越疊越高，隨時可收手 🗼")
     .setContexts(InteractionContextType.Guild)
     .addStringOption((opt) =>
       opt
         .setName("下注")
         .setDescription("下注金額（梭哈打 all，也支援 1.5k、50%）")
         .setRequired(true)
+    )
+    .addStringOption((opt) =>
+      opt
+        .setName("難度")
+        .setDescription("格數越少、陷阱越多 → 每層倍率越高")
+        .setRequired(false)
+        .addChoices(
+          ...Object.values(DIFFICULTIES).map((d) => ({
+            name: `${d.label}（${d.tiles} 格 ${d.traps} 雷）`,
+            value: d.key,
+          }))
+        )
     )
     .toJSON(),
 
@@ -42,36 +56,39 @@ module.exports = {
       if (
         !client.userCoinsCollection ||
         !client.coinTransactionsCollection ||
-        !client.blackjackGamesCollection
+        !client.towerGamesCollection
       ) {
         return interaction.editReply("🔧 金幣系統尚未啟動，請聯絡舒舒！");
       }
 
-      const cfg = getBjConfig();
+      const cfg = getTowerConfig();
       if (cfg.enabled === false) {
-        return interaction.editReply("🔧 21 點暫時關閉中！");
+        return interaction.editReply("🔧 爬塔暫時關閉中！");
       }
 
       const minBet = cfg.minBet ?? 10;
       const ttlSec = cfg.gameTtlSeconds ?? 300;
+      const houseEdge = cfg.houseEdge ?? 0.05;
+      const maxFloors = cfg.maxFloors ?? 9;
 
       const rawBet = interaction.options.getString("下注");
+      const difficulty =
+        interaction.options.getString("難度") || DEFAULT_DIFFICULTY;
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       // 同時只能有一局 playing
-      const existing = await client.blackjackGamesCollection.findOne({
+      const existing = await client.towerGamesCollection.findOne({
         userId,
         guildId,
         status: "playing",
       });
       if (existing) {
         return interaction.editReply(
-          "🃏 你還有一局 21 點沒收尾！先把上一局打完再開新局。"
+          "🗼 你還有一座塔沒爬完！先把上一局收尾再開新局。"
         );
       }
 
@@ -98,7 +115,6 @@ module.exports = {
 
       const gameId = crypto.randomUUID();
 
-      // 扣下注
       const betResult = await grantCoins(client, {
         userId,
         guildId,
@@ -107,15 +123,14 @@ module.exports = {
         amount: -bet,
         source: "bet",
         member,
-        meta: { game: "blackjack", gameId },
+        meta: { game: "tower", gameId, difficulty },
       });
       if (!betResult) {
         return interaction.editReply("🔧 下注失敗，請稍後再試。");
       }
-      let balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
+      const balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
 
-      // 開局
-      const initial = startGame({ bet });
+      const initial = startGame({ bet, difficulty, houseEdge, maxFloors });
       const now = new Date();
       const doc = {
         gameId,
@@ -123,14 +138,18 @@ module.exports = {
         guildId,
         username,
         bet: initial.bet,
-        doubled: initial.doubled,
         status: initial.status,
-        deck: initial.deck,
-        playerHand: initial.playerHand,
-        dealerHand: initial.dealerHand,
-        hands: initial.hands,
-        activeIndex: initial.activeIndex,
-        isSplit: initial.isSplit,
+        difficulty: initial.difficulty,
+        tilesPerFloor: initial.tilesPerFloor,
+        trapsPerFloor: initial.trapsPerFloor,
+        maxFloors: initial.maxFloors,
+        traps: initial.traps,
+        currentFloor: initial.currentFloor,
+        picks: initial.picks,
+        hitTile: initial.hitTile,
+        floorMultiplier: initial.floorMultiplier,
+        accMultiplier: initial.accMultiplier,
+        houseEdge: initial.houseEdge,
         result: initial.result,
         payout: initial.payout,
         createdAt: now,
@@ -138,43 +157,13 @@ module.exports = {
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
       };
 
-      // 起手就 settled（雙方 BJ / 玩家 BJ / 莊家 BJ）→ 派彩
-      if (initial.status === "settled" && initial.payout > 0) {
-        const payoutResult = await grantCoins(client, {
-          userId,
-          guildId,
-          username,
-          avatarHash: interaction.user.avatar,
-          amount: initial.payout,
-          source: "payout",
-          member,
-          meta: {
-            game: "blackjack",
-            result: initial.result,
-            gameId,
-            bet,
-            doubled: false,
-          },
-        });
-        balanceAfter =
-          payoutResult?.doc?.totalCoins ?? balanceAfter + initial.payout;
-      }
-
-      // 起手就 settled（雙方 BJ 等）的局，牌型已沒人需要查 → 不存進 doc 省 storage
-      const docToInsert = { ...doc };
-      if (doc.status === "settled") {
-        delete docToInsert.deck;
-        delete docToInsert.playerHand;
-        delete docToInsert.dealerHand;
-        delete docToInsert.hands;
-      }
-      await client.blackjackGamesCollection.insertOne(docToInsert);
+      await client.towerGamesCollection.insertOne(doc);
 
       await saveLastBet(client, {
         userId,
         guildId,
-        game: "blackjack",
-        payload: { options: { 下注: bet } },
+        game: "tower",
+        payload: { options: { 下注: bet, 難度: difficulty } },
       });
 
       const payload = await renderMessage(doc, {
@@ -185,10 +174,12 @@ module.exports = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /二十一點:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /爬塔:\n${error}\n${error.stack}`.red);
       await interaction
-        .editReply("🔧 21 點執行失敗，請呼叫舒舒！")
+        .editReply("🔧 爬塔執行失敗，請呼叫舒舒！")
         .catch(() => {});
     }
   },
 };
+
+export = command;

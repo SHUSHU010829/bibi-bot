@@ -1,18 +1,20 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { DateTime } = require("luxon");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { DateTime } from "luxon";
 
-const { coinSystem, casino } = require("../../config");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const {
+import { coinSystem, casino } from "../../config";
+import parseBetAmount = require("../../utils/parseBetAmount");
+import {
   MIN_AUTOCASHOUT,
   clampAutocashout,
-} = require("../../features/casino/crash/engine");
-const { buildConfirmPayload } = require("../../features/casino/crash/renderer");
+} from "../../features/casino/crash/engine";
+import { buildConfirmPayload } from "../../features/casino/crash/renderer";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const WEEKDAY_LABEL = ["", "週一", "週二", "週三", "週四", "週五", "週六", "週日"];
 
@@ -30,8 +32,19 @@ function formatRemaining(sec) {
 
 // 沒設 openingWindow → 全天開放。設了就只在 weekdays（或單一 weekday）+ [startHour, endHour) 開。
 // weekdays 可填多天（例：週末 [6, 7]）；省略 startHour/endHour 表示該日全天。endHour 可填 24 表示「到當天結束」。
-function checkOpeningWindow(window, now = DateTime.now()) {
-  if (!window) return { open: true };
+interface OpeningWindow {
+  timezone?: string;
+  weekdays?: number[];
+  weekday?: number;
+  startHour?: number;
+  endHour?: number;
+}
+
+function checkOpeningWindow(
+  window: OpeningWindow | null | undefined,
+  now = DateTime.now(),
+): { open: true } | { open: false; message: string } {
+  if (!window) return { open: true as const };
   const tz = window.timezone || "Asia/Taipei";
   const localNow = now.setZone(tz);
   const allowedDays = Array.isArray(window.weekdays)
@@ -45,7 +58,7 @@ function checkOpeningWindow(window, now = DateTime.now()) {
   const hour = localNow.hour + localNow.minute / 60;
   const inHour =
     (sh == null || hour >= sh) && (eh == null || hour < eh);
-  if (inDay && inHour) return { open: true };
+  if (inDay && inHour) return { open: true as const };
   const dayLabel =
     allowedDays != null
       ? allowedDays.map((d) => WEEKDAY_LABEL[d] || `weekday=${d}`).join("、")
@@ -59,12 +72,12 @@ function checkOpeningWindow(window, now = DateTime.now()) {
           ? `${String(eh).padStart(2, "0")}:00 之前`
           : "全天";
   return {
-    open: false,
+    open: false as const,
     message: `🕘 火箭只在 **${dayLabel} ${hourLabel}（${tz}）** 開放，現在還沒到時間。`,
   };
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("火箭")
     .setDescription("🚀 押注火箭！倍率衝多高就賺多少，按收手鎖定派彩，慢一步就爆炸")
@@ -112,9 +125,8 @@ module.exports = {
       }
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
 
       // 同時只能有一局 playing
       const existing = await client.crashGamesCollection.findOne({
@@ -197,3 +209,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

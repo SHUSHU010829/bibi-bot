@@ -1,23 +1,26 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { startGame } = require("../../features/casino/casinoHoldem/engine");
-const { renderMessage } = require("../../features/casino/casinoHoldem/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { startGame } from "../../features/casino/casinoHoldem/engine";
+import { renderMessage } from "../../features/casino/casinoHoldem/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import type { CasinoHoldemGameDoc } from "../../types/db/casino";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getConfig() {
   return casino?.casinoHoldem || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("德州撲克")
     .setDescription("🃏 跟莊家單挑德州撲克（下底注 → 看牌 → 跟注或蓋牌）")
@@ -58,16 +61,15 @@ module.exports = {
       const rawAnte = interaction.options.getString("底注");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       // 同時只能有一局 playing
       const existing = await client.casinoHoldemGamesCollection.findOne({
         userId,
         guildId,
-        status: "playing",
+        status: "playing" as const,
       });
       if (existing) {
         return interaction.editReply(
@@ -127,18 +129,18 @@ module.exports = {
 
       const initial = startGame({ ante });
       const now = new Date();
-      const doc = {
+      const doc: CasinoHoldemGameDoc = {
         gameId,
         userId,
         guildId,
         username,
         ante,
-        status: "playing",
+        status: "playing" as const,
         deck: initial.deck,
         player: initial.player,
         dealer: initial.dealer,
         community: initial.community,
-        stage: "flop",
+        stage: "flop" as const,
         createdAt: now,
         updatedAt: now,
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
@@ -167,3 +169,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

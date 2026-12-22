@@ -1,26 +1,28 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { startGame } = require("../../features/casino/hilo/engine");
-const { renderMessage } = require("../../features/casino/hilo/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { newGame } from "../../features/casino/keno/engine";
+import { renderMessage } from "../../features/casino/keno/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-function getHiloConfig() {
-  return casino?.hilo || {};
+function getKenoConfig() {
+  return casino?.keno || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
-    .setName("猜大小")
-    .setDescription("下一張比底牌大、小、還是相同？🎴")
+    .setName("尋寶")
+    .setDescription("挑 5 格找寶藏！全中 400 倍 💎")
     .setContexts(InteractionContextType.Guild)
     .addStringOption((opt) =>
       opt
@@ -42,38 +44,36 @@ module.exports = {
       if (
         !client.userCoinsCollection ||
         !client.coinTransactionsCollection ||
-        !client.hiloGamesCollection
+        !client.kenoGamesCollection
       ) {
         return interaction.editReply("🔧 金幣系統尚未啟動，請聯絡舒舒！");
       }
 
-      const cfg = getHiloConfig();
+      const cfg = getKenoConfig();
       if (cfg.enabled === false) {
-        return interaction.editReply("🔧 HI-LO 暫時關閉中！");
+        return interaction.editReply("🔧 尋寶暫時關閉中！");
       }
 
       const minBet = cfg.minBet ?? 10;
       const ttlSec = cfg.gameTtlSeconds ?? 300;
-      const houseEdge = cfg.houseEdge ?? 0.05;
-      const maxRounds = cfg.maxRounds ?? 10;
+      const paytable = Array.isArray(cfg.paytable) ? cfg.paytable : undefined;
 
       const rawBet = interaction.options.getString("下注");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
-      // 同時只能有一局 playing
-      const existing = await client.hiloGamesCollection.findOne({
+      // 同時只能有一局 selecting
+      const existing = await client.kenoGamesCollection.findOne({
         userId,
         guildId,
-        status: "playing",
+        status: "selecting",
       });
       if (existing) {
         return interaction.editReply(
-          "🎴 你還有一局 HI-LO 沒收尾！先把上一局打完再開新局。"
+          "🗺️ 你還有一張尋寶圖沒收尾！先把上一局打完再開新局。"
         );
       }
 
@@ -108,14 +108,14 @@ module.exports = {
         amount: -bet,
         source: "bet",
         member,
-        meta: { game: "hilo", gameId },
+        meta: { game: "keno", gameId },
       });
       if (!betResult) {
         return interaction.editReply("🔧 下注失敗，請稍後再試。");
       }
       const balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
 
-      const initial = startGame({ bet, houseEdge, maxRounds });
+      const initial = newGame({ bet, paytable });
       const now = new Date();
       const doc = {
         gameId,
@@ -124,30 +124,31 @@ module.exports = {
         username,
         bet: initial.bet,
         status: initial.status,
-        deck: initial.deck,
-        baseCard: initial.baseCard,
-        history: initial.history,
-        accMultiplier: initial.accMultiplier,
-        wins: initial.wins,
-        houseEdge: initial.houseEdge,
-        maxRounds: initial.maxRounds,
-        result: initial.result,
+        boardSize: initial.boardSize,
+        pickCount: initial.pickCount,
+        treasureCount: initial.treasureCount,
+        treasures: initial.treasures,
+        picks: initial.picks,
+        paytable: initial.paytable,
+        hitCount: initial.hitCount,
+        multiplier: initial.multiplier,
         payout: initial.payout,
+        result: initial.result,
         createdAt: now,
         updatedAt: now,
         expiresAt: new Date(now.getTime() + ttlSec * 1000),
       };
 
-      await client.hiloGamesCollection.insertOne(doc);
+      await client.kenoGamesCollection.insertOne(doc);
 
       await saveLastBet(client, {
         userId,
         guildId,
-        game: "hilo",
+        game: "keno",
         payload: { options: { 下注: bet } },
       });
 
-      const payload = await renderMessage(doc, {
+      const payload = renderMessage(doc, {
         username,
         balance: balanceAfter,
         userId,
@@ -155,10 +156,12 @@ module.exports = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /猜大小:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /尋寶:\n${error}\n${error.stack}`.red);
       await interaction
-        .editReply("🔧 HI-LO 執行失敗，請呼叫舒舒！")
+        .editReply("🔧 尋寶執行失敗，請呼叫舒舒！")
         .catch(() => {});
     }
   },
 };
+
+export = command;

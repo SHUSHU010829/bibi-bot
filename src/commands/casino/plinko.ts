@@ -1,22 +1,24 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { play } = require("../../features/casino/plinko/engine");
-const { renderMessage, RISK_LABEL } = require("../../features/casino/plinko/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { play } from "../../features/casino/plinko/engine";
+import { renderMessage, RISK_LABEL } from "../../features/casino/plinko/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getPlinkoConfig() {
   return casino?.plinko || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("彈珠台")
     .setDescription("彈珠從頂端落下，彈進哪格就乘哪格倍率 🔵")
@@ -60,9 +62,8 @@ module.exports = {
       const rawBet = interaction.options.getString("下注");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({
@@ -158,3 +159,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

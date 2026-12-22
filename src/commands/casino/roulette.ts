@@ -1,21 +1,23 @@
 require('colors');
-const crypto = require('crypto');
-const {
+import crypto = require('crypto');
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require('../../config');
-const grantCoins = require('../../features/economy/grantCoins');
-const parseBetAmount = require('../../utils/parseBetAmount');
-const { BET_TYPES } = require('../../features/casino/roulette/numbers');
-const { spinWheel, settle } = require('../../features/casino/roulette/engine');
-const { saveLastBet, buildReplayRow } = require('../../features/casino/replay');
-const { buildCasinoContainer } = require('../../features/casino/casinoEmbed');
-const generateRouletteGif = require('../../utils/generateRouletteGif');
+import { coinSystem, casino } from '../../config';
+import grantCoins = require('../../features/economy/grantCoins');
+import parseBetAmount = require('../../utils/parseBetAmount');
+import { BET_TYPES } from '../../features/casino/roulette/numbers';
+import { spinWheel, settle } from '../../features/casino/roulette/engine';
+import { saveLastBet, buildReplayRow } from '../../features/casino/replay';
+import { buildCasinoContainer } from '../../features/casino/casinoEmbed';
+import generateRouletteGif = require('../../utils/generateRouletteGif');
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 // 下拉可選的押注（value = BET_TYPES key，name 為中文顯示）
 const BET_CHOICES = [
@@ -44,7 +46,7 @@ function getCfg() {
   return casino?.roulette || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName('輪盤')
     .setDescription('輪盤 🎰 一次選好押注（可押 1–3 種）與各自金額，送出直接開轉')
@@ -99,8 +101,8 @@ module.exports = {
       const minPerSlot = cfg.minBetPerSlot ?? 30;
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
@@ -224,7 +226,7 @@ module.exports = {
           : `❌ ${def?.label ?? b.type}`;
       });
 
-      const extraLines = [];
+      const extraLines: string[] = [];
       if (balanceAfter <= 0) {
         extraLines.push('🚨 **你破產了！** 餘額歸零，去發言、聊天賺金幣再來吧！');
       }
@@ -253,3 +255,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

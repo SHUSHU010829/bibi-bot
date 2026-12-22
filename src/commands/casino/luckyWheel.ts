@@ -1,41 +1,32 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
   MessageFlags,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { spin, DEFAULT_SEGMENTS } = require("../../features/casino/roulette/multiplierWheel");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
-const { buildCasinoContainer } = require("../../features/casino/casinoEmbed");
-const generateMultiplierWheelGif = require("../../utils/generateMultiplierWheelGif");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { spin, DEFAULT_SEGMENTS } from "../../features/casino/luckyWheel/engine";
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { buildCasinoContainer } from "../../features/casino/casinoEmbed";
+import generateLuckyWheelGif = require("../../utils/generateLuckyWheelGif");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-function getCfg() {
-  return casino?.multiplierWheel || {};
+function getConfig() {
+  return casino?.luckyWheel || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
-    .setName("倍率輪盤")
-    .setDescription("🎡 倍率輪盤！押 ×2 / ×5 / ×10，轉到自己押的倍率才中獎，中間一堆 0 要閃過")
+    .setName("幸運轉盤")
+    .setDescription("轉一把加權倍率轉盤，停在哪格就照那格倍率派彩 🎡")
     .setContexts(InteractionContextType.Guild)
-    .addStringOption((opt) =>
-      opt
-        .setName("押注")
-        .setDescription("選一個倍率，轉到它才中獎")
-        .setRequired(true)
-        .addChoices(
-          { name: "×2", value: "2" },
-          { name: "×5", value: "5" },
-          { name: "×10", value: "10" }
-        )
-    )
     .addStringOption((opt) =>
       opt
         .setName("金額")
@@ -57,9 +48,9 @@ module.exports = {
         return interaction.editReply("🔧 金幣系統尚未啟動，請聯絡舒舒！");
       }
 
-      const cfg = getCfg();
+      const cfg = getConfig();
       if (cfg.enabled === false) {
-        return interaction.editReply("🔧 倍率轉盤暫時關閉中！");
+        return interaction.editReply("🔧 幸運轉盤暫時關閉中！");
       }
 
       const minBet = cfg.minBet ?? 10;
@@ -67,17 +58,11 @@ module.exports = {
         ? cfg.segments
         : DEFAULT_SEGMENTS;
 
-      const choice = Number(interaction.options.getString("押注"));
-      if (![2, 5, 10].includes(choice)) {
-        return interaction.editReply("押注倍率只能是 ×2 / ×5 / ×10。");
-      }
-
       const rawBet = interaction.options.getString("金額");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({
@@ -111,35 +96,41 @@ module.exports = {
         amount: -bet,
         source: "bet",
         member,
-        meta: { game: "roulette", roundId, choice },
+        meta: { game: "luckyWheel", roundId },
       });
       if (!betResult) {
         return interaction.editReply("🔧 下注失敗，請稍後再試。");
       }
       let balanceAfter = betResult.doc?.totalCoins ?? balance - bet;
 
-      const outcome = spin({ bet, choice, segments });
+      const outcome = spin({ bet, segments });
 
       // 餘額用算術先算好（bet 已扣、payout 是純加項），GIF 就能與派彩／存檔的 DB 寫入並行，
       // 不必等派彩 doc 回來才開始編碼（比照拉霸）。
       if (outcome.payout > 0) balanceAfter += outcome.payout;
 
+      const seg = outcome.segment;
+      const segLabel = seg.label;
       const net = outcome.net;
-      const landedLabel = outcome.landedMult === 0 ? "0" : `×${outcome.landedMult}`;
 
       let headline;
-      if (outcome.payout > 0) {
-        headline = `🎡 轉到 **×${choice}**！押中啦 → 派彩 **+${outcome.payout.toLocaleString()}** credits`;
+      if (outcome.mult >= 25) {
+        headline = `👑 **超級大獎！** 轉盤停在 ${segLabel} → 派彩 **+${outcome.payout.toLocaleString()}** credits`;
+      } else if (net > 0) {
+        headline = `🎡 轉盤停在 ${segLabel} → 賺 **+${net.toLocaleString()}**（拿回 ${outcome.payout.toLocaleString()}）`;
+      } else if (net === 0) {
+        headline = `🎡 轉盤停在 ${segLabel}，保本！拿回 ${outcome.payout.toLocaleString()} credits`;
       } else {
-        headline = `🎡 押 ×${choice}，卻停在 **${landedLabel}**，這把槓龜了，下次再轉！`;
+        headline = `🎡 轉盤停在 ${segLabel}，少賠些～拿回 **${outcome.payout.toLocaleString()}** credits`;
       }
 
-      const lines = [];
+      const lines: string[] = [];
       if (balanceAfter <= 0) {
         lines.push("🚨 **你破產了！** 餘額歸零，去發言、聊天賺金幣再來吧！");
       }
 
-      const embedOutcome = net > 0 ? "win" : net < 0 ? "lose" : "neutral";
+      const result = net > 0 ? "win" : net < 0 ? "lose" : "neutral";
+      const embedOutcome = outcome.mult >= 25 ? "jackpot" : result;
 
       const payoutPromise =
         outcome.payout > 0
@@ -152,14 +143,13 @@ module.exports = {
               source: "payout",
               member,
               meta: {
-                game: "multiplierWheel",
+                game: "luckyWheel",
                 roundId,
-                choice,
-                landedMult: outcome.landedMult,
+                mult: outcome.mult,
                 payout: outcome.payout,
               },
             }).catch((e) => {
-              console.log(`[ERROR] 倍率轉盤 payout 失敗: ${e}`.red);
+              console.log(`[ERROR] 幸運轉盤 payout 失敗: ${e}`.red);
               return null;
             })
           : Promise.resolve(null);
@@ -167,25 +157,26 @@ module.exports = {
       const savePromise = saveLastBet(client, {
         userId,
         guildId,
-        game: "multiplierWheel",
-        payload: { options: { 金額: bet, 押注: String(choice) } },
+        game: "luckyWheel",
+        payload: { options: { 金額: bet } },
       }).catch(() => null);
 
-      const gifPromise = generateMultiplierWheelGif({
+      const gifPromise = generateLuckyWheelGif({
         segments,
-        winningIndex: outcome.winningIndex,
-        choice,
+        winningIndex: outcome.segmentIndex,
         bet,
         payout: outcome.payout,
+        mult: outcome.mult,
+        label: seg.label,
         username,
         balance: balanceAfter,
       })
         .then((buf) =>
-          buf ? new AttachmentBuilder(buf, { name: `multiplierwheel-${roundId}.gif` }) : null
+          buf ? new AttachmentBuilder(buf, { name: `luckywheel-${roundId}.gif` }) : null
         )
         .catch((gifErr) => {
           console.log(
-            `[WARN] 倍率轉盤 gif render failed, falling back to text: ${gifErr.message}`.yellow
+            `[WARN] 幸運轉盤 gif render failed, falling back to text: ${gifErr.message}`.yellow
           );
           return null;
         });
@@ -197,7 +188,7 @@ module.exports = {
       ]);
 
       const container = buildCasinoContainer({
-        game: "🎡 倍率轉盤",
+        game: "🎡 幸運轉盤",
         user: { id: interaction.user.id, displayName: username },
         outcome: embedOutcome,
         headline,
@@ -206,7 +197,7 @@ module.exports = {
         net,
         balance: balanceAfter,
         imageName: attachment?.name,
-        actionRow: buildReplayRow("multiplierWheel", userId, { name: username }),
+        actionRow: buildReplayRow("luckyWheel", userId, { name: username }),
       });
 
       await interaction.editReply({
@@ -215,10 +206,12 @@ module.exports = {
         files: attachment ? [attachment] : [],
       });
     } catch (error) {
-      console.log(`[ERROR] /輪盤:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /幸運轉盤:\n${error}\n${error.stack}`.red);
       await interaction
-        .editReply("🔧 倍率轉盤執行失敗，請呼叫舒舒！")
+        .editReply("🔧 幸運轉盤執行失敗，請呼叫舒舒！")
         .catch(() => {});
     }
   },
 };
+
+export = command;
