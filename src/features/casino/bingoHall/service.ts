@@ -149,7 +149,7 @@ export async function buyCards(
 ) {
   const c = cfg();
   const round = await ensureOpenRound(client);
-  if (!round) return { ok: false, reason: "closed" };
+  if (!round) return { ok: false as const, reason: "closed" as const };
 
   const price = c.ticketPrice ?? 50;
   const maxPer = c.maxCardsPerRound ?? 20;
@@ -159,13 +159,13 @@ export async function buyCards(
     userId,
   });
   if (owned + count > maxPer) {
-    return { ok: false, reason: "max", maxPer, owned };
+    return { ok: false as const, reason: "max" as const, maxPer, owned };
   }
 
   const cost = price * count;
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
   const balance = before?.totalCoins || 0;
-  if (balance < cost) return { ok: false, reason: "balance", balance, cost };
+  if (balance < cost) return { ok: false as const, reason: "balance" as const, balance, cost };
 
   const bet = await grantCoins(client, {
     userId,
@@ -176,7 +176,7 @@ export async function buyCards(
     member,
     meta: { game: "bingoHall", roundId: round.roundId, count },
   });
-  if (!bet) return { ok: false, reason: "debit" };
+  if (!bet) return { ok: false as const, reason: "debit" as const };
 
   const now = new Date();
   const cards: BingoHallCardDoc[] = Array.from({ length: count }, () => ({
@@ -204,7 +204,7 @@ export async function buyCards(
   const balanceAfter = bet.doc?.totalCoins ?? balance - cost;
 
   return {
-    ok: true,
+    ok: true as const,
     round: roundAfter,
     cards,
     cost,

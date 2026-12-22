@@ -1,11 +1,14 @@
 import { classifyDeck, valueOf } from "../features/casino/dragonGate/engine";
 import { renderCard as renderCardToPng } from "./cardRenderer";
 import type { Card } from "../features/casino/blackjack/deck";
-import type { DragonGateGameDoc } from "../types/db/casino";
+import type { CasinoGameBase, DragonGateGameDoc } from "../types/db/casino";
+
+/** 只讀引擎 state 的欄位；結算流程會把還沒寫回 DB 的 next state 直接丟進來 */
+type DragonGateCardState = Omit<DragonGateGameDoc, keyof CasinoGameBase>;
 
 interface DragonGateCardData {
   username?: string;
-  state: DragonGateGameDoc;
+  state: DragonGateCardState;
   balance?: number;
 }
 
@@ -74,7 +77,7 @@ function renderEmptySlot() {
   `;
 }
 
-function pickAccent(state: DragonGateGameDoc) {
+function pickAccent(state: DragonGateCardState) {
   if (state.status !== "settled") return PALETTE.muted;
   switch (state.result) {
     case "between":
@@ -90,7 +93,7 @@ function pickAccent(state: DragonGateGameDoc) {
   }
 }
 
-function buildResultLabel(state: DragonGateGameDoc) {
+function buildResultLabel(state: DragonGateCardState) {
   if (state.status !== "settled") return null;
   switch (state.result) {
     case "between":
@@ -106,7 +109,7 @@ function buildResultLabel(state: DragonGateGameDoc) {
   }
 }
 
-function renderProbsBlock(state: DragonGateGameDoc) {
+function renderProbsBlock(state: DragonGateCardState) {
   const cls = classifyDeck(state.gateLow, state.gateHigh, state.deck);
   const total = cls.total || 1;
   const pct = (n: number) => `${((n / total) * 100).toFixed(0)}%`;

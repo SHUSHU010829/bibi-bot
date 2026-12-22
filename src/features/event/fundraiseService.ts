@@ -57,11 +57,6 @@ const CATEGORY_LABELS = {
   repair_tool: "維修工具",
 };
 
-/** 募資活動的文件一定帶 funding；一般 /活動 建立的活動沒有。 */
-type _unused_FundraiseEventDoc = WithId<HostedEventDoc> & {
-  funding: HostedEventFunding;
-};
-
 /** member 可能是快取未命中的 APIInteractionGuildMember，那上面沒有 displayName。 */
 function displayNameOf(member: MemberLike, user: User) {
   return (
@@ -387,7 +382,22 @@ export async function approve(
     { returnDocument: "after" },
   );
 
-  return { ok: true as const, doc: withMessage, message: msg };
+  // findOneAndUpdate 沒有 upsert，型別上會回 null。文件剛剛才查到、募資訊息也已經發出，
+  // 真的讀不到只可能是這中間被刪掉；那時退回錯誤，比讓呼叫端對 null 取欄位好。
+  if (!withMessage) {
+    return err(
+      "❌ 活動資料不見了",
+      "募資訊息已經發出，但活動在這期間被刪除。",
+      "請重新建立活動，並把剛剛那則募資訊息刪掉。",
+    );
+  }
+
+  // 走到這裡 funding.deadline 剛寫進去了（doc 型別上它是選填，因為審核前的活動沒有）。
+  return {
+    ok: true as const,
+    doc: withMessage as FundraiseEventDoc & { funding: { deadline: Date } },
+    message: msg,
+  };
 }
 
 export async function reject(

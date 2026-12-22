@@ -166,14 +166,14 @@ export async function useItem(
   }: { userId: string; guildId: string; username?: string; itemKey: string },
 ) {
   const def = itemDef(itemKey);
-  if (!def) return { ok: false, reason: "disabled" };
+  if (!def) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await bossEngine.getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_boss" };
+  if (!bossDoc) return { ok: false as const, reason: "no_boss" as const };
 
   const remaining = remainingUses(bossDoc, userId, itemKey) ?? 0;
   if (remaining <= 0) {
-    return { ok: false, reason: "used_up", def, limit: def.perBossUses ?? 1 };
+    return { ok: false as const, reason: "used_up" as const, def, limit: def.perBossUses ?? 1 };
   }
 
   const field = `boss_items.${itemKey}`;
@@ -183,7 +183,7 @@ export async function useItem(
     { returnDocument: "after" },
   );
   const decDoc = (dec as { value?: MiningProfileDoc })?.value || (dec as MiningProfileDoc | null);
-  if (!decDoc) return { ok: false, reason: "no_stock", def };
+  if (!decDoc) return { ok: false as const, reason: "no_stock" as const, def };
 
   const res = await bossEngine.applyItemDamage(client, {
     userId,

@@ -109,3 +109,32 @@ export interface LoanDoc {
   repaidAt?: Date;
   updatedAt?: Date;
 }
+
+/** 可疑金流告警的種類 */
+export type SuspicionKind = "pair" | "ring" | "market";
+
+/** 告警 embed 的欄位（也原樣存進 CreditFlags 文件） */
+export interface SuspicionField {
+  name: string;
+  value: string;
+  inline?: boolean;
+}
+
+/**
+ * CreditFlags。可疑金流告警的紀錄；扣掉的信用分可由「誤報，復原扣分」按鈕還原
+ * （events/interactionCreate/handleCreditRestoreButton），所以 deltas 要留得住。
+ */
+export interface CreditFlagDoc {
+  flagId: string;
+  guildId: string;
+  kind: SuspicionKind;
+  description: string;
+  fields: SuspicionField[];
+  /** userId → 本次實際扣掉的分（負數） */
+  deltas: Record<string, number>;
+  restored: boolean;
+  createdAt: Date;
+  /** 以下三個欄位只有按過「誤報復原」的紀錄才有 */
+  restoredBy?: string;
+  restoredAt?: Date;
+}

@@ -12,11 +12,16 @@ import { classifyDeck, valueOf } from "./engine";
 import type { Card } from "../blackjack/deck";
 import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
-import type { DragonGateGameDoc } from "../../../types/db/casino";
+import type { CasinoGameBase, DragonGateGameDoc } from "../../../types/db/casino";
 import generateDragonGateCard = require("../../../utils/generateDragonGateCard");
 
-/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
-type DgDoc = DragonGateGameDoc & { _id?: ObjectId };
+/**
+ * renderer 只讀「引擎 state + gameId / userId」這些欄位，不讀 guildId / username /
+ * createdAt。結算流程會把剛算好、還沒寫回 DB 的 next state 直接丟進來，所以這裡
+ * 不要求整份 doc（要求了就只能在呼叫端補一堆用不到的欄位）。
+ */
+type DgDoc = Omit<DragonGateGameDoc, keyof CasinoGameBase> &
+  Pick<CasinoGameBase, "gameId" | "userId"> & { _id?: ObjectId };
 
 const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
 const RANK_LABEL: Record<string, string> = {
