@@ -18,6 +18,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { WorldEventDefConfig } from "../../features/world_event/worldEventService";
 import type { WorldEventDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 主線活動沒有 trigger（一般世界事件靠挖到礦 / 釣到魚隨機觸發），
 // 開跟關都得由管理員決定時機，所以另開這支指令。
@@ -196,7 +197,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /worldevent-admin: ${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /worldevent-admin: ${error}\n${errStack(error)}`.red);
       return interaction
         .editReply({
           content: "🔧 指令執行失敗，請看 log。",

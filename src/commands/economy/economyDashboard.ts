@@ -34,6 +34,7 @@ import {
   getUnclassifiedFlow,
 } from "../../features/economy/economyDashboard";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const RANGE_CHOICES = [
   { name: "今日（即時）", value: 1 },
@@ -669,7 +670,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /economy-dashboard:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /economy-dashboard:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 計算經濟儀表板失敗，看 console")
         .catch(() => {});

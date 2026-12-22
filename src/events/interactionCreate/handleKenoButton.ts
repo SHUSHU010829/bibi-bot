@@ -14,6 +14,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function getKenoConfig() {
   return casino?.keno || {};
@@ -212,8 +213,8 @@ async function handleKenoButton(client, interaction) {
         source: "keno-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "尋寶按鈕處理失敗"
     );

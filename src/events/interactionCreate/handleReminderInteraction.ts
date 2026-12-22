@@ -19,6 +19,7 @@ errorContainer,
   ts,
   type Delivery,
 } from "../../features/reminder/reminderView";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const V2 = MessageFlags.IsComponentsV2;
 const V2_EPHEMERAL = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
@@ -247,7 +248,7 @@ async function handleReminderInteraction(client, interaction) {
     return await handleOwnerAction(client, interaction, action, ownerId, payload);
   } catch (error) {
     logger.error(
-      { source: "reminder-interaction", customId, err: error.message, stack: error.stack },
+      { source: "reminder-interaction", customId, err: errMessage(error), stack: errStack(error) },
       "處理提醒互動時出錯",
     );
     trackError("reminder-interaction", error, { customId });

@@ -26,6 +26,7 @@ import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   channelBuckets: ["theft"],
@@ -151,7 +152,7 @@ const command: BibiCommand = {
       }
       theftBoard.refresh(client).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /偷竊:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /偷竊:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 偷竊失敗，請呼叫舒舒！").catch(() => {});
     }
   },

@@ -13,6 +13,7 @@ import welfareService = require("../../features/welfare/welfareService");
 import { checkAccountAge } from "../../features/economy/eligibility";
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -66,7 +67,7 @@ const command: BibiCommand = {
       // above_threshold / already_claimed / race_lost / has_stocks → 一律改顯示狀態
       return showStatus(client, interaction, userId, guildId);
     } catch (error) {
-      console.log(`[ERROR] /乞討:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /乞討:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 領取失敗，請呼叫舒舒！")
         .catch(() => {});

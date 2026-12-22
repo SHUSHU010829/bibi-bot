@@ -17,6 +17,7 @@ import {
   MAX_OPTION_LEN,
 } from "../../features/quiz/quizGame";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const ANSWER_CHOICES = [
   { name: "A", value: "A" },
@@ -172,7 +173,7 @@ const command: BibiCommand = {
           `問答 ID：\`${quizDoc.quizId}\``
       );
     } catch (error) {
-      const msg = error?.message || String(error);
+      const msg = errMessage(error) || String(error);
       const isUserError =
         msg.includes("餘額不足") ||
         msg.includes("題目") ||
@@ -183,7 +184,7 @@ const command: BibiCommand = {
         msg.includes("模式") ||
         msg.includes("問答發布頻道");
       if (!isUserError) {
-        console.log(`[ERROR] /問答 開設:\n${error}\n${error.stack || ""}`.red);
+        console.log(`[ERROR] /問答 開設:\n${error}\n${errStack(error) || ""}`.red);
       }
       await interaction.editReply(`❌ ${msg}`).catch(() => {});
     }

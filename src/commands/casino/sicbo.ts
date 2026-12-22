@@ -23,6 +23,7 @@ import type { SicboBet } from "../../features/casino/sicbo/engine";
 import type { SicboBetType } from "../../features/casino/sicbo/paytable";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const BET_CHOICES = [
   { name: "大 (11-17)", value: "big" },
@@ -236,7 +237,7 @@ const command: BibiCommand = {
         });
       } catch (cardErr) {
         console.log(
-          `[WARN] sicbo card render failed, falling back to text: ${cardErr.message}`.yellow
+          `[WARN] sicbo card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
         );
       }
 
@@ -306,7 +307,7 @@ const command: BibiCommand = {
         components: [buildReplayRow("sicbo", userId, { name: username })],
       });
     } catch (error) {
-      console.log(`[ERROR] /骰寶:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /骰寶:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 骰寶執行失敗，請呼叫舒舒！")
         .catch(() => {});

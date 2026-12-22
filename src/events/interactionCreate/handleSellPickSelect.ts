@@ -5,6 +5,7 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import sellCmd = require("../../commands/mining/sell");
 import { SELL_PICK_PREFIX } from "../../features/shop/sellableItems";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleSellPickSelect(client, interaction) {
   if (!interaction.isStringSelectMenu()) return;
@@ -27,7 +28,7 @@ async function handleSellPickSelect(client, interaction) {
       itemKey,
     });
   } catch (err) {
-    console.log(`[ERROR] handleSellPickSelect:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] handleSellPickSelect:\n${err}\n${errStack(err)}`.red);
     if (!interaction.deferred && !interaction.replied) {
       await interaction.reply({
         content: "🔧 開啟賣出視窗失敗，請稍後再試。",

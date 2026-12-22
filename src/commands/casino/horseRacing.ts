@@ -24,6 +24,7 @@ import type { SendableChannels } from "discord.js";
 import type { HorseRaceGameDoc } from "../../types/db/casino";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getCfg() {
   return casino?.horseRacing || {};
@@ -148,7 +149,7 @@ const command: BibiCommand = {
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /賽馬:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /賽馬:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 賽馬開盤失敗，請呼叫舒舒！")
         .catch(() => {});

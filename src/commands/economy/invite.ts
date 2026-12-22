@@ -16,6 +16,7 @@ import {
   getDailyCap,
 } from "../../features/invite/rewardFormula";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -128,7 +129,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /邀請:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /邀請:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 邀請統計讀取失敗，請呼叫舒舒！")
         .catch(() => {});

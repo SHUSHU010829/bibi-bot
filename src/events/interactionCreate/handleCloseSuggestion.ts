@@ -9,6 +9,7 @@ import { loadPanels } from "../../utils/suggestionPanelsStore";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleCloseSuggestion(client, interaction) {
   if (!interaction.isButton()) return;
@@ -91,7 +92,7 @@ async function handleCloseSuggestion(client, interaction) {
         await channel.delete();
       } catch (error) {
         logger.error(
-          { source: "close-suggestion", err: error.message },
+          { source: "close-suggestion", err: errMessage(error) },
           "刪除建議票務頻道時出錯",
         );
         trackError("close-suggestion", error);
@@ -104,8 +105,8 @@ async function handleCloseSuggestion(client, interaction) {
       {
         source: "close-suggestion",
         userId: interaction.user?.id,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "處理關閉票務按鈕時出錯",
     );
@@ -124,7 +125,7 @@ async function handleCloseSuggestion(client, interaction) {
       }
     } catch (replyError) {
       logger.error(
-        { source: "close-suggestion", err: replyError.message },
+        { source: "close-suggestion", err: errMessage(replyError) },
         "回覆錯誤訊息失敗",
       );
       trackError("close-suggestion", replyError);

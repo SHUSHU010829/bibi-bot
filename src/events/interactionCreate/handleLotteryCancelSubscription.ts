@@ -4,6 +4,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { MessageFlags } from "discord.js";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleLotteryCancelSubscription(client, interaction) {
   try {
@@ -50,7 +51,7 @@ async function handleLotteryCancelSubscription(client, interaction) {
     trackSuccess("lottery-cancel-sub");
   } catch (err) {
     logger.error(
-      { source: "lottery-cancel-sub", userId: interaction.user?.id, err: err.message, stack: err.stack },
+      { source: "lottery-cancel-sub", userId: interaction.user?.id, err: errMessage(err), stack: errStack(err) },
       "處理樂透訂閱取消失敗"
     );
     trackError("lottery-cancel-sub", err, { userId: interaction.user?.id });

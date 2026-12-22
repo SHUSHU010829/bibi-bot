@@ -19,6 +19,7 @@ import { getTwitchSubBonus } from "../../../utils/twitchSubBonus";
 import { getTheme } from "../../shop/catalog";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
 import { displayNameOf } from "../../../utils/memberRoles";
+import { errMessage } from "../../../utils/errorInfo";
 
 async function buildLevelCardView(
   client: Client,
@@ -104,7 +105,7 @@ async function buildLevelCardView(
     attachment = new AttachmentBuilder(buf, { name: fileName });
   } catch (cardErr) {
     console.log(
-      `[WARN] profile card render failed, falling back to text: ${cardErr.message}`.yellow
+      `[WARN] profile card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
     );
   }
 

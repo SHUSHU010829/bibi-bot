@@ -1,6 +1,7 @@
 import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { flush, pendingSize } from "../../utils/commandUsageTracker";
+import { errMessage } from "../../utils/errorInfo";
 
 let exitHookInstalled = false;
 
@@ -26,7 +27,7 @@ async function commandStatsFlushScheduler(client) {
       try {
         await flush(client);
       } catch (err) {
-        console.log(`[CMD-STATS] exit flush 失敗：${err.message}`.yellow);
+        console.log(`[CMD-STATS] exit flush 失敗：${errMessage(err)}`.yellow);
       }
     };
     process.once("SIGTERM", handler);

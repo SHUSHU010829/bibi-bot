@@ -5,6 +5,7 @@ import {
 buildExchangeView,
   parseFishSelectId
 } from "../../features/event/eventExchangeView";
+import { errStack } from "../../utils/errorInfo";
 
 // /兌換所 面板上的「依魚種篩選」下拉選單處理器。
 // customId = evtxfish_<ownerId>（見 features/event/eventExchangeView.js）。
@@ -34,7 +35,7 @@ async function handleEventExchangeFishSelect(client, interaction) {
     });
     await interaction.update(view);
   } catch (error) {
-    console.log(`[ERROR] 兌換所魚種篩選:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] 兌換所魚種篩選:\n${error}\n${errStack(error)}`.red);
     return interaction
       .reply({ content: "🔧 切換失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral })
       .catch(() => {});

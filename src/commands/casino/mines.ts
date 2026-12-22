@@ -14,6 +14,7 @@ import { renderMessage } from "../../features/casino/mines/renderer";
 import { saveLastBet } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getMinesConfig() {
   return casino?.mines || {};
@@ -162,7 +163,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /踩地雷:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /踩地雷:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 踩地雷執行失敗，請呼叫舒舒！")
         .catch(() => {});

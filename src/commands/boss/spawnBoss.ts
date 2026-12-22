@@ -11,6 +11,7 @@ import bossEngine = require("../../features/boss/bossEngine");
 import bossView = require("../../features/boss/bossView");
 import bossAnnouncer = require("../../features/boss/bossAnnouncer");
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   devOnly: true,
@@ -106,7 +107,7 @@ const command: BibiCommand = {
 
       return interaction.editReply(`✅ 已召喚 ${res.boss.emoji} **${res.boss.name}**（HP ${res.boss.max_hp.toLocaleString()}）`);
     } catch (e) {
-      console.log(`[BOSS] /spawnboss 失敗：${e.stack || e.message}`.red);
+      console.log(`[BOSS] /spawnboss 失敗：${errStack(e) || errMessage(e)}`.red);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

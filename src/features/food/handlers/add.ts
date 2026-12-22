@@ -5,6 +5,7 @@ import type { Filter } from "mongodb";
 import type { FoodDoc } from "../../../types/db";
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
 import { CATEGORY_LABEL } from "../../../constants/foodCategories";
+import { errCode } from "../../../utils/errorInfo";
 
 export async function run(client, interaction) {
   const { options } = interaction;
@@ -56,7 +57,7 @@ export async function run(client, interaction) {
       interaction.editReply(msg);
     }
   } catch (error) {
-    if (error?.code === 11000) {
+    if (errCode(error) === 11000) {
       let msg = `這項已經在${CATEGORY_LABEL[category]}清單內了：${newFood}`;
       if (beverageStore) {
         msg += `（${beverageStore}）`;

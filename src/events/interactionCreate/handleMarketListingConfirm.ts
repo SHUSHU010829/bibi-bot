@@ -3,6 +3,7 @@ import { MessageFlags } from "discord.js";
 import { marketplace } from "../../config";
 import * as listingConfirm from "../../features/marketplace/listingConfirm";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
+import { errStack } from "../../utils/errorInfo";
 
 const {
   CONFIRM_PREFIX,
@@ -140,7 +141,7 @@ async function handleMarketListingConfirm(client, interaction) {
       });
     }
   } catch (error) {
-    console.log(`[ERROR] handleMarketListingConfirm:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleMarketListingConfirm:\n${error}\n${errStack(error)}`.red);
     if (interaction.isButton?.() && !interaction.replied && !interaction.deferred) {
       await interaction.reply({ content: "🔧 操作失敗，請稍後再試。", flags: MessageFlags.Ephemeral }).catch(() => {});
     } else {

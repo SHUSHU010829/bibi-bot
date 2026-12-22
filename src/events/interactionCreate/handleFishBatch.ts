@@ -24,6 +24,7 @@ import { getOrCreate, isBatchPassActive } from "../../features/mining/miningProf
 import * as freeActions from "../../features/mining/freeActions";
 import { repairRodWithMaterials, useRepairTool } from "../../features/mining/mineService";
 import { materialLabel } from "../../features/mining/craftMaterials";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -74,8 +75,8 @@ async function handleFishBatch(client, interaction) {
       {
         source: "fish-batch",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "連續釣魚互動處理失敗",
     );

@@ -3,6 +3,7 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { stockSystem } from "../../config";
 import { payoutAll, announce, sendDmNotifications } from "../../features/stock/dividendService";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function listGuildIdsWithMarket(client) {
   if (!client.stockMarketCollection) return [];
@@ -28,7 +29,7 @@ async function runPayout(client) {
       await announce(client, guildId, summaries);
       await sendDmNotifications(client, summaries);
     } catch (e) {
-      console.log(`[DIV] guild=${guildId} 配息失敗：${e?.stack || e?.message || e}`.red);
+      console.log(`[DIV] guild=${guildId} 配息失敗：${errStack(e) || errMessage(e) || e}`.red);
       throw e;
     }
   }

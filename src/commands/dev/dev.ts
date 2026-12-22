@@ -35,6 +35,7 @@ import { rawFollowUpWithImage } from "../../utils/rawWebhookUpload";
 import { flush as flushCommandStats } from "../../utils/commandUsageTracker";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 const SLOT_PREVIEW_CHOICES = [
   { name: "JACKPOT (七七七)", value: "jackpot" },
@@ -275,7 +276,7 @@ async function runUploadTest(interaction) {
       });
       aLine += `✅ ${Date.now() - aStart}ms`;
     } catch (e) {
-      aLine += `❌ ${Date.now() - aStart}ms — ${e?.code || ""} ${e?.message || e}`.trim();
+      aLine += `❌ ${Date.now() - aStart}ms — ${errCode(e) || ""} ${errMessage(e) || e}`.trim();
     }
     lines.push(aLine);
 
@@ -292,15 +293,15 @@ async function runUploadTest(interaction) {
           ? `✅ ${r.took}ms (HTTP ${r.status}, body=${r.bodySize}b)`
           : `❌ ${r.took}ms (HTTP ${r.status}, body=${r.bodySize}b)\n${r.text.slice(0, 300)}`;
     } catch (e) {
-      bLine += `❌ ${e?.code || ""} ${e?.message || e}`.trim();
+      bLine += `❌ ${errCode(e) || ""} ${errMessage(e) || e}`.trim();
     }
     lines.push(bLine);
 
     await interaction.editReply(lines.join("\n"));
   } catch (error) {
-    console.log(`[ERROR] /dev upload test:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev upload test:\n${error}\n${errStack(error)}`.red);
     await interaction
-      .editReply(`🔧 上傳測試失敗：${error?.message || error}`)
+      .editReply(`🔧 上傳測試失敗：${errMessage(error) || error}`)
       .catch(() => {});
   }
 }
@@ -334,7 +335,7 @@ async function runGrantXp(client, interaction) {
         `Lv.${result.before} → **Lv.${result.after}**`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev level givexp:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev level givexp:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 給 XP 失敗,看 console").catch(() => {});
   }
 }
@@ -381,7 +382,7 @@ async function runPreviewLevelUp(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /dev level levelupcard:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev level levelupcard:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 預覽失敗,看 console").catch(() => {});
   }
 }
@@ -429,7 +430,7 @@ async function runLevelReset(client, interaction) {
         `(簽到、徽章、稱號、streak 不動)`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev level reset:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev level reset:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 重置失敗,看 console").catch(() => {});
   }
 }
@@ -511,7 +512,7 @@ async function runCheckinPreview(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /dev daily preview:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev daily preview:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 預覽失敗,請看 console").catch(() => {});
   }
 }
@@ -594,7 +595,7 @@ async function runCheckinReset(client, interaction) {
         `現在可以重跑 \`/每日簽到 簽到\`。`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev daily reset:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev daily reset:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 重置失敗,請看 console").catch(() => {});
   }
 }
@@ -608,7 +609,7 @@ async function runSlotSpin(interaction) {
     const json = JSON.stringify(result, null, 2);
     await interaction.editReply(`\`\`\`json\n${json}\n\`\`\``);
   } catch (error) {
-    console.log(`[ERROR] /dev slot spin:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev slot spin:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 spin 失敗,看 console").catch(() => {});
   }
 }
@@ -737,7 +738,7 @@ async function runCmdStats(client, interaction) {
       `${header}\`\`\`\n${lines.join("\n")}\n\`\`\``
     );
   } catch (error) {
-    console.log(`[ERROR] /dev cmdstats:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev cmdstats:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 查詢失敗，看 console").catch(() => {});
   }
 }
@@ -771,7 +772,7 @@ async function runSlotPreview(interaction) {
       files: [attachment],
     });
   } catch (error) {
-    console.log(`[ERROR] /dev slot preview:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /dev slot preview:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 preview 失敗,看 console").catch(() => {});
   }
 }

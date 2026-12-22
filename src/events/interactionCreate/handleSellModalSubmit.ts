@@ -2,6 +2,7 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import sellCmd = require("../../commands/mining/sell");
 import { SELL_MODAL_QTY_PREFIX, parseSellTarget } from "../../features/shop/sellableItems";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleSellModalSubmit(client, interaction) {
   if (!interaction.isModalSubmit()) return;
@@ -21,7 +22,7 @@ async function handleSellModalSubmit(client, interaction) {
       itemKey: target.itemKey,
     });
   } catch (err) {
-    console.log(`[ERROR] handleSellModalSubmit:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] handleSellModalSubmit:\n${err}\n${errStack(err)}`.red);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp({ content: "🔧 賣出處理失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral });

@@ -14,6 +14,7 @@ MessageFlags,
 } from "discord.js";
 import mineCmd = require("../../commands/mining/mine");
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -60,7 +61,7 @@ async function handleOverflowConfirm(client, interaction) {
         .catch(() => {});
     }
   } catch (err) {
-    console.log(`[ERROR] handleOverflowConfirm:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] handleOverflowConfirm:\n${err}\n${errStack(err)}`.red);
     await replyEphemeral(interaction, "🔧 處理失敗，請呼叫舒舒！");
   }
 }

@@ -6,6 +6,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { MessageFlags } from "discord.js";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 function getHiloConfig() {
   return casino?.hilo || {};
@@ -45,7 +46,7 @@ async function handleHiloButton(client, interaction) {
     try {
       await interaction.deferUpdate();
     } catch (deferErr) {
-      if (deferErr?.code === 10062) {
+      if (errCode(deferErr) === 10062) {
         logger.warn(
           { source: "hilo-button", gameId },
           "互動已逾期,無法 defer"
@@ -157,7 +158,7 @@ async function handleHiloButton(client, interaction) {
     trackSuccess("hilo-button");
   } catch (error) {
     logger.error(
-      { source: "hilo-button", userId: interaction.user?.id, customId: interaction.customId, err: error.message, stack: error.stack },
+      { source: "hilo-button", userId: interaction.user?.id, customId: interaction.customId, err: errMessage(error), stack: errStack(error) },
       "HI-LO 按鈕處理失敗"
     );
     trackError("hilo-button", error, { userId: interaction.user?.id, customId: interaction.customId });

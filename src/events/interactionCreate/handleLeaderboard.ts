@@ -11,6 +11,7 @@ parseSelectCustomId,
 import logger = require("../../utils/logger");
 import { trackError } from "../../utils/errorTracker";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleLeaderboard(client, interaction) {
   const cid = interaction.customId;
@@ -47,8 +48,8 @@ async function handleLeaderboard(client, interaction) {
       {
         source: "leaderboard-interaction",
         customId: cid,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "切換排行榜失敗"
     );

@@ -14,6 +14,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleDuelButton(client, interaction) {
   try {
@@ -179,9 +180,9 @@ async function handleDuelButton(client, interaction) {
     });
     trackSuccess("duel-accept");
   } catch (error) {
-    if (error?.code === 10062 || error?.code === 40060) {
+    if (errCode(error) === 10062 || errCode(error) === 40060) {
       logger.warn(
-        { source: "duel-button", code: error.code, customId: interaction.customId },
+        { source: "duel-button", code: errCode(error), customId: interaction.customId },
         "決鬥互動已過期或已被回應，略過"
       );
       return;
@@ -191,8 +192,8 @@ async function handleDuelButton(client, interaction) {
         source: "duel-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "決鬥按鈕處理失敗"
     );

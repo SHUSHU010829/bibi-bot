@@ -15,6 +15,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { fishing } from "../../config";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import fishCommand = require("../../commands/fishing/fish");
+import { errMessage, errStack } from "../../utils/errorInfo";
 const { parseFishAgainId, executeFish } = fishCommand;
 
 async function replyEphemeral(interaction, content) {
@@ -68,8 +69,8 @@ async function handleFishAgainButton(client, interaction) {
       {
         source: "fish-again",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "再釣一次（釣魚訊息按鈕）時出錯",
     );

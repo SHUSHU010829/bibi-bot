@@ -10,6 +10,7 @@ ActionRowBuilder,
 import { loadPanels } from "../../utils/rolePanelsStore";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 const ITEMS_PER_MENU = 25; // Discord StringSelectMenu 每頁最多 25 個選項
 
@@ -77,7 +78,7 @@ async function ensureMember(interaction) {
       member = await interaction.guild.members.fetch(interaction.user.id);
     } catch (error) {
       logger.error(
-        { source: "role-select", userId: interaction.user?.id, err: error.message },
+        { source: "role-select", userId: interaction.user?.id, err: errMessage(error) },
         "無法獲取 member"
       );
       trackError("role-select", error, { phase: "ensureMember" });
@@ -99,7 +100,7 @@ async function handleOpenPanel(client, interaction) {
   try {
     await interaction.deferReply({ flags: 64 });
   } catch (deferErr) {
-    if (deferErr?.code === 10062) {
+    if (errCode(deferErr) === 10062) {
       logger.warn(
         { source: "role-panel-open", customId: interaction.customId },
         "互動已逾期,無法 defer"
@@ -108,7 +109,7 @@ async function handleOpenPanel(client, interaction) {
       return;
     }
     logger.error(
-      { source: "role-panel-open", err: deferErr.message },
+      { source: "role-panel-open", err: errMessage(deferErr) },
       "defer 失敗"
     );
     trackError("role-panel-open", deferErr);
@@ -152,7 +153,7 @@ async function handleOpenPanel(client, interaction) {
     });
   } catch (error) {
     logger.error(
-      { source: "role-panel-open", userId: interaction.user?.id, err: error.message, stack: error.stack },
+      { source: "role-panel-open", userId: interaction.user?.id, err: errMessage(error), stack: errStack(error) },
       "開啟角色選單時出錯"
     );
     trackError("role-panel-open", error, { userId: interaction.user?.id });
@@ -161,7 +162,7 @@ async function handleOpenPanel(client, interaction) {
         content: "❌ 開啟身份組選單時發生錯誤！請聯絡管理員。",
       });
     } catch (replyError) {
-      logger.error({ source: "role-panel-open", err: replyError.message }, "回覆錯誤訊息失敗");
+      logger.error({ source: "role-panel-open", err: errMessage(replyError) }, "回覆錯誤訊息失敗");
       trackError("role-panel-open", replyError);
     }
   }
@@ -172,7 +173,7 @@ async function handleRoleSubmit(interaction) {
   try {
     await interaction.deferReply({ flags: 64 });
   } catch (deferErr) {
-    if (deferErr?.code === 10062) {
+    if (errCode(deferErr) === 10062) {
       logger.warn(
         { source: "role-submit", customId: interaction.customId },
         "互動已逾期,無法 defer"
@@ -181,7 +182,7 @@ async function handleRoleSubmit(interaction) {
       return;
     }
     logger.error(
-      { source: "role-submit", err: deferErr.message },
+      { source: "role-submit", err: errMessage(deferErr) },
       "defer 失敗"
     );
     trackError("role-submit", deferErr);
@@ -255,7 +256,7 @@ async function handleRoleSubmit(interaction) {
         } catch (error) {
           failedRoles.push(roleId);
           logger.error(
-            { source: "role-submit", roleId, err: error.message },
+            { source: "role-submit", roleId, err: errMessage(error) },
             "新增角色時出錯"
           );
           trackError("role-submit", error, { op: "add", roleId });
@@ -272,7 +273,7 @@ async function handleRoleSubmit(interaction) {
           removedRoles.push(role.name);
         } catch (error) {
           logger.error(
-            { source: "role-submit", roleId, err: error.message },
+            { source: "role-submit", roleId, err: errMessage(error) },
             "移除角色時出錯"
           );
           trackError("role-submit", error, { op: "remove", roleId });
@@ -304,7 +305,7 @@ async function handleRoleSubmit(interaction) {
     trackSuccess("role-submit");
   } catch (error) {
     logger.error(
-      { source: "role-submit", userId: interaction.user?.id, err: error.message, stack: error.stack },
+      { source: "role-submit", userId: interaction.user?.id, err: errMessage(error), stack: errStack(error) },
       "處理角色選單互動時出錯"
     );
     trackError("role-submit", error, { userId: interaction.user?.id });
@@ -314,7 +315,7 @@ async function handleRoleSubmit(interaction) {
         content: "❌ 處理身份組時發生錯誤！請聯絡管理員。",
       });
     } catch (replyError) {
-      logger.error({ source: "role-submit", err: replyError.message }, "回覆錯誤訊息失敗");
+      logger.error({ source: "role-submit", err: errMessage(replyError) }, "回覆錯誤訊息失敗");
       trackError("role-submit", replyError);
     }
   }

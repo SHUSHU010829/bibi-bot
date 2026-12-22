@@ -16,6 +16,7 @@ import { deferUpdateSafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import * as reminder from "../../features/reminders/cooldownReminderService";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -102,8 +103,8 @@ async function handleCooldownNotifyButton(client, interaction) {
       {
         source: "cooldown-notify-toggle",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "切換到點通知時出錯"
     );

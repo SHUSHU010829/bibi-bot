@@ -21,6 +21,7 @@ import { getDailyVolume } from "../../features/stock/volumeService";
 import { runMarginScan } from "../../features/stock/shortService";
 import { backfillPoolStocks } from "../../features/stock/seedService";
 import * as treasuryService from "../../features/stock/treasuryService";
+import { errMessage } from "../../utils/errorInfo";
 
 const SENTIMENT_LABEL = {
   bull: "🐂 牛市",
@@ -113,7 +114,7 @@ async function tickOnce(client) {
         .toArray();
     } catch (e) {
       failed += 1;
-      console.log(`[STOCK] tick 讀取個股失敗 guild=${guildId}: ${e?.message || e}`.yellow);
+      console.log(`[STOCK] tick 讀取個股失敗 guild=${guildId}: ${errMessage(e) || e}`.yellow);
       continue;
     }
     for (const s of stocks) {
@@ -175,7 +176,7 @@ async function tickOnce(client) {
         ticked += 1;
       } catch (e) {
         failed += 1;
-        console.log(`[STOCK] tick 個股失敗 ${s?.symbol} guild=${guildId}: ${e?.message || e}`.yellow);
+        console.log(`[STOCK] tick 個股失敗 ${s?.symbol} guild=${guildId}: ${errMessage(e) || e}`.yellow);
       }
     }
   }
@@ -284,7 +285,7 @@ async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean }
       totalShares = vol.totalShares || 0;
       netVol = (vol.buyShares || 0) - (vol.sellShares || 0);
     } catch (volErr) {
-      console.log(`[STOCK] broadcast volume fetch failed (${s.symbol}): ${volErr.message}`.yellow);
+      console.log(`[STOCK] broadcast volume fetch failed (${s.symbol}): ${errMessage(volErr)}`.yellow);
     }
 
     const bounds = limitBounds(open, stockSystem?.limitBoard);
@@ -339,7 +340,7 @@ async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean }
         `🏛️ 證交所國庫 **${(tre.balance || 0).toLocaleString()}** credits｜今日入庫 ${tax.toTreasury.toLocaleString()}\n` +
         `-# 每週日 20:00 交易抽獎 + 散戶回饋`;
     } catch (e) {
-      console.log(`[STOCK] broadcast treasury fetch failed: ${e?.message || e}`.yellow);
+      console.log(`[STOCK] broadcast treasury fetch failed: ${errMessage(e) || e}`.yellow);
     }
   }
 
@@ -554,7 +555,7 @@ async function postCloseReport(client, guildId) {
         `國庫餘額 **${(tre.balance || 0).toLocaleString()}** credits\n` +
         `-# 每週回饋股民（交易抽獎 + 散戶回饋）`;
     } catch (e) {
-      console.log(`[STOCK] treasury close section failed: ${e?.message || e}`.yellow);
+      console.log(`[STOCK] treasury close section failed: ${errMessage(e) || e}`.yellow);
     }
   }
 

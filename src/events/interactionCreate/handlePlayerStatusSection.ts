@@ -9,6 +9,7 @@ appendNav,
   SECTIONS
 } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 async function handlePlayerStatusSection(client, interaction) {
   if (!interaction.isStringSelectMenu?.()) return;
@@ -42,7 +43,7 @@ async function handlePlayerStatusSection(client, interaction) {
     appendNav(view, ownerId, "buff");
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] pStatSec handler:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] pStatSec handler:\n${err}\n${errStack(err)}`.red);
     await interaction.followUp({
       content: "🔧 切換失敗，請稍後再試。",
       flags: MessageFlags.Ephemeral,

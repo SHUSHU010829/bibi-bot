@@ -22,6 +22,7 @@ import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { ClaimedQuestResult } from "../../features/quests/questService";
 import type { BibiCommand } from "../../types/command";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -104,7 +105,7 @@ async function runFreezeCard(client, interaction) {
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /每日簽到 補簽卡:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /每日簽到 補簽卡:\n${error}\n${errStack(error)}`.red);
     const reply = {
       content: "🔧 載入失敗，請呼叫舒舒！",
       flags: MessageFlags.Ephemeral,
@@ -224,7 +225,7 @@ async function runCheckin(client, interaction) {
           createdAt: new Date(),
         });
       } catch (err) {
-        if (err?.code === 11000) {
+        if (errCode(err) === 11000) {
           return interaction.editReply("今天已經簽到過了！明天再來吧 🌙");
         }
         throw err;
@@ -362,7 +363,7 @@ async function runCheckin(client, interaction) {
         attachment = new AttachmentBuilder(buf, { name: fileName });
       } catch (cardErr) {
         console.log(
-          `[WARN] checkin card render failed, falling back to text: ${cardErr.message}`.yellow
+          `[WARN] checkin card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
         );
       }
 
@@ -466,7 +467,7 @@ async function runCheckin(client, interaction) {
         );
       }
     } catch (error) {
-      console.log(`[ERROR] /每日簽到 簽到:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /每日簽到 簽到:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 簽到失敗，請呼叫舒舒！")
         .catch(() => {});

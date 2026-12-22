@@ -24,6 +24,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const PREFIXES = [
   dungeonCmd.RAID_PANEL_PREFIX,
@@ -266,7 +267,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
           .catch(() => {});
       }
     } catch (e) {
-      console.log(`[WARN] /地下城 panel 事後補登：${e?.message || e}`.yellow);
+      console.log(`[WARN] /地下城 panel 事後補登：${errMessage(e) || e}`.yellow);
     }
   })();
 }
@@ -744,8 +745,8 @@ async function handleDungeonRaidButton(client, interaction) {
       {
         source: "dungeon-raid",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "地下城面板按鈕處理失敗",
     );

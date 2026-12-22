@@ -8,6 +8,7 @@ closeTable,
   autoActOnTimeout,
   postThreadAnnouncement
 } from "../../features/casino/poker/service";
+import { errMessage } from "../../utils/errorInfo";
 
 async function sweepTables(client) {
   if (!client.pokerGamesCollection) return { closed: 0 };
@@ -26,7 +27,7 @@ async function sweepTables(client) {
       await closeTable(client, doc, { reason: "abandoned_timeout" });
       closed += 1;
     } catch (e) {
-      console.log(`[POKER] closeTable 失敗 gameId=${doc.gameId}: ${e.message}`.red);
+      console.log(`[POKER] closeTable 失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
     }
   }
   return { closed };
@@ -65,7 +66,7 @@ async function sweepActions(client) {
       );
       warned += 1;
     } catch (e) {
-      console.log(`[POKER] 倒數提醒失敗 gameId=${doc.gameId}: ${e.message}`.red);
+      console.log(`[POKER] 倒數提醒失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
     }
   }
 
@@ -81,7 +82,7 @@ async function sweepActions(client) {
       await autoActOnTimeout(client, doc);
       autoActed += 1;
     } catch (e) {
-      console.log(`[POKER] auto-fold 失敗 gameId=${doc.gameId}: ${e.message}`.red);
+      console.log(`[POKER] auto-fold 失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
     }
   }
   return { warned, autoActed };

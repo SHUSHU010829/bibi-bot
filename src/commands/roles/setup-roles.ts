@@ -15,6 +15,7 @@ import "colors";
 
 import { loadPanels, savePanels } from "../../utils/rolePanelsStore";
 import type { BibiCommand } from "../../types/command";
+import { errMessage } from "../../utils/errorInfo";
 
 // 面板是靜態按鈕：按下後 bot 會即時讀取資料庫並回傳個人化選單，
 // 所以新增 / 移除遊戲時不需要編輯這則訊息。
@@ -182,7 +183,7 @@ async function handleSend(client, interaction) {
           await oldMessage.delete();
         } catch (error) {
           console.log(
-            `[WARNING] 無法刪除舊面板訊息 ${oldMessageId}：${error.message}`
+            `[WARNING] 無法刪除舊面板訊息 ${oldMessageId}：${errMessage(error)}`
               .yellow,
           );
         }

@@ -29,6 +29,7 @@ import {
   skuList,
 } from "../../features/donation/code";
 import type { BibiCommand } from "../../types/command";
+import { errCode, errMessage } from "../../utils/errorInfo";
 
 // 商品下拉：直接吃 donation.json 的 skus，新增商品不必改這支指令。
 // 用 addChoices（非 autocomplete）→ Discord 保證送回 value，不會有貼上顯示字串的解析問題。
@@ -253,7 +254,7 @@ async function runGrant(client, interaction) {
   try {
     await records.insertOne(record);
   } catch (err) {
-    if (err && err.code === 11000) {
+    if (errCode(err) === 11000) {
       return interaction.editReply("這筆交易剛剛被別處發放了，請重新查詢。");
     }
     throw err;
@@ -264,7 +265,7 @@ async function runGrant(client, interaction) {
   try {
     updates = await grantDonationPerks(client, { record, tier });
   } catch (err) {
-    console.log(`[ERROR] manual grant perks: ${err.message}`.red);
+    console.log(`[ERROR] manual grant perks: ${errMessage(err)}`.red);
   }
 
   if (Object.keys(updates).length > 0) {
@@ -359,7 +360,7 @@ async function runDirect(client, interaction) {
   try {
     await records.insertOne(record);
   } catch (err) {
-    if (err && err.code === 11000) {
+    if (errCode(err) === 11000) {
       return interaction.editReply(
         "這筆交易剛剛被別處發放了，請重新查詢。",
       );
@@ -372,7 +373,7 @@ async function runDirect(client, interaction) {
   try {
     updates = await grantDonationPerks(client, { record, tier });
   } catch (err) {
-    console.log(`[ERROR] direct grant perks: ${err.message}`.red);
+    console.log(`[ERROR] direct grant perks: ${errMessage(err)}`.red);
   }
 
   if (Object.keys(updates).length > 0) {
@@ -478,7 +479,7 @@ async function runSku(client, interaction) {
   try {
     await records.insertOne(record);
   } catch (err) {
-    if (err && err.code === 11000) {
+    if (errCode(err) === 11000) {
       return interaction.editReply("這筆交易剛剛被別處發放了，請重新查詢。");
     }
     throw err;
@@ -488,7 +489,7 @@ async function runSku(client, interaction) {
   try {
     updates = await grantSkuPerks(client, { record, skuDef, announce });
   } catch (err) {
-    console.log(`[ERROR] sku grant perks: ${err.message}`.red);
+    console.log(`[ERROR] sku grant perks: ${errMessage(err)}`.red);
   }
 
   if (Object.keys(updates).length > 0) {

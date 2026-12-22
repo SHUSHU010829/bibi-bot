@@ -12,6 +12,7 @@ import { mining } from "../../config";
 import * as rankService from "../../features/mining/rankService";
 import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { errMessage } from "../../utils/errorInfo";
 
 const KING_TITLE = "mine_king";
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -192,7 +193,7 @@ async function runWeeklyRank(client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[MINING] 週冠結算失敗 guild=${guildId}: ${e.message}`.yellow);
+      console.log(`[MINING] 週冠結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
     }
   }
   return { processed };

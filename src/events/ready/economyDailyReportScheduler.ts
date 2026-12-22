@@ -6,6 +6,7 @@ import { DateTime } from "luxon";
 import { coinSystem } from "../../config";
 import { scanAllPairs, scanRings } from "../../features/economy/suspiciousTransferDetector";
 import { gameShortLabel } from "../../features/casino/gameLabels";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // 每天 08:00 Asia/Taipei 在指定頻道播報：
 // 1) 過去 N 天每日淨發幣量（流入 / 還款回流 / 流出 / 淨），股票買賣與手續費已併入
@@ -372,7 +373,7 @@ async function runReport(client) {
       console.log(`[ECON-REPORT] ${guild.name} 日報已送出`.cyan);
     } catch (e) {
       console.log(
-        `[ECON-REPORT] guild=${guildId} 失敗：${e?.stack || e?.message || e}`.red
+        `[ECON-REPORT] guild=${guildId} 失敗：${errStack(e) || errMessage(e) || e}`.red
       );
     }
   }

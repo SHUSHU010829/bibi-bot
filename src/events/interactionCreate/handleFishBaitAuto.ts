@@ -13,6 +13,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import * as fishService from "../../features/fishing/fishService";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import fishCommand = require("../../commands/fishing/fish");
+import { errMessage, errStack } from "../../utils/errorInfo";
 const { parseFishBaitAutoId, rareBaitToggleLabel } = fishCommand;
 
 async function replyEphemeral(interaction, content) {
@@ -118,8 +119,8 @@ async function handleFishBaitAuto(client, interaction) {
       {
         source: "fish-bait-auto",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "切換自動吃稀有魚餌時出錯",
     );

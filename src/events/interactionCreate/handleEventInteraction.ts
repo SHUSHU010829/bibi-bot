@@ -18,6 +18,7 @@ import * as fundraiseSplit from "../../features/event/fundraiseSplit";
 import * as fundraiseView from "../../features/event/fundraiseView";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe, isUnknownInteraction } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // 結算選名次的暫存：key=`${eventId}:${hostId}` → { picks: [userId,...] }
 const pendingPicks = new Map();
@@ -121,10 +122,10 @@ async function handleCreateConfirm(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[ERROR] event create confirm: ${err}\n${err.stack || ""}`.red);
+    console.log(`[ERROR] event create confirm: ${err}\n${errStack(err) || ""}`.red);
     await interaction
       .editReply({
-        components: [buildNoticeContainer(`❌ ${err.message || err}`, "cancel")],
+        components: [buildNoticeContainer(`❌ ${errMessage(err) || err}`, "cancel")],
         flags: MessageFlags.IsComponentsV2,
       })
       .catch(() => {});
@@ -240,7 +241,7 @@ async function handleToggleOpenButton(client, interaction) {
     });
   } catch (err) {
     console.log(`[ERROR] event toggle recruitment: ${err}`.red);
-    await interaction.editReply({ content: `❌ ${err.message || err}`, components: [] });
+    await interaction.editReply({ content: `❌ ${errMessage(err) || err}`, components: [] });
   }
 }
 
@@ -274,7 +275,7 @@ async function handleCancelButton(client, interaction) {
     });
   } catch (err) {
     console.log(`[ERROR] event cancel: ${err}`.red);
-    await interaction.editReply({ content: `❌ ${err.message || err}`, components: [] });
+    await interaction.editReply({ content: `❌ ${errMessage(err) || err}`, components: [] });
   }
 }
 
@@ -525,9 +526,9 @@ async function finishSettle(client, interaction, doc, picks, prizes) {
       components: [],
     });
   } catch (err) {
-    console.log(`[ERROR] event settle: ${err}\n${err.stack || ""}`.red);
+    console.log(`[ERROR] event settle: ${err}\n${errStack(err) || ""}`.red);
     await interaction
-      .editReply({ content: `❌ ${err.message || err}`, components: [] })
+      .editReply({ content: `❌ ${errMessage(err) || err}`, components: [] })
       .catch(() => {});
   }
 }
@@ -599,7 +600,7 @@ async function handleEventInteraction(client, interaction) {
       if (customId.startsWith("event_amounts_")) return await handleAmountsModal(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleEventInteraction (${customId}): ${error}\n${error.stack || ""}`.red);
+    console.log(`[ERROR] handleEventInteraction (${customId}): ${error}\n${errStack(error) || ""}`.red);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: "❌ 處理活動互動時發生錯誤。" });

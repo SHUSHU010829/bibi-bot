@@ -19,6 +19,7 @@ import { buildMinerProfileView } from "./views/minerProfile";
 import { buildWalletView } from "./views/wallet";
 import { buildCasinoStatsView } from "./views/casinoStats";
 import { buildAchievementsView } from "./views/achievements";
+import { errStack } from "../../utils/errorInfo";
 
 const BUILDERS: Record<
   string,
@@ -102,7 +103,7 @@ async function renderTab(
     view = await build(client, { target, member, guildId });
   } catch (error) {
     console.log(
-      `[ERROR] /檔案 tab=${tabKey} build failed:\n${error}\n${error.stack}`
+      `[ERROR] /檔案 tab=${tabKey} build failed:\n${error}\n${errStack(error)}`
         .red
     );
     view = { content: "🔧 載入失敗，請稍後再試！" };

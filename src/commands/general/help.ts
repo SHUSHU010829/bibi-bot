@@ -21,6 +21,7 @@ import loadModule = require("../../utils/loadModule");
 import { isModuleFile } from "../../utils/moduleFiles";
 import type { APIApplicationCommandOption } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const HOME_COLOR = 0x00ae86;
 const CATEGORY_COLOR = 0x5865f2;
@@ -176,7 +177,7 @@ function loadCommandIndex() {
         commands.push({ ...base, category: groupForCommand(base) });
       } catch (err) {
         console.log(
-          `[WARN] /help 無法載入 ${folder}/${file}: ${err.message}`.yellow,
+          `[WARN] /help 無法載入 ${folder}/${file}: ${errMessage(err)}`.yellow,
         );
       }
     }
@@ -693,7 +694,7 @@ const command: BibiCommand = {
       });
     } catch (error) {
       console.log(
-        `[ERROR] /help 指令出錯：\n${error}\n${error.stack}`.red,
+        `[ERROR] /help 指令出錯：\n${error}\n${errStack(error)}`.red,
       );
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({

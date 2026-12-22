@@ -23,6 +23,7 @@ import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import { getOrCreate } from "../../features/mining/miningProfile";
 import * as dungeonService from "../../features/mining/dungeonService";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const PREFIX_ATTACK = "boss_attack_";
 const PREFIX_INFO = "boss_info_";
@@ -78,7 +79,7 @@ async function handleBossButton(client, interaction) {
       if (!(await deferReplySafe(interaction, {}))) return;
       return await attackCmd.runAttack(client, interaction, count);
     } catch (e) {
-      console.log(`[BOSS] 看板攻擊鈕失敗：${e.stack || e.message}`.red);
+      console.log(`[BOSS] 看板攻擊鈕失敗：${errStack(e) || errMessage(e)}`.red);
       const payload = {
         components: [bossView.buildErrorContainer({ title: "❌ 操作失敗", body: "出了點狀況，請稍後再試。" })],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -193,7 +194,7 @@ async function handleBossButton(client, interaction) {
       });
     }
   } catch (e) {
-    console.log(`[BOSS] 按鈕處理失敗：${e.stack || e.message}`.red);
+    console.log(`[BOSS] 按鈕處理失敗：${errStack(e) || errMessage(e)}`.red);
     const container = bossView.buildErrorContainer({
       title: "❌ 操作失敗",
       body: "出了點狀況，請稍後再試。",

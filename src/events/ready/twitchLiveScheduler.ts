@@ -4,6 +4,7 @@ import { registerCron } from "../../utils/cronRegistry";
 
 import config = require("../../config");
 import { runTwitchLiveJob, ensureIndexes } from "../../features/twitch";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function twitchLiveScheduler(client) {
   const cfg = config.twitch;
@@ -67,7 +68,7 @@ async function twitchLiveScheduler(client) {
       return r ?? null;
     } catch (error) {
       console.log(
-        `[ERROR] Twitch 開台通知例外:\n${error.stack || error.message}`.red
+        `[ERROR] Twitch 開台通知例外:\n${errStack(error) || errMessage(error)}`.red
       );
       throw error;
     }

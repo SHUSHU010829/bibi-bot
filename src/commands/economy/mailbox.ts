@@ -16,6 +16,7 @@ import { mining, fishing } from "../../config";
 import mailbox = require("../../features/marketplace/marketplaceMailbox");
 import { getOrCreate, backpackCapacity, backpackUsed } from "../../features/mining/miningProfile";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function sourceLabel(source) {
   if (source === "marketplace") return "市集";
@@ -130,7 +131,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /信箱:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /信箱:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 查看信箱失敗，請呼叫舒舒！").catch(() => {});
     }
   },

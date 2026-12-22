@@ -9,6 +9,7 @@ import { buildStatusView } from "../../features/buff/buffView";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -31,7 +32,7 @@ const command: BibiCommand = {
       appendNav(view, interaction.user.id, "buff");
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /狀態:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /狀態:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 查詢狀態失敗，請呼叫舒舒！").catch(() => {});
     }
   },

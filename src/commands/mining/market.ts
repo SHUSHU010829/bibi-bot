@@ -14,6 +14,7 @@ import {
 } from "../../features/marketplace/marketplaceView";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const ITEM_CHOICES = itemAccess.allChoices();
 
@@ -161,7 +162,7 @@ const command: BibiCommand = {
       if (sub === "物物交換") return await handleSwap(client, interaction);
       if (sub === "競標") return await handleAuction(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /市集:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /市集:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 市集操作失敗，請呼叫舒舒！").catch(() => {});
     }
   },

@@ -13,6 +13,7 @@ import {
 } from "../../features/event/hostedEvent";
 import type { Guild } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -91,7 +92,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      const msg = error?.message || String(error);
+      const msg = errMessage(error) || String(error);
       const isUserError =
         msg.includes("餘額不足") ||
         msg.includes("名次") ||
@@ -100,7 +101,7 @@ const command: BibiCommand = {
         msg.includes("獎金池") ||
         msg.includes("活動發布頻道");
       if (!isUserError) {
-        console.log(`[ERROR] /活動 開設:\n${error}\n${error.stack || ""}`.red);
+        console.log(`[ERROR] /活動 開設:\n${error}\n${errStack(error) || ""}`.red);
       }
       await interaction.editReply(`❌ ${msg}`).catch(() => {});
     }

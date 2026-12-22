@@ -15,6 +15,7 @@ import { fishing } from "../../config";
 import fishCmd = require("../../commands/fishing/fish");
 import * as fishService from "../../features/fishing/fishService";
 import * as reminder from "../../features/reminders/cooldownReminderService";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // fish.ts 是 `export =` 的指令模組（整包 default export），所以先整包拿再解構。
 const {
@@ -127,8 +128,8 @@ async function handleFishCdShortcutTicket(client, interaction) {
       {
         source: "fish-cd-shortcut-ticket",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "使用 CD 縮短券（釣魚訊息按鈕）時出錯",
     );

@@ -15,6 +15,7 @@ import { renderMessage } from "../../features/casino/casinoHoldem/renderer";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 function getConfig() {
   return casino?.casinoHoldem || {};
@@ -52,7 +53,7 @@ async function handleCasinoHoldemButton(client, interaction) {
     try {
       await interaction.deferUpdate();
     } catch (deferErr) {
-      if (deferErr?.code === 10062) {
+      if (errCode(deferErr) === 10062) {
         logger.warn(
           { source: "casinoHoldem-button", gameId },
           "互動已逾期,無法 defer"
@@ -203,8 +204,8 @@ async function handleCasinoHoldemButton(client, interaction) {
         source: "casinoHoldem-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "賭場德州撲克按鈕處理失敗"
     );

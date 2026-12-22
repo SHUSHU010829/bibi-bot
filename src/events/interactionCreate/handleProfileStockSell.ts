@@ -26,6 +26,7 @@ import { SELL_BUTTON_PREFIX } from "../../features/profile/views/stockHoldings";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 function parseSellButtonId(customId) {
   if (!customId || !customId.startsWith(SELL_BUTTON_PREFIX)) return null;
@@ -134,7 +135,7 @@ async function handleProfileStockSell(client, interaction) {
     try {
       await submitted.deferReply();
     } catch (err) {
-      if (err?.code === 10062) return;
+      if (errCode(err) === 10062) return;
       throw err;
     }
 
@@ -194,8 +195,8 @@ async function handleProfileStockSell(client, interaction) {
       {
         source: "profile-stock-sell",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "/檔案 持股賣出失敗"
     );

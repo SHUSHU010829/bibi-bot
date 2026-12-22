@@ -16,6 +16,7 @@ buildStockHoldingsView,
   parseNavCustomId
 } from "../../features/profile/views/stockHoldings";
 import { consume } from "../../utils/rateLimiter";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleProfileStockNav(client, interaction) {
   if (!interaction.isButton?.()) return;
@@ -76,7 +77,7 @@ async function handleProfileStockNav(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] 持股面板導覽失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] 持股面板導覽失敗:${errStack(err) || err}`.red);
     await interaction
       .reply({ content: "❌ 操作失敗,請稍後再試。", flags: MessageFlags.Ephemeral })
       .catch(() => {});

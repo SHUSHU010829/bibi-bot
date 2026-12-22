@@ -14,6 +14,7 @@ import {
 buildClassifyComponents,
   buildClassifyContainer
 } from "../../features/recommendation/classifyUI";
+import { errMessage } from "../../utils/errorInfo";
 
 async function recommendationTracker(client, message) {
   if (message.author?.bot) return;
@@ -95,7 +96,7 @@ async function recommendationTracker(client, message) {
       );
     } catch (promptError) {
       console.log(
-        `[Recommendation] 發送分類確認提示失敗：${promptError.message}`.yellow,
+        `[Recommendation] 發送分類確認提示失敗：${errMessage(promptError)}`.yellow,
       );
     }
   } catch (error) {

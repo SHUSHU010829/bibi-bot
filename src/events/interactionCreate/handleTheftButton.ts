@@ -33,6 +33,7 @@ import * as theftBoard from "../../features/theft/theftBoard";
 import { COIN_EMOJI } from "../../constants/coin";
 import logger = require("../../utils/logger");
 import { consume } from "../../utils/rateLimiter";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleTheftButton(client, interaction) {
   try {
@@ -420,14 +421,14 @@ async function handleTheftButton(client, interaction) {
       });
     }
   } catch (error) {
-    if (error?.code === 10062 || error?.code === 40060) return;
+    if (errCode(error) === 10062 || errCode(error) === 40060) return;
     logger.error(
       {
         source: "theft-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "盜賊按鈕處理失敗"
     );

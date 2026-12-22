@@ -12,6 +12,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { MessageFlags } from "discord.js";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function getScratchConfig() {
   return casino?.scratch || {};
@@ -154,8 +155,8 @@ async function handleScratchButton(client, interaction) {
         source: "scratch-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "刮刮樂按鈕處理失敗"
     );

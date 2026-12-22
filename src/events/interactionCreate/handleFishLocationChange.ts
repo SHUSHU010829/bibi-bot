@@ -19,6 +19,7 @@ import fishCmd = require("../../commands/fishing/fish");
 import { getFishingProfile, isLocationUnlocked } from "../../features/fishing/fishService";
 import { effectiveMaxOf, equipMaxPct } from "../../features/mining/equipDurability";
 import * as reminder from "../../features/reminders/cooldownReminderService";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // fish.ts 是 `export =` 的指令模組（整包 default export），所以先整包拿再解構。
 const {
@@ -144,8 +145,8 @@ async function handleFishLocationChange(client, interaction) {
       {
         source: "fish-loc-change",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "切換釣魚地點時出錯",
     );

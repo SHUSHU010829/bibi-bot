@@ -60,6 +60,7 @@ weaponLabel,
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { deferReplySafe } from "../../utils/safeAck";
 import type { MiningProfileDoc } from "../../types/db";
+import { errStack } from "../../utils/errorInfo";
 
 /**
  * farming.json 的 crops / fertilizers 每一條的欄位都不一樣（只有草莓／黑玫瑰有種子，
@@ -1539,7 +1540,7 @@ async function handleFarmButton(client, interaction) {
       });
     }
   } catch (error) {
-    console.log(`[ERROR] handleFarmButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleFarmButton:\n${error}\n${errStack(error)}`.red);
     const fallback = errContainer("🔧 操作失敗", "發生未預期錯誤。", "請呼叫舒舒！");
     await replyEphemeralContainer(interaction, fallback).catch(() => {});
   }

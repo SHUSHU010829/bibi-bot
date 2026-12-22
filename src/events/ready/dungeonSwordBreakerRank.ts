@@ -18,6 +18,7 @@ ContainerBuilder,
 import { dungeon } from "../../config";
 import * as swordBreakService from "../../features/dungeon/swordBreakService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { errMessage } from "../../utils/errorInfo";
 
 const MEDALS = swordBreakService.MEDALS;
 
@@ -130,7 +131,7 @@ async function runSwordBreakerRank(client) {
       const r = await processGuild(client, guildId, window, expiresAt);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[DUNGEON] 斷劍王結算失敗 guild=${guildId}: ${e.message}`.yellow);
+      console.log(`[DUNGEON] 斷劍王結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
     }
   }
   return { processed };

@@ -12,6 +12,7 @@ import { getOrCreate, backpackCapacity, backpackUsed } from "../../features/mini
 import mailboxCommand = require("../../commands/economy/mailbox");
 const { buildMailboxView } = mailboxCommand;
 import { deferReplySafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 const CLAIM_PREFIX = "mailbox_claim_";
 
@@ -113,7 +114,7 @@ async function handleMailboxButton(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] handleMailboxButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleMailboxButton:\n${error}\n${errStack(error)}`.red);
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply({ content: "🔧 領取失敗，請呼叫舒舒！" }).catch(() => {});
     } else {

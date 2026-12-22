@@ -4,6 +4,7 @@ import { registerCron } from "../../utils/cronRegistry";
 
 import config = require("../../config");
 import { runFreeGamesJob, ensureIndexes } from "../../features/freeGames";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function freeGamesScheduler(client) {
   const cfg = config.freeGames;
@@ -67,10 +68,10 @@ async function freeGamesScheduler(client) {
         results.push({ platform: p.platform, ok: true, result: r ?? null });
       } catch (error) {
         console.log(
-          `[ERROR] 喜加一 job 例外 [${p.platform}]:\n${error.stack || error.message}`
+          `[ERROR] 喜加一 job 例外 [${p.platform}]:\n${errStack(error) || errMessage(error)}`
             .red
         );
-        results.push({ platform: p.platform, ok: false, error: String(error.message || error) });
+        results.push({ platform: p.platform, ok: false, error: String(errMessage(error) || error) });
       }
     }
     return { platforms: results };

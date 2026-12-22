@@ -14,6 +14,7 @@ import { loadPanels } from "../../utils/suggestionPanelsStore";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleSuggestionSelect(client, interaction) {
   // 步驟 1：選擇類別後，先請使用者選擇公開或私密
@@ -88,7 +89,7 @@ async function presentVisibilityChoice(client, interaction) {
     });
   } catch (error) {
     logger.error(
-      { source: "suggestion-select", userId: interaction.user?.id, err: error.message, stack: error.stack },
+      { source: "suggestion-select", userId: interaction.user?.id, err: errMessage(error), stack: errStack(error) },
       "顯示公開／私密選擇時出錯"
     );
     trackError("suggestion-select", error, { userId: interaction.user?.id });
@@ -99,7 +100,7 @@ async function presentVisibilityChoice(client, interaction) {
           flags: MessageFlags.Ephemeral,
         });
       } catch (replyError) {
-        logger.error({ source: "suggestion-select", err: replyError.message }, "回覆錯誤訊息失敗");
+        logger.error({ source: "suggestion-select", err: errMessage(replyError) }, "回覆錯誤訊息失敗");
         trackError("suggestion-select", replyError);
       }
     }
@@ -322,7 +323,7 @@ async function createSuggestionChannel(client, interaction) {
     trackSuccess("suggestion-open");
   } catch (error) {
     logger.error(
-      { source: "suggestion-open", userId: interaction.user?.id, err: error.message, stack: error.stack },
+      { source: "suggestion-open", userId: interaction.user?.id, err: errMessage(error), stack: errStack(error) },
       "創建建議頻道時出錯"
     );
     trackError("suggestion-open", error, { userId: interaction.user?.id });
@@ -334,7 +335,7 @@ async function createSuggestionChannel(client, interaction) {
           flags: MessageFlags.Ephemeral,
         });
       } catch (replyError) {
-        logger.error({ source: "suggestion-open", err: replyError.message }, "回覆錯誤訊息失敗");
+        logger.error({ source: "suggestion-open", err: errMessage(replyError) }, "回覆錯誤訊息失敗");
         trackError("suggestion-open", replyError);
       }
     } else {
@@ -344,7 +345,7 @@ async function createSuggestionChannel(client, interaction) {
           components: [],
         });
       } catch (editError) {
-        logger.error({ source: "suggestion-open", err: editError.message }, "編輯回覆失敗");
+        logger.error({ source: "suggestion-open", err: errMessage(editError) }, "編輯回覆失敗");
         trackError("suggestion-open", editError);
       }
     }

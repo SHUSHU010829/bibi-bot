@@ -11,6 +11,7 @@ import * as foodBagView from "../../features/fishing/foodBagView";
 import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
 import { appendNav, PREFIX } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 const refreshBucket = new Map();
 const REFRESH_COOLDOWN_MS = 3000;
@@ -92,7 +93,7 @@ async function handlePlayerStatusTabs(client, interaction) {
     appendNav(view, interaction.user.id, tab);
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] pStat handler (tab=${tab}):\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] pStat handler (tab=${tab}):\n${err}\n${errStack(err)}`.red);
     await interaction.followUp({
       content: "🔧 切換失敗，請稍後再試。",
       flags: MessageFlags.Ephemeral,

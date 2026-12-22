@@ -11,6 +11,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import { gameRoom } from "../../config";
+import { errMessage } from "../../utils/errorInfo";
 
 export const CLOSE_PREFIX = "gameroom_close_";
 
@@ -121,7 +122,7 @@ export async function createRoom(client, interaction, visibility) {
       reason: `遊戲房 by ${displayName}`,
     });
   } catch (e) {
-    return { error: "thread_create_failed" as const, detail: e.message };
+    return { error: "thread_create_failed" as const, detail: errMessage(e) };
   }
 
   await thread.members.add(ownerId).catch(() => {});
@@ -149,7 +150,7 @@ export async function createRoom(client, interaction, visibility) {
     });
     await welcome.pin().catch(() => {});
   } catch (e) {
-    console.log(`[GAMEROOM] 歡迎訊息發送失敗：${e.message}`.yellow);
+    console.log(`[GAMEROOM] 歡迎訊息發送失敗：${errMessage(e)}`.yellow);
   }
 
   return { room, thread };

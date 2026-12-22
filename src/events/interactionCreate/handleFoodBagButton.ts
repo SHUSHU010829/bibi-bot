@@ -7,6 +7,7 @@ import * as foodBagView from "../../features/fishing/foodBagView";
 import * as cookService from "../../features/fishing/cookService";
 import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 const {
   OPEN_PREFIX,
@@ -239,7 +240,7 @@ async function handleFoodBagButton(client, interaction) {
       return;
     }
   } catch (error) {
-    console.log(`[ERROR] handleFoodBagButton (${customId}):\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleFoodBagButton (${customId}):\n${error}\n${errStack(error)}`.red);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(foodBagView.buildErrorView());

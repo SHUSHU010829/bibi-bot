@@ -29,6 +29,7 @@ import {
 import { COIN_EMOJI } from "../../constants/coin";
 import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const SELL_CONFIRM_PREFIX = "sellc_ok_";
 const SELL_CANCEL_PREFIX = "sellc_no_";
@@ -589,7 +590,7 @@ const command: BibiCommand = {
       const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg });
       await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     } catch (error) {
-      console.log(`[ERROR] /賣出:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /賣出:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 賣出失敗，請呼叫舒舒！").catch(() => {});
     }
   },

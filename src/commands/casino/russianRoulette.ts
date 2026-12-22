@@ -20,6 +20,7 @@ import type { RussianRouletteGameDoc } from "../../types/db/casino";
 import type { RouletteModeKey } from "../../features/casino/russianRoulette/engine";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getCfg() {
   return casino?.russianRoulette || {};
@@ -176,7 +177,7 @@ const command: BibiCommand = {
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /左輪:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /左輪:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 開桌失敗，請呼叫舒舒！").catch(() => {});
     }
   },

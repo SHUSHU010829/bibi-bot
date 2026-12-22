@@ -6,6 +6,7 @@ HALL_BUTTON_ID,
   buildHallContainer
 } from "../../features/stock/stockKingView";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 // 公開訊息（週冠公告 / 排行榜）上的名人堂按鈕，任何人都能按，結果只回給自己。
 async function handleStockKingButton(client, interaction) {
@@ -27,7 +28,7 @@ async function handleStockKingButton(client, interaction) {
       allowedMentions: { parse: [] },
     });
   } catch (err) {
-    console.log(`[STOCK] 名人堂按鈕失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] 名人堂按鈕失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }

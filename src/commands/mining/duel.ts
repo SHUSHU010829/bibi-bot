@@ -16,6 +16,7 @@ import duelService = require("../../features/mining/duelService");
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const DUEL_MIN_BET = dungeon?.duel?.minBet ?? 100;
 const DUEL_MAX_BET = dungeon?.duel?.maxBet ?? 50000;
@@ -145,7 +146,7 @@ const command: BibiCommand = {
         )
         .catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /決鬥:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /決鬥:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 決鬥失敗，請呼叫舒舒！").catch(() => {});
     }
   },

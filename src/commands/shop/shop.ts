@@ -8,6 +8,7 @@ import {
 import { shop } from "../../config";
 import { buildShopView } from "../../features/shop/shopView";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -34,7 +35,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /商店:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /商店:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 商店開啟失敗，請呼叫舒舒！").catch(() => {});
     }
   },

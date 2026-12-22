@@ -11,6 +11,7 @@ import eventScheduler = require("../../events/ready/eventScheduler");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const STATUS_TAG = {
   active: "🟢 生效中",
@@ -160,7 +161,7 @@ const command: BibiCommand = {
       if (sub === "force-end") return runForce(client, interaction, "end");
       if (sub === "clear-force") return runClear(interaction);
     } catch (error) {
-      console.log(`[ERROR] /event-admin ${sub}:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /event-admin ${sub}:\n${error}\n${errStack(error)}`.red);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});

@@ -11,6 +11,7 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { GameTitleMeta } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -112,7 +113,7 @@ const command: BibiCommand = {
       if (sub === "revoke") return runRevoke(client, interaction);
       if (sub === "list") return runList(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /title-admin ${sub}:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /title-admin ${sub}:\n${error}\n${errStack(error)}`.red);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});

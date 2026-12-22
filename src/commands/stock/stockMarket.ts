@@ -56,6 +56,7 @@ import type { DailyVolume } from "../../features/stock/volumeService";
 import type { Filter } from "mongodb";
 import type { StockTransactionDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const DIVIDEND_PERIOD_MS = {
   "1m": 30 * 24 * 60 * 60 * 1000,
@@ -465,7 +466,7 @@ async function runLeaderboard(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 排行 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 排行 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -488,7 +489,7 @@ async function runHallOfFame(client, interaction) {
       allowedMentions: { parse: [] },
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 名人堂 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 名人堂 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -550,7 +551,7 @@ async function runInsider(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 內線 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 內線 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 探聽失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -747,7 +748,7 @@ async function runSetTriggers(client, interaction) {
     ];
     return interaction.editReply(lines.join("\n"));
   } catch (err) {
-    console.log(`[ERROR] /股市 停損停利:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /股市 停損停利:\n${err}\n${errStack(err)}`.red);
     return interaction.editReply("🔧 設定失敗，請呼叫舒舒！").catch(() => {});
   }
 }
@@ -791,7 +792,7 @@ async function runBuy(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 買 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 買 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 買入失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -898,7 +899,7 @@ async function runSell(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 賣 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 賣 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 賣出失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1010,7 +1011,7 @@ async function runOpenShort(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 融券 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 融券 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 融券失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1109,7 +1110,7 @@ async function runCoverShort(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 回補 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 回補 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 回補失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1190,7 +1191,7 @@ async function runHistory(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 走勢 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 走勢 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1298,7 +1299,7 @@ async function runDividends(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 配息 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 配息 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1446,7 +1447,7 @@ async function runTradeHistory(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 紀錄 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 紀錄 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1475,7 +1476,7 @@ async function runHoldings(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 持股 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 持股 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 查詢持股失敗,請稍後再試。").catch(() => {});
   }
 }
@@ -1734,7 +1735,7 @@ async function runQuotePanel(client, interaction) {
           collector.resetTimer();
         }
       } catch (err) {
-        console.log(`[STOCK] /股市 報價 互動失敗:${err?.stack || err}`.red);
+        console.log(`[STOCK] /股市 報價 互動失敗:${errStack(err) || err}`.red);
       }
     });
 
@@ -1752,7 +1753,7 @@ async function runQuotePanel(client, interaction) {
       }
     });
   } catch (err) {
-    console.log(`[STOCK] /股市 報價 失敗:${err?.stack || err}`.red);
+    console.log(`[STOCK] /股市 報價 失敗:${errStack(err) || err}`.red);
     await interaction.editReply("❌ 開啟報價面板失敗。").catch(() => {});
   }
 }
@@ -1839,7 +1840,7 @@ async function fetchDailyVolumeMap(client, guildId, stocks) {
         const vol = await getDailyVolume(client, { guildId, symbol: s.symbol });
         map.set(s.symbol, vol);
       } catch (err) {
-        console.log(`[STOCK] daily volume fetch failed (${s.symbol}): ${err.message}`);
+        console.log(`[STOCK] daily volume fetch failed (${s.symbol}): ${errMessage(err)}`);
       }
     }),
   );

@@ -4,6 +4,7 @@ import { registerCron } from "../../utils/cronRegistry";
 import config = require("../../config");
 import { runFetchJob, runSendJob } from "../../features/kobo99";
 import { SOURCES } from "../../features/kobo99/sources";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function kobo99Scheduler(client) {
   const cfg = config.kobo99;
@@ -65,8 +66,8 @@ async function kobo99Scheduler(client) {
       try {
         results.push(await runSendJob({ ...t, cfg, client, dryRun }));
       } catch (err) {
-        console.log(`[ERROR] ${t.source.label}99 推播失敗：${err.stack || err.message}`.red);
-        errors.push(`${t.source.label}: ${err.message}`);
+        console.log(`[ERROR] ${t.source.label}99 推播失敗：${errStack(err) || errMessage(err)}`.red);
+        errors.push(`${t.source.label}: ${errMessage(err)}`);
       }
     }
     if (errors.length) throw new Error(`每日 99 推播失敗：${errors.join("；")}`);
@@ -103,7 +104,7 @@ async function kobo99Scheduler(client) {
       if (source === "web") await fetchJob();
       await sendJob();
     } catch (err) {
-      console.log(`[ERROR] Kobo99 啟動測試失敗：${err.stack || err.message}`.red);
+      console.log(`[ERROR] Kobo99 啟動測試失敗：${errStack(err) || errMessage(err)}`.red);
     }
   }
 }

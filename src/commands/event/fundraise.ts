@@ -11,6 +11,7 @@ import split = require("../../features/event/fundraiseSplit");
 import view = require("../../features/event/fundraiseView");
 import type { Guild } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const cfg = eventFundraise || {};
 const MIN_GOAL = cfg.minGoal ?? 1000;
@@ -133,7 +134,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /募資活動:\n${error}\n${error.stack || ""}`.red);
+      console.log(`[ERROR] /募資活動:\n${error}\n${errStack(error) || ""}`.red);
       await interaction
         .editReply({
           components: [

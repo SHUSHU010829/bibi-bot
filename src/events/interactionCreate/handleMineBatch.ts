@@ -28,6 +28,7 @@ import * as freeActions from "../../features/mining/freeActions";
 import stoneAppraisal = require("./handleStoneAppraisal");
 const { buildAppraisalResultContainer } = stoneAppraisal;
 import { COIN_EMOJI } from "../../constants/coin";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -89,8 +90,8 @@ async function handleMineBatch(client, interaction) {
       {
         source: "mine-batch",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "連續挖礦互動處理失敗",
     );

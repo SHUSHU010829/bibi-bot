@@ -3,6 +3,7 @@ import { ContainerBuilder, TextDisplayBuilder, MessageFlags } from "discord.js";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { RENEW_PREFIX } from "../../features/marketplace/marketplaceView";
 import { COIN_EMOJI } from "../../constants/coin";
+import { errStack } from "../../utils/errorInfo";
 
 // customId：market_renew_<ownerId>_<guildId>_<listingId>_<days>
 // 續租按鈕會出現在到期 DM 中，DM 沒有 guildId，故把 guildId 一併編進 customId。
@@ -67,7 +68,7 @@ async function handleMarketRenewButton(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (error) {
-    console.log(`[ERROR] handleMarketRenewButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleMarketRenewButton:\n${error}\n${errStack(error)}`.red);
     const payload = { content: "🔧 續租失敗，請呼叫舒舒！" };
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(payload).catch(() => {});

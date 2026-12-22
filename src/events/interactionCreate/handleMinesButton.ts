@@ -7,6 +7,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { MessageFlags } from "discord.js";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function getMinesConfig() {
   return casino?.mines || {};
@@ -154,8 +155,8 @@ async function handleMinesButton(client, interaction) {
         source: "mines-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "踩地雷按鈕處理失敗"
     );

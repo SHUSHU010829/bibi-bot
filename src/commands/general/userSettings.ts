@@ -7,6 +7,7 @@ import {
 
 import userSettingsView = require("../../features/settings/userSettingsView");
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -30,7 +31,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /個人設定:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /個人設定:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 個人設定載入失敗，請呼叫舒舒！")
         .catch(() => {});

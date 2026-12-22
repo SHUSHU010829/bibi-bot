@@ -16,6 +16,7 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function itemChoices() {
   return buildChoices(itemRegistry.listAll(), (r) => ({ name: r.name, value: r.value }));
@@ -127,7 +128,7 @@ const command: BibiCommand = {
         }
       }
     } catch (error) {
-      console.log(`[ERROR] /give-item:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /give-item:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 給物品失敗，看 console").catch(() => {});
     }
   },

@@ -16,6 +16,7 @@ import type { WorldEventDefConfig } from "../../features/world_event/worldEventS
 import * as worldEventBuffs from "../../features/world_event/worldEventBuffs";
 import { formatBuff } from "../../features/buff/buffLabels";
 import { itemLabel } from "../../features/world_event/worldEventItems";
+import { errCode } from "../../utils/errorInfo";
 
 const eventDef = (id) => worldEventService.eventDef(id);
 
@@ -63,7 +64,7 @@ async function claimAnnounce(client, eventDbId, phase) {
     });
     return true;
   } catch (e) {
-    if (e?.code === 11000) return false;
+    if (errCode(e) === 11000) return false;
     return false;
   }
 }

@@ -7,6 +7,7 @@ import {
 
 import notifySettingsView = require("../../features/reminders/notifySettingsView");
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -30,7 +31,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /通知設定:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /通知設定:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 通知設定載入失敗，請呼叫舒舒！")
         .catch(() => {});

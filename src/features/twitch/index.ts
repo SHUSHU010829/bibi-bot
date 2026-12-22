@@ -3,6 +3,7 @@ import "colors";
 import { fetchStreamsByLogin, fetchUsersByLogin } from "./api";
 import { buildLiveStreamMessage } from "./embed";
 import { ensureIndexes, getLastStreamId, setLastStreamId } from "./dedupe";
+import { errMessage } from "../../utils/errorInfo";
 
 // In-memory fallback：沒有 mongo 時也能避免每次輪詢都重發
 const memoryState = new Map();
@@ -57,7 +58,7 @@ export const runTwitchLiveJob = async ({
       fetchUsersByLogin(streamers),
     ]);
   } catch (error) {
-    console.log(`[ERROR] Twitch API 失敗: ${error.message}`.red);
+    console.log(`[ERROR] Twitch API 失敗: ${errMessage(error)}`.red);
     stats.errors += 1;
     return stats;
   }
@@ -133,7 +134,7 @@ export const runTwitchLiveJob = async ({
     } catch (error) {
       stats.errors += 1;
       console.log(
-        `[ERROR] Twitch 通知推播失敗 (${login}): ${error.message}`.red,
+        `[ERROR] Twitch 通知推播失敗 (${login}): ${errMessage(error)}`.red,
       );
     }
   }

@@ -24,6 +24,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { SendableChannels } from "discord.js";
 import type { RedPacketGameDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getCfg() {
   return casino?.redPacket || {};
@@ -252,7 +253,7 @@ const command: BibiCommand = {
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /紅包:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /紅包:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 發紅包失敗，請呼叫舒舒！").catch(() => {});
     }
   },

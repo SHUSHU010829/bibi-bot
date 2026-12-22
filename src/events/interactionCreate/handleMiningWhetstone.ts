@@ -41,6 +41,7 @@ baseWithBonus,
 import type { BuildingBuffs } from "../../features/guild_club/buildingService";
 import { mining, fishing, dungeon } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function getRepairDiscountPct(client, userId, guildId) {
   const buffs = await buildingService
@@ -685,8 +686,8 @@ async function handleMiningWhetstone(client, interaction) {
       {
         source: "mining-whetstone",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "鎬子修復按鈕出錯"
     );
