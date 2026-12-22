@@ -179,7 +179,9 @@ function buildCooldownView({
   cdTicketUsedToday,
   cdTicketDailyLimit,
   cdTicketReductionMs,
-  freeMineLimit,
+  // 下面四個只有 /挖礦 自己的冷卻分支會帶。從「CD 縮短券」快捷路徑進來的冷卻畫面
+  // 沒有這些資訊，那兩行（訂閱免冷卻、背包空位）本來就不會顯示，維持原行為。
+  freeMineLimit = 0,
   notifyEnabled,
   pickaxe,
   pickaxeDurability,
@@ -187,6 +189,21 @@ function buildCooldownView({
   backpackFree,
   backpackUsed,
   backpackCap,
+}: {
+  ownerId: string;
+  readyAt: number;
+  cdTickets: number;
+  cdTicketUsedToday: number;
+  cdTicketDailyLimit: number;
+  cdTicketReductionMs: number;
+  freeMineLimit?: number;
+  notifyEnabled: boolean;
+  pickaxe: string;
+  pickaxeDurability: number | null;
+  pickaxeMaxDurability: number | null;
+  backpackFree?: number;
+  backpackUsed?: number;
+  backpackCap?: number;
 }) {
   const readyEpoch = Math.floor(readyAt / 1000);
   const reductionMin = Math.max(1, Math.round((cdTicketReductionMs || 0) / 60000));

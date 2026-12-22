@@ -278,15 +278,15 @@ export async function acceptOffer(
     actorMember,
   }: { offerId: string; actorUser: User; actorMember?: GuildMember | null },
 ) {
-  if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
+  if (!client.pendingTransfersCollection) return { ok: false as const, reason: "no_db" as const };
   const offer = await lockOffer(client, offerId);
-  if (!offer) return { ok: false, reason: "gone" };
+  if (!offer) return { ok: false as const, reason: "gone" as const };
 
   // 鎖到但其實已過期 → 當退回處理，不交付
   if (new Date(offer.expires_at).getTime() < Date.now()) {
     await refundEscrow(client, offer, "expired").catch(() => {});
     await finalize(client, offerId, "expired");
-    return { ok: false, reason: "expired", offer };
+    return { ok: false as const, reason: "expired" as const, offer };
   }
 
   if (offer.kind === "coin") {
@@ -302,10 +302,10 @@ export async function acceptOffer(
     if (!delivered.ok) {
       await refundEscrow(client, offer, "deliver_failed").catch(() => {});
       await finalize(client, offerId, "failed");
-      return { ok: false, reason: "deliver_failed", offer };
+      return { ok: false as const, reason: "deliver_failed" as const, offer };
     }
     await finalize(client, offerId, "accepted");
-    return { ok: true, kind: "coin", offer, recipientAfter: delivered.recipientAfter };
+    return { ok: true as const, kind: "coin" as const, offer, recipientAfter: delivered.recipientAfter };
   }
 
   // item
@@ -319,12 +319,12 @@ export async function acceptOffer(
   if (!delivered.ok) {
     await refundEscrow(client, offer, "deliver_failed").catch(() => {});
     await finalize(client, offerId, "failed");
-    return { ok: false, reason: "deliver_failed", offer };
+    return { ok: false as const, reason: "deliver_failed" as const, offer };
   }
   await finalize(client, offerId, "accepted");
   return {
-    ok: true,
-    kind: "item",
+    ok: true as const,
+    kind: "item" as const,
     offer,
     label: delivered.label,
     deliveredQty: delivered.deliveredQty,
@@ -334,21 +334,21 @@ export async function acceptOffer(
 }
 
 export async function rejectOffer(client: Client, { offerId }: { offerId: string }) {
-  if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
+  if (!client.pendingTransfersCollection) return { ok: false as const, reason: "no_db" as const };
   const offer = await lockOffer(client, offerId);
-  if (!offer) return { ok: false, reason: "gone" };
+  if (!offer) return { ok: false as const, reason: "gone" as const };
   await refundEscrow(client, offer, "rejected").catch(() => {});
   await finalize(client, offerId, "rejected");
-  return { ok: true, offer };
+  return { ok: true as const, offer };
 }
 
 export async function cancelOffer(client: Client, { offerId }: { offerId: string }) {
-  if (!client.pendingTransfersCollection) return { ok: false, reason: "no_db" };
+  if (!client.pendingTransfersCollection) return { ok: false as const, reason: "no_db" as const };
   const offer = await lockOffer(client, offerId);
-  if (!offer) return { ok: false, reason: "gone" };
+  if (!offer) return { ok: false as const, reason: "gone" as const };
   await refundEscrow(client, offer, "cancelled").catch(() => {});
   await finalize(client, offerId, "cancelled");
-  return { ok: true, offer };
+  return { ok: true as const, offer };
 }
 
 // scheduler：撈出所有過期 pending，逐一退回。回傳已退回的 offer 清單供通知 / 編輯訊息。

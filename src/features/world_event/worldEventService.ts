@@ -130,7 +130,7 @@ async function donateCoins(
     amount: number;
   },
 ) {
-  if (!client?.userCoinsCollection) return { ok: false, reason: "disabled" };
+  if (!client?.userCoinsCollection) return { ok: false as const, reason: "disabled" as const };
   const SOURCE = "world_event_donate";
 
   const dec = await client.userCoinsCollection.updateOne(
@@ -146,7 +146,7 @@ async function donateCoins(
   );
   if (dec.modifiedCount === 0) {
     const doc = await client.userCoinsCollection.findOne({ userId, guildId }).catch(() => null);
-    return { ok: false, reason: "insufficient_coins", have: doc?.totalCoins || 0, need: amount };
+    return { ok: false as const, reason: "insufficient_coins" as const, have: doc?.totalCoins || 0, need: amount };
   }
 
   client.coinTransactionsCollection
@@ -338,16 +338,16 @@ export async function donate(
     from?: "personal" | "guild" | null;
   },
 ) {
-  if (!isEnabled()) return { ok: false, reason: "disabled" };
-  if (!Number.isInteger(qty) || qty <= 0) return { ok: false, reason: "invalid_qty" };
+  if (!isEnabled()) return { ok: false as const, reason: "disabled" as const };
+  if (!Number.isInteger(qty) || qty <= 0) return { ok: false as const, reason: "invalid_qty" as const };
 
   const event = await client.worldEventsCollection
     .findOne({ event_db_id: eventDbId })
     .catch(() => null);
-  if (!event) return { ok: false, reason: "event_not_found" };
-  if (event.state !== "collecting") return { ok: false, reason: "event_not_collecting" };
+  if (!event) return { ok: false as const, reason: "event_not_found" as const };
+  if (event.state !== "collecting") return { ok: false as const, reason: "event_not_collecting" as const };
   if (event.ends_at && new Date(event.ends_at).getTime() < Date.now()) {
-    return { ok: false, reason: "event_expired" };
+    return { ok: false as const, reason: "event_expired" as const };
   }
 
   // 主線活動的參與門檻：得先打造拓荒錘（防洗頻，也讓「準備階段」本身是個小目標）
@@ -355,11 +355,11 @@ export async function donate(
     const p = await client.miningProfilesCollection
       .findOne({ userId, guildId }, { projection: { pioneer_hammer: 1 } })
       .catch(() => null);
-    if (!p?.pioneer_hammer) return { ok: false, reason: "no_pioneer_hammer" };
+    if (!p?.pioneer_hammer) return { ok: false as const, reason: "no_pioneer_hammer" as const };
   }
 
   const remaining = (event.requirements_remaining || {})[itemId] || 0;
-  if (remaining <= 0) return { ok: false, reason: "no_more_needed", item_id: itemId };
+  if (remaining <= 0) return { ok: false as const, reason: "no_more_needed" as const, item_id: itemId };
   let actualQty = Math.min(qty, remaining);
 
   // 每日投入上限（主線活動用）：擋住少數大戶一天清空進度條。
@@ -369,7 +369,7 @@ export async function donate(
     const usedToday = await donatedTodayBy(client, { eventDbId, userId, itemId });
     const room = Math.max(0, dailyLimit - usedToday);
     if (room <= 0) {
-      return { ok: false, reason: "daily_limit", item_id: itemId, limit: dailyLimit, usedToday };
+      return { ok: false as const, reason: "daily_limit" as const, item_id: itemId, limit: dailyLimit, usedToday };
     }
     actualQty = Math.min(actualQty, room);
   }
@@ -420,7 +420,7 @@ export async function donate(
       }
     );
     if (dec.modifiedCount === 0)
-      return { ok: false, reason: "insufficient_personal", have: havePersonal, need: takeFromPersonal };
+      return { ok: false as const, reason: "insufficient_personal" as const, have: havePersonal, need: takeFromPersonal };
   }
 
   // 公會來源：扣公會倉庫
@@ -440,7 +440,7 @@ export async function donate(
           }
         ).catch(() => {});
       }
-      return { ok: false, reason: "guild_source_needs_membership" };
+      return { ok: false as const, reason: "guild_source_needs_membership" as const };
     }
     guildClubId = m.guild_club_id;
     const dec = await client.guildClubWarehouseCollection.findOneAndUpdate(
@@ -466,7 +466,7 @@ export async function donate(
           }
         ).catch(() => {});
       }
-      return { ok: false, reason: "insufficient_guild_warehouse", item_id: itemId, need: takeFromGuild };
+      return { ok: false as const, reason: "insufficient_guild_warehouse" as const, item_id: itemId, need: takeFromGuild };
     }
   }
 
@@ -541,7 +541,7 @@ async function applyProgress(
   const updDoc = upd;
   if (!updDoc) {
     await rollback?.();
-    return { ok: false, reason: "event_progress_race" };
+    return { ok: false as const, reason: "event_progress_race" as const };
   }
 
   await client.worldEventContributionsCollection.insertOne({
@@ -594,7 +594,7 @@ async function applyProgress(
   }
 
   return {
-    ok: true,
+    ok: true as const,
     event: updDoc,
     deposited: actualQty,
     fromPersonal,
@@ -642,7 +642,7 @@ export async function awardContributionTitles(
 // 管理員手動收掉一個事件（主線活動沒有 trigger，開跟關都靠指令）。
 // 直接標成 ended，交由 scheduler 的公告流程收尾。
 export async function forceEndEvent(client: Client, eventDbId: string) {
-  if (!client?.worldEventsCollection) return { ok: false, reason: "disabled" };
+  if (!client?.worldEventsCollection) return { ok: false as const, reason: "disabled" as const };
   const now = new Date();
   const upd = await client.worldEventsCollection.findOneAndUpdate(
     {
@@ -653,9 +653,9 @@ export async function forceEndEvent(client: Client, eventDbId: string) {
     { returnDocument: "after" }
   );
   const doc = upd;
-  if (!doc) return { ok: false, reason: "not_active" };
+  if (!doc) return { ok: false as const, reason: "not_active" as const };
   await worldEventBuffs.refreshCache(client).catch(() => {});
-  return { ok: true, event: doc };
+  return { ok: true as const, event: doc };
 }
 
 // 主線活動的貢獻排行（發稱號、公告前 N 名用）。
