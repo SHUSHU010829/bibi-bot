@@ -849,15 +849,15 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 4 第一批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 4 第二批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **232** / 809 | 80 / 794 | 500 / 794 | 794 / 794 |
+| `.ts` 檔案數 / 總數 | **264** / 812 | 80 / 794 | 500 / 794 | 794 / 794 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **354**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **735** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **63** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
-| 有宣告回傳 union 的 service | **36** | 30 ✅ | — | — |
+| 有 `// @ts-check` 的 `.js` | **339**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **732** | < 700 | < 200 | 0 |
+| 有 document interface 的 collection | **71** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
+| 有宣告回傳 union 的 service | **40** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
@@ -1494,6 +1494,80 @@ collection 從 9 個變成 63 個）。
 爬塔 / HI-LO / 刮刮樂 / 火箭 / 賓果大廳 / 賽馬（含 GIF）/ 大樂透共 18 支，全部產出正常。
 
 下一步：Phase 4 第二批（`shop` + `bank` + `profile`）。
+
+---
+
+### Phase 4 第二批：商店、銀行、個人檔案（已完成）
+
+**PR**：#858 → #859 → #860 → #861 → #862，五個 PR 共 29 檔。拆批的軸是「子系統 ×
+（service / view）」：service 與它的 view 一定同一個 PR 或相鄰兩個 PR，因為 service 剛宣告好的
+回傳聯集，在還是 `.js` 的 view 裡又會退化成 `any`。
+
+| PR | 範圍 | 檔數 |
+|---|---|---:|
+| #858 | `shop` 核心層：`catalog` / `dailyLimits` / `activeBuff` / `sellableItems` / `roleColor` / `backpackExpansion`(+View) / `stackInfo` / `equipItem` / `buyItem` | 10 |
+| #859 | `shop` 畫面層：`backpackView`（1,384 行）/ `shopView` / `buyConfirmView` | 3 |
+| #860 | `bank` service：`goldService` / `creditService` / `loanService` / `depositService` / `vaultGraceService` | 5 |
+| #861 | `bank` 畫面與互動：`bankView` / `bankModals` / `bankHandlers` | 3 |
+| #862 | `profile`：`render` / `tabs` / `viewTypes` ＋ 六個分頁 view | 9 |
+
+**Phase 1 收尾**：新增 `src/types/db/shop.ts`（三個商店 collection）與 `db/bank.ts`
+（五個銀行 collection），有 document interface 的 collection 從 63 個變成 71 個。
+
+**這一批學到的**：
+
+- **`as const` 要在 service 那一批就補齊，不能等 view 來發現**。#860 的五個 service
+  把 `ok` / `reason` 留成 `boolean` / `string`，service 自己編得過（它不窄化自己的回傳），
+  到 #861 的 view 才一次爆出十幾個「`res.vault` 可能是 undefined」。只要聯集裡**有一支**
+  的 `reason` 是寬的 `string`，`res.reason === "capacity"` 就完全窄不掉——補一兩處沒用，
+  要整個檔案一起補。
+- **「config flag 決定兩個值是否為 null」要判物件，不要判 flag**。`buildOverview` 裡
+  `goldVault` 與 `goldPrices` 都是 `bank.gold.enabled ? await … : null`，但 TS 連不起
+  「同一個 flag」這件事，於是 `if (bank?.gold?.enabled)` 之後它們仍是可能為 null。
+  改成 `if (goldVault && goldPrices)`：語意完全相同（兩者非 null 的條件就是那個 flag），
+  而且不必用 `!` 把問題蓋掉。
+- **Phase 1 的 document interface 又漏了兩個欄位**（第三次中這條）。`UserLevels` 少了
+  `streakFreezes`（`/daily` 一直在寫、等級卡一直在讀），而 `gameTitleMeta` 宣告成
+  `Record<string, unknown>`、實際上是 `[{ titleId, grantedAt, expiresAt, source, status }]`
+  陣列（`gameTitleService` 全程 `$push` / `$pull` / `arrayFilters` 當陣列用）。
+  **轉某個模組時，把它讀寫的欄位拿 config 與 `$set` / `$push` 逐一對一次，別信既有型別。**
+- **視覺層的回傳聯集要寫在共用檔裡**。`/檔案` 六個分頁各自回傳「只有 `content` 的
+  錯誤狀態」或「Components V2 容器」，原本六份各寫各的。抽成 `profile/viewTypes.ts` 的
+  `ProfileView` 之後，`render.wrapPayload()` 的兩條分支才對得起實際回傳。
+- **假 collection 少一個方法會偽裝成「整個分頁壞掉」**。`gameTitleService` 的
+  `cache.count()` 寫成 `client[coll]?.countDocuments(query).catch(…)`——`?.` 只擋
+  collection 不存在，不擋「存在但沒有 `countDocuments`」。快照第一版的成就頁兩邊都
+  只印「🔧 載入失敗」，看起來一致所以差異為零，其實是**整個分頁根本沒被驗到**。
+  比對零差異時要先確認那一組真的有產出內容。
+- **覆蓋舊 `.js` 進 `dist/` 做基準線時，相對於 dist 的資產路徑也要一起搭**。產卡的
+  字體是用 `<dist>/../fonts` 找的，放在 `.oldcheck/dist/` 底下就變成
+  `.oldcheck/fonts/`——舊版整片走文字 fallback、新版正常產圖，看起來像行為變了。
+  `ln -s ../fonts .oldcheck/fonts` 就解決。
+
+**附帶修正**：
+
+1. **`backpackExpansionView.shopLine()` 對 `null` 呼叫 `.toLocaleString()`**（#858，
+   玩家會遇到的）。`quote()` 在容量剛好頂到上限時 `nextPrice` 是 `null`，而 `shopLine`
+   只判斷了 `atCap`。容量 19,995 / 上限 20,000 的玩家一開 `/商店` 的挖礦道具分類
+   就整頁發不出去。`tsc` 的 TS18047 抓到，行為快照也實測重現（舊版整支腳本當場死掉）。
+2. **`goldService` 三處 `res.value || res` 的並發崩潰**（#860）。`tryDeduct` /
+   `claimTerm` / `depositService.claim` 在 mongodb v6 底下，`findOneAndUpdate` 沒命中時
+   回的是 `null`，舊寫法會先對 `null` 取 `.value` 而整支拋 TypeError——**那剛好就是這幾行
+   想處理的並發情境**（兩筆請求同時領同一張存單、或同時賣光黃金）。
+3. **`goldService.getPrices()` 的呼叫端多傳了一個 `client`**（#860），一直被忽略；
+   轉型別時順手清掉，`fn.length` 也回到 0（export 形狀比對抓到的）。
+4. **`STACKABLE_TYPES` 漏抄一項**（#858）。改寫 `module.exports` 時 `theft_safebox`
+   掉了，export 形狀比對當場抓到（`array[16]` vs `array[15]`）——這就是 §11 那條
+   「轉換前後逐一比對 `Object.keys()`」的用處。
+
+**驗收結果**：五個 PR 每一個都跑完整的 `npm run build`（含 clean）、`npm run test:dist`
+33/33、`npm run smoke:dist` 5/5、`madge --circular` 維持基準線 2 條。
+**export 形狀逐一比對**：29 個模組全部一致（除了上面第 3、4 條刻意的改動）。
+**行為快照**：#858 151 組（唯一差異是第 1 條的 bug 修正）、#859 232 組零差異、
+#860 116 組（3 組是第 2 條的 crash 修正）、#861 183 組（3 組只差 `<t:…>` 的 unix 秒數，
+來自真實時鐘）、#862 127 組零差異。
+
+下一步：Phase 4 第三批（`leaderboard` + `quests` + `leveling` + `level`）。
 
 ---
 
