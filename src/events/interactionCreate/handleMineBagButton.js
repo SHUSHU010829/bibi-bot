@@ -7,7 +7,9 @@
 require("colors");
 const { MessageFlags } = require("discord.js");
 
-const { parseMineBagId } = require("../../commands/mining/mine");
+// 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
+const mineCommand = require("../../commands/mining/mine");
+const { parseMineBagId } = mineCommand;
 const { buildBackpackView } = require("../../features/shop/backpackView");
 const { deferReplySafe } = require("../../utils/safeAck");
 

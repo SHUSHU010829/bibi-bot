@@ -1,18 +1,18 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { fishing } = require("../../config");
-const foodBag = require("../../features/fishing/foodBag");
-const foodBagView = require("../../features/fishing/foodBagView");
-const { getOrCreate: getMiningProfile } = require("../../features/mining/miningProfile");
-const { appendNav } = require("../../features/playerStatus/statusNav");
+import { fishing } from "../../config";
+import foodBag = require("../../features/fishing/foodBag");
+import foodBagView = require("../../features/fishing/foodBagView");
+import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
+import { appendNav } from "../../features/playerStatus/statusNav";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   channelBuckets: ["fishing", "farm"],
   data: new SlashCommandBuilder()
@@ -30,7 +30,7 @@ module.exports = {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const profilePre = await getMiningProfile(client, userId, guildId);
       const sweepInfo = await foodBag.sweepSpoiled(client, userId, guildId, profilePre);
       const profile = sweepInfo.removed > 0
@@ -48,3 +48,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

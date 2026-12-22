@@ -215,8 +215,34 @@ interface CraftOkBase {
   craftCountTotal: number;
 }
 
+/** 各合成分支額外回傳的欄位；依 result.type 不同只會帶其中幾個，呈現層按 type 讀 */
+interface CraftOkExtras {
+  durability?: number | null;
+  isUpgrade?: boolean;
+  bonusBefore?: number;
+  bonusAfter?: number;
+  quality?: "high" | "low";
+  appraiseTs?: number;
+  appraiseQty?: number;
+  oreName?: string;
+  oreEmoji?: string;
+  oreQty?: number;
+  usesAdded?: number;
+  usesTotal?: number;
+  ammoAfter?: number;
+  mapsAfter?: number;
+  blocksAdded?: number;
+  blocksAfter?: number;
+  blockChancePct?: number;
+  tierName?: string;
+  maxStack?: number;
+  maxStock?: number;
+  stockAfter?: number;
+  coinCost?: number;
+}
+
 export type CraftResult =
-  | (CraftOkBase & Record<string, unknown>)
+  | (CraftOkBase & CraftOkExtras)
   | { ok: false; reason: "disabled" | "no_recipe" }
   | { ok: false; reason: "insufficient"; missing: MissingMaterial[]; recipe: CraftRecipe }
   | {
@@ -264,11 +290,11 @@ export async function craftItem(
   client: Client,
   { userId, guildId, recipeId, confirm = false, craftAll = false }: CraftItemArgs,
 ): Promise<CraftResult> {
-  if (!mining.enabled || !craft.recipes) return { ok: false, reason: "disabled" };
-  if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
+  if (!mining.enabled || !craft.recipes) return { ok: false as const, reason: "disabled" as const };
+  if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const recipe = getRecipe(recipeId);
-  if (!recipe) return { ok: false, reason: "no_recipe" };
+  if (!recipe) return { ok: false as const, reason: "no_recipe" as const };
 
   const type = recipe.result?.type || "pickaxe";
   const resultId = recipe.result?.id as string;
@@ -324,7 +350,7 @@ export async function craftItem(
 
   const slot = resolveSlot(type);
   const targetDef = slot.defs[resultId];
-  if (!targetDef) return { ok: false, reason: "no_recipe" };
+  if (!targetDef) return { ok: false as const, reason: "no_recipe" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
 
@@ -333,8 +359,8 @@ export async function craftItem(
   if (needEquipped && (profile[slot.equippedField] || slot.defaultId) !== needEquipped) {
     const equippedId = profile[slot.equippedField];
     return {
-      ok: false,
-      reason: "requires_equipped",
+      ok: false as const,
+      reason: "requires_equipped" as const,
       recipe,
       type,
       needEquipped,
@@ -346,7 +372,7 @@ export async function craftItem(
   // 材料檢查
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   // 替換確認：目前裝備非預設且仍有耐久時，無論升級 / 同級 / 降級都先要求確認
@@ -363,8 +389,8 @@ export async function craftItem(
     if (newTier > curTier) relation = "upgrade";
     else if (newTier < curTier) relation = "downgrade";
     return {
-      ok: false,
-      reason: "confirm_needed",
+      ok: false as const,
+      reason: "confirm_needed" as const,
       recipe,
       type,
       current: { id: curId, durability: curDurability, bonus: bonusOf(profile, type as EquipSlot) },
@@ -416,7 +442,7 @@ export async function craftItem(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type,
     resultId,
@@ -444,7 +470,7 @@ export async function craftRepairTool(
 
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   const inc: Record<string, number> = { craft_count_total: 1, [`repair_tools.${tier}`]: 1 };
@@ -457,7 +483,7 @@ export async function craftRepairTool(
   const toolDef: CraftEquipDef =
     ((craft.repairTools || {}) as Record<string, CraftEquipDef>)[tier] || {};
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "repair_tool",
     resultId: tier,
@@ -476,7 +502,7 @@ export async function craftFishingNet(
 
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   const cfg = craft.fishingNet || {};
@@ -493,7 +519,7 @@ export async function craftFishingNet(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "fishing_net",
     resultId: "fishing_net",
@@ -534,7 +560,7 @@ export async function craftStoneAppraisalTrigger(
 
   const missing = missingMaterials(profile, recipe, times);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   const ts = Date.now();
@@ -552,7 +578,7 @@ export async function craftStoneAppraisalTrigger(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "stone_appraisal_trigger",
     resultId: quality,
@@ -573,7 +599,7 @@ export async function craftAdvancedTrap(
 
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   // advancedTrap 沒有 top-level 的 blocksPerCraft（只有 maxStack 與 tiers），
@@ -586,7 +612,7 @@ export async function craftAdvancedTrap(
   // 上限是兩階共用的總次數，否則兩種各囤 12 次等於保護翻倍
   const current = trapTiers.totalTrapUses(profile);
   if (current >= maxStack) {
-    return { ok: false, reason: "trap_full", current, maxStack, recipe };
+    return { ok: false as const, reason: "trap_full" as const, current, maxStack, recipe };
   }
   const room = maxStack - current;
   const actualAdd = Math.min(blocksPerCraft, room);
@@ -602,7 +628,7 @@ export async function craftAdvancedTrap(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "advanced_trap",
     resultId: tier.id,
@@ -626,7 +652,7 @@ export async function craftTreasureMap(
 
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   const inc: Record<string, number> = { craft_count_total: 1, treasure_maps: 1 };
@@ -637,7 +663,7 @@ export async function craftTreasureMap(
   );
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "treasure_map",
     resultId: "treasure_map",
@@ -657,7 +683,7 @@ export async function craftOre(
 
   const missing = missingMaterials(profile, recipe);
   if (missing.length > 0) {
-    return { ok: false, reason: "insufficient", missing, recipe };
+    return { ok: false as const, reason: "insufficient" as const, missing, recipe };
   }
 
   const oreKey = recipe.result?.id as string;
@@ -671,7 +697,7 @@ export async function craftOre(
   const capacity = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   if (delta > 0 && used + delta > capacity) {
-    return { ok: false, reason: "backpack_full", capacity, used, need: delta, recipe };
+    return { ok: false as const, reason: "backpack_full" as const, capacity, used, need: delta, recipe };
   }
 
   const inc: Record<string, number> = { craft_count_total: 1, [`backpack.${oreKey}`]: qty };
@@ -683,7 +709,7 @@ export async function craftOre(
 
   const oreDef: Partial<OreDef> = (mining.ores as Record<string, OreDef>)[oreKey] || {};
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "ore",
     resultId: oreKey,
@@ -709,11 +735,11 @@ export async function craftSealingAmmo(
 
   const maxStock = acfg.maxStock ?? 1;
   if (maxStock > 0 && (profile.sealing_ammo_count || 0) >= maxStock) {
-    return { ok: false, reason: "stock_limit", maxStock, have: profile.sealing_ammo_count || 0, recipe };
+    return { ok: false as const, reason: "stock_limit" as const, maxStock, have: profile.sealing_ammo_count || 0, recipe };
   }
 
   const missing = missingMaterials(profile, recipe);
-  if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
+  if (missing.length > 0) return { ok: false as const, reason: "insufficient" as const, missing, recipe };
 
   // 逼幣走條件式原子扣款，餘額不足就整筆不動
   const coinCost = acfg.coinCost || 0;
@@ -724,7 +750,7 @@ export async function craftSealingAmmo(
     );
     if (dec.modifiedCount === 0) {
       const doc = await client.userCoinsCollection.findOne({ userId, guildId }).catch(() => null);
-      return { ok: false, reason: "insufficient_coins", need: coinCost, have: doc?.totalCoins || 0, recipe };
+      return { ok: false as const, reason: "insufficient_coins" as const, need: coinCost, have: doc?.totalCoins || 0, recipe };
     }
   }
 
@@ -747,11 +773,11 @@ export async function craftSealingAmmo(
         { $inc: { totalCoins: coinCost, lifetimeSpent: -coinCost } },
       ).catch(() => {});
     }
-    return { ok: false, reason: "stock_limit", maxStock, have: profile.sealing_ammo_count || 0, recipe };
+    return { ok: false as const, reason: "stock_limit" as const, maxStock, have: profile.sealing_ammo_count || 0, recipe };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "sealing_ammo",
     resultId: "sealing_ammo",
@@ -774,18 +800,18 @@ async function craftBossItem(
 ): Promise<CraftResult> {
   const bossItems = require("../boss/bossItems") as typeof import("../boss/bossItems");
   const def = bossItems.itemDef(recipe.result?.id);
-  if (!def) return { ok: false, reason: "no_recipe" };
+  if (!def) return { ok: false as const, reason: "no_recipe" as const };
 
   const profile = await getOrCreate(client, userId, guildId);
   const field = `boss_items.${def.key}`;
   const maxStock = def.maxStock ?? 1;
   const have = bossItems.stockOf(profile, def.key);
   if (maxStock > 0 && have >= maxStock) {
-    return { ok: false, reason: "stock_limit", maxStock, have, recipe };
+    return { ok: false as const, reason: "stock_limit" as const, maxStock, have, recipe };
   }
 
   const missing = missingMaterials(profile, recipe);
-  if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
+  if (missing.length > 0) return { ok: false as const, reason: "insufficient" as const, missing, recipe };
 
   const coinCost = def.coinCost || 0;
   if (coinCost > 0) {
@@ -795,7 +821,7 @@ async function craftBossItem(
     );
     if (dec.modifiedCount === 0) {
       const doc = await client.userCoinsCollection.findOne({ userId, guildId }).catch(() => null);
-      return { ok: false, reason: "insufficient_coins", need: coinCost, have: doc?.totalCoins || 0, recipe };
+      return { ok: false as const, reason: "insufficient_coins" as const, need: coinCost, have: doc?.totalCoins || 0, recipe };
     }
   }
 
@@ -816,11 +842,11 @@ async function craftBossItem(
         { $inc: { totalCoins: coinCost, lifetimeSpent: -coinCost } },
       ).catch(() => {});
     }
-    return { ok: false, reason: "stock_limit", maxStock, have, recipe };
+    return { ok: false as const, reason: "stock_limit" as const, maxStock, have, recipe };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "boss_item",
     resultId: def.key,
@@ -839,10 +865,10 @@ export async function craftPioneerHammer(
   { userId, guildId, recipe }: { userId: string; guildId: string; recipe: CraftRecipe },
 ): Promise<CraftResult> {
   const profile = await getOrCreate(client, userId, guildId);
-  if (profile.pioneer_hammer) return { ok: false, reason: "already_owned", recipe };
+  if (profile.pioneer_hammer) return { ok: false as const, reason: "already_owned" as const, recipe };
 
   const missing = missingMaterials(profile, recipe);
-  if (missing.length > 0) return { ok: false, reason: "insufficient", missing, recipe };
+  if (missing.length > 0) return { ok: false as const, reason: "insufficient" as const, missing, recipe };
 
   const inc: Record<string, number> = { craft_count_total: 1 };
   applyMaterialCost(inc, recipe.materials);
@@ -850,10 +876,10 @@ export async function craftPioneerHammer(
     { userId, guildId, pioneer_hammer: { $ne: true } },
     { $inc: inc, $set: { pioneer_hammer: true, updatedAt: new Date() } },
   );
-  if (res.modifiedCount === 0) return { ok: false, reason: "already_owned", recipe };
+  if (res.modifiedCount === 0) return { ok: false as const, reason: "already_owned" as const, recipe };
 
   return {
-    ok: true,
+    ok: true as const,
     recipe,
     type: "pioneer_hammer",
     resultId: "pioneer_hammer",

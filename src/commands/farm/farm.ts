@@ -1,34 +1,36 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   MessageFlags,
   InteractionContextType,
   ApplicationCommandOptionType,
-} = require("discord.js");
+} from "discord.js";
 
-const { farming } = require("../../config");
-const { getOrCreate } = require("../../features/mining/miningProfile");
-const farmService = require("../../features/farm/farmService");
-const { buildFarmContainer } = require("../../features/farm/farmView");
-const { resolveStamina, staminaMax, getMemberClub } = require("../../features/mining/dungeonService");
-const worldEventBuffs = require("../../features/world_event/worldEventBuffs");
-const { getFoodFarmYieldBonus } = require("../../features/fishing/cookService");
+import { farming } from "../../config";
+import { getOrCreate } from "../../features/mining/miningProfile";
+import farmService = require("../../features/farm/farmService");
+import { buildFarmContainer } from "../../features/farm/farmView";
+import { resolveStamina, staminaMax, getMemberClub } from "../../features/mining/dungeonService";
+import worldEventBuffs = require("../../features/world_event/worldEventBuffs");
+import { getFoodFarmYieldBonus } from "../../features/fishing/cookService";
 
-const harvestCmd = require("./harvest");
-const fertilizeCmd = require("./fertilize");
+import toCommandJSON = require("../../utils/commandData");
+import harvestCmd = require("./harvest");
+import fertilizeCmd = require("./fertilize");
+import type { APIApplicationCommandSubcommandOption } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
 // 把獨立指令模組的 builder 轉成 /農場 底下的 subcommand
-function toSubcommand(mod) {
-  const json = typeof mod.data.toJSON === "function" ? mod.data.toJSON() : mod.data;
+function toSubcommand(mod: BibiCommand): APIApplicationCommandSubcommandOption {
+  const json = toCommandJSON(mod.data);
   return {
     type: ApplicationCommandOptionType.Subcommand,
     name: json.name,
     description: json.description,
-    options: json.options || [],
+    options: (json.options || []) as APIApplicationCommandSubcommandOption["options"],
   };
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: {
     name: "農場",
     description: "農場：查看狀態、收成、施肥 🌾",
@@ -55,7 +57,7 @@ module.exports = {
       if (!farming?.enabled) return interaction.editReply("🔧 農場系統尚未啟動！");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       const profile = await getOrCreate(client, userId, guildId);
       const plotCount = farmService.getPlotCount(profile);
@@ -65,7 +67,7 @@ module.exports = {
       const { trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures, trapHoldings } =
         await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
 
-      const club = await getMemberClub(client, interaction.user.id, interaction.guildId);
+      const club = await getMemberClub(client, userId, guildId);
       const sMax = staminaMax(interaction.member, club);
       const stamina = resolveStamina(profile, sMax).stamina;
 
@@ -97,3 +99,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

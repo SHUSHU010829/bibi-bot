@@ -166,8 +166,11 @@ export function themeUnlockState(
   return { unlocked: true, theme: t };
 }
 
-export function listThemes(profile: FloorProfileLike, level: number): ThemeUnlockState[] {
-  return themes.map((t) => themeUnlockState(profile, level, t.id));
+/** listThemes 是對 config 的 themes 做 map，不可能出現 unknown_theme，所以一定帶得到 theme */
+export type KnownThemeUnlockState = Exclude<ThemeUnlockState, { reason: "unknown_theme" }>;
+
+export function listThemes(profile: FloorProfileLike, level: number): KnownThemeUnlockState[] {
+  return themes.map((t) => themeUnlockState(profile, level, t.id) as KnownThemeUnlockState);
 }
 
 export function floorUnlockState(

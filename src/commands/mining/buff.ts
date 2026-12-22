@@ -1,14 +1,16 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { buildStatusView } = require("../../features/buff/buffView");
-const { appendNav } = require("../../features/playerStatus/statusNav");
+import { buildStatusView } from "../../features/buff/buffView";
+import { appendNav } from "../../features/playerStatus/statusNav";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
-module.exports = {
+const command: BibiCommand = {
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("狀態")
@@ -21,10 +23,10 @@ module.exports = {
     try {
       const view = await buildStatusView(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         displayName:
-          interaction.member?.displayName || interaction.user.username,
+          displayNameOf(interaction.member, interaction.user.username),
       });
       appendNav(view, interaction.user.id, "buff");
       await interaction.editReply(view);
@@ -34,3 +36,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

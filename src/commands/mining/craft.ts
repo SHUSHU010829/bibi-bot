@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,55 +9,61 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, craft, dungeon, fishing } = require("../../config");
-const craftService = require("../../features/mining/craftService");
-const { materialLabel } = require("../../features/mining/craftMaterials");
-const { bonusTransferNote } = require("../../features/mining/equipDurability");
-const gameTitleService = require("../../features/gameTitles/gameTitleService");
-const applyQuestHooks = require("../../features/quests/applyQuestHooks");
-const workshopView = require("../../features/workshop/workshopView");
-const bossView = require("../../features/boss/bossView");
-const {
+import { mining, craft, dungeon, fishing } from "../../config";
+import craftService = require("../../features/mining/craftService");
+import { materialLabel } from "../../features/mining/craftMaterials";
+import { bonusTransferNote } from "../../features/mining/equipDurability";
+import gameTitleService = require("../../features/gameTitles/gameTitleService");
+import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import workshopView = require("../../features/workshop/workshopView");
+import bossView = require("../../features/boss/bossView");
+import {
   buildChoices,
   filterChoices,
   resolveChoice,
   MAX_OPTIONS,
-} = require("../../utils/choiceInput");
-const { buildChoiceErrorContainer } = require("../../utils/choiceErrorContainer");
+} from "../../utils/choiceInput";
+import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { Choice } from "../../utils/choiceInput";
+import type { CraftRecipe } from "../../features/mining/craftService";
+import type { BibiCommand } from "../../types/command";
 
 // 配方數已超過 Discord 靜態 choices 上限（25），改走 autocomplete。
 //
 // 沒打字時只回得了 25 筆，若照 config 原順序切，排在後面的整個類別會完全消失
 // （拓荒錘、魔晶系列全都在第 26 筆之後，而拓荒錘是參加主線活動的必要前置）。
 // 所以空字串時改成「各類別輪流取」，保證每個分類都露得到；有打字就照一般過濾。
-function balancedSample(recipes, limit) {
-  const byType = new Map();
+function balancedSample(recipes: CraftRecipe[], limit: number): CraftRecipe[] {
+  const byType = new Map<string, CraftRecipe[]>();
   for (const r of recipes) {
     const t = r.result?.type || "?";
-    if (!byType.has(t)) byType.set(t, []);
-    byType.get(t).push(r);
+    const bucket = byType.get(t) || [];
+    bucket.push(r);
+    byType.set(t, bucket);
   }
   const queues = [...byType.values()];
-  const out = [];
+  const out: CraftRecipe[] = [];
   while (out.length < limit && queues.some((q) => q.length)) {
     for (const q of queues) {
-      if (!q.length) continue;
-      out.push(q.shift());
+      const next = q.shift();
+      if (!next) continue;
+      out.push(next);
       if (out.length >= limit) break;
     }
   }
   return out;
 }
 
-function recipeChoices(recipes = craft?.recipes || []) {
+function recipeChoices(recipes: CraftRecipe[] = craftService.craftRecipes()) {
   return buildChoices(recipes, (r) => ({ name: r.name, value: r.id }));
 }
 
 function recipeMatches(query) {
   const q = (query || "").trim();
-  if (!q) return recipeChoices(balancedSample(craft?.recipes || [], MAX_OPTIONS));
+  if (!q) return recipeChoices(balancedSample(craftService.craftRecipes(), MAX_OPTIONS));
   return filterChoices(recipeChoices(), q).slice(0, MAX_OPTIONS);
 }
 
@@ -80,7 +86,7 @@ function gearLabel(type, id) {
   return `${d.emoji || "⛏️"} ${d.name || id}`;
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["general", "mining", "fishing"],
   data: new SlashCommandBuilder()
     .setName("合成")
@@ -123,11 +129,12 @@ module.exports = {
         }
         const view = await workshopView.buildView(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           displayName:
-            interaction.member?.displayName ||
-            interaction.user.displayName ||
-            interaction.user.username,
+            displayNameOf(
+            interaction.member,
+            interaction.user.displayName || interaction.user.username,
+          ),
           tab: "craft",
         });
         return interaction.editReply(view);
@@ -158,7 +165,7 @@ module.exports = {
 
       const result = await craftService.craftItem(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         recipeId: picked.value,
         confirm,
       });
@@ -179,7 +186,11 @@ module.exports = {
             `❌ 材料不足，無法合成 **${result.recipe.name}**：\n${lines.join("\n")}`
           );
         }
-        if (["stock_limit", "insufficient_coins", "already_owned"].includes(result.reason)) {
+        if (
+          result.reason === "stock_limit" ||
+          result.reason === "insufficient_coins" ||
+          result.reason === "already_owned"
+        ) {
           return interaction.editReply({
             components: [workshopView.buildCraftLimitContainer(result)],
             flags: MessageFlags.IsComponentsV2,
@@ -212,7 +223,7 @@ module.exports = {
         return interaction.editReply("🔧 合成失敗，請稍後再試。");
       }
 
-      const matLines = Object.entries(result.recipe.materials).map(([mat, qty]) =>
+      const matLines = Object.entries(result.recipe.materials || {}).map(([mat, qty]) =>
         materialLabel(mat, qty)
       );
       const resultLabel = `${result.resultEmoji || ""} ${result.resultName}`.trim();
@@ -277,7 +288,7 @@ module.exports = {
       if (isAppraisalTrigger && result.appraiseTs) {
         const fee = (mining?.stoneAppraisal?.feePerStone || 0) * (result.appraiseQty || 1);
         container.addActionRowComponents(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setCustomId(`mining_appraise_${interaction.user.id}_${result.appraiseTs}`)
               .setLabel(`🔍 立刻賭石（${result.appraiseQty || 1} 顆・${fee.toLocaleString()} 幣）`)
@@ -296,7 +307,7 @@ module.exports = {
           client,
           {
             userId: interaction.user.id,
-            guildId: interaction.guildId,
+            guildId: interaction.guildId as string,
             member: interaction.member,
           },
           ["mining"]
@@ -310,7 +321,7 @@ module.exports = {
           interaction,
           user: interaction.user,
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
           username: interaction.user.username,
         },
@@ -322,3 +333,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

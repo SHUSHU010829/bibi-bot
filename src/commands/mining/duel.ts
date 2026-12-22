@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,16 +9,18 @@ const {
   ButtonStyle,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { dungeon } = require("../../config");
-const duelService = require("../../features/mining/duelService");
-const { COIN_EMOJI, MONEY_EMOJI } = require("../../constants/coin");
+import { dungeon } from "../../config";
+import duelService = require("../../features/mining/duelService");
+import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const DUEL_MIN_BET = dungeon?.duel?.minBet ?? 100;
 const DUEL_MAX_BET = dungeon?.duel?.maxBet ?? 50000;
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["mining", "theft", "duel"],
   data: new SlashCommandBuilder()
     .setName("決鬥")
@@ -47,8 +49,8 @@ module.exports = {
         return interaction.editReply("🔧 決鬥系統尚未啟動！");
       }
 
-      const target = interaction.options.getUser("對象");
-      const bet = interaction.options.getInteger("賭注");
+      const target = interaction.options.getUser("對象", true);
+      const bet = interaction.options.getInteger("賭注", true);
 
       if (target.bot) return interaction.editReply("❌ 不能跟 bot 決鬥啦。");
       if (target.id === interaction.user.id) {
@@ -56,10 +58,10 @@ module.exports = {
       }
 
       const result = await duelService.createDuel(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         channelId: interaction.channelId,
         challengerId: interaction.user.id,
-        challengerName: interaction.member?.displayName || interaction.user.username,
+        challengerName: displayNameOf(interaction.member, interaction.user.username),
         opponentId: target.id,
         opponentName: target.username,
         bet,
@@ -100,7 +102,7 @@ module.exports = {
       const rakePct = c.systemRakePct ?? 0;
       const winnerTake = Math.floor(bet * 2 * (1 - rakePct));
 
-      const row = new ActionRowBuilder().addComponents(
+      const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`duel_accept_${result.duelId}`)
           .setLabel("接受決鬥")
@@ -148,3 +150,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

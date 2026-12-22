@@ -1,20 +1,21 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining, fishing, farming } = require("../../config");
-const orePriceEngine = require("../../features/market/orePriceEngine");
+import { mining, fishing, farming } from "../../config";
+import orePriceEngine = require("../../features/market/orePriceEngine");
+import type { Choice } from "../../utils/choiceInput";
+import type { BibiCommand } from "../../types/command";
 
 // 礦石 + 魚類 + 農產品選項，value 格式 "ore:<key>" / "fish:<key>" / "crop:<key>"
 function itemChoices() {
-  const choices = [];
+  const choices: Choice[] = [];
   for (const [key, def] of Object.entries(mining?.ores || {})) {
     if (!def.price) continue;
     choices.push({ name: `${def.name}（礦石）`, value: `ore:${key}` });
@@ -247,7 +248,7 @@ async function renderToday(client) {
   return container;
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["mining", "marketplace"],
   data: new SlashCommandBuilder()
     .setName("行情")
@@ -297,3 +298,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

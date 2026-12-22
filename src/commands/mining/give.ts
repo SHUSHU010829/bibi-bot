@@ -1,20 +1,23 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+  GuildMember,
+} from "discord.js";
 
-const pendingTransferService = require("../../features/economy/pendingTransferService");
-const { buildOfferContainer } = require("../../features/economy/pendingTransferView");
-const itemRegistry = require("../../features/economy/itemRegistry");
-const giftService = require("../../features/mining/giftService");
-const { buildChoices, respondChoices, resolveChoice } = require("../../utils/choiceInput");
-const { buildChoiceErrorContainer } = require("../../utils/choiceErrorContainer");
+import pendingTransferService = require("../../features/economy/pendingTransferService");
+import { buildOfferContainer } from "../../features/economy/pendingTransferView";
+import itemRegistry = require("../../features/economy/itemRegistry");
+import giftService = require("../../features/mining/giftService");
+import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
+import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
+import type { Choice } from "../../utils/choiceInput";
+import type { Guild, InteractionEditReplyOptions } from "discord.js";
+import type { BibiCommand } from "../../types/command";
 
 // 選單顯示「｜持有 N」，玩家貼整行回來時要剝掉才對得上品名。
 const OWNED_TAIL = [/[|｜]?\s*持有\s*[\d,]+/g];
@@ -36,7 +39,7 @@ function ownedGiftableChoices(profile) {
   );
 }
 
-module.exports = {
+const command: BibiCommand = {
   channelBuckets: ["mining", "marketplace"],
 
   data: new SlashCommandBuilder()
@@ -64,10 +67,10 @@ module.exports = {
   // 下拉只列「自己有、且送得出去」的（附持有量），手上沒材料時退回完整材料清單，
   // 讓玩家至少看得到有哪些送得出去。
   autocomplete: async (client, interaction) => {
-    let options = [];
+    let options: Choice[] = [];
     if (client.miningProfilesCollection) {
       const profile = await client.miningProfilesCollection
-        .findOne({ userId: interaction.user.id, guildId: interaction.guildId })
+        .findOne({ userId: interaction.user.id, guildId: interaction.guildId as string })
         .catch(() => null);
       if (profile) options = ownedGiftableChoices(profile);
     }
@@ -80,9 +83,9 @@ module.exports = {
   run: async (client, interaction) => {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     try {
-      const target = interaction.options.getUser("對象");
-      const itemInput = interaction.options.getString("物品");
-      const qty = interaction.options.getInteger("數量");
+      const target = interaction.options.getUser("對象", true);
+      const itemInput = interaction.options.getString("物品", true);
+      const qty = interaction.options.getInteger("數量", true);
 
       if (target.bot) {
         return interaction.editReply({
@@ -115,9 +118,23 @@ module.exports = {
         });
       }
 
-      const recipientMember = await interaction.guild.members.fetch(target.id).catch(() => null);
+      // Guild-only 指令（setContexts(Guild)），guild 必定在
+      const guild = interaction.guild as Guild;
+      // interaction.member 在 guild 快取沒命中時是 APIInteractionGuildMember（沒有 guild / displayName），
+      // 送禮紀錄要寫送禮者暱稱，所以拿不到真的 GuildMember 時就改用 fetch。
+      const giverMember =
+        interaction.member instanceof GuildMember
+          ? interaction.member
+          : await guild.members.fetch(interaction.user.id).catch(() => null);
+      if (!giverMember) {
+        return interaction.editReply({
+          components: [buildErrorContainer("🔧 讀不到你的伺服器資料", "請稍後再試一次。")],
+          flags: MessageFlags.IsComponentsV2,
+        });
+      }
+      const recipientMember = await guild.members.fetch(target.id).catch(() => null);
       const result = await pendingTransferService.createItemOffer(client, {
-        giverMember: interaction.member,
+        giverMember,
         recipientUser: target,
         recipientMember,
         value: picked.value,
@@ -145,6 +162,8 @@ module.exports = {
   },
 };
 
+export = command;
+
 // DM 成功 → 提示已私訊；DM 失敗 → 退回頻道公開發訊息（含寄件方取消鈕）並提示。
 async function deliverOrFallback(client, interaction, offer, notify) {
   if (notify.via === "dm") return `・已私訊通知 <@${offer.recipient_id}>。`;
@@ -161,7 +180,7 @@ async function deliverOrFallback(client, interaction, offer, notify) {
   }
 }
 
-function buildErrorContainer(title, body, hint) {
+function buildErrorContainer(title, body, hint?: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -173,7 +192,7 @@ function buildErrorContainer(title, body, hint) {
   return container;
 }
 
-function renderError(result, qty) {
+function renderError(result, qty: number): InteractionEditReplyOptions {
   if (result.reason === "disabled") {
     return {
       components: [buildErrorContainer("🔧 贈送功能尚未開放", "請稍後再試或聯絡管理員。")],

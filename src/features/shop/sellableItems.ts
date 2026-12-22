@@ -25,9 +25,14 @@ export function parseSellTarget(rest: string | null | undefined): SellTarget | n
   return { ownerId, itemType, itemKey };
 }
 
+/** 持有量欄位一定是數字計數欄位；限制在這個集合，新增道具時填錯欄位會當場被擋下 */
+export type ProfileCountField = {
+  [K in keyof MiningProfileDoc]-?: NonNullable<MiningProfileDoc[K]> extends number ? K : never;
+}[keyof MiningProfileDoc];
+
 interface SellableMeta {
   /** 持有量所在的 MiningProfiles 欄位 */
-  field: keyof MiningProfileDoc;
+  field: ProfileCountField;
   emoji: string;
   unit: string;
 }
@@ -44,7 +49,7 @@ export interface SellableItem {
   name: string;
   emoji: string;
   unit: string;
-  field: keyof MiningProfileDoc;
+  field: ProfileCountField;
   sellPrice: number;
 }
 

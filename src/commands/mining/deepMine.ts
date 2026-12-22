@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
   MessageFlags,
@@ -9,10 +9,12 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const { mining } = require("../../config");
-const deepMineService = require("../../features/mining/deepMineService");
+import { mining } from "../../config";
+import deepMineService = require("../../features/mining/deepMineService");
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const COLOR_OK = 0x8e44ad;
 const COLOR_ERR = 0xe74c3c;
@@ -63,7 +65,7 @@ function errorView(r) {
   return err("🔧 深挖失敗", "這次沒能挖到東西，請再試一次。", "若持續發生請呼叫舒舒");
 }
 
-module.exports = {
+const command: BibiCommand = {
   // 頻道限制比照 /挖礦（mining 桶 + 個人遊戲房豁免），不開放一般聊天頻道
   data: new SlashCommandBuilder()
     .setName("深挖")
@@ -81,15 +83,17 @@ module.exports = {
         .catch(() => {});
     }
   },
-
-  execute,
 };
+
+export = Object.assign(command, {
+  execute,
+});
 
 // 已 deferReply 的互動共用這段（指令與「再挖一次」按鈕都各自產生一則新訊息）
 async function execute(client, interaction) {
   const result = await deepMineService.deepMine(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     username: interaction.user.username,
   });
@@ -109,7 +113,7 @@ async function execute(client, interaction) {
     .setAccentColor(COLOR_OK)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# 🔮 深層礦脈\n${interaction.member?.displayName || interaction.user.username} 挖到了 ${def.emoji || ""} **${def.name}** ×${result.qty}`,
+        `# 🔮 深層礦脈\n${displayNameOf(interaction.member, interaction.user.username)} 挖到了 ${def.emoji || ""} **${def.name}** ×${result.qty}`,
       ),
     )
     .addSeparatorComponents(new SeparatorBuilder())
@@ -123,7 +127,7 @@ async function execute(client, interaction) {
 
   if (result.stamina > 0) {
     c.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`deepmine_again_${interaction.user.id}`)
           .setLabel(`再挖一次（剩 ${result.stamina} 體力）`)

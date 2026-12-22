@@ -12,6 +12,7 @@ const {
 } = require("discord.js");
 
 const { mining } = require("../../config");
+const { oreLabel } = require("../../features/mining/oreLabel");
 const { consume } = require("../../utils/rateLimiter");
 const { deferReplySafe } = require("../../utils/safeAck");
 const logger = require("../../utils/logger");
@@ -38,12 +39,6 @@ function parseOverflowId(customId) {
     }
   }
   return null;
-}
-
-function oreLabel(oreKey) {
-  const def =
-    mining?.ores?.[oreKey] || mining?.specialOres?.[oreKey] || {};
-  return `${def.emoji || "⛏️"} ${def.name || oreKey}`;
 }
 
 // 賭石開完後把原挖礦訊息上的「找鑑定師賭石」按鈕移掉（石頭只能賭一次，
