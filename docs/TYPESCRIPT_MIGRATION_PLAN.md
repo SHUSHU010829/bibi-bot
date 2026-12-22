@@ -442,8 +442,8 @@ async function h() {}; export = h;     →  typeof = function                   
 3. features/mining/*        ← 下一個（miningProfile / equipDurability / craftMaterials）
 4. features/fishing/*
 5. features/guild_club/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
-6. features/stock/*
-7. features/boss/*、features/dungeon/*
+6. features/stock/*        ✅ 第六批（#841 service 17 檔 + view 3 檔）
+7. features/boss/*、features/dungeon/*  ← 下一個
 8. features/marketplace/*、features/theft/*（錯誤最多，放最後）
 ```
 
@@ -1208,7 +1208,64 @@ export 形狀 18 個模組逐一比對全數一致（`forgeService.ensureRecipeU
 **假 collection 的坑**：`clone()` 用 `JSON.parse(JSON.stringify())` 會把 `Date` 變成字串，
 讀取端 `.getTime()` 當場爆。改用 `structuredClone`。
 
-下一步：Phase 3 第六批（`features/stock/*`）。
+### 第六批：股市系統（已完成）
+
+**PR**：#841（20 檔一次轉完，約 3,800 行）。這批沒有拆兩個 PR——service 與 view 的邊界
+在 `stockKingView` 那裡是互相咬合的（`myReigns` 的回傳要改成聯集，view 才收斂得掉
+`lastWeek`），拆開的話上半批自己不會是 `tsc` 零錯。
+
+**service（17 檔）**：`tradeService` / `shortService` / `portfolioService` / `priceEngine` /
+`stockTax` / `treasuryService` / `dividendService` / `eventEngine` / `delistService` /
+`triggerService` / `insiderService` / `leaderboardService` / `stockKingService` /
+`volumeService` / `seedService` / `symbolInput` / `symbolOptions`。
+**view / 繪圖（3 檔）**：`chartRenderer` / `chartView` / `stockKingView`。
+
+**Phase 1 收尾**：新增 `src/types/db/stock.ts`，補齊 11 個股市 collection 的 document
+interface，`client.d.ts` 原本的 11 個 `Collection<Document>` 全部收斂。欄位是拿
+`config/stocks.json`、`config/stockEvents.json` 與 repo 裡每一處 `$set` / `$inc` /
+`insertOne` 逐一對過寫的，**包含不在本批範圍內的寫入端**（`marketScheduler`、
+`stockEventAdmin`、`stockWeeklyRank`、`httpServer/stocksApi`）——`StockMarket` 的
+`pendingImpactShares` / `openedAt` / `sentimentUpdatedAt` 這三個欄位只有 `marketScheduler`
+在寫，只看 `features/stock/` 會漏掉。
+
+**這一批學到的**：
+
+- **`StockTransactions` 不要拆成逐 side 的聯集**。買有 `totalCost`、賣有 `proceeds` 與兩種稅、
+  融券有 `collateral`、配息有 `payout`，看起來很適合拆聯集，但排行榜與量能統計都是用
+  `$group` 一次掃全部 side，拆了只會讓那些 aggregate 每次都要先 narrow 一輪。全部宣告成
+  選填、在註解裡寫清楚哪個 side 有哪些欄位，比較實際。
+- **`channel.isTextBased()` 窄化之後還是不能 `.send()`**：narrow 的結果含
+  `PartialGroupDMChannel`，它沒有 `send`。沿用 guild_club 的 `as SendableChannels`。
+- **「兩者同進同出」的回傳值要寫成聯集，判斷式才能挑對欄位**。`myReigns` 原本回
+  `{ reigns: number; lastWeek: Date | null }`，view 用 `mine.reigns ?` 分支，`reigns: number`
+  不是字面量所以窄化不了、`lastWeek` 永遠是 `Date | null`。改成
+  `{ reigns: 0; lastWeek: null } | { reigns: number; lastWeek: Date }` 並讓 view 改判
+  `mine.lastWeek`，型別與實際不變量才對得起來。
+- **行為快照要連 PNG 一起比**：`chartRenderer` 三支都回 Buffer，逐位元組比對太脆弱
+  （字體版本一變就全紅），比 buffer 長度 + 前 16 bytes 就足以抓到「畫錯尺寸 / 走錯分支」。
+
+**附帶修正（#841）**：
+
+1. **停損 / 停利掃描跨 guild 取錯報價**。`triggerService.runScan` 的報價表 key 成 `symbol`，
+   兩個 guild 同時有同一支股票的受監視部位時，後掃到的 guild 會蓋掉前一個，前者的停損
+   就拿別人 guild 的價格去判斷 → 該成交的永遠不成交。改成 key 成 `guildId|symbol`。
+   （對照組：`shortService.runMarginScan` 的 `marketCache` 本來就有帶 guildId，
+   同一個檔案裡兩種寫法並存了一段時間都沒被發現。）
+2. **中文名含「股」的股票被切斷**。`symbolInput.cleanupInput` 把「股」單獨列進
+   `STATUS_TAGS` 整串剝掉，`CBPP`「嗶特控股」會被切成「嗶特控」，只剩
+   `name.startsWith(input)` 的 35 分 fallback 勉強命中；再上市一支名字相近的新股就會
+   變成同分歧義而回「找不到」。改成用 `/\d+\s*股/` 只剝「100 股」這種數量尾巴。
+   這條是 CLAUDE.md UX #10。
+
+**驗收結果**：`tsc` 0 錯、`npm test` 33/33（新增 4 個 test case：3 個 `symbolInput` 貼上解析
+＋ 1 個跨 guild 停損回歸測試，還原成舊 key 會紅）、smoke 5/5（111 指令檔 / 88 註冊 /
+193 handler 與轉換前一致）、`madge --circular` 維持 2 條沒有新增。export 形狀 20 個模組
+95 個 export 逐一比對全數一致。行為快照 506 組逐組 diff（買賣 / 融券開倉回補 / 斷頭與
+到期掃描 / 配息派發與 DM / 下市整理與換股補位 / 停損停利掃描 / 內線 / 突發事件 /
+國庫稅金 / 排行榜與名人堂 / autocomplete 選單 / K 線與走勢圖），差異只有上面第 2 點
+刻意改掉的 2 行 `cleanupInput` 輸出。
+
+下一步：Phase 3 第七批（`features/boss/*`、`features/dungeon/*`）。
 
 ---
 
