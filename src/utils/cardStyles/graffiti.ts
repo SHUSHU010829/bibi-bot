@@ -1,15 +1,9 @@
-// @ts-check
 // 街頭塗鴉風格：黑底磚牆 + 螢光黃噴漆字 + 紅色陰影 + 黃膠帶旋轉貼紙
 // Satori 限制：原 spec 用 Anton 體，這裡退回 NotoSansTC-Black 並加上 transform: skewX(-8deg) 模擬斜體。
 //   主數字陰影：絕對定位實心紅色塊 + offset，再疊上黃色主字。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   brickA: "#1F1F1F",
@@ -25,10 +19,10 @@ function brickWall() {
   // 6 行 x 7 列磚塊，偶數行偏移半磚
   const rowH = 100;
   const colW = 160;
-  const rows = [];
+  const rows: string[] = [];
   for (let r = 0; r < 6; r++) {
     const offset = r % 2 === 0 ? 0 : -colW / 2;
-    const cells = [];
+    const cells: string[] = [];
     for (let c = -1; c <= 7; c++) {
       const x = offset + c * colW;
       const bg = (r + c) % 2 === 0 ? COLORS.brickA : COLORS.brickB;
@@ -41,7 +35,19 @@ function brickWall() {
   return rows.join("");
 }
 
-function ductTape({ text, x, y, rotate = 0, fontSize = 18 }) {
+function ductTape({
+  text,
+  x,
+  y,
+  rotate = 0,
+  fontSize = 18,
+}: {
+  text: string;
+  x: number;
+  y: number;
+  rotate?: number;
+  fontSize?: number;
+}) {
   return `
     <div style="display:flex;position:absolute;left:${x}px;top:${y}px;padding:6px 14px;background:${COLORS.tape};font-family:'NotoSansTC';font-weight:900;font-size:${fontSize}px;color:${COLORS.brickA};letter-spacing:2px;transform:rotate(${rotate}deg) skewX(-8deg);line-height:1;">
       ${htmlEscape(text)}
@@ -50,7 +56,17 @@ function ductTape({ text, x, y, rotate = 0, fontSize = 18 }) {
 }
 
 // 紅影 + 黃字疊字。父層需明確寬度，避免 flex 中寬度塌成 0 → 子元素相對定位錯位。
-function sprayText({ text, size = 80, letter = 0, width = "100%" }) {
+function sprayText({
+  text,
+  size = 80,
+  letter = 0,
+  width = "100%",
+}: {
+  text: string;
+  size?: number;
+  letter?: number;
+  width?: string;
+}) {
   const baseStyle = `font-family:'NotoSansTC';font-weight:900;font-size:${size}px;line-height:1;letter-spacing:${letter}px;transform:skewX(-8deg);white-space:nowrap;`;
   return `
     <div style="display:flex;position:relative;width:${width};height:${size + 16}px;">
@@ -60,7 +76,7 @@ function sprayText({ text, size = 80, letter = 0, width = "100%" }) {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;position:relative;width:1080px;height:600px;background:${COLORS.brickA};font-family:'NotoSansTC';overflow:hidden;">
       ${brickWall()}
@@ -73,7 +89,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 12).toUpperCase();
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -119,7 +135,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12).toUpperCase();
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -211,4 +227,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

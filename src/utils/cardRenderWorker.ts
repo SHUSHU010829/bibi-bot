@@ -6,16 +6,21 @@
 //
 // 字體一次載入全集（TC Black/Medium、JP Black/Medium、SpaceMono 400/700），
 // 所有卡片都共用同一份 fontsCache，省記憶體也省 IO。
-const { parentPort } = require("worker_threads");
-const fs = require("fs/promises");
-const path = require("path");
-const satori = require("satori").default || require("satori");
-const { html } = require("satori-html");
-const { Resvg } = require("@resvg/resvg-js");
-const { loadAdditionalAsset } = require("./satoriEmoji");
+import { parentPort } from "worker_threads";
+import fs = require("fs/promises");
+import path = require("path");
+// satori 在 CJS 下是 { default: fn }，但不同版本有過兩種形狀，兩邊都接。
+import satoriModule = require("satori");
+const satori: typeof satoriModule.default =
+  (satoriModule as { default?: typeof satoriModule.default }).default ??
+  (satoriModule as unknown as typeof satoriModule.default);
+import { html } from "satori-html";
+import { Resvg } from "@resvg/resvg-js";
+import type { SatoriOptions } from "satori";
+import { loadAdditionalAsset } from "./satoriEmoji";
 
 const FONT_DIR = path.join(__dirname, "../../fonts");
-let fontsCache = null;
+let fontsCache: SatoriOptions["fonts"] | null = null;
 
 async function loadFonts() {
   if (fontsCache) return fontsCache;
@@ -37,7 +42,13 @@ async function loadFonts() {
   return fontsCache;
 }
 
-async function renderOne({ markup, width, height }) {
+interface RenderPayload {
+  markup: string;
+  width: number;
+  height: number;
+}
+
+async function renderOne({ markup, width, height }: RenderPayload) {
   const fonts = await loadFonts();
   const element = html(markup);
   const svg = await satori(element, {
@@ -51,23 +62,26 @@ async function renderOne({ markup, width, height }) {
   });
   // renderAsync 可讓 worker 內 IO 不獨佔執行緒；對主執行緒沒差，
   // 但對 worker 自己跑多個 task 時較友善。
-  const rendered = typeof resvg.renderAsync === "function"
-    ? await resvg.renderAsync()
-    : resvg.render();
+  // resvg 的型別只宣告同步 render()，但原生模組有 renderAsync，有就用。
+  const maybeAsync = resvg as Resvg & { renderAsync?: () => Promise<ReturnType<Resvg["render"]>> };
+  const rendered =
+    typeof maybeAsync.renderAsync === "function"
+      ? await maybeAsync.renderAsync()
+      : resvg.render();
   return Buffer.from(rendered.asPng());
 }
 
-parentPort.on("message", async (msg) => {
+parentPort!.on("message", async (msg: { id: number; payload: RenderPayload }) => {
   const { id, payload } = msg;
   try {
     const buf = await renderOne(payload);
-    parentPort.postMessage({ id, ok: true, buf });
+    parentPort!.postMessage({ id, ok: true, buf });
   } catch (e) {
-    parentPort.postMessage({
+    parentPort!.postMessage({
       id,
       ok: false,
-      error: e?.message || String(e),
-      stack: e?.stack,
+      error: (e as Error)?.message || String(e),
+      stack: (e as Error)?.stack,
     });
   }
 });

@@ -1,7 +1,14 @@
-// @ts-check
-const { renderCard } = require("./cardRenderer");
+import { renderCard } from "./cardRenderer";
 
-function buildMarkup(data) {
+interface WeeklyReportCardData {
+  topXp: { userId: string; xp: number; count: number; username?: string }[];
+  totalXp: number;
+  levelUpCount: number;
+  checkinCount: number;
+  weekRangeLabel: string;
+}
+
+function buildMarkup(data: WeeklyReportCardData) {
   const { topXp, totalXp, levelUpCount, checkinCount, weekRangeLabel } = data;
 
   const card = "#F4ECD8";
@@ -72,7 +79,9 @@ function buildMarkup(data) {
   `;
 }
 
-module.exports = async function generateWeeklyReportCard(data) {
+async function generateWeeklyReportCard(data: WeeklyReportCardData) {
   const markup = buildMarkup(data);
   return renderCard({ markup, width: 1080, height: 1350 });
-};
+}
+
+export = generateWeeklyReportCard;

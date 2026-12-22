@@ -1,11 +1,15 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import { getLevelProgress } from "./levelMath";
 
 /**
  * 計算指定 guild 本週（過去 7 天）的等級系統統計。
  * 第一版：top 10 XP / 升級總人次 / 簽到總人次。
  */
-module.exports = async function buildWeeklyReport(client, { guildId, timezone }) {
+async function buildWeeklyReport(
+  client: Client,
+  { guildId, timezone }: { guildId: string; timezone?: string },
+) {
   const tz = timezone || "Asia/Taipei";
   const now = DateTime.now().setZone(tz);
   const weekStart = now.minus({ days: 7 }).startOf("day");
@@ -14,8 +18,7 @@ module.exports = async function buildWeeklyReport(client, { guildId, timezone })
     guildId,
     rangeFrom: weekStart.toISO(),
     rangeTo: now.toISO(),
-    /** @type {{ userId: string; xp: number; count: number }[]} */
-    topXp: [],
+    topXp: [] as { userId: string; xp: number; count: number }[],
     levelUpCount: 0,
     checkinCount: 0,
     totalXp: 0,
@@ -83,14 +86,15 @@ module.exports = async function buildWeeklyReport(client, { guildId, timezone })
           { $group: { _id: "$userId", earned: { $sum: "$amount" } } },
         ])
         .toArray();
-      const earnedMap = new Map(earnedAgg.map((e) => [e._id, e.earned]));
+      const earnedMap = new Map<string, number>(
+        earnedAgg.map((e) => [e._id as string, (e.earned as number) || 0]),
+      );
 
       const docs = await client.userLevelsCollection
         .find({ guildId, userId: { $in: activeUsers } })
         .project({ userId: 1, totalXp: 1, level: 1 })
         .toArray();
 
-      const { getLevelProgress } = require("./levelMath");
       for (const d of docs) {
         const earned = earnedMap.get(d.userId) || 0;
         const beforeXp = Math.max(0, (d.totalXp || 0) - earned);
@@ -112,4 +116,6 @@ module.exports = async function buildWeeklyReport(client, { guildId, timezone })
   }
 
   return out;
-};
+}
+
+export = buildWeeklyReport;

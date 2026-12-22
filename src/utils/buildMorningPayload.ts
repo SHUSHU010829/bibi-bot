@@ -1,14 +1,13 @@
-// @ts-check
-const { DateTime } = require("luxon");
-const { AttachmentBuilder } = require("discord.js");
+import { DateTime } from "luxon";
+import { AttachmentBuilder } from "discord.js";
 
-const getStraw = require("./getStraw");
-const getLunarInfo = require("./getLunarInfo");
-const findNextSpecialDay = require("./findNextSpecialDay");
-const buildCardData = require("./buildCardData");
-const generateMorningCard = require("./generateMorningCard");
+import getStraw = require("./getStraw");
+import getLunarInfo = require("./getLunarInfo");
+import findNextSpecialDay = require("./findNextSpecialDay");
+import buildCardData = require("./buildCardData");
+import generateMorningCard = require("./generateMorningCard");
 
-module.exports = async function buildMorningPayload({ timezone }) {
+async function buildMorningPayload({ timezone }: { timezone: string }) {
   const now = DateTime.now().setZone(timezone);
   const strawResult = await getStraw();
   const lunarInfo = await getLunarInfo(now.year, now.month, now.day);
@@ -30,4 +29,6 @@ module.exports = async function buildMorningPayload({ timezone }) {
   const attachment = new AttachmentBuilder(pngBuffer, { name: fileName });
 
   return { cardData, pngBuffer, attachment, fileName };
-};
+}
+
+export = buildMorningPayload;

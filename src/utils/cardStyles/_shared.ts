@@ -1,24 +1,23 @@
-// @ts-check
 // 卡面風格共用工具：數字轉漢字、轉中文位數念法、千分位、XP 進度、頭像 fallback
 // 注意：滿足 Satori 限制，所有元件最終會以 HTML 字串透過 satori-html 轉成 JSX 結構。
 // — 不能用 SVG <pattern>、clip-path、mix-blend-mode、box-shadow blur，
 //   皆需以 div / gradient / 多層疊圖模擬。
 
-function fmtNumber(num) {
+function fmtNumber(num: number | string | null | undefined) {
   return Number(num || 0).toLocaleString();
 }
 
 // 阿拉伯數字 → 大寫漢字（廟宇用）
 // 例：755 → 柒佰伍拾伍；21115 → 貳萬壹仟壹佰壹拾伍
 // 開頭的 "壹拾" 簡化為 "拾"（台灣常用法）
-function toHanNumber(num) {
+function toHanNumber(num: number | string | null | undefined) {
   const n = Math.max(0, Math.floor(Number(num) || 0));
   if (n === 0) return "零";
   const digits = ["零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖"];
   const units = ["", "拾", "佰", "仟"];
   const bigUnits = ["", "萬", "億", "兆"];
 
-  function fourDigit(group) {
+  function fourDigit(group: number) {
     const s = String(group).padStart(4, "0");
     let out = "";
     let zeroPending = false;
@@ -38,7 +37,7 @@ function toHanNumber(num) {
     return out;
   }
 
-  const groups = [];
+  const groups: number[] = [];
   let rest = n;
   while (rest > 0) {
     groups.push(rest % 10000);
@@ -62,7 +61,7 @@ function toHanNumber(num) {
 
 // 阿拉伯數字 → 一般中文數字（位數念法）
 // 例：755 → 七五五；7600 → 七六〇〇
-function toSimpleHan(num) {
+function toSimpleHan(num: number | string | null | undefined) {
   const map = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
   return String(Math.max(0, Math.floor(Number(num) || 0)))
     .split("")
@@ -70,22 +69,22 @@ function toSimpleHan(num) {
     .join("");
 }
 
-function xpProgress(xp, xpMax) {
+function xpProgress(xp: number | null | undefined, xpMax: number | null | undefined) {
   const cur = Math.max(0, Number(xp) || 0);
   const max = Math.max(1, Number(xpMax) || 1);
   return Math.min(1, cur / max);
 }
 
-function clampPct(p) {
+function clampPct(p: number | null | undefined) {
   return Math.max(0, Math.min(100, Number(p) || 0));
 }
 
-function avatarFallbackChar(username) {
+function avatarFallbackChar(username: string | null | undefined) {
   const ch = (username || "?").trim()[0];
   return (ch || "?").toUpperCase();
 }
 
-function htmlEscape(s) {
+function htmlEscape(s: unknown) {
   return String(s ?? "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -95,14 +94,14 @@ function htmlEscape(s) {
 }
 
 // 取使用者名 + 大寫，限制長度避免破版
-function safeUsername(name, max = 14) {
+function safeUsername(name: string | null | undefined, max = 14) {
   const s = (name || "shushu").trim();
   if (Array.from(s).length <= max) return s;
   return Array.from(s).slice(0, max).join("") + "…";
 }
 
 // 將數字轉成英文大寫（皮革風格用）— 支援 0-999,999,999
-function numberToWords(num) {
+function numberToWords(num: number | string | null | undefined) {
   const n = Math.max(0, Math.floor(Number(num) || 0));
   if (n === 0) return "ZERO";
   const ones = [
@@ -114,7 +113,7 @@ function numberToWords(num) {
     "", "", "TWENTY", "THIRTY", "FORTY", "FIFTY", "SIXTY", "SEVENTY", "EIGHTY", "NINETY",
   ];
 
-  function under1000(x) {
+  function under1000(x: number) {
     let out = "";
     if (x >= 100) {
       out += ones[Math.floor(x / 100)] + " HUNDRED";
@@ -143,14 +142,4 @@ function numberToWords(num) {
   return str.trim();
 }
 
-module.exports = {
-  fmtNumber,
-  toHanNumber,
-  toSimpleHan,
-  xpProgress,
-  clampPct,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-  numberToWords,
-};
+export { fmtNumber, toHanNumber, toSimpleHan, xpProgress, clampPct, avatarFallbackChar, htmlEscape, safeUsername, numberToWords };

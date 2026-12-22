@@ -1,14 +1,8 @@
-// @ts-check
 // 北歐極簡風格：米白底 + 莫蘭迪藍綠 + 珊瑚橘點綴 + 大量留白 + 細線手繪
 // Satori 限制：避免複雜裝飾。拱門用 border-radius 上半圓模擬。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#F5F0E6",
@@ -20,7 +14,7 @@ const COLORS = {
   dim: "#8A8275",
 };
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;width:1080px;height:600px;background:${COLORS.bg};padding:36px;box-sizing:border-box;font-family:'NotoSansTC';flex-direction:column;">
       ${inner}
@@ -32,7 +26,7 @@ function smallDivider() {
   return `<div style="display:flex;width:36px;height:2px;background:${COLORS.coral};"></div>`;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14);
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -84,7 +78,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -180,4 +174,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

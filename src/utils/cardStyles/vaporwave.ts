@@ -1,16 +1,10 @@
-// @ts-check
 // 蒸汽波風格：深紫底 + 條紋粉紅太陽 + 青藍透視網格地平線 + 半中半英
 // Satori 限制：clip-path 不支援 → 條紋太陽用一個圓 + 多條黑色橫條覆蓋。
 //   transformOrigin + rotate 模擬透視輻射線。
 //   菱形頭像框：外層 rotate(45deg) + 內層 rotate(-45deg) 抵銷。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#0D0221",
@@ -24,7 +18,7 @@ const COLORS = {
 
 function stripedSun({ size = 220, x = 700, y = 30 }) {
   // 圓形 + 8 條黑色橫條切割
-  const stripes = [];
+  const stripes: string[] = [];
   const stripeH = 8;
   const gap = Math.floor(size / 9);
   for (let i = 1; i <= 7; i++) {
@@ -52,7 +46,7 @@ function gridFloor({ top = 380 }) {
     .join("");
 
   // 9 條輻射線：以 (540, 0) 為消失點，使用 transformOrigin: top
-  const radials = [];
+  const radials: string[] = [];
   for (let i = -4; i <= 4; i++) {
     const angle = i * 14;
     radials.push(
@@ -68,7 +62,7 @@ function gridFloor({ top = 380 }) {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;position:relative;width:1080px;height:600px;background:${COLORS.bg};font-family:'NotoSansTC';">
       ${stripedSun({ size: 240, x: 760, y: 40 })}
@@ -80,7 +74,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14);
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -117,7 +111,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -210,4 +204,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

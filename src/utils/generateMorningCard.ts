@@ -1,16 +1,19 @@
-// @ts-check
-const getFortuneTheme = require("./getFortuneTheme");
-const { renderCard } = require("./cardRenderer");
+import getFortuneTheme = require("./getFortuneTheme");
+import { renderCard } from "./cardRenderer";
+import buildCardData = require("./buildCardData");
 
-function chunkByTwo(arr) {
-  const out = [];
+type MorningCardData = ReturnType<typeof buildCardData>;
+type Theme = ReturnType<typeof getFortuneTheme>;
+
+function chunkByTwo(arr: string[]) {
+  const out: string[] = [];
   for (let i = 0; i < arr.length; i += 2) {
     out.push(arr.slice(i, i + 2).join(" · "));
   }
   return out;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: MorningCardData & { theme: Theme }) {
   const {
     theme,
     fortuneText,
@@ -125,10 +128,10 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateMorningCard(data) {
+async function generateMorningCard(data: MorningCardData) {
   const theme = getFortuneTheme(data.fortuneText);
   const markup = buildMarkup({ ...data, theme });
   return renderCard({ markup, width: 1080, height: 1080 });
 }
 
-module.exports = generateMorningCard;
+export = generateMorningCard;

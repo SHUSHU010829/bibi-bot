@@ -1,11 +1,25 @@
-// @ts-check
-const { getTier } = require("./levelTier");
-const LruCache = require("./lruCache");
-const { renderCard, fetchAvatarDataUri } = require("./cardRenderer");
+import { getTier } from "./levelTier";
+import LruCache = require("./lruCache");
+import { renderCard, fetchAvatarDataUri } from "./cardRenderer";
 
-const levelUpCardCache = new LruCache(256);
+const levelUpCardCache = new LruCache<string, Buffer>(256);
 
-function buildMarkup({ username, avatarDataUri, beforeLevel, afterLevel, totalXp }) {
+interface LevelUpCardData {
+  username?: string;
+  avatarUrl?: string;
+  avatarDataUri?: string | null;
+  beforeLevel: number;
+  afterLevel: number;
+  totalXp: number;
+}
+
+function buildMarkup({
+  username,
+  avatarDataUri,
+  beforeLevel,
+  afterLevel,
+  totalXp,
+}: LevelUpCardData) {
   const tier = getTier(afterLevel);
   const ink = "#2A2420";
   const card = "#F4ECD8";
@@ -48,16 +62,20 @@ function buildMarkup({ username, avatarDataUri, beforeLevel, afterLevel, totalXp
   `;
 }
 
-function buildCacheKey(data) {
+// 快取鍵要帶「畫面上看得到的所有東西」：頭像會被 base64 進卡片，升級前後等級與
+// 總經驗都直接印在卡上。原本用的 fromLevel / toLevel / userId / cardAccent 根本
+// 沒有人傳，整個鍵等於只有 username，同一個人第二次升級會拿到上一張卡。
+function buildCacheKey(data: LevelUpCardData) {
   return [
-    data.userId || data.username || "",
-    data.fromLevel ?? "",
-    data.toLevel ?? "",
-    data.cardAccent || "",
+    data.username || "",
+    data.avatarUrl || "",
+    data.beforeLevel ?? "",
+    data.afterLevel ?? "",
+    data.totalXp ?? "",
   ].join("|");
 }
 
-async function generateLevelUpCard(data) {
+async function generateLevelUpCard(data: LevelUpCardData) {
   const cacheKey = buildCacheKey(data);
   const cached = levelUpCardCache.get(cacheKey);
   if (cached) return cached;
@@ -70,4 +88,4 @@ async function generateLevelUpCard(data) {
   return buf;
 }
 
-module.exports = generateLevelUpCard;
+export = generateLevelUpCard;

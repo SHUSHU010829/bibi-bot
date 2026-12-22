@@ -1,8 +1,17 @@
-// @ts-check
-const getFortuneTheme = require("./getFortuneTheme");
-const { renderCard } = require("./cardRenderer");
+import getFortuneTheme = require("./getFortuneTheme");
+import { renderCard } from "./cardRenderer";
 
-const FORTUNE_LABELS_EN = {
+interface FortuneCardData {
+  fortuneText: string;
+  question?: string | null;
+  poemContent?: string | null;
+  poemOrigin?: string | null;
+  poemAuthor?: string | null;
+  dateStr: string;
+  serialNo: string;
+}
+
+const FORTUNE_LABELS_EN: Record<string, string> = {
   大吉: "GREAT FORTUNE",
   中吉: "GOOD FORTUNE",
   小吉: "SMALL FORTUNE",
@@ -11,7 +20,7 @@ const FORTUNE_LABELS_EN = {
   大凶: "GREAT MISFORTUNE",
 };
 
-const FORTUNE_BLESSINGS = {
+const FORTUNE_BLESSINGS: Record<string, string> = {
   大吉: "鴻運當頭　諸事皆宜",
   中吉: "穩步前行　好事將至",
   小吉: "細水長流　日漸轉好",
@@ -21,7 +30,7 @@ const FORTUNE_BLESSINGS = {
 };
 
 // Noto Sans TC woff 子集字體缺部分全形標點，做安全替換
-const PUNCT_MAP = {
+const PUNCT_MAP: Record<string, string> = {
   "，": "、",
   "！": "。",
   "？": "?",
@@ -29,28 +38,35 @@ const PUNCT_MAP = {
   "・": "·",
 };
 
-function sanitize(text) {
+function sanitize(text: string | null | undefined) {
   if (!text) return text;
   return String(text).replace(/[，！？；・]/g, (c) => PUNCT_MAP[c] || c);
 }
 
-function splitPoem(content) {
+function splitPoem(content: string | null | undefined) {
   if (!content) return [];
   const parts = content.split(/(?<=[，。！？；])/);
   return parts
     .map((s) => sanitize(s.trim()))
-    .filter(Boolean)
+    .filter((s): s is string => Boolean(s))
     .slice(0, 4);
 }
 
 // 拆出句尾標點，配合左側同寬的透明幽靈標點，做到本文視覺置中
-function parsePoemLine(line) {
+function parsePoemLine(line: string) {
   const m = line.match(/^(.+?)([、。?·]+)$/);
   if (!m) return { body: line, punct: "" };
   return { body: m[1], punct: m[2] };
 }
 
-function buildMarkup(data) {
+function buildMarkup(
+  data: FortuneCardData & {
+    theme: ReturnType<typeof getFortuneTheme>;
+    fortuneLabel: string;
+    blessing: string;
+    poemLines: string[];
+  },
+) {
   const {
     theme,
     fortuneText,
@@ -111,7 +127,7 @@ function buildMarkup(data) {
                 </div>
                 <div style="display:flex;flex-direction:column;align-items:center;width:100%;">
                   ${poemLines
-                    .map((line) => {
+                    .map((line: string) => {
                       const { body, punct } = parsePoemLine(line);
                       return `
                     <div style="display:flex;justify-content:center;align-items:center;width:100%;font-family:'NotoSansTC';font-weight:500;font-size:38px;line-height:1.7;letter-spacing:6px;">
@@ -148,7 +164,7 @@ function buildMarkup(data) {
   `;
 }
 
-async function generateFortuneCard(data) {
+async function generateFortuneCard(data: FortuneCardData) {
   const theme = getFortuneTheme(data.fortuneText);
   const fortuneLabel = FORTUNE_LABELS_EN[data.fortuneText] || "FORTUNE";
   const blessing = FORTUNE_BLESSINGS[data.fortuneText] || "今日宜佛系";
@@ -167,4 +183,4 @@ async function generateFortuneCard(data) {
   return renderCard({ markup, width: 1080, height: 1350 });
 }
 
-module.exports = generateFortuneCard;
+export = generateFortuneCard;

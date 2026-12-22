@@ -4,16 +4,22 @@
 // 也提供共用的 fetchAvatarDataUri（含短 timeout + LRU cache），
 // 避免各 generator 各自實作、各自吃 8 秒 timeout。
 
-const path = require("path");
-const { Worker } = require("worker_threads");
-const axios = require("axios");
+import path = require("path");
+import { Worker } from "worker_threads";
+import axios from "axios";
 
-const LruCache = require("./lruCache");
+import LruCache = require("./lruCache");
+
+interface PendingEntry {
+  resolve: (buf: Buffer) => void;
+  reject: (err: Error) => void;
+  timer: NodeJS.Timeout | null;
+}
 
 // ─── render worker（常駐 + lazy） ────────────────────────────────────────
-let worker = null;
+let worker: Worker | null = null;
 let nextId = 1;
-const pending = new Map();
+const pending = new Map<number, PendingEntry>();
 
 // Worker hang 時不能讓上層永遠等。超過這個時間直接拒絕這一張卡。
 //
@@ -25,7 +31,7 @@ const RENDER_TIMEOUT_MS = 4000;
 const MAX_CONSECUTIVE_TIMEOUTS = 3;
 let consecutiveTimeouts = 0;
 
-function killWorker(reason) {
+function killWorker(reason: string) {
   if (!worker) return;
   const dead = worker;
   worker = null;
@@ -44,7 +50,7 @@ function killWorker(reason) {
 function getWorker() {
   if (worker) return worker;
   worker = new Worker(path.join(__dirname, "cardRenderWorker.js"));
-  worker.on("message", (msg) => {
+  worker.on("message", (msg: { id: number; ok: boolean; buf?: Buffer | Uint8Array; error?: string; stack?: string }) => {
     const entry = pending.get(msg.id);
     if (!entry) return;
     pending.delete(msg.id);
@@ -52,7 +58,7 @@ function getWorker() {
     if (msg.ok) {
       // 跨 worker postMessage 後 Node Buffer 會降級成 Uint8Array，
       // discord.js 的 resolveFile 只認 Buffer / string / stream，要包回去。
-      const buf = Buffer.isBuffer(msg.buf) ? msg.buf : Buffer.from(msg.buf);
+      const buf = Buffer.isBuffer(msg.buf) ? msg.buf : Buffer.from(msg.buf!);
       consecutiveTimeouts = 0;
       entry.resolve(buf);
     } else {
@@ -61,7 +67,7 @@ function getWorker() {
       entry.reject(err);
     }
   });
-  worker.on("error", (err) => {
+  worker.on("error", (err: Error) => {
     for (const entry of pending.values()) {
       if (entry.timer) clearTimeout(entry.timer);
       entry.reject(err);
@@ -69,7 +75,7 @@ function getWorker() {
     pending.clear();
     worker = null;
   });
-  worker.on("exit", (code) => {
+  worker.on("exit", (code: number) => {
     if (code !== 0) {
       const err = new Error(`card render worker exited with code ${code}`);
       for (const entry of pending.values()) {
@@ -83,11 +89,19 @@ function getWorker() {
   return worker;
 }
 
-function renderCard({ markup, width, height }) {
+function renderCard({
+  markup,
+  width,
+  height,
+}: {
+  markup: string;
+  width: number;
+  height: number;
+}): Promise<Buffer> {
   const w = getWorker();
   const id = nextId++;
-  return new Promise((resolve, reject) => {
-    const entry = { resolve, reject, timer: null };
+  return new Promise<Buffer>((resolve, reject) => {
+    const entry: PendingEntry = { resolve, reject, timer: null };
     pending.set(id, entry);
     entry.timer = setTimeout(() => {
       if (!pending.has(id)) return;
@@ -111,11 +125,11 @@ function renderCard({ markup, width, height }) {
 // ─── avatar 抓取 + cache ────────────────────────────────────────────────
 // 縮短 timeout（原本各檔案 5~8s，避免單一玩家的慢 CDN 拖垮其他互動），
 // 並做 in-memory cache：同一 URL 短時間內不再抓。
-const AVATAR_CACHE = new LruCache(512);
+const AVATAR_CACHE = new LruCache<string, { uri: string; at: number }>(512);
 const AVATAR_TTL_MS = 10 * 60 * 1000; // 10 分鐘
 const AVATAR_TIMEOUT_MS = 3000;
 
-function detectImageMime(buffer, contentType) {
+function detectImageMime(buffer: Buffer, contentType: string | undefined) {
   if (buffer && buffer.length >= 4) {
     if (
       buffer[0] === 0x89 &&
@@ -151,7 +165,7 @@ function detectImageMime(buffer, contentType) {
   return null;
 }
 
-async function fetchAvatarDataUri(url) {
+async function fetchAvatarDataUri(url: string | null | undefined) {
   if (!url) return null;
   const now = Date.now();
   const cached = AVATAR_CACHE.get(url);
@@ -163,7 +177,11 @@ async function fetchAvatarDataUri(url) {
       timeout: AVATAR_TIMEOUT_MS,
     });
     const buffer = Buffer.from(res.data);
-    const mime = detectImageMime(buffer, res.headers?.["content-type"]);
+    const contentType = res.headers?.["content-type"];
+    const mime = detectImageMime(
+      buffer,
+      typeof contentType === "string" ? contentType : undefined,
+    );
     if (!mime) return null;
     const uri = `data:${mime};base64,${buffer.toString("base64")}`;
     AVATAR_CACHE.set(url, { uri, at: now });
@@ -182,8 +200,4 @@ async function warmUp() {
   await renderCard({ markup, width: 8, height: 8 });
 }
 
-module.exports = {
-  renderCard,
-  fetchAvatarDataUri,
-  warmUp,
-};
+export { renderCard, fetchAvatarDataUri, warmUp };
