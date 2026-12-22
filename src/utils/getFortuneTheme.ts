@@ -1,5 +1,13 @@
-// @ts-check
-const FORTUNE_THEMES = {
+interface FortuneTheme {
+  bg: string;
+  card: string;
+  accent: string;
+  ink: string;
+  muted: string;
+  teal: string;
+}
+
+const FORTUNE_THEMES: Record<string, FortuneTheme> = {
   大吉: {
     bg: "#C9302C",
     card: "#F4ECD8",
@@ -50,5 +58,8 @@ const FORTUNE_THEMES = {
   },
 };
 
-module.exports = (fortuneText) =>
-  FORTUNE_THEMES[fortuneText] || FORTUNE_THEMES["沒想法"];
+function getFortuneTheme(fortuneText: string) {
+  return FORTUNE_THEMES[fortuneText] || FORTUNE_THEMES["沒想法"];
+}
+
+export = getFortuneTheme;

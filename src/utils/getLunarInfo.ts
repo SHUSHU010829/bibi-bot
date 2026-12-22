@@ -1,15 +1,23 @@
-require("colors");
-const { SolarDay } = require("tyme4ts");
-const changeTraditional = require("./changeTraditional");
+import "colors";
+import { SolarDay } from "tyme4ts";
+import changeTraditional = require("./changeTraditional");
 
-/**
- * 獲取農曆資訊（日期、宜忌）
- * @param {number} year - 西曆年
- * @param {number} month - 西曆月
- * @param {number} day - 西曆日
- * @returns {Object} 農曆資訊
- */
-async function getLunarInfo(year, month, day) {
+interface LunarInfo {
+  lunarDate: string;
+  lunarYear: string;
+  lunarMonth: string;
+  lunarDay: string;
+  zodiac: string;
+  recommends: string[];
+  avoids: string[];
+}
+
+/** 獲取農曆資訊（日期、宜忌）；失敗時回 null。 */
+async function getLunarInfo(
+  year: number,
+  month: number,
+  day: number,
+): Promise<LunarInfo | null> {
   try {
     const solar = SolarDay.fromYmd(year, month, day);
     const lunar = solar.getLunarDay();
@@ -74,4 +82,4 @@ async function getLunarInfo(year, month, day) {
   }
 }
 
-module.exports = getLunarInfo;
+export = getLunarInfo;

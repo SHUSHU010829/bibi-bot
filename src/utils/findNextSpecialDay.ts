@@ -1,8 +1,7 @@
-// @ts-check
-const fs = require("fs");
-const path = require("path");
-const { DateTime } = require("luxon");
-const { DEFAULTS_DIR } = require("./dataPaths");
+import fs = require("fs");
+import path = require("path");
+import { DateTime } from "luxon";
+import { DEFAULTS_DIR } from "./dataPaths";
 
 // 行事曆是唯讀資產：由 npm run update-calendar 寫回 repo、隨映像一起部署，
 // 執行期沒有任何地方會改它。所以要讀隨映像帶進來的那份，不能走 DATA_DIR——
@@ -10,7 +9,14 @@ const { DEFAULTS_DIR } = require("./dataPaths");
 // 行事曆再部署也不會生效（舊的那份會一直留在 volume 裡）。
 const CALENDAR_FILE = path.join(DEFAULTS_DIR, "calender.json");
 
-function loadCalenderData() {
+interface CalendarDay {
+  date: string;
+  week: string;
+  isHoliday: boolean;
+  description: string;
+}
+
+function loadCalenderData(): CalendarDay[] | null {
   try {
     if (fs.existsSync(CALENDAR_FILE)) {
       return JSON.parse(fs.readFileSync(CALENDAR_FILE, "utf8"));
@@ -21,15 +27,13 @@ function loadCalenderData() {
   return null;
 }
 
-/**
- * 找出當日（含）之後第一個帶有 description 的日子，以及還有幾天。
- * 當天就是特殊日時，daysUntilSpecialDay 會是 0。
- *
- * @param {DateTime} now
- * @param {string} timezone
- * @returns {{ nextSpecialDay: object|null, daysUntilSpecialDay: number|null }}
- */
-function findNextSpecialDay(now, timezone) {
+// 兩個欄位同進同出：沒有下一個特殊日時兩個都是 null，呼叫端靠 nextSpecialDay 判斷。
+type NextSpecialDay =
+  | { nextSpecialDay: null; daysUntilSpecialDay: null }
+  | { nextSpecialDay: CalendarDay; daysUntilSpecialDay: number };
+
+/** 找出當日（含）之後第一個帶有 description 的日子，以及還有幾天。當天就是特殊日時會是 0。 */
+function findNextSpecialDay(now: DateTime, timezone: string): NextSpecialDay {
   const searchDate = now.toFormat("yyyyMMdd");
 
   const calenderData = loadCalenderData();
@@ -39,12 +43,12 @@ function findNextSpecialDay(now, timezone) {
 
   const sortedSpecialDays = calenderData
     .filter(
-      (data) =>
+      (data: CalendarDay) =>
         data.description &&
         data.description.trim() !== "" &&
         data.date >= searchDate
     )
-    .sort((a, b) => a.date.localeCompare(b.date));
+    .sort((a: CalendarDay, b: CalendarDay) => a.date.localeCompare(b.date));
 
   if (sortedSpecialDays.length === 0) {
     return { nextSpecialDay: null, daysUntilSpecialDay: null };
@@ -61,4 +65,4 @@ function findNextSpecialDay(now, timezone) {
   return { nextSpecialDay, daysUntilSpecialDay };
 }
 
-module.exports = findNextSpecialDay;
+export = findNextSpecialDay;

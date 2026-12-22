@@ -1,5 +1,6 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { Collection } from "mongodb";
+import type { FoodDoc } from "../types/db";
 
 /**
  * 初始化食物資料庫
@@ -9,7 +10,7 @@ require("colors");
  * 3. 包含各種分類的食物和趣味選項
  */
 
-const initialFoodData = [
+const initialFoodData: Omit<FoodDoc, "_id" | "drawCount">[] = [
   // === 早餐 ===
   { name: "蛋餅", category: "breakfast" },
   { name: "蛋餅加蛋", category: "breakfast" },
@@ -322,7 +323,10 @@ const initialFoodData = [
   { name: "白開水", category: "beverage", beverageStore: "其他" },
 ];
 
-async function initializeFoodData(collection, clearExisting = false) {
+async function initializeFoodData(
+  collection: Collection<FoodDoc>,
+  clearExisting = false,
+) {
   try {
     console.log("[INFO] Starting food data initialization...".cyan);
 
@@ -385,4 +389,4 @@ async function initializeFoodData(collection, clearExisting = false) {
   }
 }
 
-module.exports = { initializeFoodData, initialFoodData };
+export { initializeFoodData, initialFoodData };

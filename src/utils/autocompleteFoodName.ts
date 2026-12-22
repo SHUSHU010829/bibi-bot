@@ -1,10 +1,13 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { AutocompleteInteraction, Client } from "discord.js";
 
-const { respondChoices } = require("./choiceInput");
-const { foodNameChoices, FOOD_NAME_STRIP } = require("../features/food/foodNameChoices");
+import { respondChoices } from "./choiceInput";
+import { foodNameChoices, FOOD_NAME_STRIP } from "../features/food/foodNameChoices";
 
-module.exports = async (client, interaction) => {
+async function autocompleteFoodName(
+  client: Client,
+  interaction: AutocompleteInteraction,
+) {
   const focused = interaction.options.getFocused(true);
   if (focused.name !== "食物名稱") {
     return interaction.respond([]).catch(() => {});
@@ -17,4 +20,6 @@ module.exports = async (client, interaction) => {
     console.log(`[ERROR] Food name autocomplete failed:\n${err}`.red);
     interaction.respond([]).catch(() => {});
   }
-};
+}
+
+export = autocompleteFoodName;

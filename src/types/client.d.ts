@@ -12,6 +12,10 @@
 
 import type { Collection, Db, Document } from "mongodb";
 import type {
+  CommandStat,
+  RolePanelsDoc,
+  SuggestionPanelsDoc,
+  VoiceSession,
   RecommendationDoc,
   FreeGamePushedDoc,
   TwitchLiveStateDoc,
@@ -156,7 +160,7 @@ declare module "discord.js" {
     /** FoodList */
     collection: Collection<FoodDoc>;
     /** CommandStats */
-    commandStatsCollection: Collection<Document>;
+    commandStatsCollection: Collection<CommandStat>;
     /** CooldownReminders */
     cooldownRemindersCollection: Collection<CooldownReminderDoc>;
     /** Countdowns */
@@ -296,7 +300,7 @@ declare module "discord.js" {
     /** Reminders */
     remindersCollection: Collection<ReminderDoc>;
     /** RolePanels */
-    rolePanelsCollection: Collection<Document>;
+    rolePanelsCollection: Collection<RolePanelsDoc>;
     /** RouletteGames */
     rouletteGamesCollection: Collection<Document>;
     /** RssWeeklyPosts */
@@ -334,7 +338,7 @@ declare module "discord.js" {
     /** StockTreasury */
     stockTreasuryCollection: Collection<StockTreasuryDoc>;
     /** SuggestionPanels */
-    suggestionPanelsCollection: Collection<Document>;
+    suggestionPanelsCollection: Collection<SuggestionPanelsDoc>;
     /** SurveyResponses */
     surveyResponsesCollection: Collection<Document>;
     /** SwordBreaks */
@@ -362,7 +366,7 @@ declare module "discord.js" {
     /** UserSettings */
     userSettingsCollection: Collection<UserSettingsDoc>;
     /** VoiceSessions */
-    voiceSessionsCollection: Collection<Document>;
+    voiceSessionsCollection: Collection<VoiceSession>;
     /** VoiceStats */
     voiceStatsCollection: Collection<VoiceStat>;
     /** VotingProposals */

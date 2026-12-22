@@ -1,7 +1,7 @@
-require("colors");
-const axios = require("axios");
+import "colors";
+import axios from "axios";
 
-module.exports = async () => {
+async function getAnswer() {
   const apiUrl = "https://oiapi.net/API/BOfA";
 
   try {
@@ -11,9 +11,9 @@ module.exports = async () => {
     }
     return response.data;
   } catch (error) {
-    console.log(
-      `[ERROR] An error occurred inside the getAnswer:\n${error}`.red
-    );
+    console.log(`[ERROR] An error occurred inside the getAnswer:\n${error}`.red);
     return null;
   }
-};
+}
+
+export = getAnswer;

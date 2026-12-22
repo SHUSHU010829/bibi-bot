@@ -2,18 +2,20 @@
 // AI 分類在 services/recommendationClassifier.js 進行；本檔只做純文字處理，
 // 用作 AI 缺席時的 fallback，以及 AI 結果的 schema 驗證。
 
-const {
-  TYPES,
-  CUISINES,
-  CUISINE_KEYWORDS,
-  BAR_KEYWORDS,
-  CAFE_KEYWORDS,
-  BEVERAGE_KEYWORDS,
-  ENTERTAINMENT_KEYWORDS,
-  MEAL_TIME_KEYWORDS,
-  AREA_REGIONS,
-  AREA_LANDMARKS,
-} = require("../constants/recommendationCategories");
+import { TYPES, CUISINES, CUISINE_KEYWORDS, BAR_KEYWORDS, CAFE_KEYWORDS, BEVERAGE_KEYWORDS, ENTERTAINMENT_KEYWORDS, MEAL_TIME_KEYWORDS, AREA_REGIONS, AREA_LANDMARKS, } from "../constants/recommendationCategories";
+
+export type RecommendationType = keyof typeof TYPES;
+
+// AI 回傳 / 內部儲存的分析結果 schema
+export interface RecommendationAnalysis {
+  type: RecommendationType;
+  cuisine: string | null;
+  mealTimes: string[];
+  area: string | null;
+  name: string | null;
+  summary: string;
+  keywords: string[];
+}
 
 const GMAPS_PATTERNS = [
   /https?:\/\/maps\.app\.goo\.gl\/[^\s<>"')\]]+/gi,
@@ -23,9 +25,9 @@ const GMAPS_PATTERNS = [
   /https?:\/\/g\.co\/kgs\/[^\s<>"')\]]+/gi,
 ];
 
-function extractMapUrls(text) {
+function extractMapUrls(text: string | null | undefined) {
   if (!text) return [];
-  const found = new Set();
+  const found = new Set<string>();
   for (const re of GMAPS_PATTERNS) {
     const matches = text.match(re);
     if (matches) matches.forEach((u) => found.add(u.replace(/[).,!?。，！？]+$/, "")));
@@ -34,7 +36,7 @@ function extractMapUrls(text) {
 }
 
 // 過濾 AI 偶爾會把 og:title 直接抄成店名的通用值
-function isGenericPlaceName(name) {
+function isGenericPlaceName(name: unknown) {
   if (!name) return false;
   const t = String(name).trim().toLowerCase();
   if (!t) return false;
@@ -50,7 +52,7 @@ function isGenericPlaceName(name) {
 }
 
 // 看起來像地址而不是店名（台灣常見格式）：郵遞區號開頭、或縣市+區+路號
-function looksLikeAddress(text) {
+function looksLikeAddress(text: unknown) {
   if (!text) return false;
   const t = String(text).trim();
   if (!t) return false;
@@ -69,7 +71,7 @@ function looksLikeAddress(text) {
 }
 
 // Discord 訊息常見的非語意 token（mention / channel / role / emoji 等）
-function stripDiscordTokens(text) {
+function stripDiscordTokens(text: string | null | undefined) {
   if (!text) return "";
   return text
     .replace(/<@[!&]?\d+>/g, " ") // <@123>, <@!123>, <@&123>
@@ -79,7 +81,7 @@ function stripDiscordTokens(text) {
     .replace(/@(everyone|here)\b/g, " ");
 }
 
-function stripUrls(text) {
+function stripUrls(text: string | null | undefined) {
   if (!text) return "";
   return text
     .replace(/https?:\/\/\S+/g, " ")
@@ -88,17 +90,17 @@ function stripUrls(text) {
 }
 
 // 給 AI / heuristic 用的文字：URL、Discord token 都剝掉
-function cleanMessageText(text) {
+function cleanMessageText(text: string | null | undefined) {
   if (!text) return "";
   return stripDiscordTokens(stripUrls(text))
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function detectTypeHeuristic(text) {
+function detectTypeHeuristic(text: string | null | undefined): RecommendationType {
   if (!text) return "other";
   const lower = text.toLowerCase();
-  const hit = (list) => list.some((kw) => lower.includes(kw.toLowerCase()));
+  const hit = (list: string[]) => list.some((kw) => lower.includes(kw.toLowerCase()));
   if (hit(BAR_KEYWORDS)) return "bar";
   if (hit(ENTERTAINMENT_KEYWORDS)) return "entertainment";
   if (hit(CAFE_KEYWORDS)) return "cafe";
@@ -113,7 +115,7 @@ function detectTypeHeuristic(text) {
   return "other";
 }
 
-function detectCuisineHeuristic(text) {
+function detectCuisineHeuristic(text: string | null | undefined): string | null {
   if (!text) return null;
   const lower = text.toLowerCase();
   for (const [cuisine, kws] of CUISINE_KEYWORDS) {
@@ -122,16 +124,16 @@ function detectCuisineHeuristic(text) {
   return null;
 }
 
-function detectMealTimesHeuristic(text) {
+function detectMealTimesHeuristic(text: string | null | undefined) {
   if (!text) return [];
-  const hits = new Set();
+  const hits = new Set<string>();
   for (const [mealTime, kws] of MEAL_TIME_KEYWORDS) {
     if (kws.some((kw) => text.includes(kw))) hits.add(mealTime);
   }
   return Array.from(hits);
 }
 
-function detectAreaHeuristic(text) {
+function detectAreaHeuristic(text: string | null | undefined): string | null {
   if (!text) return null;
   // 1) 行政區（XX區 / XX鄉 / XX鎮）
   const districtMatch = text.match(
@@ -150,7 +152,7 @@ function detectAreaHeuristic(text) {
 }
 
 // 從訊息文字中粗抽店名候選：第一行或第一個非 emoji 字串
-function detectNameHeuristic(text) {
+function detectNameHeuristic(text: string | null | undefined): string | null {
   if (!text) return null;
   const cleaned = cleanMessageText(text);
   if (!cleaned) return null;
@@ -164,21 +166,21 @@ function detectNameHeuristic(text) {
   return compact.length > 30 ? compact.slice(0, 30) : compact;
 }
 
-function extractKeywords(text) {
+function extractKeywords(text: string | null | undefined) {
   if (!text) return [];
   const cleaned = cleanMessageText(text).toLowerCase();
-  const tokens = new Set();
+  const tokens = new Set<string>();
   // 中文連續 2~6 字 token（粗切，作為 search 用）
-  const chineseMatches = cleaned.match(/[一-龥]{2,6}/g) || [];
+  const chineseMatches = cleaned.match(/[一-龥]{2,6}/g) || ([] as string[]);
   chineseMatches.forEach((t) => tokens.add(t));
   // 英文單字
-  const englishMatches = cleaned.match(/[a-z][a-z0-9]{1,}/gi) || [];
+  const englishMatches = cleaned.match(/[a-z][a-z0-9]{1,}/gi) || ([] as string[]);
   englishMatches.forEach((t) => tokens.add(t.toLowerCase()));
   return Array.from(tokens).slice(0, 50);
 }
 
 // 啟發式整包分析（AI 失敗時用）
-function heuristicAnalyze(text) {
+function heuristicAnalyze(text: string | null | undefined) {
   const cleanText = cleanMessageText(text);
   const type = detectTypeHeuristic(cleanText);
   return {
@@ -196,13 +198,18 @@ function heuristicAnalyze(text) {
 }
 
 // 把 AI 回傳的物件規整成內部 schema，並過濾不合法值
-function normalizeAnalysis(analysis, fallbackText) {
-  const safe = analysis && typeof analysis === "object" ? analysis : {};
+function normalizeAnalysis(
+  analysis: Partial<RecommendationAnalysis> | null | undefined,
+  fallbackText?: string | null,
+) {
+  const safe: Partial<RecommendationAnalysis> =
+    analysis && typeof analysis === "object" ? analysis : {};
   const fallback = heuristicAnalyze(fallbackText || "");
 
-  const type = TYPES[safe.type] ? safe.type : fallback.type;
+  const type =
+    safe.type && TYPES[safe.type as RecommendationType] ? (safe.type as RecommendationType) : fallback.type;
 
-  let cuisine = null;
+  let cuisine: string | null = null;
   if (typeof safe.cuisine === "string" && safe.cuisine.trim()) {
     const v = safe.cuisine.trim();
     // 自由文字也接受，但長度上限 12 字
@@ -212,7 +219,7 @@ function normalizeAnalysis(analysis, fallbackText) {
   }
 
   const allowedMeals = new Set(["breakfast", "lunch", "dinner", "snack"]);
-  let mealTimes = [];
+  let mealTimes: string[] = [];
   if (Array.isArray(safe.mealTimes)) {
     mealTimes = safe.mealTimes.filter((m) => allowedMeals.has(m));
   }
@@ -236,7 +243,7 @@ function normalizeAnalysis(analysis, fallbackText) {
       ? safe.summary.trim().slice(0, 200)
       : fallback.summary;
 
-  let keywords = [];
+  let keywords: string[] = [];
   if (Array.isArray(safe.keywords)) {
     keywords = safe.keywords
       .filter((k) => typeof k === "string" && k.trim())
@@ -253,7 +260,7 @@ function normalizeAnalysis(analysis, fallbackText) {
 // 推薦訊息門檻判斷：必須有 Google Maps 連結。文字長度（去掉 URL 與
 // Discord 表情/mention 之後）會列入考量，但即使無文字，只要有 maps
 // 連結還是視為推薦（之後可以靠 mapMetas 補資訊）。
-function looksLikeRecommendation(text, minTextLength = 0) {
+function looksLikeRecommendation(text: string | null | undefined, minTextLength = 0) {
   const urls = extractMapUrls(text);
   if (urls.length === 0) return false;
   if (minTextLength <= 0) return true;
@@ -261,17 +268,5 @@ function looksLikeRecommendation(text, minTextLength = 0) {
   return clean.length >= minTextLength;
 }
 
-module.exports = {
-  extractMapUrls,
-  stripUrls,
-  stripDiscordTokens,
-  cleanMessageText,
-  heuristicAnalyze,
-  normalizeAnalysis,
-  looksLikeRecommendation,
-  extractKeywords,
-  isGenericPlaceName,
-  looksLikeAddress,
-};
-
-module.exports.CUISINES = CUISINES;
+export { CUISINES };
+export { extractMapUrls, stripUrls, stripDiscordTokens, cleanMessageText, heuristicAnalyze, normalizeAnalysis, looksLikeRecommendation, extractKeywords, isGenericPlaceName, looksLikeAddress };

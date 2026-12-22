@@ -1,18 +1,21 @@
-// @ts-check
 // 共用的建議面板資料存取層：優先使用 MongoDB（在 Zeabur 上能跨重新部署持久），
 // 若 Mongo 未連線則 fallback 到 src/data/suggestion-panels.json（僅作為開發環境或第一次
 // 部署的種子；在 Zeabur 上對檔案的寫入不會在重啟後保留）。
-const fs = require("fs");
-const path = require("path");
-const { getDataFile } = require("./dataPaths");
-require("colors");
+import fs = require("fs");
+import path = require("path");
+import { getDataFile } from "./dataPaths";
+import "colors";
+import type { Client } from "discord.js";
+import type { SuggestionPanelsDoc } from "../types/db";
 
 const PANELS_FILE = getDataFile("suggestion-panels.json");
 const DOC_ID = "suggestionPanels";
 
-const EMPTY = { panels: {}, pendingDeletions: {} };
+type PanelsData = Omit<SuggestionPanelsDoc, "_id">;
 
-function loadFromFile() {
+const EMPTY: PanelsData = { panels: {}, pendingDeletions: {} };
+
+function loadFromFile(): PanelsData {
   try {
     if (fs.existsSync(PANELS_FILE)) {
       const parsed = JSON.parse(fs.readFileSync(PANELS_FILE, "utf8"));
@@ -27,7 +30,7 @@ function loadFromFile() {
   return { ...EMPTY };
 }
 
-function saveToFile(data) {
+function saveToFile(data: PanelsData) {
   try {
     const dir = path.dirname(PANELS_FILE);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
@@ -37,8 +40,7 @@ function saveToFile(data) {
   }
 }
 
-function stripId(doc) {
-  if (!doc) return doc;
+function stripId(doc: SuggestionPanelsDoc): PanelsData {
   const { _id, ...rest } = doc;
   return {
     panels: rest.panels || {},
@@ -46,7 +48,7 @@ function stripId(doc) {
   };
 }
 
-async function loadPanels(client) {
+async function loadPanels(client: Client): Promise<PanelsData> {
   const collection = client?.suggestionPanelsCollection;
   if (!collection) {
     console.log(
@@ -70,7 +72,7 @@ async function loadPanels(client) {
   return seed;
 }
 
-async function savePanels(client, data) {
+async function savePanels(client: Client, data: Partial<PanelsData>) {
   const payload = {
     panels: data.panels || {},
     pendingDeletions: data.pendingDeletions || {},
@@ -93,4 +95,4 @@ async function savePanels(client, data) {
   saveToFile(payload);
 }
 
-module.exports = { loadPanels, savePanels };
+export { loadPanels, savePanels };

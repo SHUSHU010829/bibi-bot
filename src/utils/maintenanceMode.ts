@@ -10,27 +10,29 @@
 // 攔截點在 handlers/eventHandler.js 的 interactionCreate 派發前，因為按鈕 handler
 // 各自獨立、事件迴圈不會短路，只有在總派發點攔截才擋得住下游的 DB 寫入。
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
+import type { Interaction, RepliableInteraction } from "discord.js";
 
-const { maintenance, developersId } = require("../config");
+import { maintenance, developersId } from "../config";
 
 function isEnabled() {
   return process.env.MAINTENANCE_MODE === "true";
 }
 
-function isDeveloper(userId) {
+function isDeveloper(userId: string | undefined) {
+  if (!userId) return false;
   return Array.isArray(developersId) && developersId.includes(userId);
 }
 
 const readCommands = new Set(maintenance?.readCommands || []);
 
 // 這個互動在維修模式下是否該被擋。false = 放行（照常派發給 handler）。
-function isBlockedInteraction(interaction) {
+function isBlockedInteraction(interaction: Interaction) {
   if (!isEnabled()) return false;
   if (isDeveloper(interaction.user?.id)) return false;
 
@@ -74,7 +76,7 @@ function buildNoticeContainer() {
 
 // 送出維修公告。idempotent：interactionCreate 有兩個 listener（validations /
 // interactionCreate 兩個資料夾）都會觸發到這裡，已回覆過就直接跳過，避免重複發。
-async function sendNotice(interaction) {
+async function sendNotice(interaction: RepliableInteraction) {
   if (interaction.replied || interaction.deferred) return;
   try {
     await interaction.reply({
@@ -83,10 +85,11 @@ async function sendNotice(interaction) {
     });
   } catch (err) {
     // 10062：互動逾期；或已被另一個 listener 搶先回覆 → 皆無需處理
-    if (err?.code !== 10062 && err?.code !== 40060) {
-      console.log(`[WARN] 維修公告回覆失敗：${err?.message || err}`);
+    const code = (err as { code?: number })?.code;
+    if (code !== 10062 && code !== 40060) {
+      console.log(`[WARN] 維修公告回覆失敗：${(err as Error)?.message || err}`);
     }
   }
 }
 
-module.exports = { isEnabled, isBlockedInteraction, sendNotice };
+export { isEnabled, isBlockedInteraction, sendNotice };

@@ -12,6 +12,7 @@ module.exports = async (client) => {
     const applicationCommands = await getApplicationCommands(client, serverId);
 
     // 準備要註冊的指令數據
+    /** @type {import("discord.js").RESTPostAPIChatInputApplicationCommandsJSONBody[]} */
     const commandsToRegister = [];
 
     for (const localCommand of localCommands) {
@@ -21,8 +22,7 @@ module.exports = async (client) => {
       if (subcommandOnly) continue;
 
       // 將 SlashCommandBuilder 序列化為純 JSON，確保所有 option 都帶有 type 欄位
-      const commandJSON =
-        typeof data?.toJSON === "function" ? data.toJSON() : { ...data };
+      const commandJSON = data.toJSON();
       const commandName = commandJSON.name;
 
       // 跳過已標記為刪除的指令

@@ -3,7 +3,21 @@
 //
 // 環境變數：
 //   LOG_LEVEL=info|debug|warn|error  （未設時：dev=debug, prod=info）
-let pino;
+type LogFn = (...args: any[]) => void;
+
+interface BibiLogger {
+  fatal: LogFn;
+  error: LogFn;
+  warn: LogFn;
+  info: LogFn;
+  debug: LogFn;
+  trace: LogFn;
+  child: (bindings: Record<string, unknown>) => BibiLogger;
+}
+
+type PinoFactory = typeof import("pino").pino;
+
+let pino: PinoFactory | null;
 try {
   pino = require("pino");
 } catch (e) {
@@ -15,7 +29,7 @@ function envLogLevel() {
   return process.env.NODE_ENV === "production" ? "info" : "debug";
 }
 
-let logger;
+let logger: BibiLogger;
 
 if (pino) {
   const isDev = process.env.NODE_ENV !== "production";
@@ -40,9 +54,16 @@ if (pino) {
   }
 } else {
   // pino 還沒裝 → 退化成最簡 console wrapper，介面相容
-  const levels = { fatal: 60, error: 50, warn: 40, info: 30, debug: 20, trace: 10 };
+  const levels: Record<string, number> = {
+    fatal: 60,
+    error: 50,
+    warn: 40,
+    info: 30,
+    debug: 20,
+    trace: 10,
+  };
   const threshold = levels[envLogLevel()] || 30;
-  const log = (lvl, args) => {
+  const log = (lvl: string, args: any[]) => {
     if (levels[lvl] < threshold) return;
     const [first, ...rest] = args;
     if (typeof first === "object") {
@@ -53,7 +74,7 @@ if (pino) {
       console.log(`[${lvl.toUpperCase()}] ${first}`, ...rest);
     }
   };
-  logger = {
+  const fallback: BibiLogger = {
     fatal: (...a) => log("fatal", a),
     error: (...a) => log("error", a),
     warn: (...a) => log("warn", a),
@@ -61,21 +82,21 @@ if (pino) {
     debug: (...a) => log("debug", a),
     trace: (...a) => log("trace", a),
     child: (bindings) => {
-      const child = {};
+      const child = {} as BibiLogger;
       for (const lvl of Object.keys(levels)) {
-        child[lvl] = (...a) => {
+        child[lvl as keyof BibiLogger] = ((...a: any[]) => {
           if (typeof a[0] === "object") {
             log(lvl, [{ ...bindings, ...a[0] }, ...a.slice(1)]);
           } else {
             log(lvl, [{ ...bindings }, ...a]);
           }
-        };
+        }) as never;
       }
-      child.child = logger.child;
+      child.child = fallback.child;
       return child;
     },
   };
+  logger = fallback;
 }
 
-module.exports = logger;
-module.exports.child = (bindings) => logger.child(bindings);
+export = logger;
