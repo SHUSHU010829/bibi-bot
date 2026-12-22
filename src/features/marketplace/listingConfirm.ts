@@ -1,6 +1,6 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto from "crypto";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -10,13 +10,14 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-} = require("discord.js");
-const { marketplace, bank } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const itemAccess = require("./itemAccess");
-const marketplaceService = require("./marketplaceService");
-const marketSaleMonitor = require("../economy/marketSaleMonitor");
-const {
+} from "discord.js";
+import type { Client } from "discord.js";
+import { marketplace, bank } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import * as itemAccess from "./itemAccess";
+import * as marketplaceService from "./marketplaceService";
+import * as marketSaleMonitor from "../economy/marketSaleMonitor";
+import {
   BUY_PREFIX,
   FULFILL_PREFIX,
   BULK_SELL_PREFIX,
@@ -25,34 +26,103 @@ const {
   VIEW_MYSTALL_ID,
   VIEW_BROWSE_ID,
   buildLiveListingCard,
-} = require("./marketplaceView");
+} from "./marketplaceView";
+import type { MarketItemType, MarketListing } from "../../types/db";
 
 // 有成交進度、公開卡需即時更新的單型
 const LIVE_KINDS = new Set(["bulk", "bulk_sell", "swap"]);
 
+type ServiceParams<F extends (client: Client, opts: never) => unknown> = Parameters<F>[1];
+
+/** 預覽卡共用的欄位。_token / _createdAt 由 stash 補上。 */
+interface PendingCommon {
+  ownerId: string;
+  guildId: string;
+  title?: string | null;
+  _token: string;
+  _createdAt: number;
+}
+
+/** 「物品換金錢」的單型：預覽卡要畫單價、可用 Modal 改價格數量 */
+interface PricedCommon extends PendingCommon {
+  itemType: MarketItemType;
+  itemKey: string;
+  qty: number;
+  unitPrice: number;
+  totalPrice: number;
+  priceLabel: string;
+  buyoutPrice?: number | null;
+}
+
+type PendingSell = PricedCommon & {
+  kind: "sell";
+  // subtype 決定呼叫哪一支 createXSellListing（三種參數形狀不同）
+  params:
+    | (ServiceParams<typeof marketplaceService.createSellListing> & { subtype?: undefined })
+    | (ServiceParams<typeof marketplaceService.createFishSellListing> & { subtype: "fish" })
+    | (ServiceParams<typeof marketplaceService.createVeggieSellListing> & { subtype: "veggie" });
+};
+type PendingAuction = PricedCommon & {
+  kind: "auction";
+  params: ServiceParams<typeof marketplaceService.createAuctionListing>;
+};
+type PendingBulk = PricedCommon & {
+  kind: "bulk";
+  params: ServiceParams<typeof marketplaceService.createBulkListing>;
+};
+type PendingBulkSell = PricedCommon & {
+  kind: "bulk_sell";
+  params: ServiceParams<typeof marketplaceService.createBulkSellListing>;
+};
+type PendingWant = PricedCommon & {
+  kind: "want";
+  params: ServiceParams<typeof marketplaceService.createWantListing>;
+};
+/** 物物交換沒有金幣單價，預覽卡改畫兩邊估值 */
+type PendingSwap = PendingCommon & {
+  kind: "swap";
+  params: ServiceParams<typeof marketplaceService.createSwapListing>;
+};
+
+/** 可以用 Modal 改價格 / 數量的單型（swap 沒有改價鈕） */
+export type PricedPending =
+  | PendingSell
+  | PendingAuction
+  | PendingBulk
+  | PendingBulkSell
+  | PendingWant;
+export type Pending = PricedPending | PendingSwap;
+
+/** swap 的 give / want（建單時一定成對寫入） */
+type SwapSide = { type: MarketItemType; key: string; qty: number };
+
+type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
+export type PendingInput = DistributiveOmit<Pending, "_token" | "_createdAt">;
+
 // 「物品換金錢」的上架二次確認：先預覽行情中位數與洗幣風險 → 確認才真正建立掛單。
 // pending 存在記憶體（確認在數分鐘內完成，重啟就重下指令即可），可直接保留 member 物件。
 
-const CONFIRM_PREFIX = "mktlist_confirm_";
-const EDIT_PREFIX = "mktlist_edit_";
-const CANCEL_PREFIX = "mktlist_cancel_";
-const EDIT_MODAL_PREFIX = "mktlist_editmodal_";
+export const CONFIRM_PREFIX = "mktlist_confirm_";
+export const EDIT_PREFIX = "mktlist_edit_";
+export const CANCEL_PREFIX = "mktlist_cancel_";
+export const EDIT_MODAL_PREFIX = "mktlist_editmodal_";
 
 const TTL_MS = 10 * 60 * 1000;
-const PENDING = new Map();
+const PENDING = new Map<string, Pending>();
 
-function stash(data) {
+export function stash(data: PendingInput): Pending {
   const token = crypto.randomBytes(6).toString("hex");
   const now = Date.now();
   for (const [k, v] of PENDING) {
     if (now - v._createdAt > TTL_MS) PENDING.delete(k);
   }
-  const entry = { ...data, _token: token, _createdAt: now };
+  // 展開聯集後 TS 認不回原本的那一支，kind 與 params 的對應由呼叫端保證
+  const entry = { ...data, _token: token, _createdAt: now } as Pending;
   PENDING.set(token, entry);
   return entry;
 }
 
-function getPending(token) {
+export function getPending(token: string): Pending | null {
   const p = PENDING.get(token);
   if (!p) return null;
   if (Date.now() - p._createdAt > TTL_MS) {
@@ -62,11 +132,11 @@ function getPending(token) {
   return p;
 }
 
-function drop(token) {
+export function drop(token: string): void {
   PENDING.delete(token);
 }
 
-const KIND_TITLE = {
+const KIND_TITLE: Record<string, string> = {
   sell: "🧾 確認上架賣單",
   auction: "🧾 確認上架競標",
   bulk: "🧾 確認開收購單",
@@ -74,7 +144,7 @@ const KIND_TITLE = {
   want: "🧾 確認上架徵求",
 };
 
-function classify(ratio, overpayRatio) {
+function classify(ratio: number | null, overpayRatio: number): string {
   if (ratio == null) return "—";
   if (ratio < 0.6) return "🔻 偏低，可能賣太便宜";
   if (ratio <= 1.4) return "✅ 接近行情";
@@ -82,7 +152,7 @@ function classify(ratio, overpayRatio) {
   return "⛔ 遠高於行情";
 }
 
-function priceSummaryLine(p) {
+function priceSummaryLine(p: PricedPending): string {
   const label = itemAccess.itemLabel(p.itemType, p.itemKey, p.qty);
   const unit = Math.round(p.unitPrice);
   let line =
@@ -95,7 +165,10 @@ function priceSummaryLine(p) {
 
 // 物物交換上架預覽：估兩邊價值（優先近期成交中位，樣本不足退回基礎價），
 // 價值嚴重不對等時警示（洗幣風險）。
-async function buildSwapPreview(client, pending) {
+async function buildSwapPreview(
+  client: Client,
+  pending: PendingSwap,
+): Promise<{ container: ContainerBuilder; wouldFlag: boolean }> {
   const p = pending.params;
   const a = await marketSaleMonitor.assessSwapValue(client, {
     guildId: pending.guildId,
@@ -128,13 +201,16 @@ async function buildSwapPreview(client, pending) {
   );
 
   if (flagWarn) {
-    const flagPenalty = Math.abs((bank?.credit?.scoring || {}).suspicious_flag || 0);
+    const flagPenalty = Math.abs(bank?.credit?.scoring?.suspicious_flag || 0);
+    // wouldFlag 為真時 assessSwapValue 一定算得出 ratio / diff
+    const ratio = a.ratio ?? 0;
+    const diff = a.diff ?? 0;
     container
       .addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `🚨 **價值不對等警示**\n` +
-            `兩邊估值相差約 **${a.ratio.toFixed(1)} 倍**（差 ${Math.round(a.diff).toLocaleString()}），成交後可能被判定為變相轉帳（洗幣），**雙方信用分恐各被扣 ${flagPenalty} 分**。`,
+            `兩邊估值相差約 **${ratio.toFixed(1)} 倍**（差 ${Math.round(diff).toLocaleString()}），成交後可能被判定為變相轉帳（洗幣），**雙方信用分恐各被扣 ${flagPenalty} 分**。`,
         ),
       )
       .addTextDisplayComponents(
@@ -150,7 +226,7 @@ async function buildSwapPreview(client, pending) {
 
   const { ownerId, _token } = pending;
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${CONFIRM_PREFIX}${ownerId}_${_token}`)
         .setLabel("確認上架")
@@ -167,7 +243,10 @@ async function buildSwapPreview(client, pending) {
 }
 
 // 預覽 Container（含中位數提示與洗幣警示）。回傳 { container, wouldFlag }。
-async function buildPreview(client, pending) {
+export async function buildPreview(
+  client: Client,
+  pending: Pending,
+): Promise<{ container: ContainerBuilder; wouldFlag: boolean }> {
   if (pending.kind === "swap") return buildSwapPreview(client, pending);
 
   const assess = await marketSaleMonitor.assessListingPrice(client, {
@@ -197,7 +276,7 @@ async function buildPreview(client, pending) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `📊 **近期行情**\n` +
-          `近 ${assess.medianDays} 天成交中位 **${Math.round(assess.median).toLocaleString()}**／個（${assess.samples} 筆樣本）\n` +
+          `近 ${assess.medianDays} 天成交中位 **${Math.round(assess.median ?? 0).toLocaleString()}**／個（${assess.samples} 筆樣本）\n` +
           `你的單價 **${Math.round(pending.unitPrice).toLocaleString()}**／個 → ${classify(assess.ratio, assess.overpayRatio)}`,
       ),
     );
@@ -213,13 +292,16 @@ async function buildPreview(client, pending) {
   }
 
   if (flagWarn) {
-    const flagPenalty = Math.abs((bank?.credit?.scoring || {}).suspicious_flag || 0);
+    const flagPenalty = Math.abs(bank?.credit?.scoring?.suspicious_flag || 0);
+    // wouldFlag 為真時 assessListingPrice 一定算得出 ratio / overpay
+    const ratio = assess.ratio ?? 0;
+    const overpay = assess.overpay ?? 0;
     container
       .addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `🚨 **洗幣風險警示**\n` +
-            `此單價約為行情的 **${assess.ratio.toFixed(1)} 倍**（溢價約 ${assess.overpay.toLocaleString()} ${COIN_EMOJI}）。\n` +
+            `此單價約為行情的 **${ratio.toFixed(1)} 倍**（溢價約 ${overpay.toLocaleString()} ${COIN_EMOJI}）。\n` +
             `成交後系統可能判定為變相轉帳（洗幣），**買賣雙方信用分恐各被扣 ${flagPenalty} 分**。`,
         ),
       )
@@ -236,7 +318,7 @@ async function buildPreview(client, pending) {
 
   const { ownerId, _token } = pending;
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${CONFIRM_PREFIX}${ownerId}_${_token}`)
         .setLabel("確認上架")
@@ -257,28 +339,28 @@ async function buildPreview(client, pending) {
   return { container, wouldFlag: assess.wouldFlag };
 }
 
-function simpleContainer(color, text) {
+export function simpleContainer(color: number, text: string): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
 // ── 改價格 / 數量 Modal ───────────────────────────────────────────────────────
-function priceFieldSpec(kind) {
+function priceFieldSpec(kind: PricedPending["kind"]): { id: string; label: string } {
   if (kind === "bulk" || kind === "bulk_sell") return { id: "price", label: "單價（每個金幣）" };
   if (kind === "auction") return { id: "price", label: "起標價（總價）" };
   if (kind === "want") return { id: "price", label: "金幣總額" };
   return { id: "price", label: "總價（一口價）" };
 }
 
-function buildEditModal(pending) {
+export function buildEditModal(pending: PricedPending): ModalBuilder {
   const { ownerId, _token, kind } = pending;
   const modal = new ModalBuilder()
     .setCustomId(`${EDIT_MODAL_PREFIX}${ownerId}_${_token}`)
     .setTitle("修改價格 / 數量");
   const pf = priceFieldSpec(kind);
   modal.addComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("price")
         .setLabel(pf.label)
@@ -286,7 +368,7 @@ function buildEditModal(pending) {
         .setRequired(true)
         .setValue(String(kind === "bulk" || kind === "bulk_sell" ? pending.unitPrice : pending.totalPrice)),
     ),
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<TextInputBuilder>().addComponents(
       new TextInputBuilder()
         .setCustomId("qty")
         .setLabel("數量")
@@ -297,7 +379,7 @@ function buildEditModal(pending) {
   );
   if (kind === "auction") {
     modal.addComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("buyout")
           .setLabel("一口價（選填，留空＝不設）")
@@ -310,32 +392,34 @@ function buildEditModal(pending) {
   return modal;
 }
 
-function toInt(v) {
+function toInt(v: unknown): number {
   const n = parseInt(String(v ?? "").replace(/[, ]/g, ""), 10);
   return Number.isFinite(n) ? n : NaN;
 }
 
 // 依 Modal 內容更新 pending（就地改，同一個 Map entry）。回傳 { ok } 或 { ok:false, note }。
 // 注意：bulk 的 price 欄位是「單價」，其餘單型是「總價/起標價/金幣總額」。
-function applyEdit(pending, fields) {
+export function applyEdit(
+  pending: PricedPending,
+  fields: { price?: string; qty?: string; buyout?: string },
+): { ok: true } | { ok: false; note: string } {
   const price = toInt(fields.price);
   const qty = toInt(fields.qty);
   if (!(price >= 1)) return { ok: false, note: "⚠️ 請輸入有效的價格" };
   if (!(qty >= 1)) return { ok: false, note: "⚠️ 請輸入有效的數量" };
 
-  const p = pending.params;
   pending.qty = qty;
 
   if (pending.kind === "bulk" || pending.kind === "bulk_sell") {
     pending.unitPrice = price;
     pending.totalPrice = price * qty;
-    p.qty = qty;
-    p.unitPrice = price;
+    pending.params.qty = qty;
+    pending.params.unitPrice = price;
     return { ok: true };
   }
 
   if (pending.kind === "auction") {
-    let buyout = null;
+    let buyout: number | null = null;
     const raw = String(fields.buyout || "").trim();
     if (raw) {
       buyout = toInt(fields.buyout);
@@ -345,41 +429,49 @@ function applyEdit(pending, fields) {
     pending.totalPrice = price;
     pending.unitPrice = price / qty;
     pending.buyoutPrice = buyout;
-    p.qty = qty;
-    p.startPrice = price;
-    p.buyoutPrice = buyout;
+    pending.params.qty = qty;
+    pending.params.startPrice = price;
+    pending.params.buyoutPrice = buyout;
     return { ok: true };
   }
 
   pending.totalPrice = price;
   pending.unitPrice = price / qty;
   if (pending.kind === "sell") {
-    p.qty = qty;
-    p.price = price;
+    pending.params.qty = qty;
+    pending.params.price = price;
   } else if (pending.kind === "want") {
-    p.wantQty = qty;
-    p.coinAmount = price;
+    pending.params.wantQty = qty;
+    pending.params.coinAmount = price;
   }
   return { ok: true };
 }
 
 // ── 確認後真正建立掛單 ────────────────────────────────────────────────────────
-async function callCreate(client, pending) {
-  const p = pending.params;
+async function callCreate(client: Client, pending: Pending) {
   if (pending.kind === "sell") {
+    const p = pending.params;
     if (p.subtype === "fish") return marketplaceService.createFishSellListing(client, p);
     if (p.subtype === "veggie") return marketplaceService.createVeggieSellListing(client, p);
     return marketplaceService.createSellListing(client, p);
   }
-  if (pending.kind === "auction") return marketplaceService.createAuctionListing(client, p);
-  if (pending.kind === "bulk") return marketplaceService.createBulkListing(client, p);
-  if (pending.kind === "bulk_sell") return marketplaceService.createBulkSellListing(client, p);
-  if (pending.kind === "swap") return marketplaceService.createSwapListing(client, p);
-  if (pending.kind === "want") return marketplaceService.createWantListing(client, p);
-  return { ok: false, reason: "disabled" };
+  if (pending.kind === "auction") return marketplaceService.createAuctionListing(client, pending.params);
+  if (pending.kind === "bulk") return marketplaceService.createBulkListing(client, pending.params);
+  if (pending.kind === "bulk_sell")
+    return marketplaceService.createBulkSellListing(client, pending.params);
+  if (pending.kind === "swap") return marketplaceService.createSwapListing(client, pending.params);
+  return marketplaceService.createWantListing(client, pending.params);
 }
 
-function fmtErr(pending, result) {
+type CreateResult = Awaited<ReturnType<typeof callCreate>>;
+type CreateSuccess = Extract<CreateResult, { ok: true }>;
+type CreateFailure = Extract<CreateResult, { ok: false }>;
+type CreateBulkSuccess = Extract<
+  Awaited<ReturnType<typeof marketplaceService.createBulkListing>>,
+  { ok: true }
+>;
+
+function fmtErr(pending: Pending, result: CreateFailure): string {
   const r = result.reason;
   switch (r) {
     case "no_ore":
@@ -401,10 +493,11 @@ function fmtErr(pending, result) {
       return `❌ 單筆收購數量上限為 **${result.maxQty.toLocaleString()}** 個。`;
     case "too_many":
       return `📦 你同時最多只能掛 **${result.max}** 件掛單。`;
-    case "bulk_limit":
-      return `📋 你同時只能開 **${result.maxBulk}** 張收購單，先下架舊的再開新的。`;
-    case "insufficient":
-      return `🎒 你的數量不足，無法託管 ${pending.qty} 個（目前 ${result.have ?? 0}）。`;
+    case "insufficient": {
+      // swap 的 pending 沒有頂層 qty，託管的是 params.giveQty（原本會印出 undefined）
+      const escrowQty = pending.kind === "swap" ? pending.params.giveQty : pending.qty;
+      return `🎒 你的數量不足，無法託管 ${escrowQty} 個（目前 ${result.have ?? 0}）。`;
+    }
     case "insufficient_coins":
       return `💰 餘額不足！需要 **${(result.need ?? 0).toLocaleString()}** ${COIN_EMOJI}（含手續費），你目前 **${(result.balance ?? 0).toLocaleString()}** ${COIN_EMOJI}。`;
     case "insufficient_fee":
@@ -415,8 +508,6 @@ function fmtErr(pending, result) {
       return "❌ 想要與付的物品不能相同！";
     case "no_give_item":
       return "❌ 找不到「付出物品」。";
-    case "no_want_item":
-      return "❌ 找不到「想要物品」。";
     case "bad_give_qty":
     case "bad_want_qty":
       return "❌ 數量無效，請填正整數。";
@@ -428,7 +519,7 @@ function fmtErr(pending, result) {
 }
 
 // 建立成功後的「公開掛單卡」（含成交按鈕），沿用各單型原本的呈現。
-function buildSuccessCard(pending, result) {
+function buildSuccessCard(pending: Pending, result: CreateSuccess): ContainerBuilder {
   const l = result.listing;
   const expiresEpoch = Math.floor(new Date(l.expires_at).getTime() / 1000);
 
@@ -443,13 +534,13 @@ function buildSuccessCard(pending, result) {
           `# ${title}\n` +
             (l.title ? `📌 ${l.title}\n` : "") +
             `**#${l.listing_id}** ・ ${itemAccess.itemLabel(pending.itemType, pending.itemKey, l.qty)}\n` +
-            `一口價：**${l.price.toLocaleString()}** ${COIN_EMOJI}\n` +
+            `一口價：**${(l.price || 0).toLocaleString()}** ${COIN_EMOJI}\n` +
             `截止時間：<t:${expiresEpoch}:R>（<t:${expiresEpoch}:f>）\n` +
             `-# 買方成交時加收 ${feeRate}% 手續費，賣方拿全額；無人購買將自動退回${bag}。`,
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${BUY_PREFIX}${l.listing_id}`)
             .setLabel("立即購買")
@@ -472,13 +563,13 @@ function buildSuccessCard(pending, result) {
           `# 🏷️ 競標掛牌成功\n` +
             (l.title ? `📌 ${l.title}\n` : "") +
             `**#${l.listing_id}** ・ ${itemAccess.itemLabel(pending.itemType, pending.itemKey, l.qty)}\n` +
-            `起標價：**${l.start_price.toLocaleString()}** ${COIN_EMOJI}${buyoutLine}\n` +
+            `起標價：**${(l.start_price || 0).toLocaleString()}** ${COIN_EMOJI}${buyoutLine}\n` +
             `截止時間：<t:${expiresEpoch}:R>（<t:${expiresEpoch}:f>）\n` +
             `-# 得標者加收 ${feeRate}% 手續費，賣方拿全額；無人出價會自動退回${itemAccess.bagName(pending.itemType)}。`,
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId(VIEW_MYSTALL_ID).setLabel("查看我的攤位").setEmoji("📦").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId(VIEW_BROWSE_ID).setLabel("查看市集").setEmoji("🏪").setStyle(ButtonStyle.Secondary),
         ),
@@ -493,13 +584,13 @@ function buildSuccessCard(pending, result) {
           `# 🛒 收購開單成功\n` +
             (l.title ? `📌 ${l.title}\n` : "") +
             `**#${l.listing_id}** ・ 收購 ${itemAccess.itemLabel(pending.itemType, pending.itemKey)} ×**${l.qty.toLocaleString()}**\n` +
-            `單價 **${l.unit_price.toLocaleString()}** ${COIN_EMOJI}／個\n` +
+            `單價 **${(l.unit_price || 0).toLocaleString()}** ${COIN_EMOJI}／個\n` +
             `截止時間：<t:${expiresEpoch}:R>（<t:${expiresEpoch}:f>）\n` +
             `-# 其他玩家可直接點下方「賣給他」分批賣給你；收滿或到期後，未用完的金額會自動退回。`,
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId(`${BULK_SELL_PREFIX}${l.listing_id}`).setLabel("賣給他").setEmoji("🛒").setStyle(ButtonStyle.Primary),
           new ButtonBuilder().setCustomId(VIEW_MYSTALL_ID).setLabel("查看我的攤位").setEmoji("📦").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId(VIEW_BROWSE_ID).setLabel("查看市集").setEmoji("🏪").setStyle(ButtonStyle.Secondary),
@@ -516,13 +607,13 @@ function buildSuccessCard(pending, result) {
           `# 📦 賣單開單成功\n` +
             (l.title ? `📌 ${l.title}\n` : "") +
             `**#${l.listing_id}** ・ 出售 ${itemAccess.itemLabel(pending.itemType, pending.itemKey)} ×**${l.qty.toLocaleString()}**\n` +
-            `單價 **${l.unit_price.toLocaleString()}** ${COIN_EMOJI}／個\n` +
+            `單價 **${(l.unit_price || 0).toLocaleString()}** ${COIN_EMOJI}／個\n` +
             `截止時間：<t:${expiresEpoch}:R>（<t:${expiresEpoch}:f>）\n` +
             `-# 其他玩家可分批向你購買；每筆成交扣 ${feeRate}% 手續費，售滿或到期後未賣出的會自動退回你的袋子。`,
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId(`${BULKSELL_BUY_PREFIX}${l.listing_id}`).setLabel("購買").setEmoji("📦").setStyle(ButtonStyle.Success),
           new ButtonBuilder().setCustomId(VIEW_MYSTALL_ID).setLabel("查看我的攤位").setEmoji("📦").setStyle(ButtonStyle.Secondary),
           new ButtonBuilder().setCustomId(VIEW_BROWSE_ID).setLabel("查看市集").setEmoji("🏪").setStyle(ButtonStyle.Secondary),
@@ -531,8 +622,8 @@ function buildSuccessCard(pending, result) {
   }
 
   if (pending.kind === "swap") {
-    const give = l.give || {};
-    const want = l.want || {};
+    const give = (l.give || {}) as Partial<SwapSide>;
+    const want = (l.want || {}) as Partial<SwapSide>;
     const giveLabel = itemAccess.itemLabel(give.type, give.key, give.qty);
     const wantLabel = itemAccess.itemLabel(want.type, want.key, want.qty);
     return new ContainerBuilder()
@@ -548,14 +639,19 @@ function buildSuccessCard(pending, result) {
         ),
       )
       .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder().setCustomId(`${SWAP_SELL_PREFIX}${l.listing_id}`).setLabel("賣給他").setEmoji("🔄").setStyle(ButtonStyle.Primary),
         ),
       );
   }
 
-  // want（付金幣）
-  const wantLabel = itemAccess.itemLabel(pending.itemType, pending.itemKey, l.want_qty ?? pending.qty);
+  // want（付金幣）；走到這裡的 pending 只剩 want 一種
+  const wantPending = pending as PendingWant;
+  const wantLabel = itemAccess.itemLabel(
+    wantPending.itemType,
+    wantPending.itemKey,
+    l.want_qty ?? wantPending.qty,
+  );
   return new ContainerBuilder()
     .setAccentColor(0x8e44ad)
     .addTextDisplayComponents(
@@ -563,13 +659,13 @@ function buildSuccessCard(pending, result) {
         `# 📋 徵求掛牌成功\n` +
           (l.title ? `📌 ${l.title}\n` : "") +
           `**#${l.listing_id}**\n` +
-          `徵求 ${wantLabel}，付出 **${pending.totalPrice.toLocaleString()}** ${COIN_EMOJI}（已從你帳戶託管）\n` +
+          `徵求 ${wantLabel}，付出 **${wantPending.totalPrice.toLocaleString()}** ${COIN_EMOJI}（已從你帳戶託管）\n` +
           `截止時間：<t:${expiresEpoch}:R>（<t:${expiresEpoch}:f>）\n` +
           `-# 有貨的玩家可直接點下方「賣給他」成交；無人賣出則取消時退回付款。`,
       ),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${FULFILL_PREFIX}${l.listing_id}`)
           .setLabel("賣給他")
@@ -580,28 +676,43 @@ function buildSuccessCard(pending, result) {
 }
 
 // 賣家／買家自己看的私密確認：把金額類資訊（鎖定金額、滿額可得）放這裡，不進公開卡。
-function buildAckText(pending, result) {
+function buildAckText(pending: Pending, result: CreateSuccess): string {
   const l = result.listing;
-  const head = `✅ 已上架 **#${l?.listing_id}**（掛單卡已公開在頻道）`;
+  const head = `✅ 已上架 **#${l.listing_id}**（掛單卡已公開在頻道）`;
   if (pending.kind === "bulk") {
-    return head +
-      `\n-# 已從你帳戶鎖定 **${result.totalEscrow.toLocaleString()}** ${COIN_EMOJI}` +
-      `（本金 ${l.pay_coin.toLocaleString()} + 手續費 ${result.fee.toLocaleString()}）；收滿或到期未用完會退回。`;
+    // callCreate 依 kind 分派，但 TS 不會把 pending 的窄化關聯到另一個參數
+    const r = result as CreateBulkSuccess;
+    return (
+      head +
+      `\n-# 已從你帳戶鎖定 **${r.totalEscrow.toLocaleString()}** ${COIN_EMOJI}` +
+      `（本金 ${(l.pay_coin || 0).toLocaleString()} + 手續費 ${r.fee.toLocaleString()}）；收滿或到期未用完會退回。`
+    );
   }
   if (pending.kind === "bulk_sell") {
-    const feeRate = Math.round(((marketplace.bulkSell || {}).feeRate ?? 0.05) * 100);
+    const feeRate = Math.round((marketplace.bulkSell.feeRate ?? 0.05) * 100);
     const total = (l.unit_price || 0) * (l.qty || 0);
     return head + `\n-# 全部售出可得 **${total.toLocaleString()}** ${COIN_EMOJI}（每筆成交前扣 ${feeRate}% 手續費）。`;
   }
   if (pending.kind === "swap") {
-    const give = l.give || {};
+    const give = (l.give || {}) as Partial<SwapSide>;
     return head + `\n-# 已從你${itemAccess.bagName(give.type)}託管 ${itemAccess.itemLabel(give.type, give.key, give.qty)}；換滿或到期未換出的會退回。`;
   }
   return head;
 }
 
-// 執行建立：回傳 { ok, errorText? , publicCard? , ackText? }
-async function finalize(client, pending) {
+type FinalizeResult =
+  | { ok: false; errorText: string }
+  | {
+      ok: true;
+      publicCard: ContainerBuilder;
+      ackText: string;
+      live: boolean;
+      listingId: string;
+      guildId: string;
+    };
+
+// 執行建立：成功回公開掛單卡 + 私密確認文字，失敗回已轉成中文的錯誤說明
+export async function finalize(client: Client, pending: Pending): Promise<FinalizeResult> {
   const result = await callCreate(client, pending);
   if (!result.ok) return { ok: false, errorText: fmtErr(pending, result) };
   const live = LIVE_KINDS.has(pending.kind);
@@ -611,22 +722,7 @@ async function finalize(client, pending) {
     publicCard: live ? buildLiveListingCard(result.listing) : buildSuccessCard(pending, result),
     ackText: buildAckText(pending, result),
     live,
-    listingId: result.listing?.listing_id,
-    guildId: result.listing?.guild_id,
+    listingId: result.listing.listing_id,
+    guildId: result.listing.guild_id,
   };
 }
-
-module.exports = {
-  CONFIRM_PREFIX,
-  EDIT_PREFIX,
-  CANCEL_PREFIX,
-  EDIT_MODAL_PREFIX,
-  stash,
-  getPending,
-  drop,
-  buildPreview,
-  buildEditModal,
-  applyEdit,
-  finalize,
-  simpleContainer,
-};

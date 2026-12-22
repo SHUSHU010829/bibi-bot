@@ -17,6 +17,8 @@ import type {
   UserLevelsDoc,
   CoinTransaction,
   MarketSale,
+  MarketListing,
+  MarketplaceMail,
   PendingTransfer,
   MineLog,
   DuelGame,
@@ -191,11 +193,11 @@ declare module "discord.js" {
     /** LotteryWheels */
     lotteryWheelsCollection: Collection<Document>;
     /** MarketListings */
-    marketListingsCollection: Collection<Document>;
+    marketListingsCollection: Collection<MarketListing>;
     /** MarketSales */
     marketSalesCollection: Collection<MarketSale>;
     /** MarketplaceMailbox */
-    marketplaceMailboxCollection: Collection<Document>;
+    marketplaceMailboxCollection: Collection<MarketplaceMail>;
     /** MessageStats */
     messageStatsCollection: Collection<Document>;
     /** MineLogs */

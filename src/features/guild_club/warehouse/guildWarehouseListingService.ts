@@ -13,7 +13,12 @@ import {
 import { itemDef, marketValue } from "./warehouseSettings";
 import type { WarehouseItem } from "./warehouseSettings";
 import { fields } from "../../../types/mongo";
-import type { GuildClub, GuildWarehouseRow } from "../../../types/db";
+import type {
+  GuildClub,
+  GuildWarehouseRow,
+  MarketItemType,
+  MarketListingStatus,
+} from "../../../types/db";
 import type { MemberLike } from "../../../utils/memberRoles";
 
 const PROFILE = "miningProfilesCollection" as const;
@@ -23,7 +28,7 @@ const BAG_FIELD: Record<string, string> = {
   fish_bag: "fish_bag",
   veggie_bag: "veggie_bag",
 };
-const ITEM_TYPE: Record<string, string> = {
+const ITEM_TYPE: Record<string, MarketItemType> = {
   backpack: "ore",
   fish_bag: "fish",
   veggie_bag: "veggie",
@@ -79,10 +84,10 @@ export interface GuildSellListing {
   guild_club_name: string;
   item_id: string;
   item_kind: string;
-  item_type: string;
+  item_type: MarketItemType;
   qty: number;
   price: number;
-  status: string;
+  status: MarketListingStatus;
   escrow_warehouse: { item_id: string; qty: number };
   created_at: Date;
   expires_at: Date;
