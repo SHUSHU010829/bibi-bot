@@ -1,18 +1,51 @@
-require("colors");
-const { MessageFlags } = require("discord.js");
+import "colors";
+import { MessageFlags } from "discord.js";
+import type {
+  Client,
+  Guild,
+  GuildMember,
+  SendableChannels,
+  User,
+} from "discord.js";
+import type { WithId } from "mongodb";
+import type { MemberLike } from "../../utils/memberRoles";
+import type {
+  EventItemPoolEntry,
+  HostedEventDoc,
+  HostedEventFunding,
+  HostedEventStatus,
+  MiningProfile,
+} from "../../types/db";
 
-const { eventFundraise, hostedEvents: hostedEventsConfig } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const itemRegistry = require("../economy/itemRegistry");
-const { getOrCreate } = require("../mining/miningProfile");
-const split = require("./fundraiseSplit");
-const view = require("./fundraiseView");
+import {
+  eventFundraise,
+  hostedEvents as hostedEventsConfig,
+} from "../../config";
+import grantCoins from "../economy/grantCoins";
+import * as itemRegistry from "../economy/itemRegistry";
+import { getOrCreate } from "../mining/miningProfile";
+import * as split from "./fundraiseSplit";
+import type { DonorSummary, FundraiseEventDoc } from "./fundraiseTypes";
+import * as view from "./fundraiseView";
 
-const FUNDING_STATUSES = ["PENDING_REVIEW", "FUNDRAISING"];
-const HOST_ACTIVE_STATUSES = [...FUNDING_STATUSES, "RECRUITING"];
+export const FUNDING_STATUSES: HostedEventStatus[] = [
+  "PENDING_REVIEW",
+  "FUNDRAISING",
+];
+const HOST_ACTIVE_STATUSES: HostedEventStatus[] = [
+  ...FUNDING_STATUSES,
+  "RECRUITING",
+];
 
 // 募資只收材料類；要開放更多類別改 eventFundraise.json 的 itemCategories。
-const DEFAULT_ITEM_CATEGORIES = ["ore", "crop", "fish", "seed", "fertilizer", "material"];
+const DEFAULT_ITEM_CATEGORIES = [
+  "ore",
+  "crop",
+  "fish",
+  "seed",
+  "fertilizer",
+  "material",
+];
 const CATEGORY_LABELS = {
   ore: "礦石",
   crop: "作物",
@@ -24,20 +57,48 @@ const CATEGORY_LABELS = {
   repair_tool: "維修工具",
 };
 
+/** 募資活動的文件一定帶 funding；一般 /活動 建立的活動沒有。 */
+type _unused_FundraiseEventDoc = WithId<HostedEventDoc> & {
+  funding: HostedEventFunding;
+};
+
+/** member 可能是快取未命中的 APIInteractionGuildMember，那上面沒有 displayName。 */
+function displayNameOf(member: MemberLike, user: User) {
+  return (
+    (member && "displayName" in member ? member.displayName : null) ||
+    user.username
+  );
+}
+
+export interface ApplyFundraiseOpts {
+  guild: Guild;
+  host: User;
+  member: GuildMember | null;
+  name: string;
+  description?: string | null;
+  /** 選填：只影響進度條。 */
+  goal?: number | null;
+  rankCount: number;
+  minParticipants: number;
+  maxParticipants?: number | null;
+  days: number;
+  retentionPct: number;
+}
+
 function cfg() {
   return eventFundraise || {};
 }
 
-function isEnabled() {
+export function isEnabled() {
   return cfg().enabled !== false;
 }
 
-function maxRetentionPct() {
+export function maxRetentionPct() {
   const n = cfg().maxHostRetentionPct;
   return Number.isFinite(n) ? n : 10;
 }
 
-function maxRankCount() {
+export function maxRankCount() {
   return split.maxRankCount();
 }
 
@@ -45,47 +106,48 @@ function donatableCategories() {
   return cfg().itemCategories || DEFAULT_ITEM_CATEGORIES;
 }
 
-function isDonatable(item) {
+function isDonatable(item: { category: string } | null | undefined) {
   return !!item && donatableCategories().includes(item.category);
 }
 
-function donatableLabel() {
+export function donatableLabel() {
   return donatableCategories()
     .map((cat) => CATEGORY_LABELS[cat] || cat)
     .join("、");
 }
 
 // 玩家持有、且可以拿來贊助的物品（選單與贊助驗證共用這份來源）。
-function listDonatable(profile) {
+export function listDonatable(profile: MiningProfile | null | undefined) {
   return itemRegistry.listOwned(profile).filter(isDonatable);
 }
 
-function newFundraiseId(hostId) {
+function newFundraiseId(hostId: string) {
   return `evt-${Date.now().toString(36)}-${hostId.slice(-5)}`;
 }
 
-function err(title, body, hint) {
-  return { ok: false, error: { title, body, hint } };
+function err(title: string, body: string, hint?: string) {
+  return { ok: false as const, error: { title, body, hint } };
 }
 
 // 主辦人保留額 = 募資總額 × 保留比例（無條件捨去），其餘全部必須在結算時發出去。
-function retentionAmount(doc) {
-  const f = doc.funding || {};
+export function retentionAmount(doc: HostedEventDoc) {
+  const f = doc.funding;
+  if (!f) return 0;
   if (f.retentionAmount !== undefined) return f.retentionAmount;
   return Math.floor((f.raised || 0) * ((f.hostRetentionPct || 0) / 100));
 }
 
-function isFundingOpen(doc) {
+export function isFundingOpen(doc: HostedEventDoc) {
   if (doc.status !== "FUNDRAISING") return false;
   const deadline = doc.funding?.deadline;
   return !deadline || new Date(deadline).getTime() > Date.now();
 }
 
-function itemPoolOf(doc) {
+export function itemPoolOf(doc: HostedEventDoc): EventItemPoolEntry[] {
   return doc.funding?.itemPool || [];
 }
 
-async function applyFundraise(client, opts) {
+export async function applyFundraise(client: Client, opts: ApplyFundraiseOpts) {
   const {
     guild,
     host,
@@ -119,12 +181,18 @@ async function applyFundraise(client, opts) {
     );
   }
   if (rankCount < 1 || rankCount > maxRankCount()) {
-    return err("❌ 名次數超出範圍", `可設定 **1 ~ ${maxRankCount()}** 名，你填的是：${rankCount}`);
+    return err(
+      "❌ 名次數超出範圍",
+      `可設定 **1 ~ ${maxRankCount()}** 名，你填的是：${rankCount}`,
+    );
   }
   const minDays = c.minFundDays ?? 1;
   const maxDays = c.maxFundDays ?? 14;
   if (days < minDays || days > maxDays) {
-    return err("❌ 募資天數超出範圍", `可設定 **${minDays} ~ ${maxDays}** 天，你填的是：${days}`);
+    return err(
+      "❌ 募資天數超出範圍",
+      `可設定 **${minDays} ~ ${maxDays}** 天，你填的是：${days}`,
+    );
   }
   if (retentionPct < 0 || retentionPct > maxRetentionPct()) {
     return err(
@@ -159,7 +227,9 @@ async function applyFundraise(client, opts) {
   }
 
   const reviewChannelId = c.reviewChannelId;
-  const reviewChannel = await guild.channels.fetch(reviewChannelId).catch(() => null);
+  const reviewChannel = await guild.channels
+    .fetch(reviewChannelId)
+    .catch(() => null);
   if (!reviewChannel?.isTextBased?.()) {
     return err(
       "❌ 找不到審核頻道",
@@ -169,13 +239,13 @@ async function applyFundraise(client, opts) {
   }
 
   const now = new Date();
-  const doc = {
+  const doc: HostedEventDoc & { funding: HostedEventFunding } = {
     eventId: newFundraiseId(host.id),
     guildId: guild.id,
     channelId: null,
     messageId: null,
     hostId: host.id,
-    hostName: member?.displayName || host.username,
+    hostName: displayNameOf(member, host),
     name,
     description: description || null,
     prizePool: 0,
@@ -210,29 +280,38 @@ async function applyFundraise(client, opts) {
     });
   } catch (e) {
     // 送不出審核卡就沒人能通過它，留著只會卡住「同時只能有一個」的額度。
-    await client.hostedEventsCollection.deleteOne({ eventId: doc.eventId }).catch(() => {});
+    await client.hostedEventsCollection
+      .deleteOne({ eventId: doc.eventId })
+      .catch(() => {});
     console.log(`[ERROR] fundraise review post ${doc.eventId}: ${e}`.red);
-    return err("❌ 送出申請失敗", "審核訊息發不出去，申請沒有建立。", "請聯絡舒舒檢查審核頻道權限。");
+    return err(
+      "❌ 送出申請失敗",
+      "審核訊息發不出去，申請沒有建立。",
+      "請聯絡舒舒檢查審核頻道權限。",
+    );
   }
   await client.hostedEventsCollection.updateOne(
     { eventId: doc.eventId },
-    { $set: { "funding.reviewMessageId": reviewMsg.id, updatedAt: new Date() } },
+    {
+      $set: { "funding.reviewMessageId": reviewMsg.id, updatedAt: new Date() },
+    },
   );
   doc.funding.reviewMessageId = reviewMsg.id;
 
   return { ok: true, doc, reviewMessage: reviewMsg };
 }
 
-function unwrap(res) {
-  if (!res) return null;
-  return res.value !== undefined ? res.value : res;
-}
-
-async function approve(client, eventDoc, reviewer) {
+export async function approve(
+  client: Client,
+  eventDoc: FundraiseEventDoc,
+  reviewer: User,
+) {
   const publishChannelId = hostedEventsConfig?.publishChannelId;
   const guild = client.guilds.cache.get(eventDoc.guildId);
-  const channel = await client.channels.fetch(publishChannelId).catch(() => null);
-  if (!channel?.isTextBased?.()) {
+  const fetched = await client.channels
+    .fetch(publishChannelId)
+    .catch(() => null);
+  if (!fetched?.isTextBased?.()) {
     return err(
       "❌ 找不到活動發布頻道",
       `設定的發布頻道（${publishChannelId}）不存在或機器人看不到。`,
@@ -240,31 +319,43 @@ async function approve(client, eventDoc, reviewer) {
     );
   }
 
+  // isTextBased() 窄化後還是含 PartialGroupDMChannel，它沒有 send()。
+  const channel = fetched as SendableChannels;
+
   const now = new Date();
-  const deadline = new Date(now.getTime() + eventDoc.funding.days * 24 * 60 * 60 * 1000);
-  const updated = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id, status: "PENDING_REVIEW" },
-      {
-        $set: {
-          status: "FUNDRAISING",
-          updatedAt: now,
-          "funding.deadline": deadline,
-          "funding.approvedBy": reviewer.id,
-          "funding.approvedAt": now,
-        },
+  const deadline = new Date(
+    now.getTime() + eventDoc.funding.days * 24 * 60 * 60 * 1000,
+  );
+  const updated = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id, status: "PENDING_REVIEW" },
+    {
+      $set: {
+        status: "FUNDRAISING",
+        updatedAt: now,
+        "funding.deadline": deadline,
+        "funding.approvedBy": reviewer.id,
+        "funding.approvedAt": now,
       },
-      { returnDocument: "after" },
-    ),
+    },
+    { returnDocument: "after" },
   );
   if (!updated) {
-    return err("❌ 這個申請已經處理過了", "狀態已不是「審核中」，可能已被通過或駁回。");
+    return err(
+      "❌ 這個申請已經處理過了",
+      "狀態已不是「審核中」，可能已被通過或駁回。",
+    );
   }
 
   let msg;
   try {
     msg = await channel.send({
-      components: [view.buildFundraisingContainer(updated, guild, { open: true })],
+      components: [
+        view.buildFundraisingContainer(
+          updated as FundraiseEventDoc,
+          guild,
+          { open: true },
+        ),
+      ],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] },
     });
@@ -272,42 +363,59 @@ async function approve(client, eventDoc, reviewer) {
     // 沒有募資卡片就沒有任何按鈕可按，退回審核中讓管理員重按一次。
     await client.hostedEventsCollection.updateOne(
       { _id: eventDoc._id },
-      { $set: { status: "PENDING_REVIEW", updatedAt: new Date() }, $unset: { "funding.approvedBy": "", "funding.approvedAt": "", "funding.deadline": "" } },
+      {
+        $set: { status: "PENDING_REVIEW", updatedAt: new Date() },
+        $unset: {
+          "funding.approvedBy": "",
+          "funding.approvedAt": "",
+          "funding.deadline": "",
+        },
+      },
     );
     console.log(`[ERROR] fundraise publish ${eventDoc.eventId}: ${e}`.red);
-    return err("❌ 發布募資訊息失敗", "活動已退回「審核中」，沒有開始募資。", "請檢查機器人在活動頻道的發言權限後再按一次通過。");
+    return err(
+      "❌ 發布募資訊息失敗",
+      "活動已退回「審核中」，沒有開始募資。",
+      "請檢查機器人在活動頻道的發言權限後再按一次通過。",
+    );
   }
-  const withMessage = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id },
-      { $set: { channelId: channel.id, messageId: msg.id, updatedAt: new Date() } },
-      { returnDocument: "after" },
-    ),
+  const withMessage = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id },
+    {
+      $set: { channelId: channel.id, messageId: msg.id, updatedAt: new Date() },
+    },
+    { returnDocument: "after" },
   );
 
   return { ok: true, doc: withMessage, message: msg };
 }
 
-async function reject(client, eventDoc, reviewer, reason) {
+export async function reject(
+  client: Client,
+  eventDoc: FundraiseEventDoc,
+  reviewer: User,
+  reason: string,
+) {
   const now = new Date();
-  const updated = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id, status: "PENDING_REVIEW" },
-      {
-        $set: {
-          status: "REJECTED",
-          rejectedAt: now,
-          updatedAt: now,
-          "funding.rejectedBy": reviewer.id,
-          "funding.rejectedAt": now,
-          "funding.rejectReason": reason,
-        },
+  const updated = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id, status: "PENDING_REVIEW" },
+    {
+      $set: {
+        status: "REJECTED",
+        rejectedAt: now,
+        updatedAt: now,
+        "funding.rejectedBy": reviewer.id,
+        "funding.rejectedAt": now,
+        "funding.rejectReason": reason,
       },
-      { returnDocument: "after" },
-    ),
+    },
+    { returnDocument: "after" },
   );
   if (!updated) {
-    return err("❌ 這個申請已經處理過了", "狀態已不是「審核中」，可能已被通過或駁回。");
+    return err(
+      "❌ 這個申請已經處理過了",
+      "狀態已不是「審核中」，可能已被通過或駁回。",
+    );
   }
   return { ok: true, doc: updated };
 }
@@ -329,7 +437,11 @@ async function recordDonation(client, eventDoc, entry) {
   return isNewDonor;
 }
 
-async function donateCoins(client, eventDoc, { user, member, amount }) {
+export async function donateCoins(
+  client: Client,
+  eventDoc: FundraiseEventDoc,
+  { user, member, amount }: { user: User; member: MemberLike; amount: number },
+) {
   const c = cfg();
   const min = c.minCoinDonation ?? 100;
   if (!Number.isInteger(amount) || amount < min) {
@@ -339,7 +451,11 @@ async function donateCoins(client, eventDoc, { user, member, amount }) {
     );
   }
   if (!isFundingOpen(eventDoc)) {
-    return err("⏰ 募資已截止", `「${eventDoc.name}」目前不接受新的贊助。`, "等主辦人開始報名後就能參加活動囉。");
+    return err(
+      "⏰ 募資已截止",
+      `「${eventDoc.name}」目前不接受新的贊助。`,
+      "等主辦人開始報名後就能參加活動囉。",
+    );
   }
 
   const wallet = await client.userCoinsCollection.findOne({
@@ -358,33 +474,42 @@ async function donateCoins(client, eventDoc, { user, member, amount }) {
   const debit = await grantCoins(client, {
     userId: user.id,
     guildId: eventDoc.guildId,
-    username: member?.displayName || user.username,
+    username: displayNameOf(member, user),
     avatarHash: user.avatar,
     amount: -amount,
     source: "event_fund_donate",
     member,
-    meta: { eventId: eventDoc.eventId, name: eventDoc.name, hostId: eventDoc.hostId },
+    meta: {
+      eventId: eventDoc.eventId,
+      name: eventDoc.name,
+      hostId: eventDoc.hostId,
+    },
   });
   if (!debit) {
-    return err("❌ 扣款失敗", "沒有扣到款，這筆贊助沒有成立。", "稍後再試一次，若持續失敗請聯絡舒舒。");
+    return err(
+      "❌ 扣款失敗",
+      "沒有扣到款，這筆贊助沒有成立。",
+      "稍後再試一次，若持續失敗請聯絡舒舒。",
+    );
   }
 
   const isNewDonor = await recordDonation(client, eventDoc, {
     userId: user.id,
-    username: member?.displayName || user.username,
+    username: displayNameOf(member, user),
     kind: "coin",
     coins: amount,
   });
 
-  const updated = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id, status: "FUNDRAISING" },
-      {
-        $inc: { "funding.raised": amount, "funding.donorCount": isNewDonor ? 1 : 0 },
-        $set: { updatedAt: new Date() },
+  const updated = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id, status: "FUNDRAISING" },
+    {
+      $inc: {
+        "funding.raised": amount,
+        "funding.donorCount": isNewDonor ? 1 : 0,
       },
-      { returnDocument: "after" },
-    ),
+      $set: { updatedAt: new Date() },
+    },
+    { returnDocument: "after" },
   );
   if (!updated) {
     await grantCoins(client, {
@@ -395,16 +520,34 @@ async function donateCoins(client, eventDoc, { user, member, amount }) {
       meta: { eventId: eventDoc.eventId, reason: "status_changed" },
     }).catch(() => {});
     await client.eventFundDonationsCollection.updateOne(
-      { eventId: eventDoc.eventId, userId: user.id, kind: "coin", coins: amount, refundedAt: null },
+      {
+        eventId: eventDoc.eventId,
+        userId: user.id,
+        kind: "coin",
+        coins: amount,
+        refundedAt: null,
+      },
       { $set: { refundedAt: new Date() } },
     );
-    return err("❌ 募資已結束", "在你送出的同時主辦人結束了募資，金額已退回你的錢包。");
+    return err(
+      "❌ 募資已結束",
+      "在你送出的同時主辦人結束了募資，金額已退回你的錢包。",
+    );
   }
 
   return { ok: true, doc: updated, amount };
 }
 
-async function donateItem(client, eventDoc, { user, member, value, qty }) {
+export async function donateItem(
+  client: Client,
+  eventDoc: FundraiseEventDoc,
+  {
+    user,
+    member,
+    value,
+    qty,
+  }: { user: User; member: MemberLike; value: string; qty: number },
+) {
   const c = cfg();
   const item = itemRegistry.resolve(value);
   if (!item) {
@@ -448,57 +591,86 @@ async function donateItem(client, eventDoc, { user, member, value, qty }) {
     );
   }
 
-  const taken = await itemRegistry.take(client, user.id, eventDoc.guildId, value, qty);
+  const taken = await itemRegistry.take(
+    client,
+    user.id,
+    eventDoc.guildId,
+    value,
+    qty,
+  );
   if (!taken) {
-    return err("❌ 物品不足", `扣除 **${item.label} ×${qty.toLocaleString()}** 時失敗，可能剛剛用掉了。`);
+    return err(
+      "❌ 物品不足",
+      `扣除 **${item.label} ×${qty.toLocaleString()}** 時失敗，可能剛剛用掉了。`,
+    );
   }
 
   const isNewDonor = await recordDonation(client, eventDoc, {
     userId: user.id,
-    username: member?.displayName || user.username,
+    username: displayNameOf(member, user),
     kind: "item",
     itemValue: value,
     qty,
   });
 
   const inc = await client.hostedEventsCollection.updateOne(
-    { _id: eventDoc._id, status: "FUNDRAISING", "funding.itemPool.value": value },
     {
-      $inc: { "funding.itemPool.$.qty": qty, "funding.donorCount": isNewDonor ? 1 : 0 },
+      _id: eventDoc._id,
+      status: "FUNDRAISING",
+      "funding.itemPool.value": value,
+    },
+    {
+      $inc: {
+        "funding.itemPool.$.qty": qty,
+        "funding.donorCount": isNewDonor ? 1 : 0,
+      },
       $set: { updatedAt: new Date() },
     },
   );
   let updated;
   if (inc.matchedCount === 0) {
-    updated = unwrap(
-      await client.hostedEventsCollection.findOneAndUpdate(
-        { _id: eventDoc._id, status: "FUNDRAISING" },
-        {
-          $push: { "funding.itemPool": { value, qty } },
-          $inc: { "funding.donorCount": isNewDonor ? 1 : 0 },
-          $set: { updatedAt: new Date() },
-        },
-        { returnDocument: "after" },
-      ),
+    updated = await client.hostedEventsCollection.findOneAndUpdate(
+      { _id: eventDoc._id, status: "FUNDRAISING" },
+      {
+        $push: { "funding.itemPool": { value, qty } },
+        $inc: { "funding.donorCount": isNewDonor ? 1 : 0 },
+        $set: { updatedAt: new Date() },
+      },
+      { returnDocument: "after" },
     );
   } else {
-    updated = await client.hostedEventsCollection.findOne({ _id: eventDoc._id });
+    updated = await client.hostedEventsCollection.findOne({
+      _id: eventDoc._id,
+    });
   }
 
   if (!updated) {
     await itemRegistry.grant(client, user.id, eventDoc.guildId, value, qty);
     await client.eventFundDonationsCollection.updateOne(
-      { eventId: eventDoc.eventId, userId: user.id, kind: "item", itemValue: value, qty, refundedAt: null },
+      {
+        eventId: eventDoc.eventId,
+        userId: user.id,
+        kind: "item",
+        itemValue: value,
+        qty,
+        refundedAt: null,
+      },
       { $set: { refundedAt: new Date() } },
     );
-    return err("❌ 募資已結束", "在你送出的同時主辦人結束了募資，物品已退回你的背包。");
+    return err(
+      "❌ 募資已結束",
+      "在你送出的同時主辦人結束了募資，物品已退回你的背包。",
+    );
   }
 
   return { ok: true, doc: updated, item, qty };
 }
 
 // 募資 → 報名：把錢包鎖成獎金池（扣掉主辦人保留額），之後就走既有的活動流程。
-async function startRecruiting(client, eventDoc) {
+export async function startRecruiting(
+  client: Client,
+  eventDoc: FundraiseEventDoc,
+) {
   if (eventDoc.status !== "FUNDRAISING") {
     return err("❌ 這個活動不在募資階段", `目前狀態：${eventDoc.status}`);
   }
@@ -512,23 +684,23 @@ async function startRecruiting(client, eventDoc) {
     );
   }
 
-  const retention = Math.floor(raised * ((eventDoc.funding.hostRetentionPct || 0) / 100));
+  const retention = Math.floor(
+    raised * ((eventDoc.funding.hostRetentionPct || 0) / 100),
+  );
   const prizePool = raised - retention;
   const now = new Date();
-  const updated = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id, status: "FUNDRAISING" },
-      {
-        $set: {
-          status: "RECRUITING",
-          prizePool,
-          updatedAt: now,
-          "funding.closedAt": now,
-          "funding.retentionAmount": retention,
-        },
+  const updated = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id, status: "FUNDRAISING" },
+    {
+      $set: {
+        status: "RECRUITING",
+        prizePool,
+        updatedAt: now,
+        "funding.closedAt": now,
+        "funding.retentionAmount": retention,
       },
-      { returnDocument: "after" },
-    ),
+    },
+    { returnDocument: "after" },
   );
   if (!updated) {
     return err("❌ 狀態已改變", "這個活動已經不在募資階段了。");
@@ -536,29 +708,40 @@ async function startRecruiting(client, eventDoc) {
   return { ok: true, doc: updated, prizePool, retention };
 }
 
-async function listDonors(client, eventId) {
+export async function listDonors(
+  client: Client,
+  eventId: string,
+): Promise<DonorSummary[]> {
   const rows = await client.eventFundDonationsCollection
     .find({ eventId, refundedAt: null })
     .toArray();
-  const byUser = new Map();
+  const byUser = new Map<string, DonorSummary>();
   for (const row of rows) {
     if (!byUser.has(row.userId)) {
-      byUser.set(row.userId, { userId: row.userId, username: row.username, coins: 0, items: [] });
+      byUser.set(row.userId, {
+        userId: row.userId,
+        username: row.username,
+        coins: 0,
+        items: [],
+      });
     }
-    const donor = byUser.get(row.userId);
+    const donor = byUser.get(row.userId)!;
     if (row.kind === "coin") {
       donor.coins += row.coins || 0;
     } else {
       const existing = donor.items.find((i) => i.value === row.itemValue);
-      if (existing) existing.qty += row.qty;
-      else donor.items.push({ value: row.itemValue, qty: row.qty });
+      if (existing) existing.qty += row.qty!;
+      else donor.items.push({ value: row.itemValue!, qty: row.qty! });
     }
   }
   return [...byUser.values()].sort((a, b) => b.coins - a.coins);
 }
 
 // 活動取消：所有尚未退還的贊助原路退回，主辦人一分都拿不到。
-async function refundAllDonors(client, eventDoc) {
+export async function refundAllDonors(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+) {
   const donors = await listDonors(client, eventDoc.eventId);
   let refundedCoins = 0;
   let refundedItems = 0;
@@ -570,9 +753,16 @@ async function refundAllDonors(client, eventDoc) {
         guildId: eventDoc.guildId,
         amount: donor.coins,
         source: "event_fund_refund",
-        meta: { eventId: eventDoc.eventId, reason: "cancelled", hostId: eventDoc.hostId },
+        meta: {
+          eventId: eventDoc.eventId,
+          reason: "cancelled",
+          hostId: eventDoc.hostId,
+        },
       }).catch((e) => {
-        console.log(`[ERROR] fundraise coin refund ${eventDoc.eventId} → ${donor.userId}: ${e}`.red);
+        console.log(
+          `[ERROR] fundraise coin refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
+            .red,
+        );
         return null;
       });
       if (ok) refundedCoins += donor.coins;
@@ -581,7 +771,10 @@ async function refundAllDonors(client, eventDoc) {
       const ok = await itemRegistry
         .grant(client, donor.userId, eventDoc.guildId, item.value, item.qty)
         .catch((e) => {
-          console.log(`[ERROR] fundraise item refund ${eventDoc.eventId} → ${donor.userId}: ${e}`.red);
+          console.log(
+            `[ERROR] fundraise item refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
+              .red,
+          );
           return false;
         });
       if (ok) refundedItems += item.qty;
@@ -596,7 +789,10 @@ async function refundAllDonors(client, eventDoc) {
   return { donorCount: donors.length, refundedCoins, refundedItems };
 }
 
-async function payHostRetention(client, eventDoc) {
+export async function payHostRetention(
+  client: Client,
+  eventDoc: HostedEventDoc,
+) {
   const amount = retentionAmount(eventDoc);
   if (amount <= 0) return 0;
   const paid = await grantCoins(client, {
@@ -615,24 +811,3 @@ async function payHostRetention(client, eventDoc) {
   });
   return paid ? amount : 0;
 }
-
-module.exports = {
-  isEnabled,
-  maxRetentionPct,
-  maxRankCount,
-  donatableLabel,
-  listDonatable,
-  retentionAmount,
-  isFundingOpen,
-  itemPoolOf,
-  applyFundraise,
-  approve,
-  reject,
-  donateCoins,
-  donateItem,
-  startRecruiting,
-  listDonors,
-  refundAllDonors,
-  payHostRetention,
-  FUNDING_STATUSES,
-};

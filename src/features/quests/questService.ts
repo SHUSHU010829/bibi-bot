@@ -1,6 +1,7 @@
 import "colors";
 import { DateTime } from "luxon";
-import type { Client, GuildMember, RepliableInteraction } from "discord.js";
+import type { Client, RepliableInteraction } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import type { WithId } from "mongodb";
 import { questSystem } from "../../config";
 import {
@@ -20,7 +21,7 @@ import notifyQuestReady = require("./notifyQuestReady");
 
 /** 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。 */
 export interface ClaimCtx {
-  member?: GuildMember | null;
+  member?: MemberLike;
   username?: string;
   interaction?: RepliableInteraction | null;
 }
@@ -205,7 +206,7 @@ const tryClaimOne = async (
   userId: string,
   guildId: string,
   questDef: QuestDef | null,
-  member?: GuildMember | null,
+  member?: MemberLike,
   username?: string | null,
 ): Promise<ClaimedQuestResult | null> => {
   if (!questDef) return null;
@@ -675,7 +676,7 @@ export const claimSingle = async (
   userId: string,
   guildId: string,
   questId: string,
-  member?: GuildMember | null,
+  member?: MemberLike,
   username?: string | null,
 ): Promise<ClaimSingleResult> => {
   if (!isEnabled()) return { ok: false, reason: "disabled" };
@@ -717,7 +718,7 @@ export const claimAll = async (
   client: Client,
   userId: string,
   guildId: string,
-  member?: GuildMember | null,
+  member?: MemberLike,
   username?: string | null,
 ): Promise<ClaimAllResult> => {
   if (!isEnabled()) return { claimed: [], total: 0 };

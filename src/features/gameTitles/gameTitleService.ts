@@ -1,10 +1,18 @@
-require("colors");
-const {
-  ContainerBuilder,
+import "colors";
+import {  ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags,
-} = require("discord.js");
-const { gameTitles, mining, commandChannels } = require("../../config");
+} from "discord.js";
+import type { Client, Collection as DJSCollection } from "discord.js";
+import type { Document, Filter, MatchKeysAndValues } from "mongodb";
+import type {
+  MiningProfileDoc,
+  TheftProfileDoc,
+  UserCoinsDoc,
+  UserLevelsDoc,
+} from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
+import { gameTitles, mining, commandChannels } from "../../config";
 
 // 遊戲區共用稱號系統。
 // - 解鎖清單存 UserLevels.gameTitles（與 badges 平行）。
@@ -12,37 +20,88 @@ const { gameTitles, mining, commandChannels } = require("../../config");
 // - 成就條件全部可由既有資料推導，於各遊戲動作後呼叫 check() 重算。
 // - 週冠（mine_king）為 weekly 型，由 miningWeeklyRank cron 直接 grant / revoke，不進 check。
 
+/** mongodb 的 MatchKeysAndValues 是 Readonly，這裡要先累積再 $set。 */
+type MutableSet<T> = {
+  -readonly [K in keyof MatchKeysAndValues<T>]: MatchKeysAndValues<T>[K];
+};
+
+/** titles.json 的一筆；req 的鍵依 titleId 而異，由各自的 resolver 讀。 */
+export interface TitleDef {
+  name?: string;
+  emoji?: string;
+  category: string;
+  desc?: string;
+  /** monthly 型同 weekly，由排程處理。 */
+  monthly?: boolean;
+  /** weekly 型由排程直接 grant / revoke，不進 check()。 */
+  weekly?: boolean;
+  req?: Record<string, number>;
+}
+
+export interface ExpiredTitle {
+  userId: string;
+  guildId: string;
+  titleId: string;
+}
+
+export interface ProgressPart {
+  label: string;
+  cur: number;
+  target: number;
+}
+
+export interface TitleProgress {
+  id: string;
+  weekly: boolean;
+  parts: ProgressPart[];
+}
+
+/** 單次 check / progress 內共用的查詢快取：同一個 profile 只查一次。 */
+interface StatCache {
+  mining?: Partial<MiningProfileDoc>;
+  coins?: Partial<UserCoinsDoc>;
+  theft?: Partial<TheftProfileDoc>;
+  legacyAuctionBaseline?: number;
+}
+
+type StatSource = ReturnType<typeof makeCache>;
+type Resolver = (
+  cache: StatSource,
+  ctx: { userId: string; guildId: string },
+  req: Record<string, number>,
+) => Promise<boolean>;
+
 function cfg() {
   return gameTitles || {};
 }
-function defs() {
+export function defs() {
   return cfg().defs || {};
 }
-function def(id) {
+export function def(id: string): TitleDef | null {
   return defs()[id] || null;
 }
-function order() {
+export function order() {
   const o = cfg().order;
   return Array.isArray(o) && o.length ? o : Object.keys(defs());
 }
-function label(id) {
+export function label(id: string) {
   const d = def(id);
   if (!d) return id;
   return `${d.emoji || ""} ${d.name || id}`.trim();
 }
-function categoryLabel(cat) {
+export function categoryLabel(cat: string) {
   return cfg().categoryLabels?.[cat] || cat;
 }
-function idsByCategory(cat) {
+export function idsByCategory(cat: string) {
   return order().filter((id) => def(id)?.category === cat);
 }
 
-async function getDoc(client, userId, guildId) {
+export async function getDoc(client: Client, userId: string, guildId: string) {
   if (!client.userLevelsCollection) return null;
   return client.userLevelsCollection.findOne({ userId, guildId }).catch(() => null);
 }
 
-async function getUnlocked(client, userId, guildId) {
+export async function getUnlocked(client: Client, userId: string, guildId: string) {
   const doc = await getDoc(client, userId, guildId);
   return new Set(doc?.gameTitles || []);
 }
@@ -50,15 +109,27 @@ async function getUnlocked(client, userId, guildId) {
 // 稱號詮釋資料（與 gameTitles 字串清單平行存放，向後相容）：
 //   gameTitleMeta: [{ titleId, grantedAt, expiresAt|null, source, status }]
 // gameTitles 仍是權威解鎖清單（$addToSet/$pull），meta 僅補充時效 / 來源 / 紀錄。
-async function getTitleMeta(client, userId, guildId) {
+export async function getTitleMeta(client: Client, userId: string, guildId: string) {
   const doc = await getDoc(client, userId, guildId);
   return Array.isArray(doc?.gameTitleMeta) ? doc.gameTitleMeta : [];
 }
 
 // 寫入 / 刷新某稱號的 meta（先移除同 titleId 舊紀錄再 push，確保唯一）。
-async function writeTitleMeta(
-  client,
-  { userId, guildId, titleId, expiresAt = null, source = "system" }
+export async function writeTitleMeta(
+  client: Client,
+  {
+    userId,
+    guildId,
+    titleId,
+    expiresAt = null,
+    source = "system",
+  }: {
+    userId: string;
+    guildId: string;
+    titleId: string;
+    expiresAt?: Date | number | null;
+    source?: string;
+  },
 ) {
   if (!client.userLevelsCollection) return;
   await client.userLevelsCollection
@@ -86,9 +157,25 @@ async function writeTitleMeta(
 
 // 解鎖一個稱號（idempotent）。回傳 { newlyAdded }。
 // expiresAt（ms 或 Date，null=永久）、source 會寫入 gameTitleMeta。
-async function grant(
-  client,
-  { userId, guildId, member, titleId, announce = true, expiresAt = null, source = "system" }
+export async function grant(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    titleId,
+    announce = true,
+    expiresAt = null,
+    source = "system",
+  }: {
+    userId: string;
+    guildId: string;
+    member?: MemberLike;
+    titleId: string;
+    announce?: boolean;
+    expiresAt?: Date | number | null;
+    source?: string;
+  },
 ) {
   if (!def(titleId) || !client.userLevelsCollection) return { newlyAdded: false };
   const res = await client.userLevelsCollection.updateOne(
@@ -106,7 +193,10 @@ async function grant(
 }
 
 // 設為展示中的稱號（寫進 UserLevels.title，與徽章 / 自訂稱號共用同一個展示槽）。
-async function setActive(client, { userId, guildId, titleId }) {
+export async function setActive(
+  client: Client,
+  { userId, guildId, titleId }: { userId: string; guildId: string; titleId: string },
+) {
   if (!client.userLevelsCollection) return { ok: false, reason: "disabled" };
   if (titleId === "__clear__") {
     await client.userLevelsCollection.updateOne(
@@ -129,10 +219,18 @@ async function setActive(client, { userId, guildId, titleId }) {
 
 // 收回一個稱號（週冠更替 / 過期 / admin 撤銷）。若正在展示則一併清掉展示。
 // status：寫進 meta 的最終狀態（'revoked' | 'expired'），保留紀錄不刪除。
-async function revoke(client, { userId, guildId, titleId, status = "revoked" }) {
+export async function revoke(
+  client: Client,
+  {
+    userId,
+    guildId,
+    titleId,
+    status = "revoked",
+  }: { userId: string; guildId: string; titleId: string; status?: string },
+) {
   if (!def(titleId) || !client.userLevelsCollection) return;
   const doc = await getDoc(client, userId, guildId);
-  const set = { updatedAt: new Date() };
+  const set: MutableSet<UserLevelsDoc> = { updatedAt: new Date() };
   if (doc?.title === label(titleId)) set.title = null;
   await client.userLevelsCollection.updateOne(
     { userId, guildId },
@@ -157,14 +255,22 @@ async function revoke(client, { userId, guildId, titleId, status = "revoked" }) 
 // 週冠 / 月冠排程漏跑後要補跑，得先判斷「這一輪是不是已經頒過了」，否則會重複公告
 // 與重複累計次數；grant() 每次都會刷新 meta 的 grantedAt，剛好能當這個判斷依據。
 // 看 status 的話，admin 撤銷後補跑排程會把稱號自己頒回去，所以這裡只看時間。
-async function grantedSince(client, { userId, guildId, titleId, since }) {
+export async function grantedSince(
+  client: Client,
+  {
+    userId,
+    guildId,
+    titleId,
+    since,
+  }: { userId: string; guildId: string; titleId: string; since: number },
+) {
   const meta = await getTitleMeta(client, userId, guildId);
   return meta.some((x) => x.titleId === titleId && (x.grantedAt || 0) >= since);
 }
 
 // 掃出所有「已過期但仍 active」的稱號 meta（給 titleExpiryChecker cron 用）。
 // 回傳 [{ userId, guildId, titleId }]。
-async function findExpiredActive(client, now = Date.now()) {
+export async function findExpiredActive(client: Client, now = Date.now()) {
   if (!client.userLevelsCollection) return [];
   const docs = await client.userLevelsCollection
     .find({
@@ -176,7 +282,7 @@ async function findExpiredActive(client, now = Date.now()) {
     .toArray()
     .catch(() => []);
 
-  const out = [];
+  const out: ExpiredTitle[] = [];
   for (const d of docs) {
     for (const m of d.gameTitleMeta || []) {
       if (m.status === "active" && m.expiresAt != null && m.expiresAt < now) {
@@ -188,40 +294,46 @@ async function findExpiredActive(client, now = Date.now()) {
 }
 
 // ── 成就統計擷取（單次 check 內以 cache 共用，未解鎖才查）─────────────
-function makeCache(client, userId, guildId) {
-  const c = {};
+function makeCache(client: Client, userId: string, guildId: string) {
+  const c: StatCache = {};
   return {
-    async mining() {
-      if (!c.mining)
+    async mining(): Promise<Partial<MiningProfileDoc>> {
+      if (!c.mining) {
         c.mining =
-          (await client.miningProfilesCollection?.findOne({ userId, guildId }).catch(() => null)) ||
-          {};
+          (await client.miningProfilesCollection
+            ?.findOne({ userId, guildId })
+            .catch(() => null)) ?? {};
+      }
       return c.mining;
     },
-    async coins() {
+    async coins(): Promise<Partial<UserCoinsDoc>> {
       if (c.coins === undefined) {
-        const d = await client.userCoinsCollection?.findOne({ userId, guildId }).catch(() => null);
-        c.coins = d || {};
+        const d = await client.userCoinsCollection
+          ?.findOne({ userId, guildId })
+          .catch(() => null);
+        c.coins = d ?? {};
       }
       return c.coins;
     },
-    async theft() {
+    async theft(): Promise<Partial<TheftProfileDoc>> {
       if (c.theft === undefined) {
-        const d = await client.theftProfilesCollection?.findOne({ userId, guildId }).catch(() => null);
-        c.theft = d || {};
+        const d = await client.theftProfilesCollection
+          ?.findOne({ userId, guildId })
+          .catch(() => null);
+        c.theft = d ?? {};
       }
       return c.theft;
     },
     // 舊 AuctionListings 已被 MarketListings 取代，保留遷移寫入的歷史成交基數，
     // 避免拍賣商人頭銜進度因切換 collection 而歸零。
-    async legacyAuctionBaseline() {
+    async legacyAuctionBaseline(): Promise<number> {
       if (c.legacyAuctionBaseline === undefined) {
         const d = await client.userLevelsCollection
           ?.findOne({ userId, guildId }, { projection: { legacy_auction_sold_count: 1 } })
           .catch(() => null);
         c.legacyAuctionBaseline = d?.legacy_auction_sold_count || 0;
       }
-      return c.legacyAuctionBaseline;
+      return c.legacyAuctionBaseline ?? 0;
     },
     count(coll, query) {
       return client[coll]?.countDocuments(query).catch(() => 0) ?? Promise.resolve(0);
@@ -245,7 +357,7 @@ function makeCache(client, userId, guildId) {
 }
 
 // titleId → 判定是否達標。req 門檻取自 titles.json。
-const RESOLVERS = {
+const RESOLVERS: Record<string, Resolver> = {
   coal_collector: async (cache, ctx, req) => {
     const m = await cache.mining();
     const coins = (await cache.coins()).totalCoins || 0;
@@ -349,7 +461,15 @@ const RESOLVERS = {
  * 檢查並授予符合條件的稱號。categories 給了就只檢查那幾個分類。
  * @param {string[] | null} [categories]
  */
-async function check(client, { userId, guildId, member }, categories = null) {
+export async function check(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+  }: { userId: string; guildId: string; member?: MemberLike },
+  categories: string[] | null = null,
+) {
   if (!client.userLevelsCollection) return [];
   try {
     const unlocked = await getUnlocked(client, userId, guildId);
@@ -364,9 +484,9 @@ async function check(client, { userId, guildId, member }, categories = null) {
 
     const cache = makeCache(client, userId, guildId);
     const ctx = { userId, guildId };
-    const newly = [];
+    const newly: string[] = [];
     for (const id of pending) {
-      const ok = await RESOLVERS[id](cache, ctx, def(id).req || {}).catch(() => false);
+      const ok = await RESOLVERS[id](cache, ctx, def(id)?.req || {}).catch(() => false);
       if (ok) {
         await grant(client, { userId, guildId, member, titleId: id, announce: true }).catch(() => {});
         newly.push(id);
@@ -380,10 +500,13 @@ async function check(client, { userId, guildId, member }, categories = null) {
 }
 
 // 進度（給 /成就 用）：回傳每個稱號的 parts（current / target）與是否布林型。
-async function progress(client, { userId, guildId }) {
+export async function progress(
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+) {
   const cache = makeCache(client, userId, guildId);
   const ctx = { userId, guildId };
-  const out = [];
+  const out: TitleProgress[] = [];
   for (const id of order()) {
     const d = def(id);
     if (!d) continue;
@@ -392,8 +515,9 @@ async function progress(client, { userId, guildId }) {
       continue;
     }
     const req = d.req || {};
-    const parts = [];
-    const push = (lbl, cur, target) => parts.push({ label: lbl, cur, target });
+    const parts: ProgressPart[] = [];
+    const push = (lbl: string, cur: number, target: number) =>
+      parts.push({ label: lbl, cur, target });
     switch (id) {
       case "coal_collector": {
         const m = await cache.mining();
@@ -524,7 +648,7 @@ async function progress(client, { userId, guildId }) {
   return out;
 }
 
-function announceChannelId() {
+export function announceChannelId() {
   return (
     cfg().announceChannelId ||
     mining?.announceChannelId ||
@@ -533,7 +657,7 @@ function announceChannelId() {
   );
 }
 
-async function announceUnlock(client, { member, userId, titleId }) {
+export async function announceUnlock(client, { member, userId, titleId }) {
   const d = def(titleId);
   if (!d) return;
   const channelId = announceChannelId();
@@ -556,25 +680,3 @@ async function announceUnlock(client, { member, userId, titleId }) {
     .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
     .catch(() => {});
 }
-
-module.exports = {
-  defs,
-  def,
-  order,
-  label,
-  categoryLabel,
-  idsByCategory,
-  getDoc,
-  getUnlocked,
-  getTitleMeta,
-  writeTitleMeta,
-  grantedSince,
-  findExpiredActive,
-  grant,
-  setActive,
-  revoke,
-  check,
-  progress,
-  announceUnlock,
-  announceChannelId,
-};

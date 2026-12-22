@@ -57,8 +57,11 @@ async function notifyQuestClaim(
     const masterOn = await notifyPrefs.isMasterEnabled(client, userId, guildId);
     if (!masterOn) return;
 
-    let user = ctx?.user;
-    if (!user) user = await client.users.fetch(userId).catch(() => null);
+    // ctx.user 可能是 APIUser（member 來自 interaction 快取未命中的被動事件），它沒有 send()
+    const ctxUser = ctx?.user;
+    const user = ctxUser && "send" in ctxUser
+      ? ctxUser
+      : await client.users.fetch(userId).catch(() => null);
     if (!user) return;
     await user
       .send({ embeds: [buildClaimEmbed(claimed, { optOut: true })] })

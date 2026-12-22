@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -6,25 +6,38 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const { work } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
+import { work } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
 
-const PICK_PREFIX = "workpick_";
+/** doWork 成功時的回傳（workService.doWork 的 ok: true 那一支）。 */
+type WorkResult = Extract<
+  Awaited<ReturnType<typeof import("./workService").doWork>>,
+  { ok: true }
+>;
+
+export const PICK_PREFIX = "workpick_";
 
 function workTypes() {
   return Array.isArray(work?.workTypes) ? work.workTypes : [];
 }
 
 // 依 key 取事件層級的顏色 / 標題（normal / good / jackpot / bad）。
-function tierMeta(tier) {
-  const tiers = work?.eventTiers || {};
-  return tiers[tier] || tiers.normal || { color: 0x3498db, title: "💼 打工完成" };
+function tierMeta(tier?: string) {
+  const tiers: Record<string, { color: number; title: string }> =
+    work?.eventTiers || {};
+  return (
+    (tier ? tiers[tier] : null) ||
+    tiers.normal || { color: 0x3498db, title: "💼 打工完成" }
+  );
 }
 
 // 上工前的「選工作類型」訊息：每種類型一行說明 + 一排按鈕。
-function buildChoiceMessage(ownerId, { claimsToday, maxClaims } = {}) {
+export function buildChoiceMessage(
+  ownerId: string,
+  { claimsToday, maxClaims }: { claimsToday?: number; maxClaims?: number } = {},
+) {
   const types = workTypes();
 
   const container = new ContainerBuilder()
@@ -43,7 +56,7 @@ function buildChoiceMessage(ownerId, { claimsToday, maxClaims } = {}) {
     );
 
   const styleByKey = { steady: ButtonStyle.Primary, risky: ButtonStyle.Danger };
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     ...types.map((t) =>
       new ButtonBuilder()
         .setCustomId(`${PICK_PREFIX}${ownerId}_${t.key}`)
@@ -64,7 +77,10 @@ function buildChoiceMessage(ownerId, { claimsToday, maxClaims } = {}) {
 }
 
 // 打工結果訊息：標題 / 顏色依事件層級變化，帶事件敘述。
-function buildResultMessage(result, { notifyEnabled } = {}) {
+export function buildResultMessage(
+  result: WorkResult,
+  { notifyEnabled }: { notifyEnabled?: boolean } = {},
+) {
   const readyEpoch = Math.floor(result.newCooldownAt / 1000);
   const tier = tierMeta(result.event?.tier);
 
@@ -133,7 +149,7 @@ function buildResultMessage(result, { notifyEnabled } = {}) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-function buildDisabledMessage() {
+export function buildDisabledMessage() {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(
@@ -142,7 +158,7 @@ function buildDisabledMessage() {
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-function buildCooldownMessage(readyAt) {
+export function buildCooldownMessage(readyAt: number) {
   const readyEpoch = Math.floor(readyAt / 1000);
   const container = new ContainerBuilder()
     .setAccentColor(0xe67e22)
@@ -156,7 +172,15 @@ function buildCooldownMessage(readyAt) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-function buildDailyLimitMessage({ claimsToday, maxClaims, resetEpoch }) {
+export function buildDailyLimitMessage({
+  claimsToday,
+  maxClaims,
+  resetEpoch,
+}: {
+  claimsToday: number;
+  maxClaims: number;
+  resetEpoch: number;
+}) {
   const container = new ContainerBuilder()
     .setAccentColor(0xe67e22)
     .addTextDisplayComponents(
@@ -169,12 +193,3 @@ function buildDailyLimitMessage({ claimsToday, maxClaims, resetEpoch }) {
     );
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
-
-module.exports = {
-  PICK_PREFIX,
-  buildChoiceMessage,
-  buildResultMessage,
-  buildDisabledMessage,
-  buildCooldownMessage,
-  buildDailyLimitMessage,
-};

@@ -1,5 +1,4 @@
-const {
-  ContainerBuilder,
+import {  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
@@ -9,12 +8,20 @@ const {
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
-} = require("discord.js");
+} from "discord.js";
 
-const itemRegistry = require("../economy/itemRegistry");
-const { getPrizeFeeRate, getPrizeFeeExemptParticipants } = require("../economy/refundFee");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const split = require("./fundraiseSplit");
+import * as itemRegistry from "../economy/itemRegistry";
+import { getPrizeFeeRate, getPrizeFeeExemptParticipants } from "../economy/refundFee";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import * as split from "./fundraiseSplit";
+import type { Guild, GuildMember } from "discord.js";
+import type {
+  EventItemPoolEntry,
+  HostedEventDoc,
+  HostedEventFunding,
+} from "../../types/db";
+import type { DonorSummary, FundraiseDoc } from "./fundraiseTypes";
+import type { OwnedEntry, ResolvedItem } from "../economy/itemRegistry";
 
 const COLOR_REVIEW = 0x5865f2;
 const COLOR_FUNDING = 0xeb459e;
@@ -22,44 +29,49 @@ const COLOR_OK = 0x57f287;
 const COLOR_WARN = 0x95a5a6;
 const COLOR_BAD = 0xed4245;
 
-function nameOf(guild, userId) {
+function nameOf(guild: Guild | null | undefined, userId: string | undefined) {
   return plainifyUserMentions(guild, `<@${userId}>`);
 }
 
-function epoch(date) {
-  return Math.floor(new Date(date).getTime() / 1000);
+// 呼叫端的狀態保證這些時間欄位存在（已通過審核才有 approvedAt / deadline）。
+function epoch(date: Date | string | number | null | undefined) {
+  return Math.floor(new Date(date as Date).getTime() / 1000);
 }
 
-function progressBar(raised, goal) {
+export function progressBar(raised: number, goal: number) {
   const pct = goal > 0 ? Math.min(raised / goal, 1) : 0;
   const filled = Math.round(pct * 10);
   return `${"▰".repeat(filled)}${"▱".repeat(10 - filled)} ${Math.round(pct * 100)}%`;
 }
 
 // 募資目標是選填的，沒填就沒有分母可以畫進度條，只報已募得金額。
-function goalLabel(goal) {
+function goalLabel(goal: number | null | undefined) {
   return goal ? `${goal.toLocaleString()} credits` : "未設定（不設門檻，募多少算多少）";
 }
 
-function progressLines(f) {
+export function progressLines(f: HostedEventFunding) {
   if (!f.goal) return `${f.raised.toLocaleString()} credits`;
   return `${f.raised.toLocaleString()} / ${f.goal.toLocaleString()} credits\n${progressBar(f.raised, f.goal)}`;
 }
 
 // 物品池一律轉中文；找不到定義（config 移除過的物品）就標示為已下架，不印英文 id。
-function formatItemPool(itemPool = []) {
+export function formatItemPool(itemPool: EventItemPoolEntry[] = []) {
   if (!itemPool.length) return null;
   return itemPool
     .map((it) => `${itemRegistry.labelOf(it.value) || "❔ 已下架物品"} ×${it.qty.toLocaleString()}`)
     .join("・");
 }
 
-function rankSplitLine(rankCount) {
+export function rankSplitLine(rankCount: number) {
   return `**名次**：${rankCount} 名（${split.percentLabel(rankCount)}）`;
 }
 
 // 結算預覽：名次選完後直接把「誰拿多少 credits、拿哪些物品」算給主辦人看，按下去就發。
-function settlePreviewText(doc, picks, members) {
+export function settlePreviewText(
+  doc: HostedEventDoc,
+  picks: string[],
+  members: Map<string, GuildMember>,
+) {
   const ranks = picks.length;
   const pcts = split.splitPercents(ranks);
   const prizes = split.distribute(doc.prizePool, ranks);
@@ -87,14 +99,24 @@ function prizeFeeHint() {
   return `結算發獎時，參賽未滿 ${exempt} 人每筆獎金抽 ${pct}%（達 ${exempt} 人免收）。防洗錢機制。`;
 }
 
-function retentionLine(doc) {
+function retentionLine(doc: FundraiseDoc) {
   const pct = doc.funding.hostRetentionPct || 0;
   if (pct <= 0) return "**主辦人抽成**：0%（募得的每一分都會發成獎金）";
   const amount = Math.floor((doc.funding.raised || 0) * (pct / 100));
   return `**主辦人保留**：${pct}%（目前約 ${amount.toLocaleString()} credits），其餘全數發成獎金`;
 }
 
-function buildNotice({ title, body, hint, kind = "ok" }) {
+export function buildNotice({
+  title,
+  body,
+  hint,
+  kind = "ok",
+}: {
+  title: string;
+  body?: string | null;
+  hint?: string | null;
+  kind?: "ok" | "bad" | "warn" | "fund";
+}) {
   const color =
     kind === "bad" ? COLOR_BAD : kind === "warn" ? COLOR_WARN : kind === "fund" ? COLOR_FUNDING : COLOR_OK;
   const container = new ContainerBuilder()
@@ -111,7 +133,7 @@ function buildNotice({ title, body, hint, kind = "ok" }) {
   return container;
 }
 
-function buildReviewContainer(doc, guild) {
+export function buildReviewContainer(doc: FundraiseDoc, guild: Guild | null | undefined) {
   const f = doc.funding;
   const capacity = doc.maxParticipants
     ? `最少 ${doc.minParticipants} 人・最多 ${doc.maxParticipants} 人`
@@ -144,7 +166,7 @@ function buildReviewContainer(doc, guild) {
       ),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`fundreview_approve_${doc.eventId}`)
           .setLabel("通過，開始募資")
@@ -159,7 +181,7 @@ function buildReviewContainer(doc, guild) {
     );
 }
 
-function buildReviewDecidedContainer(doc, guild) {
+export function buildReviewDecidedContainer(doc: FundraiseDoc, guild: Guild | null | undefined) {
   const approved = doc.status !== "REJECTED";
   const f = doc.funding;
   const lines = [
@@ -188,9 +210,9 @@ function buildReviewDecidedContainer(doc, guild) {
     );
 }
 
-function buildFundActionRows(doc, { open }) {
+export function buildFundActionRows(doc: FundraiseDoc, { open }: { open: boolean }) {
   const rows = [
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`fund_coin_${doc.eventId}`)
         .setLabel(open ? "募資 credits" : "募資已截止")
@@ -204,7 +226,7 @@ function buildFundActionRows(doc, { open }) {
         .setStyle(ButtonStyle.Primary)
         .setDisabled(!open),
     ),
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`fund_detail_${doc.eventId}`)
         .setLabel("募資明細")
@@ -220,7 +242,11 @@ function buildFundActionRows(doc, { open }) {
   return rows;
 }
 
-function buildFundraisingContainer(doc, guild, { open }) {
+export function buildFundraisingContainer(
+  doc: FundraiseDoc,
+  guild: Guild | null | undefined,
+  { open }: { open: boolean },
+) {
   const f = doc.funding;
   const capacity = doc.maxParticipants
     ? `最少 ${doc.minParticipants} 人・最多 ${doc.maxParticipants} 人`
@@ -276,10 +302,14 @@ function buildFundraisingContainer(doc, guild, { open }) {
   return container;
 }
 
-function buildDetailContainer(doc, donors, guild) {
+export function buildDetailContainer(
+  doc: FundraiseDoc,
+  donors: DonorSummary[],
+  guild: Guild | null | undefined,
+) {
   const f = doc.funding;
   const lines = donors.slice(0, 20).map((d) => {
-    const parts = [];
+    const parts: string[] = []; 
     if (d.coins > 0) parts.push(`${d.coins.toLocaleString()} credits`);
     for (const it of d.items) {
       parts.push(`${itemRegistry.labelOf(it.value) || "❔ 已下架物品"} ×${it.qty.toLocaleString()}`);
@@ -322,7 +352,14 @@ function buildDetailContainer(doc, donors, guild) {
   return container;
 }
 
-function buildFundManagePanel(doc, { open, canStart, startBlockReason }) {
+export function buildFundManagePanel(
+  doc: FundraiseDoc,
+  {
+    open,
+    canStart,
+    startBlockReason,
+  }: { open: boolean; canStart: boolean; startBlockReason?: string | null },
+) {
   const f = doc.funding;
   const retention = Math.floor(f.raised * ((f.hostRetentionPct || 0) / 100));
   const prizePool = f.raised - retention;
@@ -357,7 +394,7 @@ function buildFundManagePanel(doc, { open, canStart, startBlockReason }) {
   }
 
   return container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`fund_start_${doc.eventId}`)
         .setLabel("結束募資，開始報名")
@@ -373,7 +410,7 @@ function buildFundManagePanel(doc, { open, canStart, startBlockReason }) {
   );
 }
 
-function buildCancelConfirmContainer(doc) {
+export function buildCancelConfirmContainer(doc: FundraiseDoc) {
   const f = doc.funding;
   const itemLine = formatItemPool(f.itemPool);
   return new ContainerBuilder()
@@ -392,7 +429,7 @@ function buildCancelConfirmContainer(doc) {
       new TextDisplayBuilder().setContent("-# 退款原路退回，主辦人拿不到任何一分；此操作無法復原。"),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`fund_cancelconfirm_${doc.eventId}`)
           .setLabel("確定取消並退還")
@@ -406,12 +443,12 @@ function buildCancelConfirmContainer(doc) {
     );
 }
 
-function buildCoinModal(doc, balance, minDonation) {
+export function buildCoinModal(doc: HostedEventDoc, balance: number, minDonation: number) {
   return new ModalBuilder()
     .setCustomId(`fund_coinmodal_${doc.eventId}`)
     .setTitle(`贊助「${doc.name}」`.slice(0, 45))
     .addComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("amount")
           .setLabel(`金額（最低 ${minDonation}）`.slice(0, 45))
@@ -423,8 +460,8 @@ function buildCoinModal(doc, balance, minDonation) {
     );
 }
 
-function buildOwnedItemSelect(doc, owned) {
-  return new ActionRowBuilder().addComponents(
+export function buildOwnedItemSelect(doc: HostedEventDoc, owned: OwnedEntry[]) {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`fund_itemsel_${doc.eventId}`)
       .setPlaceholder("選擇要贊助的材料")
@@ -439,12 +476,12 @@ function buildOwnedItemSelect(doc, owned) {
   );
 }
 
-function buildItemQtyModal(doc, item, owned) {
+export function buildItemQtyModal(doc: HostedEventDoc, item: ResolvedItem, owned: number) {
   return new ModalBuilder()
     .setCustomId(`fund_itemqty_${doc.eventId}_${item.value}`)
     .setTitle(`贊助 ${item.label}`.slice(0, 45))
     .addComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("qty")
           .setLabel(`數量（持有 ${owned}）`.slice(0, 45))
@@ -456,12 +493,12 @@ function buildItemQtyModal(doc, item, owned) {
     );
 }
 
-function buildRejectModal(eventId) {
+export function buildRejectModal(eventId: string) {
   return new ModalBuilder()
     .setCustomId(`fundreject_modal_${eventId}`)
     .setTitle("駁回募資活動")
     .addComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("reason")
           .setLabel("駁回理由（會回覆給申請人）")
@@ -471,23 +508,3 @@ function buildRejectModal(eventId) {
       ),
     );
 }
-
-module.exports = {
-  buildNotice,
-  buildReviewContainer,
-  buildReviewDecidedContainer,
-  buildFundraisingContainer,
-  buildFundActionRows,
-  buildDetailContainer,
-  buildFundManagePanel,
-  buildCancelConfirmContainer,
-  buildCoinModal,
-  buildOwnedItemSelect,
-  buildItemQtyModal,
-  buildRejectModal,
-  formatItemPool,
-  rankSplitLine,
-  settlePreviewText,
-  progressBar,
-  progressLines,
-};

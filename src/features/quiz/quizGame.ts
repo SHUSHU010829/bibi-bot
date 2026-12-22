@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -7,26 +7,35 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const grantCoins = require("../economy/grantCoins");
-const { computeRefundFee } = require("../economy/refundFee");
-const { hostedEvents: hostedEventsConfig } = require("../../config");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
+import grantCoins from "../economy/grantCoins";
+import { computeRefundFee } from "../economy/refundFee";
+import { hostedEvents as hostedEventsConfig } from "../../config";
+import type { Guild } from "discord.js";
+import type { MatchKeysAndValues } from "mongodb";
+import type { QuizAnswer, QuizGameDoc } from "../../types/db";
 
-const QUIZ_CHANNEL_ID = hostedEventsConfig?.publishChannelId || "1174352640210124877";
-const MIN_MINUTES = 1;
-const MAX_MINUTES = 1440;
-const MAX_QUESTION_LEN = 250;
-const MAX_OPTION_LEN = 100;
-const OPTION_KEYS = ["A", "B", "C", "D"];
-const OPTION_EMOJIS = { A: "🇦", B: "🇧", C: "🇨", D: "🇩" };
+/** mongodb 的 MatchKeysAndValues 是 Readonly，這裡要先累積再 $set。 */
+type MutableSet<T> = {
+  -readonly [K in keyof MatchKeysAndValues<T>]: MatchKeysAndValues<T>[K];
+};
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 
-const KIND_QUIZ = "quiz";
-const KIND_PREDICTION = "prediction";
+export const QUIZ_CHANNEL_ID =
+  hostedEventsConfig?.publishChannelId || "1174352640210124877";
+export const MIN_MINUTES = 1;
+export const MAX_MINUTES = 1440;
+export const MAX_QUESTION_LEN = 250;
+export const MAX_OPTION_LEN = 100;
+export const OPTION_KEYS = ["A", "B", "C", "D"];
+export const OPTION_EMOJIS = { A: "🇦", B: "🇧", C: "🇨", D: "🇩" };
 
-const MODE_SPLIT = "split";
-const MODE_SOLO = "solo";
+export const KIND_QUIZ = "quiz";
+export const KIND_PREDICTION = "prediction";
+
+export const MODE_SPLIT = "split";
+export const MODE_SOLO = "solo";
 
 const COLOR_ACTIVE = 0x5865f2;
 const COLOR_PREDICTION_ACTIVE = 0x9b59b6;
@@ -35,23 +44,23 @@ const COLOR_LOCKED = 0xeb8f34;
 const COLOR_SETTLED = 0xfee75c;
 const COLOR_CANCELLED = 0xed4245;
 
-function getKind(quizDoc) {
+export function getKind(quizDoc: QuizGameDoc) {
   return quizDoc?.kind === KIND_PREDICTION ? KIND_PREDICTION : KIND_QUIZ;
 }
 
-function isPrediction(quizDoc) {
+export function isPrediction(quizDoc: QuizGameDoc) {
   return getKind(quizDoc) === KIND_PREDICTION;
 }
 
-function getMode(quizDoc) {
+export function getMode(quizDoc: QuizGameDoc) {
   return quizDoc?.mode === MODE_SOLO ? MODE_SOLO : MODE_SPLIT;
 }
 
-function isSolo(quizDoc) {
+export function isSolo(quizDoc: QuizGameDoc) {
   return getMode(quizDoc) === MODE_SOLO && !isPrediction(quizDoc);
 }
 
-function modeLabel(quizDoc) {
+export function modeLabel(quizDoc: QuizGameDoc) {
   return isSolo(quizDoc) ? "搶答獨佔" : "平分獎金";
 }
 
@@ -65,7 +74,7 @@ function formatEndsAt(endsAt) {
   return `<t:${ts}:R>（<t:${ts}:T>）`;
 }
 
-function kindLabel(quizDoc) {
+function kindLabel(quizDoc: QuizGameDoc) {
   return isPrediction(quizDoc) ? "預測" : "問答";
 }
 
@@ -73,8 +82,18 @@ function tsEpoch(d) {
   return Math.floor((d ? new Date(d).getTime() : Date.now()) / 1000);
 }
 
-function buildActiveContainer(quizDoc, { intro = "", guild = null } = {}) {
-  const { question, options, prizePool, hostId, endsAt, answers = {} } = quizDoc;
+export function buildActiveContainer(
+  quizDoc: QuizGameDoc,
+  { intro = "", guild = null }: { intro?: string; guild?: Guild | null } = {},
+) {
+  const {
+    question,
+    options,
+    prizePool,
+    hostId,
+    endsAt,
+    answers = {},
+  } = quizDoc;
   const answerCount = Object.keys(answers).length;
   const prediction = isPrediction(quizDoc);
   const solo = isSolo(quizDoc);
@@ -86,19 +105,19 @@ function buildActiveContainer(quizDoc, { intro = "", guild = null } = {}) {
   const title = prediction
     ? `🔮 [預測] ${question}`
     : solo
-    ? `⚡ [搶答] ${question}`
-    : `❓ ${question}`;
+      ? `⚡ [搶答] ${question}`
+      : `❓ ${question}`;
   const footerTip = prediction
     ? "答對者平分獎金池（答案稍後由主辦人公布）"
     : solo
-    ? "首位答對者獨得全部獎金"
-    : "答對者平分獎金池";
+      ? "首位答對者獨得全部獎金"
+      : "答對者平分獎金池";
 
   const color = prediction
     ? COLOR_PREDICTION_ACTIVE
     : solo
-    ? COLOR_SOLO_ACTIVE
-    : COLOR_ACTIVE;
+      ? COLOR_SOLO_ACTIVE
+      : COLOR_ACTIVE;
 
   const infoLines = [
     `**主辦人**：${plainifyUserMentions(guild, `<@${hostId}>`)}`,
@@ -108,11 +127,15 @@ function buildActiveContainer(quizDoc, { intro = "", guild = null } = {}) {
   if (!prediction) infoLines.push(`**模式**：${modeLabel(quizDoc)}`);
   infoLines.push(
     `**截止時間**：${
-      endsAt ? formatEndsAt(endsAt) : "♾️ 無時間限制（等待主辦人結算或首位答對者搶答）"
+      endsAt
+        ? formatEndsAt(endsAt)
+        : "♾️ 無時間限制（等待主辦人結算或首位答對者搶答）"
     }`,
   );
 
-  const head = intro ? `${intro}\n# ${title}\n${optionLines}` : `# ${title}\n${optionLines}`;
+  const head = intro
+    ? `${intro}\n# ${title}\n${optionLines}`
+    : `# ${title}\n${optionLines}`;
 
   return new ContainerBuilder()
     .setAccentColor(color)
@@ -128,8 +151,18 @@ function buildActiveContainer(quizDoc, { intro = "", guild = null } = {}) {
     );
 }
 
-function buildLockedContainer(quizDoc, guild) {
-  const { question, options, prizePool, hostId, answers = {}, lockedAt } = quizDoc;
+export function buildLockedContainer(
+  quizDoc: QuizGameDoc,
+  guild?: Guild | null,
+) {
+  const {
+    question,
+    options,
+    prizePool,
+    hostId,
+    answers = {},
+    lockedAt,
+  } = quizDoc;
   const answerCount = Object.keys(answers).length;
 
   const optionLines = options
@@ -166,7 +199,10 @@ function buildLockedContainer(quizDoc, guild) {
     );
 }
 
-function buildSettledContainer(quizDoc, guild) {
+export function buildSettledContainer(
+  quizDoc: QuizGameDoc,
+  guild?: Guild | null,
+) {
   const {
     question,
     options,
@@ -182,7 +218,9 @@ function buildSettledContainer(quizDoc, guild) {
   const unpaid = prizePool - totalPaid;
   const refundFee = quizDoc.refundFee || 0;
   const refundNet =
-    quizDoc.refundNet !== undefined ? quizDoc.refundNet : Math.max(unpaid - refundFee, 0);
+    quizDoc.refundNet !== undefined
+      ? quizDoc.refundNet
+      : Math.max(unpaid - refundFee, 0);
   const correctOpt = options.find((o) => o.key === correctKey);
 
   const tally = {};
@@ -230,7 +268,7 @@ function buildSettledContainer(quizDoc, guild) {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `**正確答案**\n${OPTION_EMOJIS[correctKey]} **${correctKey}.** ${correctOpt?.text || ""}`,
+        `**正確答案**\n${correctKey ? OPTION_EMOJIS[correctKey] : ""} **${correctKey}.** ${correctOpt?.text || ""}`,
       ),
     )
     .addTextDisplayComponents(
@@ -255,7 +293,10 @@ function buildSettledContainer(quizDoc, guild) {
   return container;
 }
 
-function buildCancelledContainer(quizDoc, guild) {
+export function buildCancelledContainer(
+  quizDoc: QuizGameDoc,
+  guild?: Guild | null,
+) {
   const refundFee = quizDoc.refundFee || 0;
   const refundNet =
     quizDoc.refundNet !== undefined
@@ -286,31 +327,31 @@ function buildCancelledContainer(quizDoc, guild) {
     );
 }
 
-function buildActionRow(quizDoc) {
+export function buildActionRow(quizDoc: QuizGameDoc) {
   const prediction = isPrediction(quizDoc);
   const status = quizDoc.status;
-  const rows = [];
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
 
   if (status === "ACTIVE") {
-    const answerRow = new ActionRowBuilder();
+    const answerRow = new ActionRowBuilder<ButtonBuilder>();
     for (const opt of quizDoc.options) {
       answerRow.addComponents(
         new ButtonBuilder()
           .setCustomId(`quiz_ans_${quizDoc.quizId}_${opt.key}`)
           .setEmoji(OPTION_EMOJIS[opt.key])
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Primary),
       );
     }
     rows.push(answerRow);
 
-    const ctrlRow = new ActionRowBuilder();
+    const ctrlRow = new ActionRowBuilder<ButtonBuilder>();
     if (prediction) {
       ctrlRow.addComponents(
         new ButtonBuilder()
           .setCustomId(`quiz_lock_${quizDoc.quizId}`)
           .setLabel("提早截止作答（限主辦人）")
           .setEmoji("🔒")
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Primary),
       );
     } else {
       ctrlRow.addComponents(
@@ -318,7 +359,7 @@ function buildActionRow(quizDoc) {
           .setCustomId(`quiz_reveal_${quizDoc.quizId}`)
           .setLabel("立即公布答案並發獎金（限主辦人）")
           .setEmoji("🏁")
-          .setStyle(ButtonStyle.Success)
+          .setStyle(ButtonStyle.Success),
       );
     }
     ctrlRow.addComponents(
@@ -326,7 +367,7 @@ function buildActionRow(quizDoc) {
         .setCustomId(`quiz_cancel_${quizDoc.quizId}`)
         .setLabel("取消")
         .setEmoji("🚫")
-        .setStyle(ButtonStyle.Danger)
+        .setStyle(ButtonStyle.Danger),
     );
     rows.push(ctrlRow);
     return rows;
@@ -335,14 +376,14 @@ function buildActionRow(quizDoc) {
   if (status === "LOCKED") {
     if (prediction) {
       // 預測：作答已截止，主辦人按 A/B/C/D 公布正確答案
-      const setAnsRow = new ActionRowBuilder();
+      const setAnsRow = new ActionRowBuilder<ButtonBuilder>();
       for (const opt of quizDoc.options) {
         setAnsRow.addComponents(
           new ButtonBuilder()
             .setCustomId(`quiz_setans_${quizDoc.quizId}_${opt.key}`)
             .setLabel(`公布 ${opt.key}`)
             .setEmoji(OPTION_EMOJIS[opt.key])
-            .setStyle(ButtonStyle.Success)
+            .setStyle(ButtonStyle.Success),
         );
       }
       setAnsRow.addComponents(
@@ -350,26 +391,26 @@ function buildActionRow(quizDoc) {
           .setCustomId(`quiz_cancel_${quizDoc.quizId}`)
           .setLabel("取消")
           .setEmoji("🚫")
-          .setStyle(ButtonStyle.Danger)
+          .setStyle(ButtonStyle.Danger),
       );
       rows.push(setAnsRow);
       return rows;
     }
     // 舊版問答（kind=quiz）在 LOCKED 狀態的相容路徑：保留公布答案/取消按鈕
-    const ctrlRow = new ActionRowBuilder();
+    const ctrlRow = new ActionRowBuilder<ButtonBuilder>();
     ctrlRow.addComponents(
       new ButtonBuilder()
         .setCustomId(`quiz_reveal_${quizDoc.quizId}`)
         .setLabel("公布答案並發獎金（限主辦人）")
         .setEmoji("🏁")
-        .setStyle(ButtonStyle.Success)
+        .setStyle(ButtonStyle.Success),
     );
     ctrlRow.addComponents(
       new ButtonBuilder()
         .setCustomId(`quiz_cancel_${quizDoc.quizId}`)
         .setLabel("取消")
         .setEmoji("🚫")
-        .setStyle(ButtonStyle.Danger)
+        .setStyle(ButtonStyle.Danger),
     );
     rows.push(ctrlRow);
     return rows;
@@ -430,7 +471,7 @@ function validateInputs({
   }
 }
 
-async function createQuiz(client, opts) {
+export async function createQuiz(client, opts) {
   const {
     guild,
     host,
@@ -449,14 +490,24 @@ async function createQuiz(client, opts) {
     kind === KIND_PREDICTION
       ? MODE_SPLIT
       : rawMode === MODE_SOLO
-      ? MODE_SOLO
-      : MODE_SPLIT;
+        ? MODE_SOLO
+        : MODE_SPLIT;
 
   if (!client.quizGamesCollection) {
-    throw new Error(`${kind === KIND_PREDICTION ? "預測" : "問答"}系統尚未啟動（資料庫未連線）`);
+    throw new Error(
+      `${kind === KIND_PREDICTION ? "預測" : "問答"}系統尚未啟動（資料庫未連線）`,
+    );
   }
 
-  validateInputs({ question, options, correctKey, prizePool, minutes, kind, mode });
+  validateInputs({
+    question,
+    options,
+    correctKey,
+    prizePool,
+    minutes,
+    kind,
+    mode,
+  });
 
   const before = await client.userCoinsCollection.findOne({
     userId: host.id,
@@ -465,14 +516,14 @@ async function createQuiz(client, opts) {
   const balance = before?.totalCoins || 0;
   if (balance < prizePool) {
     throw new Error(
-      `餘額不足！需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`
+      `餘額不足！需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`,
     );
   }
 
   const channel = await guild.channels.fetch(QUIZ_CHANNEL_ID).catch(() => null);
   if (!channel || !channel.isTextBased?.()) {
     throw new Error(
-      `找不到${kind === KIND_PREDICTION ? "預測" : "問答"}發布頻道（${QUIZ_CHANNEL_ID}），請聯絡舒舒。`
+      `找不到${kind === KIND_PREDICTION ? "預測" : "問答"}發布頻道（${QUIZ_CHANNEL_ID}），請聯絡舒舒。`,
     );
   }
 
@@ -496,7 +547,7 @@ async function createQuiz(client, opts) {
     throw new Error("扣款失敗，未建立。");
   }
 
-  const quizDoc = {
+  const quizDoc: QuizGameDoc = {
     quizId,
     kind,
     mode,
@@ -510,7 +561,7 @@ async function createQuiz(client, opts) {
     correctKey: kind === KIND_PREDICTION ? null : correctKey,
     prizePool,
     endsAt,
-    status: "ACTIVE",
+    status: "ACTIVE" as const,
     answers: {},
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -546,13 +597,10 @@ async function createQuiz(client, opts) {
   }
 }
 
-function unwrap(res) {
-  if (!res) return null;
-  return res.value !== undefined ? res.value : res;
-}
-
-async function refreshQuizMessage(client, quizDoc) {
-  const channel = await client.channels.fetch(quizDoc.channelId).catch(() => null);
+export async function refreshQuizMessage(client, quizDoc) {
+  const channel = await client.channels
+    .fetch(quizDoc.channelId)
+    .catch(() => null);
   if (!channel) return null;
   const msg = await channel.messages.fetch(quizDoc.messageId).catch(() => null);
   if (!msg) return null;
@@ -585,7 +633,7 @@ async function refreshQuizMessage(client, quizDoc) {
   return msg;
 }
 
-async function setAnswer(client, quizDoc, userId, key, displayName) {
+export async function setAnswer(client, quizDoc, userId, key, displayName) {
   if (quizDoc.status !== "ACTIVE") {
     return { action: "closed", doc: quizDoc };
   }
@@ -596,9 +644,9 @@ async function setAnswer(client, quizDoc, userId, key, displayName) {
   const updated = await client.quizGamesCollection.findOneAndUpdate(
     { _id: quizDoc._id, status: "ACTIVE" },
     { $set: { [`answers.${userId}`]: ans, updatedAt: new Date() } },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) return { action: "closed", doc: quizDoc };
 
   // 搶答獨佔模式：答對的第一人原子地拿下整個獎金池並立刻結算
@@ -617,7 +665,7 @@ async function setAnswer(client, quizDoc, userId, key, displayName) {
 async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
   const settledAt = new Date();
   const winners = [{ userId: winnerUserId, prize: quizDoc.prizePool }];
-  const setFields = {
+  const setFields: MutableSet<QuizGameDoc> = {
     status: "SETTLED",
     settledAt,
     lockedAt: settledAt,
@@ -633,9 +681,9 @@ async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
   const updated = await client.quizGamesCollection.findOneAndUpdate(
     { _id: quizDoc._id, status: "ACTIVE" },
     { $set: setFields },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) return null;
 
   await grantCoins(client, {
@@ -668,7 +716,7 @@ async function trySettleSoloWinner(client, quizDoc, winnerUserId) {
   return doc;
 }
 
-async function lockQuiz(client, quizDoc, reason = "manual") {
+export async function lockQuiz(client, quizDoc, reason = "manual") {
   if (quizDoc.status !== "ACTIVE") {
     throw new Error("已不在作答中。");
   }
@@ -682,9 +730,9 @@ async function lockQuiz(client, quizDoc, reason = "manual") {
         updatedAt: new Date(),
       },
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("狀態已改變，無法截止作答。");
   }
@@ -707,7 +755,7 @@ async function lockQuiz(client, quizDoc, reason = "manual") {
   return doc;
 }
 
-async function settleQuiz(client, quizDoc, reason = "manual") {
+export async function settleQuiz(client, quizDoc, reason = "manual") {
   // quiz 類型可從 ACTIVE 直接結算；prediction 必須先 LOCKED 並具備 correctKey
   if (quizDoc.status === "CANCELLED" || quizDoc.status === "SETTLED") {
     throw new Error("已不在可結算的狀態。");
@@ -719,9 +767,9 @@ async function settleQuiz(client, quizDoc, reason = "manual") {
   const fromStatus = quizDoc.status; // "ACTIVE" or "LOCKED"
   const settledAt = new Date();
 
-  const answers = quizDoc.answers || {};
+  const answers: Record<string, QuizAnswer> = quizDoc.answers || {};
   const correctEntries = Object.entries(answers).filter(
-    ([, a]) => a.key === quizDoc.correctKey
+    ([, a]) => a.key === quizDoc.correctKey,
   );
   const solo = isSolo(quizDoc);
 
@@ -745,10 +793,17 @@ async function settleQuiz(client, quizDoc, reason = "manual") {
       : 0;
   const totalPaid = perWinnerPrize * winnerCount;
   const unpaid = quizDoc.prizePool - totalPaid;
-  const { fee: refundFee, net: refundNet, rate: refundFeeRate } = computeRefundFee(unpaid);
-  const winners = winnerIds.map((uid) => ({ userId: uid, prize: perWinnerPrize }));
+  const {
+    fee: refundFee,
+    net: refundNet,
+    rate: refundFeeRate,
+  } = computeRefundFee(unpaid);
+  const winners = winnerIds.map((uid) => ({
+    userId: uid,
+    prize: perWinnerPrize,
+  }));
 
-  const setFields = {
+  const setFields: MutableSet<QuizGameDoc> = {
     status: "SETTLED",
     settledAt,
     updatedAt: settledAt,
@@ -768,9 +823,9 @@ async function settleQuiz(client, quizDoc, reason = "manual") {
   const updated = await client.quizGamesCollection.findOneAndUpdate(
     { _id: quizDoc._id, status: fromStatus },
     { $set: setFields },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("狀態已改變，無法結算。");
   }
@@ -781,10 +836,15 @@ async function settleQuiz(client, quizDoc, reason = "manual") {
       guildId: quizDoc.guildId,
       amount: w.prize,
       source: "event_prize",
-      meta: { quizId: quizDoc.quizId, hostId: quizDoc.hostId, kind: getKind(doc) },
+      meta: {
+        quizId: quizDoc.quizId,
+        hostId: quizDoc.hostId,
+        kind: getKind(doc),
+      },
     }).catch((e) => {
       console.log(
-        `[ERROR] ${getKind(doc)} prize payout failed (${quizDoc.quizId} user ${w.userId}): ${e}`.red
+        `[ERROR] ${getKind(doc)} prize payout failed (${quizDoc.quizId} user ${w.userId}): ${e}`
+          .red,
       );
     });
   }
@@ -867,7 +927,12 @@ async function settleQuiz(client, quizDoc, reason = "manual") {
   return doc;
 }
 
-async function setCorrectAnswerAndSettle(client, quizDoc, correctKey, reason = "manual") {
+export async function setCorrectAnswerAndSettle(
+  client,
+  quizDoc,
+  correctKey,
+  reason = "manual",
+) {
   if (!isPrediction(quizDoc)) {
     throw new Error("這不是預測，請直接公布答案。");
   }
@@ -881,9 +946,9 @@ async function setCorrectAnswerAndSettle(client, quizDoc, correctKey, reason = "
   const updated = await client.quizGamesCollection.findOneAndUpdate(
     { _id: quizDoc._id, status: "LOCKED" },
     { $set: { correctKey, updatedAt: new Date() } },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("狀態已改變，無法公布答案。");
   }
@@ -891,7 +956,7 @@ async function setCorrectAnswerAndSettle(client, quizDoc, correctKey, reason = "
   return settleQuiz(client, doc, reason);
 }
 
-async function cancelQuiz(client, quizDoc, actor) {
+export async function cancelQuiz(client, quizDoc, actor) {
   const { fee, net, rate } = computeRefundFee(quizDoc.prizePool);
 
   const updated = await client.quizGamesCollection.findOneAndUpdate(
@@ -907,9 +972,9 @@ async function cancelQuiz(client, quizDoc, actor) {
         refundFeeRate: rate,
       },
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("已結束，無法取消。");
   }
@@ -948,34 +1013,3 @@ async function cancelQuiz(client, quizDoc, actor) {
   }
   return doc;
 }
-
-module.exports = {
-  QUIZ_CHANNEL_ID,
-  MIN_MINUTES,
-  MAX_MINUTES,
-  MAX_QUESTION_LEN,
-  MAX_OPTION_LEN,
-  OPTION_KEYS,
-  OPTION_EMOJIS,
-  KIND_QUIZ,
-  KIND_PREDICTION,
-  MODE_SPLIT,
-  MODE_SOLO,
-  isPrediction,
-  isSolo,
-  getKind,
-  getMode,
-  modeLabel,
-  createQuiz,
-  setAnswer,
-  lockQuiz,
-  settleQuiz,
-  setCorrectAnswerAndSettle,
-  cancelQuiz,
-  refreshQuizMessage,
-  buildActiveContainer,
-  buildLockedContainer,
-  buildSettledContainer,
-  buildCancelledContainer,
-  buildActionRow,
-};

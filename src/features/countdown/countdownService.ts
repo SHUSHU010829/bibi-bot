@@ -1,21 +1,38 @@
-const { ObjectId } = require("mongodb");
-const { DateTime } = require("luxon");
+import { ObjectId } from "mongodb";
+import type { MatchKeysAndValues, WithId } from "mongodb";
+import { DateTime } from "luxon";
 
-const { countdown: cfg } = require("../../config");
+import { countdown as cfg } from "../../config";
+import type { Client } from "discord.js";
+import type { CountdownDoc } from "../../types/db";
 
-const TZ = () => cfg?.timezone || "Asia/Taipei";
+/** mongodb 的 MatchKeysAndValues 是 Readonly，這裡要先累積再 $set。 */
+type MutableSet<T> = {
+  -readonly [K in keyof MatchKeysAndValues<T>]: MatchKeysAndValues<T>[K];
+};
+
+/** 期間提醒的排程參數，planInterval 與 firstSlotAtOrAfter / countSlots 共用。 */
+interface IntervalSpec {
+  startAt: Date;
+  endAt: Date;
+  dailyStartMin: number | null | undefined;
+  dailyEndMin: number | null | undefined;
+  intervalMinutes: number;
+}
+
+export const TZ = () => cfg?.timezone || "Asia/Taipei";
 const MILESTONES = () => cfg?.milestoneDays || [30, 14, 7, 3, 1];
 const INTERVAL = () => cfg?.interval || {};
-const MODE_INTERVAL = "interval";
+export const MODE_INTERVAL = "interval";
 
 // 使用者輸入日期解析：接受 yyyy-MM-dd / yyyy/MM/dd，時間 HH:mm（選填）。
 // 只寫月日（MM-dd）時自動補當年，若已過則補明年。
-function parseTarget(dateStr, timeStr) {
+export function parseTarget(dateStr: string, timeStr?: string) {
   const tz = TZ();
   const raw = (dateStr || "").trim().replace(/\//g, "-");
   const time = (timeStr || "").trim();
 
-  let dt = null;
+  let dt: DateTime | null = null;
   const full = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(raw);
   const md = /^(\d{1,2})-(\d{1,2})$/.exec(raw);
   if (full) {
@@ -47,7 +64,7 @@ function parseTarget(dateStr, timeStr) {
 }
 
 // 以「日曆天」計算剩餘天數（不看時分），符合里程碑語意。
-function daysUntil(targetAt, now = new Date()) {
+export function daysUntil(targetAt: Date, now = new Date()) {
   const tz = TZ();
   const target = DateTime.fromJSDate(targetAt, { zone: tz }).startOf("day");
   const today = DateTime.fromJSDate(now, { zone: tz }).startOf("day");
@@ -55,13 +72,30 @@ function daysUntil(targetAt, now = new Date()) {
 }
 
 // 建立時預先標記「已經錯過」的里程碑，避免補報過去的天數。
-function initialAnnounced(daysLeft) {
+function initialAnnounced(daysLeft: number) {
   return MILESTONES().filter((d) => d > daysLeft);
 }
 
-async function createCountdown(client, { guildId, channelId, createdBy, title, description, targetAt }) {
+export async function createCountdown(
+  client: Client,
+  {
+    guildId,
+    channelId,
+    createdBy,
+    title,
+    description,
+    targetAt,
+  }: {
+    guildId: string;
+    channelId: string;
+    createdBy: string;
+    title: string;
+    description?: string | null;
+    targetAt: Date;
+  },
+) {
   const daysLeft = daysUntil(targetAt);
-  const doc = {
+  const doc: CountdownDoc = {
     guildId,
     channelId,
     createdBy,
@@ -77,11 +111,11 @@ async function createCountdown(client, { guildId, channelId, createdBy, title, d
   return doc;
 }
 
-function isIntervalMode(doc) {
+export function isIntervalMode(doc: CountdownDoc | null | undefined) {
   return doc?.mode === MODE_INTERVAL;
 }
 
-function intervalLabel(minutes) {
+export function intervalLabel(minutes: number) {
   const hit = (INTERVAL().choices || []).find((c) => c.minutes === minutes);
   if (hit) return hit.name;
   if (minutes % 1440 === 0) return `每 ${minutes / 1440} 天`;
@@ -89,18 +123,18 @@ function intervalLabel(minutes) {
   return `每 ${minutes} 分鐘`;
 }
 
-function parseHm(str) {
+function parseHm(str?: string | null) {
   const m = /^(\d{1,2}):(\d{2})$/.exec((str || "").trim());
   if (!m || +m[1] > 23 || +m[2] > 59) return null;
   return +m[1] * 60 + +m[2];
 }
 
-function hmLabel(min) {
+export function hmLabel(min: number) {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 }
 
 // 每日時段：dailyStartMin > dailyEndMin 視為跨午夜（例 22:00～02:00）。沒設定則全天。
-function inDailyWindow(s, ms) {
+function inDailyWindow(s: IntervalSpec, ms: number) {
   if (s.dailyStartMin == null || s.dailyEndMin == null) return true;
   const dt = DateTime.fromMillis(ms, { zone: TZ() });
   const m = dt.hour * 60 + dt.minute;
@@ -111,7 +145,7 @@ function inDailyWindow(s, ms) {
 
 // 提醒時間點固定對齊 startAt + k × 間隔，且落在每日時段內。
 // 回傳 ≥ t 的第一個時間點；期間內已沒有則回 null。
-function firstSlotAtOrAfter(s, t) {
+function firstSlotAtOrAfter(s: IntervalSpec, t: Date | number) {
   const step = s.intervalMinutes * 60_000;
   const start = new Date(s.startAt).getTime();
   const end = new Date(s.endAt).getTime();
@@ -124,7 +158,7 @@ function firstSlotAtOrAfter(s, t) {
 }
 
 // 期間內、時間 ≤ upTo 的提醒次數。
-function countSlots(s, upTo = s.endAt) {
+function countSlots(s: IntervalSpec, upTo: Date | number = s.endAt) {
   const step = s.intervalMinutes * 60_000;
   const start = new Date(s.startAt).getTime();
   const last = Math.min(new Date(upTo).getTime(), new Date(s.endAt).getTime());
@@ -137,8 +171,24 @@ function countSlots(s, upTo = s.endAt) {
 
 // 期間提醒的建立前檢查。回傳 { ok: true, startAt, endAt, dailyStartMin, dailyEndMin, nextAt, total, remaining }
 // 或 { ok: false, reason, ... }，由指令層轉成錯誤 Container。
-function planInterval(
-  { startDate, startTime, endDate, endTime, intervalMinutes, dailyStart, dailyEnd },
+export function planInterval(
+  {
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+    intervalMinutes,
+    dailyStart,
+    dailyEnd,
+  }: {
+    startDate: string;
+    startTime?: string | null;
+    endDate: string;
+    endTime?: string | null;
+    intervalMinutes: number;
+    dailyStart?: string | null;
+    dailyEnd?: string | null;
+  },
   now = new Date(),
 ) {
   const icfg = INTERVAL();
@@ -169,8 +219,8 @@ function planInterval(
   return { ok: true, ...base, nextAt, total, remaining };
 }
 
-async function createIntervalReminder(
-  client,
+export async function createIntervalReminder(
+  client: Client,
   {
     guildId,
     channelId,
@@ -183,9 +233,21 @@ async function createIntervalReminder(
     dailyEndMin,
     nextAt,
     intervalMinutes,
+  }: {
+    guildId: string;
+    channelId: string;
+    createdBy: string;
+    title: string;
+    description?: string | null;
+    startAt: Date;
+    endAt: Date;
+    dailyStartMin: number;
+    dailyEndMin: number;
+    nextAt: Date;
+    intervalMinutes: number;
   },
 ) {
-  const doc = {
+  const doc: CountdownDoc = {
     mode: MODE_INTERVAL,
     guildId,
     channelId,
@@ -212,11 +274,17 @@ async function createIntervalReminder(
 // 以 nextAt 為條件原子地領取這一輪，避免多個 tick 重疊時重複發送。
 // bot 停機後恢復只補發一次，nextAt 直接跳到下一個未來時間點；
 // 恢復時若已在每日時段外（例如半夜才上線）則不補發，只推進 nextAt。
-async function claimIntervalReminder(client, doc, now = new Date()) {
-  const next = firstSlotAtOrAfter(doc, now.getTime() + 1);
+export async function claimIntervalReminder(
+  client: Client,
+  doc: WithId<CountdownDoc>,
+  now = new Date(),
+) {
+  // 只有 listDueIntervalReminders 撈出來的期間提醒會進來，這些欄位必定存在。
+  const spec = doc as WithId<CountdownDoc> & IntervalSpec;
+  const next = firstSlotAtOrAfter(spec, now.getTime() + 1);
   const isLast = !next;
-  const skipped = !inDailyWindow(doc, now.getTime());
-  const $set = isLast
+  const skipped = !inDailyWindow(spec, now.getTime());
+  const $set: MutableSet<CountdownDoc> = isLast
     ? { finished: true, finishedAt: now }
     : { nextAt: next };
   if (!skipped) $set.lastSentAt = now;
@@ -229,27 +297,27 @@ async function claimIntervalReminder(client, doc, now = new Date()) {
     skipped,
     isLast,
     nextAt: next,
-    index: countSlots(doc, now),
-    total: countSlots(doc),
+    index: countSlots(spec, now),
+    total: countSlots(spec),
   };
 }
 
-async function listDueIntervalReminders(client, now = new Date()) {
+export async function listDueIntervalReminders(client: Client, now = new Date()) {
   return client.countdownsCollection
     .find({ mode: MODE_INTERVAL, finished: false, nextAt: { $lte: now } })
     .sort({ nextAt: 1 })
     .toArray();
 }
 
-async function listCountdowns(client, guildId) {
+export async function listCountdowns(client: Client, guildId: string) {
   return client.countdownsCollection
     .find({ guildId, finished: false })
     .sort({ targetAt: 1 })
     .toArray();
 }
 
-async function deleteCountdown(client, guildId, id) {
-  let oid;
+export async function deleteCountdown(client: Client, guildId: string, id: string) {
+  let oid: ObjectId;
   try {
     oid = new ObjectId(id);
   } catch {
@@ -264,30 +332,12 @@ async function deleteCountdown(client, guildId, id) {
 // 決定某筆倒數這次該不該播報。回傳 null 或 { kind, days }。
 //   arrival：到期當天（或已過）播一次後結束。
 //   milestone：剩餘天數命中 milestoneDays 且尚未播過。
-function dueAnnouncement(doc, now = new Date()) {
+export function dueAnnouncement(doc: CountdownDoc, now = new Date()) {
   if (isIntervalMode(doc)) return null;
   const daysLeft = daysUntil(doc.targetAt, now);
-  if (daysLeft <= 0) return { kind: "arrival", days: 0 };
+  if (daysLeft <= 0) return { kind: "arrival" as const, days: 0 };
   if (MILESTONES().includes(daysLeft) && !(doc.announced || []).includes(daysLeft)) {
-    return { kind: "milestone", days: daysLeft };
+    return { kind: "milestone" as const, days: daysLeft };
   }
   return null;
 }
-
-module.exports = {
-  parseTarget,
-  daysUntil,
-  createCountdown,
-  listCountdowns,
-  deleteCountdown,
-  dueAnnouncement,
-  isIntervalMode,
-  intervalLabel,
-  hmLabel,
-  planInterval,
-  createIntervalReminder,
-  claimIntervalReminder,
-  listDueIntervalReminders,
-  MODE_INTERVAL,
-  TZ,
-};

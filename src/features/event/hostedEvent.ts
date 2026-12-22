@@ -1,5 +1,5 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -11,37 +11,73 @@ const {
   TextInputBuilder,
   TextInputStyle,
   MessageFlags,
-} = require("discord.js");
+} from "discord.js";
 
-const crypto = require("crypto");
-const grantCoins = require("../economy/grantCoins");
-const {
+import type {
+  Client,
+  Guild,
+  GuildMember,
+  GuildTextBasedChannel,
+  SendableChannels,
+  User,
+} from "discord.js";
+import type { Filter, WithId } from "mongodb";
+import type { HostedEventDoc, HostedEventStatus } from "../../types/db";
+import crypto from "crypto";
+import grantCoins from "../economy/grantCoins";
+import {
   computeRefundFee,
   computePrizeFee,
   getRefundFeeRate,
   getPrizeFeeRate,
   getPrizeFeeExemptParticipants,
-} = require("../economy/refundFee");
-const { checkServerTenure } = require("../economy/eligibility");
-const { fireEventPayoutCheck } = require("../economy/suspiciousTransferDetector");
-const { hostedEvents: hostedEventsConfig } = require("../../config");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const itemRegistry = require("../economy/itemRegistry");
-const fundraise = require("./fundraiseService");
-const fundraiseSplit = require("./fundraiseSplit");
-const fundraiseView = require("./fundraiseView");
+} from "../economy/refundFee";
+import { checkServerTenure } from "../economy/eligibility";
+import { fireEventPayoutCheck } from "../economy/suspiciousTransferDetector";
+import { hostedEvents as hostedEventsConfig } from "../../config";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import * as itemRegistry from "../economy/itemRegistry";
+import * as fundraise from "./fundraiseService";
+import * as fundraiseSplit from "./fundraiseSplit";
+import * as fundraiseView from "./fundraiseView";
+import type { FundraiseDoc } from "./fundraiseTypes";
 
-const EVENT_CHANNEL_ID = hostedEventsConfig?.publishChannelId || "1174352640210124877";
-const MAX_RANK_COUNT = hostedEventsConfig?.maxRankCount || 5;
+export const EVENT_CHANNEL_ID =
+  hostedEventsConfig?.publishChannelId || "1174352640210124877";
+export const MAX_RANK_COUNT = hostedEventsConfig?.maxRankCount || 5;
+type GuildLike = Guild | null | undefined;
+
+export interface CreateEventOpts {
+  guild: Guild;
+  host: User;
+  member?: GuildMember | null;
+  name: string;
+  description?: string | null;
+  prizePool: number;
+  rankCount: number;
+  minParticipants: number;
+  maxParticipants?: number | null;
+}
+
+/** 建立活動的待確認草稿（扣款前暫存在記憶體）。 */
+export interface EventDraft {
+  name: string;
+  description: string | null;
+  prizePool: number;
+  rankCount: number;
+  minParticipants: number;
+  maxParticipants: number | null;
+}
+
 const EMBED_COLOR_ACTIVE = 0x57f287;
 const EMBED_COLOR_SETTLED = 0xfee75c;
 const EMBED_COLOR_CANCELLED = 0xed4245;
 
-function newEventId(hostId) {
+function newEventId(hostId: string) {
   return `evt-${Date.now().toString(36)}-${hostId.slice(-5)}`;
 }
 
-function buildActiveContainer(eventDoc, guild) {
+export function buildActiveContainer(eventDoc: HostedEventDoc, guild: GuildLike) {
   const {
     name,
     description,
@@ -71,7 +107,8 @@ function buildActiveContainer(eventDoc, guild) {
   else statusLabel = "報名中";
 
   const createdEpoch = Math.floor(
-    (eventDoc.createdAt ? new Date(eventDoc.createdAt).getTime() : Date.now()) / 1000,
+    (eventDoc.createdAt ? new Date(eventDoc.createdAt).getTime() : Date.now()) /
+      1000,
   );
 
   const itemLine = fundraiseView.formatItemPool(eventDoc.funding?.itemPool);
@@ -90,7 +127,9 @@ function buildActiveContainer(eventDoc, guild) {
         `**主辦人**：${nameOf(hostId)}\n` +
           `**${poolLabel}**：${prizePool.toLocaleString()} credits\n` +
           (itemLine ? `**物品獎池**：${itemLine.slice(0, 800)}\n` : "") +
-          (eventDoc.funding ? `${fundraiseView.rankSplitLine(rankCount)}\n` : `**名次**：${rankCount} 名\n`) +
+          (eventDoc.funding
+            ? `${fundraiseView.rankSplitLine(rankCount)}\n`
+            : `**名次**：${rankCount} 名\n`) +
           `**報名人數**：${capacityLabel}`,
       ),
     )
@@ -117,8 +156,15 @@ function buildActiveContainer(eventDoc, guild) {
   );
 }
 
-function buildSettledContainer(eventDoc, guild) {
-  const { name, description, hostId, prizePool, winners = [], totalPaid = 0 } = eventDoc;
+export function buildSettledContainer(eventDoc: HostedEventDoc, guild: GuildLike) {
+  const {
+    name,
+    description,
+    hostId,
+    prizePool,
+    winners = [],
+    totalPaid = 0,
+  } = eventDoc;
   const unpaid = prizePool - totalPaid;
   const medals = ["🥇", "🥈", "🥉", "🏅", "🏅"];
 
@@ -128,7 +174,8 @@ function buildSettledContainer(eventDoc, guild) {
     .sort((a, b) => a.rank - b.rank)
     .map((w) => {
       const received = w.prizeNet !== undefined ? w.prizeNet : w.prize;
-      const feeNote = w.prizeFee > 0 ? `（已扣防洗錢 ${w.prizeFee.toLocaleString()}）` : "";
+      const feeNote =
+        w.prizeFee > 0 ? `（已扣防洗錢 ${w.prizeFee.toLocaleString()}）` : "";
       const itemNote = fundraiseView.formatItemPool(w.items);
       return (
         `${medals[w.rank - 1] || "🏅"} 第 ${w.rank} 名 ${nameOf(w.userId)} — ${received.toLocaleString()} credits${feeNote}` +
@@ -138,10 +185,14 @@ function buildSettledContainer(eventDoc, guild) {
     .join("\n");
 
   const refundFee = eventDoc.refundFee || 0;
-  const refundNet = eventDoc.refundNet !== undefined ? eventDoc.refundNet : Math.max(unpaid - refundFee, 0);
+  const refundNet =
+    eventDoc.refundNet !== undefined
+      ? eventDoc.refundNet
+      : Math.max(unpaid - refundFee, 0);
 
   const settledEpoch = Math.floor(
-    (eventDoc.settledAt ? new Date(eventDoc.settledAt).getTime() : Date.now()) / 1000,
+    (eventDoc.settledAt ? new Date(eventDoc.settledAt).getTime() : Date.now()) /
+      1000,
   );
 
   const container = new ContainerBuilder()
@@ -193,16 +244,20 @@ function buildSettledContainer(eventDoc, guild) {
   return container;
 }
 
-function buildCancelledContainer(eventDoc, guild) {
+export function buildCancelledContainer(eventDoc: HostedEventDoc, guild: GuildLike) {
   const refundFee = eventDoc.refundFee || 0;
   const refundNet =
-    eventDoc.refundNet !== undefined ? eventDoc.refundNet : Math.max(eventDoc.prizePool - refundFee, 0);
+    eventDoc.refundNet !== undefined
+      ? eventDoc.refundNet
+      : Math.max(eventDoc.prizePool - refundFee, 0);
 
-  const lines = [`**主辦人**：${plainifyUserMentions(guild, `<@${eventDoc.hostId}>`)}`];
+  const lines = [
+    `**主辦人**：${plainifyUserMentions(guild, `<@${eventDoc.hostId}>`)}`,
+  ];
   if (eventDoc.funding) {
-    const r = eventDoc.fundRefund || {};
+    const r = eventDoc.fundRefund;
     lines.push(
-      `**已退還贊助者**：${(r.refundedCoins || 0).toLocaleString()} credits（${r.donorCount || 0} 位）`,
+      `**已退還贊助者**：${(r?.refundedCoins || 0).toLocaleString()} credits（${r?.donorCount || 0} 位）`,
     );
     const itemLine = fundraiseView.formatItemPool(eventDoc.funding.itemPool);
     if (itemLine) lines.push(`**物品已退還**：${itemLine.slice(0, 800)}`);
@@ -210,12 +265,16 @@ function buildCancelledContainer(eventDoc, guild) {
   } else {
     lines.push(`**獎金已退還**：${refundNet.toLocaleString()} credits`);
     if (refundFee > 0) {
-      lines.push(`**系統抽成（防洗錢）**：${refundFee.toLocaleString()} credits`);
+      lines.push(
+        `**系統抽成（防洗錢）**：${refundFee.toLocaleString()} credits`,
+      );
     }
   }
 
   const cancelledEpoch = Math.floor(
-    (eventDoc.cancelledAt ? new Date(eventDoc.cancelledAt).getTime() : Date.now()) / 1000,
+    (eventDoc.cancelledAt
+      ? new Date(eventDoc.cancelledAt).getTime()
+      : Date.now()) / 1000,
   );
 
   return new ContainerBuilder()
@@ -236,9 +295,12 @@ function buildCancelledContainer(eventDoc, guild) {
     );
 }
 
-function buildActionRow(eventId, opts = {}) {
+export function buildActionRow(
+  eventId: string,
+  opts: { recruitmentClosed?: boolean } = {},
+) {
   const { recruitmentClosed = false } = opts;
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`event_join_${eventId}`)
       .setLabel(recruitmentClosed ? "報名已截止" : "參與")
@@ -249,13 +311,14 @@ function buildActionRow(eventId, opts = {}) {
       .setCustomId(`event_manage_${eventId}`)
       .setLabel("管理（限主辦人）")
       .setEmoji("⚙️")
-      .setStyle(ButtonStyle.Secondary)
+      .setStyle(ButtonStyle.Secondary),
   );
 }
 
-function buildManagePanel(eventDoc) {
+export function buildManagePanel(eventDoc: HostedEventDoc) {
   const participantCount = eventDoc.participants.length;
-  const canSettle = participantCount >= eventDoc.minParticipants && participantCount >= 1;
+  const canSettle =
+    participantCount >= eventDoc.minParticipants && participantCount >= 1;
   const isClosed = !!eventDoc.recruitmentClosed;
   const effectiveRanks = Math.min(eventDoc.rankCount, participantCount);
 
@@ -266,7 +329,7 @@ function buildManagePanel(eventDoc) {
         ? effectiveRanks < eventDoc.rankCount
           ? `結算（${effectiveRanks} 名）`
           : "結算名次"
-        : `結算（需 ≥ ${Math.max(eventDoc.minParticipants, 1)} 人）`
+        : `結算（需 ≥ ${Math.max(eventDoc.minParticipants, 1)} 人）`,
     )
     .setEmoji("🏆")
     .setStyle(ButtonStyle.Primary)
@@ -284,29 +347,44 @@ function buildManagePanel(eventDoc) {
     .setEmoji("🚫")
     .setStyle(ButtonStyle.Danger);
 
-  return new ActionRowBuilder().addComponents(settleBtn, toggleBtn, cancelBtn);
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    settleBtn,
+    toggleBtn,
+    cancelBtn,
+  );
 }
 
-function buildPickSelect(eventDoc, rank, alreadyPicked, participantMembers) {
-  const available = eventDoc.participants.filter((id) => !alreadyPicked.includes(id));
+export function buildPickSelect(
+  eventDoc,
+  rank,
+  alreadyPicked,
+  participantMembers,
+) {
+  const available = eventDoc.participants.filter(
+    (id) => !alreadyPicked.includes(id),
+  );
   const options = available.slice(0, 25).map((id) => {
     const member = participantMembers.get(id);
     const label = member?.displayName || member?.user?.username || id;
     return { label: label.slice(0, 100), value: id };
   });
 
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`event_pick_${eventDoc.eventId}_${rank}`)
       .setPlaceholder(`選擇第 ${rank} 名得獎者`)
       .addOptions(options)
       .setMinValues(1)
-      .setMaxValues(1)
+      .setMaxValues(1),
   );
 }
 
 // 自辦活動（主辦人自己出獎金）才需要逐名填金額；募資活動一律照固定比例分配。
-function buildAmountModal(eventDoc, picks, participantMembers) {
+export function buildAmountModal(
+  eventDoc: HostedEventDoc,
+  picks: string[],
+  participantMembers: Map<string, GuildMember>,
+) {
   const modal = new ModalBuilder()
     .setCustomId(`event_amounts_${eventDoc.eventId}`)
     .setTitle(`填入各名次獎金（≤ ${eventDoc.prizePool}）`.slice(0, 45));
@@ -322,13 +400,15 @@ function buildAmountModal(eventDoc, picks, participantMembers) {
       .setRequired(true)
       .setMaxLength(10)
       .setPlaceholder("輸入正整數金額");
-    modal.addComponents(new ActionRowBuilder().addComponents(input));
+    modal.addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(input),
+    );
   });
 
   return modal;
 }
 
-async function createEvent(client, opts) {
+export async function createEvent(client: Client, opts: CreateEventOpts) {
   const {
     guild,
     host,
@@ -365,11 +445,13 @@ async function createEvent(client, opts) {
   const balance = before?.totalCoins || 0;
   if (balance < prizePool) {
     throw new Error(
-      `餘額不足！活動需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`
+      `餘額不足！活動需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`,
     );
   }
 
-  const channel = await guild.channels.fetch(EVENT_CHANNEL_ID).catch(() => null);
+  const channel = await guild.channels
+    .fetch(EVENT_CHANNEL_ID)
+    .catch(() => null);
   if (!channel || !channel.isTextBased?.()) {
     throw new Error(`找不到活動發布頻道（${EVENT_CHANNEL_ID}），請聯絡舒舒。`);
   }
@@ -390,7 +472,7 @@ async function createEvent(client, opts) {
     throw new Error("扣款失敗，活動未建立。");
   }
 
-  const eventDoc = {
+  const eventDoc: HostedEventDoc = {
     eventId,
     guildId: guild.id,
     channelId: channel.id,
@@ -404,15 +486,16 @@ async function createEvent(client, opts) {
     minParticipants,
     maxParticipants: maxParticipants || null,
     participants: [],
-    status: "RECRUITING",
+    status: "RECRUITING" as const,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
 
   try {
-    const container = buildActiveContainer(eventDoc, guild).addActionRowComponents(
-      buildActionRow(eventId),
-    );
+    const container = buildActiveContainer(
+      eventDoc,
+      guild,
+    ).addActionRowComponents(buildActionRow(eventId));
     const msg = await channel.send({
       components: [container],
       flags: MessageFlags.IsComponentsV2,
@@ -427,23 +510,29 @@ async function createEvent(client, opts) {
       guildId: guild.id,
       amount: prizePool,
       source: "admin",
-      meta: { reason: `event create rollback: ${eventId}`, operatorId: "system" },
+      meta: {
+        reason: `event create rollback: ${eventId}`,
+        operatorId: "system",
+      },
     }).catch(() => {});
     throw err;
   }
 }
 
 // 建立活動的待確認草稿（扣款前）。key=token → { draft, hostId, ts }。
-const pendingCreateDrafts = new Map();
+const pendingCreateDrafts = new Map<
+  string,
+  { draft: EventDraft; hostId: string; ts: number }
+>();
 const CREATE_DRAFT_TTL_MS = 5 * 60 * 1000;
 
-function putCreateDraft(hostId, draft) {
+function putCreateDraft(hostId: string, draft: EventDraft) {
   const token = crypto.randomBytes(6).toString("hex");
   pendingCreateDrafts.set(token, { draft, hostId, ts: Date.now() });
   return token;
 }
 
-function takeCreateDraft(token) {
+export function takeCreateDraft(token: string) {
   const entry = pendingCreateDrafts.get(token);
   if (!entry) return null;
   pendingCreateDrafts.delete(token);
@@ -452,8 +541,20 @@ function takeCreateDraft(token) {
 }
 
 // 驗證參數與餘額（與 createEvent 的前置檢查一致），通過則暫存草稿並回傳 token/餘額。
-async function prepareEventDraft(client, opts) {
-  const { guild, hostId, name, description, prizePool, rankCount, minParticipants, maxParticipants } = opts;
+export async function prepareEventDraft(
+  client: Client,
+  opts: Omit<CreateEventOpts, "host" | "member"> & { hostId: string },
+) {
+  const {
+    guild,
+    hostId,
+    name,
+    description,
+    prizePool,
+    rankCount,
+    minParticipants,
+    maxParticipants,
+  } = opts;
 
   if (!client.hostedEventsCollection) {
     throw new Error("活動系統尚未啟動（資料庫未連線）");
@@ -471,11 +572,14 @@ async function prepareEventDraft(client, opts) {
     throw new Error("最多人數不能小於最少人數。");
   }
 
-  const before = await client.userCoinsCollection.findOne({ userId: hostId, guildId: guild.id });
+  const before = await client.userCoinsCollection.findOne({
+    userId: hostId,
+    guildId: guild.id,
+  });
   const balance = before?.totalCoins || 0;
   if (balance < prizePool) {
     throw new Error(
-      `餘額不足！活動需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`
+      `餘額不足！活動需鎖定 ${prizePool.toLocaleString()} credits，目前 ${balance.toLocaleString()}。`,
     );
   }
 
@@ -491,8 +595,20 @@ async function prepareEventDraft(client, opts) {
   return { token, draft, balance };
 }
 
-function buildCreateConfirmContainer(draft, balance, hostId, token) {
-  const { name, description, prizePool, rankCount, minParticipants, maxParticipants } = draft;
+export function buildCreateConfirmContainer(
+  draft: EventDraft,
+  balance: number,
+  hostId: string,
+  token: string,
+) {
+  const {
+    name,
+    description,
+    prizePool,
+    rankCount,
+    minParticipants,
+    maxParticipants,
+  } = draft;
   const afterBalance = balance - prizePool;
   const capacity = maxParticipants
     ? `最少 ${minParticipants} 人・最多 ${maxParticipants} 人`
@@ -528,7 +644,7 @@ function buildCreateConfirmContainer(draft, balance, hostId, token) {
       ),
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`eventcreate_confirm_${hostId}_${token}`)
           .setLabel("確認建立")
@@ -544,19 +660,31 @@ function buildCreateConfirmContainer(draft, balance, hostId, token) {
 }
 
 // Components v2 訊息不能帶 content，確認/取消後的更新一律用單段 Container。
-function buildNoticeContainer(content, kind = "ok") {
+export function buildNoticeContainer(
+  content: string,
+  kind: "ok" | "warn" | "cancel" = "ok",
+) {
   const color =
-    kind === "cancel" ? EMBED_COLOR_CANCELLED : kind === "warn" ? 0x95a5a6 : EMBED_COLOR_ACTIVE;
+    kind === "cancel"
+      ? EMBED_COLOR_CANCELLED
+      : kind === "warn"
+        ? 0x95a5a6
+        : EMBED_COLOR_ACTIVE;
   return new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
 }
 
-async function refreshEventMessage(client, eventDoc) {
+export async function refreshEventMessage(client: Client, eventDoc: HostedEventDoc) {
   if (!eventDoc.channelId || !eventDoc.messageId) return null;
-  const channel = await client.channels.fetch(eventDoc.channelId).catch(() => null);
+  // 活動卡片只會發在公會文字頻道，fetch 回來的 Channel 聯集窄化不到這點。
+  const channel = (await client.channels
+    .fetch(eventDoc.channelId)
+    .catch(() => null)) as GuildTextBasedChannel | null;
   if (!channel) return null;
-  const msg = await channel.messages.fetch(eventDoc.messageId).catch(() => null);
+  const msg = await channel.messages
+    .fetch(eventDoc.messageId)
+    .catch(() => null);
   if (!msg) return null;
 
   const guild = eventDoc.guildId
@@ -565,9 +693,14 @@ async function refreshEventMessage(client, eventDoc) {
 
   let container;
   if (eventDoc.status === "FUNDRAISING") {
-    container = fundraiseView.buildFundraisingContainer(eventDoc, guild, {
-      open: fundraise.isFundingOpen(eventDoc),
-    });
+    // status 是 FUNDRAISING 就一定是募資活動，funding 必定存在。
+    container = fundraiseView.buildFundraisingContainer(
+      eventDoc as FundraiseDoc,
+      guild,
+      {
+        open: fundraise.isFundingOpen(eventDoc),
+      },
+    );
   } else if (eventDoc.status === "RECRUITING") {
     container = buildActiveContainer(eventDoc, guild).addActionRowComponents(
       buildActionRow(eventDoc.eventId, {
@@ -588,12 +721,11 @@ async function refreshEventMessage(client, eventDoc) {
   return msg;
 }
 
-function unwrap(res) {
-  if (!res) return null;
-  return res.value !== undefined ? res.value : res;
-}
-
-async function toggleJoin(client, eventDoc, userId) {
+export async function toggleJoin(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+  userId: string,
+) {
   if (eventDoc.recruitmentClosed) {
     return { action: "closed", doc: eventDoc };
   }
@@ -602,18 +734,24 @@ async function toggleJoin(client, eventDoc, userId) {
     const updated = await client.hostedEventsCollection.findOneAndUpdate(
       { _id: eventDoc._id, status: "RECRUITING" },
       { $pull: { participants: userId }, $set: { updatedAt: new Date() } },
-      { returnDocument: "after" }
+      { returnDocument: "after" },
     );
-    const doc = unwrap(updated);
+    const doc = updated;
     if (!doc) return { action: "stale", doc: eventDoc };
     return { action: "leave", doc };
   }
 
-  if (eventDoc.maxParticipants && eventDoc.participants.length >= eventDoc.maxParticipants) {
+  if (
+    eventDoc.maxParticipants &&
+    eventDoc.participants.length >= eventDoc.maxParticipants
+  ) {
     return { action: "full", doc: eventDoc };
   }
 
-  const filter = { _id: eventDoc._id, status: "RECRUITING" };
+  const filter: Filter<HostedEventDoc> = {
+    _id: eventDoc._id,
+    status: "RECRUITING",
+  };
   if (eventDoc.maxParticipants) {
     filter[`participants.${eventDoc.maxParticipants - 1}`] = { $exists: false };
   }
@@ -621,20 +759,24 @@ async function toggleJoin(client, eventDoc, userId) {
   const updated = await client.hostedEventsCollection.findOneAndUpdate(
     filter,
     { $addToSet: { participants: userId }, $set: { updatedAt: new Date() } },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) return { action: "full", doc: eventDoc };
   return { action: "join", doc };
 }
 
-async function setRecruitmentClosed(client, eventDoc, closed) {
+export async function setRecruitmentClosed(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+  closed: boolean,
+) {
   const updated = await client.hostedEventsCollection.findOneAndUpdate(
     { _id: eventDoc._id, status: "RECRUITING" },
     { $set: { recruitmentClosed: !!closed, updatedAt: new Date() } },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("活動已不在報名階段。");
   }
@@ -643,32 +785,35 @@ async function setRecruitmentClosed(client, eventDoc, closed) {
 }
 
 // 募資活動取消：錢不是主辦人出的，所以全額原路退回贊助者，主辦人不抽成也不退款。
-async function cancelFundedEvent(client, eventDoc, actor) {
-  const updated = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id, status: { $in: ["FUNDRAISING", "RECRUITING"] } },
-      {
-        $set: {
-          status: "CANCELLED",
-          cancelledAt: new Date(),
-          updatedAt: new Date(),
-          cancelledBy: actor.id,
-        },
+async function cancelFundedEvent(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+  actor: User,
+) {
+  const updated = await client.hostedEventsCollection.findOneAndUpdate(
+    {
+        _id: eventDoc._id,
+        status: { $in: ["FUNDRAISING", "RECRUITING"] as HostedEventStatus[] },
       },
-      { returnDocument: "after" },
-    ),
+    {
+      $set: {
+        status: "CANCELLED",
+        cancelledAt: new Date(),
+        updatedAt: new Date(),
+        cancelledBy: actor.id,
+      },
+    },
+    { returnDocument: "after" },
   );
   if (!updated) {
     throw new Error("活動已不在募資／報名階段，無法取消。");
   }
 
   const summary = await fundraise.refundAllDonors(client, updated);
-  const withSummary = unwrap(
-    await client.hostedEventsCollection.findOneAndUpdate(
-      { _id: eventDoc._id },
-      { $set: { fundRefund: summary, updatedAt: new Date() } },
-      { returnDocument: "after" },
-    ),
+  const withSummary = await client.hostedEventsCollection.findOneAndUpdate(
+    { _id: eventDoc._id },
+    { $set: { fundRefund: summary, updatedAt: new Date() } },
+    { returnDocument: "after" },
   );
 
   const doc = withSummary || updated;
@@ -676,13 +821,24 @@ async function cancelFundedEvent(client, eventDoc, actor) {
 
   if (msg) {
     const guild = doc.guildId ? client.guilds.cache.get(doc.guildId) : null;
-    const audience = [...new Set([...doc.participants, ...(await fundraise.listDonors(client, doc.eventId)).map((d) => d.userId)])];
-    const names = audience.map((id) => plainifyUserMentions(guild, `<@${id}>`)).join("、");
+    const audience = [
+      ...new Set([
+        ...doc.participants,
+        ...(await fundraise.listDonors(client, doc.eventId)).map(
+          (d) => d.userId,
+        ),
+      ]),
+    ];
+    const names = audience
+      .map((id) => plainifyUserMentions(guild, `<@${id}>`))
+      .join("、");
     await msg
       .reply({
         content:
           `🚫 募資活動「${doc.name}」已取消，${summary.refundedCoins.toLocaleString()} credits` +
-          (summary.refundedItems > 0 ? ` 與 ${summary.refundedItems.toLocaleString()} 件物品` : "") +
+          (summary.refundedItems > 0
+            ? ` 與 ${summary.refundedItems.toLocaleString()} 件物品`
+            : "") +
           `已全數退還 ${summary.donorCount} 位贊助者。` +
           (names ? `\n${names}` : ""),
         allowedMentions: { parse: [] },
@@ -693,7 +849,12 @@ async function cancelFundedEvent(client, eventDoc, actor) {
   return doc;
 }
 
-async function cancelEvent(client, eventDoc, actor, channel) {
+export async function cancelEvent(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+  actor: User,
+  channel?: GuildTextBasedChannel | null,
+) {
   if (eventDoc.funding) {
     return cancelFundedEvent(client, eventDoc, actor);
   }
@@ -713,9 +874,9 @@ async function cancelEvent(client, eventDoc, actor, channel) {
         refundFeeRate: rate,
       },
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("活動已不在報名階段，無法取消。");
   }
@@ -734,7 +895,9 @@ async function cancelEvent(client, eventDoc, actor, channel) {
         feeRate: rate,
       },
     }).catch((e) => {
-      console.log(`[ERROR] event refund failed for ${eventDoc.eventId}: ${e}`.red);
+      console.log(
+        `[ERROR] event refund failed for ${eventDoc.eventId}: ${e}`.red,
+      );
     });
   }
 
@@ -760,9 +923,18 @@ async function cancelEvent(client, eventDoc, actor, channel) {
   return doc;
 }
 
-async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) {
+export async function settleEvent(
+  client: Client,
+  eventDoc: WithId<HostedEventDoc>,
+  picks: string[],
+  inputPrizes: number[],
+  winnerMembers?: Map<string, GuildMember> | null,
+) {
   const funded = !!eventDoc.funding;
-  const effectiveRanks = Math.min(eventDoc.rankCount, eventDoc.participants.length);
+  const effectiveRanks = Math.min(
+    eventDoc.rankCount,
+    eventDoc.participants.length,
+  );
   if (picks.length === 0 || picks.length !== effectiveRanks) {
     throw new Error("名次選擇不完整。");
   }
@@ -783,7 +955,7 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
   const total = prizes.reduce((a, b) => a + b, 0);
   if (!funded && total > eventDoc.prizePool) {
     throw new Error(
-      `獎金總和 ${total.toLocaleString()} 超過鎖定獎金池 ${eventDoc.prizePool.toLocaleString()}。`
+      `獎金總和 ${total.toLocaleString()} 超過鎖定獎金池 ${eventDoc.prizePool.toLocaleString()}。`,
     );
   }
 
@@ -797,7 +969,7 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
       if (!tenure.ok) {
         const name = member?.displayName || member?.user?.username || userId;
         throw new Error(
-          `得獎者「${name}」加入伺服器未滿 ${tenure.minDays} 天，無法領獎（防洗錢）。請重新選擇得獎者。`
+          `得獎者「${name}」加入伺服器未滿 ${tenure.minDays} 天，無法領獎（防洗錢）。請重新選擇得獎者。`,
         );
       }
     }
@@ -806,7 +978,10 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
   const participantCount = eventDoc.participants.length;
   const winners = picks.map((userId, idx) => {
     const gross = prizes[idx];
-    const { fee: prizeFee, net: prizeNet } = computePrizeFee(gross, participantCount);
+    const { fee: prizeFee, net: prizeNet } = computePrizeFee(
+      gross,
+      participantCount,
+    );
     const items = itemsByRank.get(idx + 1) || [];
     return { userId, rank: idx + 1, prize: gross, prizeNet, prizeFee, items };
   });
@@ -830,9 +1005,9 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
         refundFeeRate: rate,
       },
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  const doc = unwrap(updated);
+  const doc = updated;
   if (!doc) {
     throw new Error("活動狀態已改變，無法結算。");
   }
@@ -844,9 +1019,19 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
         guildId: eventDoc.guildId,
         amount: w.prizeNet,
         source: "event_prize",
-        meta: { eventId: eventDoc.eventId, rank: w.rank, hostId: eventDoc.hostId, amount: w.prizeNet, gross: w.prize, fee: w.prizeFee },
+        meta: {
+          eventId: eventDoc.eventId,
+          rank: w.rank,
+          hostId: eventDoc.hostId,
+          amount: w.prizeNet,
+          gross: w.prize,
+          fee: w.prizeFee,
+        },
       }).catch((e) => {
-        console.log(`[ERROR] event prize payout failed (${eventDoc.eventId} rank ${w.rank}): ${e}`.red);
+        console.log(
+          `[ERROR] event prize payout failed (${eventDoc.eventId} rank ${w.rank}): ${e}`
+            .red,
+        );
       });
     }
     for (const item of w.items) {
@@ -854,7 +1039,8 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
         .grant(client, w.userId, eventDoc.guildId, item.value, item.qty)
         .catch((e) => {
           console.log(
-            `[ERROR] event item payout failed (${eventDoc.eventId} rank ${w.rank} ${item.value}): ${e}`.red,
+            `[ERROR] event item payout failed (${eventDoc.eventId} rank ${w.rank} ${item.value}): ${e}`
+              .red,
           );
         });
     }
@@ -894,7 +1080,8 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
     const guild = doc.guildId ? client.guilds.cache.get(doc.guildId) : null;
     const medals = ["🥇", "🥈", "🥉", "🏅", "🏅"];
     const lines = winners.map((w) => {
-      const feeNote = w.prizeFee > 0 ? `（已扣防洗錢 ${w.prizeFee.toLocaleString()}）` : "";
+      const feeNote =
+        w.prizeFee > 0 ? `（已扣防洗錢 ${w.prizeFee.toLocaleString()}）` : "";
       const itemNote = fundraiseView.formatItemPool(w.items);
       return (
         `${medals[w.rank - 1] || "🏅"} 第 ${w.rank} 名 ${plainifyUserMentions(guild, `<@${w.userId}>`)} — ${w.prizeNet.toLocaleString()} credits${feeNote}` +
@@ -904,7 +1091,10 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
     let tail = "";
     if (funded) {
       const retention = doc.funding?.retentionAmount || 0;
-      tail = retention > 0 ? `\n（主辦人保留 ${retention.toLocaleString()} credits，其餘已全數發出）` : "\n（募資款已全數發出）";
+      tail =
+        retention > 0
+          ? `\n（主辦人保留 ${retention.toLocaleString()} credits，其餘已全數發出）`
+          : "\n（募資款已全數發出）";
     }
     if (unpaid > 0) {
       tail = `\n（剩餘 ${unpaid.toLocaleString()} 未發出`;
@@ -925,25 +1115,3 @@ async function settleEvent(client, eventDoc, picks, inputPrizes, winnerMembers) 
 
   return doc;
 }
-
-module.exports = {
-  EVENT_CHANNEL_ID,
-  MAX_RANK_COUNT,
-  createEvent,
-  prepareEventDraft,
-  takeCreateDraft,
-  buildCreateConfirmContainer,
-  buildNoticeContainer,
-  toggleJoin,
-  cancelEvent,
-  settleEvent,
-  setRecruitmentClosed,
-  refreshEventMessage,
-  buildActiveContainer,
-  buildSettledContainer,
-  buildCancelledContainer,
-  buildActionRow,
-  buildManagePanel,
-  buildPickSelect,
-  buildAmountModal,
-};

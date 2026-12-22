@@ -126,11 +126,11 @@ function badgeChoice(b) {
 
 function gameTitleChoice(id) {
   const d = gameTitleService.def(id);
-  const category = gameTitleService.categoryLabel(d.category);
+  const category = gameTitleService.categoryLabel(d?.category || "");
   return {
-    name: `${category} ・ ${d.emoji || ""} ${d.name || id}`.trim(),
+    name: `${category} ・ ${d?.emoji || ""} ${d?.name || id}`.trim(),
     value: `${GAME_TITLE_PREFIX}${id}`,
-    search: `${d.name || ""} ${id} ${category}`,
+    search: `${d?.name || ""} ${id} ${category}`,
   };
 }
 

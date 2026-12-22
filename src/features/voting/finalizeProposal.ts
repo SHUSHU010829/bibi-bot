@@ -1,15 +1,15 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   EmbedBuilder,
   MessageFlags,
-} = require("discord.js");
-const config = require("../../config");
-const {
+} from "discord.js";
+import config from "../../config";
+import {
   calculateVoteResult,
   createResultContainer,
-} = require("./calculateResult");
+} from "./calculateResult";
 
 const TICKET_AUTOCLOSE_MS = 5 * 60 * 1000;
 
@@ -29,7 +29,11 @@ function disableButtons(component) {
 
 // 統一的投票結算入口：給定 proposal 和原因，更新訊息、通知 ticket、寫 DB、排程關 ticket。
 // reason: "expired" | "manual_end" | "cancelled"
-async function finalizeProposal(client, proposal, opts = {}) {
+export async function finalizeProposal(
+  client,
+  proposal,
+  opts: { reason?: string; endedBy?: string | null } = {},
+) {
   const reason = opts.reason || "expired";
   const endedBy = opts.endedBy || null;
 
@@ -121,7 +125,7 @@ async function finalizeProposal(client, proposal, opts = {}) {
   }
 
   // 更新資料庫
-  const update = {
+  const update: Record<string, unknown> = {
     finalizedAt: new Date(),
     finalResult: result,
   };
@@ -287,7 +291,7 @@ async function announceResult(votingChannel, proposal, template, result, opts) {
     (btn) => `${btn.emoji} ${btn.label}：**${result.voteCounts[btn.id] || 0}** 人`,
   );
 
-  const fields = [
+  const fields: { name: string; value: string; inline?: boolean }[] = [
     { name: "📋 投票類型", value: template.name, inline: true },
     {
       name: "📊 結算",
@@ -334,5 +338,3 @@ async function announceResult(votingChannel, proposal, template, result, opts) {
 
   await votingChannel.send({ embeds: [embed] });
 }
-
-module.exports = { finalizeProposal };

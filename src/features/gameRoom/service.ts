@@ -1,6 +1,6 @@
-require("colors");
+import "colors";
 
-const {
+import {
   ChannelType,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,24 +9,24 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { gameRoom } = require("../../config");
+} from "discord.js";
+import { gameRoom } from "../../config";
 
-const CLOSE_PREFIX = "gameroom_close_";
+export const CLOSE_PREFIX = "gameroom_close_";
 
 // 每個 slash command 進來都要判斷「是不是遊戲房」，必須走記憶體不打 DB。
 // ready 時 primeCache 載入，開房 / 關房 / thread 事件同步維護。
 const openRooms = new Map();
 
-function isGameRoom(threadId) {
+export function isGameRoom(threadId) {
   return openRooms.has(threadId);
 }
 
-function getRoom(threadId) {
+export function getRoom(threadId) {
   return openRooms.get(threadId);
 }
 
-async function primeCache(client) {
+export async function primeCache(client) {
   if (!client.gameRoomsCollection) return;
   const rooms = await client.gameRoomsCollection
     .find({ status: "open" })
@@ -74,7 +74,7 @@ function buildWelcomeContainer(room) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`${CLOSE_PREFIX}${room.ownerId}`)
           .setLabel("關閉遊戲房")
@@ -89,7 +89,7 @@ function buildWelcomeContainer(room) {
     );
 }
 
-async function createRoom(client, interaction, visibility) {
+export async function createRoom(client, interaction, visibility) {
   const guildId = interaction.guildId;
   const ownerId = interaction.user.id;
   const displayName =
@@ -157,7 +157,11 @@ async function createRoom(client, interaction, visibility) {
 
 // 只負責 DB 狀態 + 封存討論串；給使用者的回覆由呼叫端在這之前處理，
 // 避免討論串先被鎖住導致訊息發不出去。
-async function closeRoom(client, threadId, { closedBy, reason } = {}) {
+export async function closeRoom(
+  client,
+  threadId,
+  { closedBy, reason }: { closedBy?: string; reason?: string } = {},
+) {
   openRooms.delete(threadId);
   await client.gameRoomsCollection.updateOne(
     { threadId, status: "open" },
@@ -176,16 +180,6 @@ async function closeRoom(client, threadId, { closedBy, reason } = {}) {
   }
 }
 
-async function findOpenRoomByOwner(client, guildId, ownerId) {
+export async function findOpenRoomByOwner(client, guildId, ownerId) {
   return client.gameRoomsCollection.findOne({ guildId, ownerId, status: "open" });
 }
-
-module.exports = {
-  CLOSE_PREFIX,
-  isGameRoom,
-  getRoom,
-  primeCache,
-  createRoom,
-  closeRoom,
-  findOpenRoomByOwner,
-};

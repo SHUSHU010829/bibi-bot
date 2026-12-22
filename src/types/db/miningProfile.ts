@@ -163,6 +163,12 @@ export interface MiningProfile {
   batch_pass_count: number;
   batch_pass_expires_at: number;
 
+  /**
+   * 限時活動兌換所的兌換次數：兌換項目 id → 已兌換次數。
+   * defaultProfile 不建這個欄位，第一次兌換時才由 $inc 長出來。
+   */
+  event_exchange_counts?: Record<string, number>;
+
   // 釣魚
   fish_cooldown_at: number;
   fish_count_total: number;
