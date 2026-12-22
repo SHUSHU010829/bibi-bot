@@ -15,6 +15,7 @@ import type { Client, InteractionReplyOptions } from "discord.js";
 import { fishing } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
 import * as cookService from "./cookService";
+import { foodBuffValueDesc } from "./cookService";
 import type { CookRecipe, CookResult, FoodBuffDef } from "./cookService";
 import { COAL_EMOJI, fishLabel, veggieLabel } from "./cookMaterials";
 import type { MiningProfile } from "../../types/db";
@@ -67,19 +68,11 @@ function recipesForCategory(catId: string): RecipeEntry[] {
     .map(([id, r]) => ({ id, recipe: r }));
 }
 
+// 食譜自己寫的 label 優先；沒寫才用共用的效果說明表（cookService.foodBuffValueDesc）。
 function describeBuff(buff: FoodBuffDef | null | undefined): string {
   if (!buff) return "";
   if (buff.label) return buff.label;
-  if (buff.type === "work_income") return `打工收入 +${Math.round(buff.value * 100)}%`;
-  if (buff.type === "dungeon_atk") return `地下城 ATK +${buff.value}`;
-  if (buff.type === "dungeon_def") return `地下城 DEF +${buff.value}`;
-  if (buff.type === "dungeon_hp_max") return `地下城 HP 上限 +${buff.value}`;
-  if (buff.type === "mine_luck") return `挖礦幸運 +${Math.round(buff.value * 100)}%`;
-  if (buff.type === "all_boost") return `全屬性 +${Math.round(buff.value * 100)}%`;
-  if (buff.type === "fish_fortune") return `釣魚成功率 +${Math.round(buff.value * 100)}% ・ 稀有度提升`;
-  if (buff.type === "fish_haste") return `釣魚冷卻 -${Math.round(buff.value * 100)}%`;
-  if (buff.type === "farm_yield") return `農場收成 +${Math.round(buff.value * 100)}%`;
-  return `${buff.type} +${buff.value}`;
+  return foodBuffValueDesc(buff.type, buff.value);
 }
 
 function materialsText(recipe: CookRecipe, profile: MiningProfile): string {

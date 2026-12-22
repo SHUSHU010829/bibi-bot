@@ -857,7 +857,7 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
 | `\|\| {}` 防禦寫法 | **757**（233 檔） | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **9** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 有宣告回傳 union 的 service | **36** | 30 ✅ | — | — |
-| 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
+| 單元測試檔案數 | **4**（29 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
@@ -1095,9 +1095,10 @@ export 形狀比對 21 個模組全數一致。行為快照比對擴充到 1,907
 - **`buildErrorView(reason)` 其實是選填的**：`handleFoodBagButton` 的 catch-all 呼叫時
   一個參數都沒給（`foodBagView.buildErrorView()`），tsc 立刻報 TS2554。這是轉檔才看得到的
   真實呼叫，不是推論——改成 `reason?: string`（行為等價：走最後的通用訊息）。
-- **`buffShortDesc` 的 `+NaN%` 路徑刻意沒修**：呼叫端是 `buffShortDesc(buffDef?.type,
+- **`buffShortDesc` 的 `+NaN%` 路徑當時刻意沒修**：呼叫端是 `buffShortDesc(buffDef?.type,
   buffDef?.value)`，食譜沒有 `buff` 時 value 是 undefined，輸出會是「打工收入 +NaN%」。
-  這一批只做轉換，所以用 `value as number` 把原行為留著並在原地註明，不在同一個 PR 裡改掉。
+  這一批只做轉換，所以用 `value as number` 把原行為留著並在原地註明。
+  **後續追查時發現同一支還有更嚴重的問題，已另開 PR 修掉，見下一節。**
 
 **驗收結果**：`tsc` 0 錯、`npm test` 24/24、smoke 5/5（111 指令檔 / 88 註冊 / 193 handler
 與轉換前一致）、`madge --circular` 維持 2 條沒有新增。export 形狀比對 6 個模組逐一對照全數
@@ -1115,6 +1116,33 @@ export 形狀比對 21 個模組全數一致。行為快照比對擴充到 1,907
 
 **刻意沒做的**：`|| {}` 防禦寫法沒有整批清（同 economy / mining，單軸原則）。本批淨 +3 處，
 都在上面那四支 config 取用 helper 裡，等於把散在各處的同一個寫法收斂成四個點。
+
+### 附帶修正：食物效果的中文標籤收斂成一份（另一個 PR）
+
+查 fishing 那批留下的 `+NaN%` 時，發現同一支函式有個更嚴重、而且**當下就在線上發生**的問題：
+同一張「buff 類型 → 中文說明」的表被複製了三份，其中一份停在 6 種、漏掉三種。
+
+| 位置 | 涵蓋的類型 | 狀況 |
+|---|---:|---|
+| `cookService.describeFoodBuff` | 9 | 完整 |
+| `cookView.describeBuff` | 9 | 完整（且 `buff.label` 優先） |
+| `foodBagView.buffShortDesc` | **6** | **漏 `dungeon_def` / `dungeon_hp_max` / `fish_haste`** |
+
+漏掉的三種在 config 裡真的有食譜在用（章魚鎧甲鍋 / 燉肉鍋 / 順風魚粥），而
+`buildUseSuccessView` 與 `buildOverwriteConfirmView` 這兩個畫面呼叫 `buffShortDesc` 時
+**沒有 `label ||` 的擋板**（它們讀的是 `active_food_buffs` 的 buff，不是 config 的食譜），
+所以玩家吃完這三種食物會看到「✨ **效果**：`dungeon_def`」，覆蓋確認畫面會看到
+「目前生效：・`fish_haste`（剩 3 次）」——直接把英文 key 印給玩家，違反 CLAUDE.md UX #9。
+`shop/backpackView.js` 也呼叫同一支，只是它有 `label ||` 所以還沒爆。
+
+這正是 CLAUDE.md「**名稱表只能有一份**」那條規則講的情形：三份裡一定有一份會漏更新。
+修法是把表抽成 `cookService.foodBuffValueDesc(type, value)`，三個呼叫端一律委派，
+並補一支單元測試——**從 config 實際用到的 buff 類型反推**，任何新增類型忘了加中文標籤就會紅。
+認不得的 type 也不再 fallback 印 key，改回「未知的食物效果」。
+
+輸出差異 238 處，逐一分類後全部落在四類預期內（英文 key → 中文 139、`NaN` → 0 共 13、
+認不得的 type → 未知的食物效果 63、「釣魚成功率」統一補上「・稀有度提升」23），
+無法歸類的 0 處。單元測試檔案數因此從 3 變成 4（29 個 test case）。
 
 下一步：Phase 3 第五批（`features/guild_club/*`）。
 
