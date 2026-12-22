@@ -54,6 +54,14 @@ import type {
   StockInsiderTipDoc,
   StockKingHistoryDoc,
   SwordBreakDoc,
+  LevelRole,
+  LevelTransaction,
+  QuestProgress,
+  QuestAssignment,
+  QuestSettings,
+  MessageStat,
+  VoiceStat,
+  ChannelActivity,
   BossEventDoc,
   BossDamageLogDoc,
   BossPlayerStatDoc,
@@ -117,7 +125,7 @@ declare module "discord.js" {
     /** CasinoLastBets */
     casinoLastBetsCollection: Collection<CasinoLastBetDoc>;
     /** ChannelActivity */
-    channelActivityCollection: Collection<Document>;
+    channelActivityCollection: Collection<ChannelActivity>;
     /** CoinDeposits */
     coinDepositsCollection: Collection<CoinDepositDoc>;
     /** CoinTransactions */
@@ -211,9 +219,9 @@ declare module "discord.js" {
     /** Kobo99Weeks */
     kobo99WeeksCollection: Collection<Document>;
     /** LevelRoles */
-    levelRolesCollection: Collection<Document>;
+    levelRolesCollection: Collection<LevelRole>;
     /** LevelTransactions */
-    levelTransactionsCollection: Collection<Document>;
+    levelTransactionsCollection: Collection<LevelTransaction>;
     /** Loans */
     loansCollection: Collection<LoanDoc>;
     /** LotteryDraws */
@@ -231,7 +239,7 @@ declare module "discord.js" {
     /** MarketplaceMailbox */
     marketplaceMailboxCollection: Collection<MarketplaceMail>;
     /** MessageStats */
-    messageStatsCollection: Collection<Document>;
+    messageStatsCollection: Collection<MessageStat>;
     /** MineLogs */
     mineLogsCollection: Collection<MineLog>;
     /** MinesGames */
@@ -247,11 +255,11 @@ declare module "discord.js" {
     /** PokerGames */
     pokerGamesCollection: Collection<PokerGameDoc>;
     /** QuestAssignments */
-    questAssignmentsCollection: Collection<Document>;
+    questAssignmentsCollection: Collection<QuestAssignment>;
     /** QuestProgress */
-    questProgressCollection: Collection<Document>;
+    questProgressCollection: Collection<QuestProgress>;
     /** QuestSettings */
-    questSettingsCollection: Collection<Document>;
+    questSettingsCollection: Collection<QuestSettings>;
     /** QuizGames */
     quizGamesCollection: Collection<Document>;
     /** Readmoo99Weeks */
@@ -333,7 +341,7 @@ declare module "discord.js" {
     /** VoiceSessions */
     voiceSessionsCollection: Collection<Document>;
     /** VoiceStats */
-    voiceStatsCollection: Collection<Document>;
+    voiceStatsCollection: Collection<VoiceStat>;
     /** VotingProposals */
     votingProposalsCollection: Collection<Document>;
     /** WantedList */

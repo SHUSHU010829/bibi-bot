@@ -849,15 +849,15 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 4 第二批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 4 第三批，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **264** / 812 | 80 / 794 | 500 / 794 | 794 / 794 |
+| `.ts` 檔案數 / 總數 | **311** / 818 | 80 / 794 | 500 / 794 | 794 / 794 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **339**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| 有 `// @ts-check` 的 `.js` | **304**（轉成 `.ts` 的不再需要） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | **732** | < 700 | < 200 | 0 |
-| 有 document interface 的 collection | **71** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
-| 有宣告回傳 union 的 service | **40** | 30 ✅ | — | — |
+| 有 document interface 的 collection | **79** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
+| 有宣告回傳 union 的 service | **44** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **2**（盤點時 4） | 2 | 2 | 0 |
 
@@ -1568,6 +1568,92 @@ collection 從 9 個變成 63 個）。
 來自真實時鐘）、#862 127 組零差異。
 
 下一步：Phase 4 第三批（`leaderboard` + `quests` + `leveling` + `level`）。
+
+---
+
+### Phase 4 第三批：排行榜、任務、等級（已完成）
+
+**PR**：#864，一個 PR 三個 commit（`leaderboard` 17 檔 → `quests` 14 檔 →
+`leveling` + `level` 8 檔），共 39 檔 4,140 行。這一批沒有拆成疊 PR：三個子系統彼此
+不互相依賴（只有 `questService` 用到 `grantCoins`、`grantXp` 用到 `badgeChecker`，
+都在同一批內），每個 commit 各自跑完整驗證，疊 PR 的 retarget 成本不划算。
+
+| commit | 範圍 | 檔數 |
+|---|---|---:|
+| 1 | `leaderboard`：`categories` / `render` / `enrich` / `miningLeaderboard` / `titleLeaderboard` / `weeklySummary` ＋ 11 支 fetcher ＋ 新增 `types.ts` / `dateFilter.ts` | 17 |
+| 2 | `quests`：`questService`(687 行) / `questBackfill` / `questAssignmentService` / `questView` / `questDefinitions` / `questRewards` / `questNotifyPref` ＋ 兩支通知 ＋ 兩支按鈕 ＋ 三支鉤點清單 ＋ 新增 `types.ts` | 14 |
+| 3 | `leveling`：`grantXp` / `grantActivityXp` / `badgeChecker` / `badgeDefinitions` / `levelRoles` / `levelUpAnnouncer` ＋ `level/handlers` 兩支 ＋ 新增 `types.ts` | 8 |
+
+**Phase 1 收尾**：新增 `src/types/db/stats.ts`（MessageStats / VoiceStats /
+ChannelActivity）、`db/quest.ts`（QuestProgress / QuestAssignments / QuestSettings），
+並在 `db/level.ts` 補上 LevelRole 與 LevelTransaction。有 document interface 的
+collection 從 71 個變成 79 個。
+
+**這一批學到的**：
+
+- **`export =` 的模組沒辦法同時 export 型別**（TS2309）。這一批有九個模組是
+  `module.exports = <單一函式>`，轉成 `export =` 之後，任何 `export interface` 都會
+  讓整支編不過。解法是每個子系統開一個 `types.ts` 放跨模組型別——這反而比各自 export
+  好，因為 `QuestHook` 這種形狀本來就該只有一份。**不要為了放型別而把 `export =`
+  改成具名 export**：那會改掉 `require()` 回來的形狀，所有呼叫端都要跟著改。
+- **`module.exports = fn; module.exports.x = y` 要用 `Object.assign` 保形狀**。
+  `grantActivityXp.roll` 與 `levelRoles.getMappingForGuild` 都是這種「函式身上掛屬性」
+  的 export，寫成 `export = Object.assign(fn, { roll })` 才能一行不改呼叫端。
+  **export 形狀比對腳本要跟著補上「函式自己的 enumerable 屬性」**，不然這兩個屬性
+  掉了也看不出來（本來只印 `function:name/arity`）。
+- **`interaction.member` 的兩種形狀要一路用 `MemberLike`，不要在葉節點 cast**。
+  `twitchSubBonus` / `serverBoostBonus` / `syncLevelRoles` 本來簽在 `GuildMember` 上，
+  於是每個呼叫端都得 `as GuildMember`——而那個 cast 正好蓋掉了下面「附帶修正 2」
+  那個 bug。改成吃既有的 `MemberLike` + `hasRole()` 之後，型別就會在正確的地方報錯。
+- **`$inc` 的動態 key 不能用 `MatchKeysAndValues`**。`grantXp` 的 `counterField` 是
+  `xpFrom_<source>` 這種動態欄位，`MatchKeysAndValues<T>`（$set 用的）型別上過不了
+  `$inc`；要用 `UpdateFilter<T>["$inc"]`。`$set` 那邊才是 `MatchKeysAndValues<T>`。
+- **假 collection 要真的套用 filter 與 update 運算子，領取／重抽的分支才驗得到**。
+  任務系統整個建立在原子更新上（`findOneAndUpdate` 帶 `completed: true,
+  claimed: { $ne: true }`、`$expr` 檢查次數上限、`quests.$` 位置運算子），用「固定
+  回傳值」的假 collection 等於整條路徑都沒跑到。這一批寫了一支 `.checks/fakeMongo.js`
+  支援 `$ne` / `$in` / `$gt` / `$exists` / `$or` / `$expr`(`$add`+`$lt`) 與
+  `$set`(含點記法與 `arr.$`) / `$inc` / `$setOnInsert` / `$addToSet` / `$pull` /
+  `$unset`，以及 `$match` → `$group`，**並把每一步之後的 DB 內容也印進快照**。
+  「發幣失敗要回滾 claimed」這類分支就是靠這個才真的被比對到。
+- **`Badge.check` / `Badge.progress` 要宣告成吃 `Partial<Doc>`**。`/成就` 圖鑑在玩家
+  還沒有 UserLevels 文件時會餵 `{}`（`b.progress(levelDoc || {})`），簽成完整的
+  `UserLevelsDoc` 會讓呼叫端編不過。那些 check 本來就只讀 `doc.x || 0`。
+
+**附帶修正**：
+
+1. **賣魚按鈕的任務鉤點從來沒有生效**（commit 2）。`handleFishButton` 寫成
+   `applyQuestHooks(client, { userId, guildId, type: "fish_sell_coins", value: total })`
+   ——只給了兩個參數，第三個 `hooks` 是 `undefined`，函式開頭
+   `if (!Array.isArray(hooks)) return` 直接返回；而且 `fish_sell_coins` 這個 type 在
+   `quests.json` 與 `world_events.json` 裡都不存在。整行是死碼，直接移除（沒有「賣魚」
+   任務，不是補一個鉤點就能救）。轉成 `.ts` 之後第三個參數是必填的 `QuestHook[]`，
+   同樣的漏寫以後會在編譯期擋下來。
+2. **升級公告會印成 `<@undefined>`**（commit 3，玩家在公開頻道看得到）。
+   `levelUpAnnouncer` 用 `member.id` 組 mention，但 member 一路傳下來是 `MemberLike`
+   ——快取沒命中時 `interaction.member` 是 `APIInteractionGuildMember`，它沒有頂層
+   `id`（id 在 `user.id`）。釣魚、深層礦坑、地下城都會把這種形狀餵給
+   `grantActivityXp` → `grantXp` → `announceLevelUp`，所以升到 5 / 10 / 20 級的
+   里程碑公告會印出「🎉 `<@undefined>` 升到 Lv.5 啦！」。改讀 `member.user.id`，
+   兩種形狀都對。這就是行為快照裡唯一那一行差異。
+3. **三個榜各自複製一份一模一樣的 `getDateFilter()`**（commit 1）。訊息 / 語音 /
+   頻道三支 fetcher 收成共用的 `periodDateFilter()`。賭場榜**沒有**併進來：它沒有
+   「全部時間」（交易紀錄只留 30 天），而且 period 認不得時預設落在本週而非不過濾，
+   語意不同，兩邊都加了註解寫明。
+4. **清掉 mongodb v5 的 `findOneAndUpdate(...).value` 殘留 7 處**（commit 2、3）：
+   `questService` 5 處、`questAssignmentService`（已在 §8 的 135 處清單內）、`grantXp`。
+
+**驗收結果**：三個 commit 各自跑完整的 `npm run build`（含 clean）、`npm run test:dist`
+33/33、`npm run smoke:dist`、`madge --circular` 維持基準線 2 條。
+**export 形狀逐一比對**：39 個模組全部一致——唯一的差異是六支
+`module.exports = async (…) => {}` 轉成具名函式後 `fn.name` 從 `(anonymous)` 變成函式名
+（stack trace 反而好讀）。
+**行為快照**：`leaderboard` 1,683 行零差異（13 支 fetcher × 各分支 ＋ `render` 的六種
+版型，比對 `ContainerBuilder.toJSON()` 全文）、`quests` 2,566 行 / 93 組零差異、
+`leveling` 1,387 行只有上面第 2 條那一行 `<@undefined>` → `<@U9>` 的差異。
+
+下一步：Phase 4 第四批（`farm` + `food` + `event` + `world_event` + `workshop` + `barter`
+等其餘功能，並解掉 `barterService` ↔ `barterView` 循環）。
 
 ---
 

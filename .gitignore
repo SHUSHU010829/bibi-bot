@@ -22,3 +22,4 @@ dist
 # 遷移驗證用的暫存目錄（行為快照 harness）
 .oldcheck
 .oldcheck/
+.checks/
