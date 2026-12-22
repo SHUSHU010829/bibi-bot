@@ -45,7 +45,7 @@ export interface CasinoEmbedOptions {
   net?: number;
   balance?: number;
   /** 放進 embed / media gallery 的附件檔名 */
-  imageName?: string;
+  imageName?: string | null;
   /** 頁尾文字（只有 embed 版有） */
   footer?: string;
 }

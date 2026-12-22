@@ -14,6 +14,7 @@ const path = require("path");
 
 const getAllFiles = require("../utils/getAllFiles");
 const loadModule = require("../utils/loadModule");
+const toCommandJSON = require("../utils/commandData");
 
 /** @type {{ ok: boolean; name: string; detail: string }[]} */
 const results = [];
@@ -63,7 +64,7 @@ async function main() {
       assert(typeof command.run === "function", `${label} 的 run 不是 function`);
       assert(command.data, `${label} 沒有 data`);
 
-      const json = typeof command.data.toJSON === "function" ? command.data.toJSON() : command.data;
+      const json = toCommandJSON(command.data);
       assert(typeof json.name === "string" && json.name.length > 0, `${label} 序列化後沒有 name`);
 
       if (command.subcommandOnly || command.deleted) continue;

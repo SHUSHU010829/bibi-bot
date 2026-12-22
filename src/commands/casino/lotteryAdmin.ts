@@ -1,31 +1,31 @@
-// @ts-check
 // /lotteryadmin — 開發者用樂透除錯工具。
 
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   PermissionFlagsBits,
   MessageFlags,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const {
+import {
   runDraw,
   ensureNextDraw,
   getCurrentOpenDraw,
   recoverStuckDraw,
   settleStuckDrawInPlace,
   reversePayouts,
-} = require("../../features/casino/lottery/runDraw");
-const { announceDrawResult } = require("../../features/casino/lottery/announceResult");
-const { processAllSubscriptions } = require("../../features/casino/lottery/subscriptions");
-const {
+} from "../../features/casino/lottery/runDraw";
+import { announceDrawResult } from "../../features/casino/lottery/announceResult";
+import { processAllSubscriptions } from "../../features/casino/lottery/subscriptions";
+import {
   generateReminderSchedule,
-} = require("../../features/casino/lottery/reminderScheduler");
-const {
+} from "../../features/casino/lottery/reminderScheduler";
+import {
   announceReminder,
-} = require("../../features/casino/lottery/reminderAnnouncer");
-const { listLotteryTypes, getLotteryConfig } = require("../../features/casino/lottery/numbers");
+} from "../../features/casino/lottery/reminderAnnouncer";
+import { listLotteryTypes, getLotteryConfig } from "../../features/casino/lottery/numbers";
+import type { BibiCommand } from "../../types/command";
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -33,7 +33,7 @@ const TYPE_CHOICES = [
   { name: "威力彩 6/38", value: "power_38_8" },
 ];
 
-module.exports = {
+const command: BibiCommand = {
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -136,7 +136,7 @@ module.exports = {
       const sub = interaction.options.getSubcommand();
 
       if (sub === "force-draw") {
-        const t = interaction.options.getString("玩法");
+        const t = interaction.options.getString("玩法", true);
         const result = await runDraw(client, t);
         if (!result) return interaction.editReply("沒有 open 期可開。");
         await announceDrawResult(client, result);
@@ -151,8 +151,8 @@ module.exports = {
       }
 
       if (sub === "force-reminder") {
-        const t = interaction.options.getString("玩法");
-        const idx = interaction.options.getInteger("索引");
+        const t = interaction.options.getString("玩法", true);
+        const idx = interaction.options.getInteger("索引", true);
         const draw = await getCurrentOpenDraw(client, t);
         if (!draw) return interaction.editReply("沒有 open 期");
         const reminders = draw.scheduledReminders || [];
@@ -169,12 +169,13 @@ module.exports = {
           }
         );
         const fresh = await client.lotteryDrawsCollection.findOne({ _id: draw._id });
+        if (!fresh) return interaction.editReply("該期在更新後消失了，請重查。");
         await announceReminder(client, fresh);
         return interaction.editReply(`✅ 已觸發 reminder #${idx}`);
       }
 
       if (sub === "regenerate-reminders") {
-        const t = interaction.options.getString("玩法");
+        const t = interaction.options.getString("玩法", true);
         const draw = await getCurrentOpenDraw(client, t);
         if (!draw) return interaction.editReply("沒有 open 期");
         const fresh = generateReminderSchedule(draw.scheduledAt);
@@ -186,7 +187,7 @@ module.exports = {
       }
 
       if (sub === "ensure-next") {
-        const lines = [];
+        const lines: string[] = [];
         for (const t of listLotteryTypes()) {
           const d = await ensureNextDraw(client, t);
           if (d) lines.push(`${t}: ${d.drawId} (pool ${d.pool})`);
@@ -196,7 +197,7 @@ module.exports = {
       }
 
       if (sub === "recover-draw") {
-        const t = interaction.options.getString("玩法");
+        const t = interaction.options.getString("玩法", true);
         const force = interaction.options.getBoolean("強制") || false;
         const rec = await recoverStuckDraw(client, t);
 
@@ -313,7 +314,7 @@ module.exports = {
       }
 
       if (sub === "inspect") {
-        const t = interaction.options.getString("玩法");
+        const t = interaction.options.getString("玩法", true);
         const draw = await getCurrentOpenDraw(client, t);
         if (!draw) return interaction.editReply("沒有 open 期");
         const cfg = getLotteryConfig(t);
@@ -350,3 +351,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

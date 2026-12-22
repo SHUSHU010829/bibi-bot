@@ -9,6 +9,9 @@ export interface SlotSymbol {
   weight: number;
 }
 
+/** 盤面上的一格：spin() 回傳與算圖只看得到 id / emoji，抽樣權重留在 SYMBOLS */
+export type SlotCell = Pick<SlotSymbol, "id" | "emoji">;
+
 export const SYMBOLS: SlotSymbol[] = [
   { id: "cherry", emoji: "🍒", weight: 35 },
   { id: "lemon", emoji: "🍋", weight: 25 },

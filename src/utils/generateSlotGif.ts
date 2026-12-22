@@ -5,14 +5,14 @@ import GIFEncoder = require("gif-encoder-2");
 import { Resvg } from "@resvg/resvg-js";
 
 import { SYMBOLS, SYMBOL_BY_ID, PAYLINES, } from "../features/casino/slot/paytable";
-import type { SlotSymbol } from "../features/casino/slot/paytable";
+import type { SlotCell } from "../features/casino/slot/paytable";
 import type { SlotLineResult } from "../features/casino/slot/slotMachine";
 
 interface SlotGifData {
   userId?: string;
   username?: string;
   /** 3×3，外層是列（row），每格是盤面上的符號 */
-  grid: SlotSymbol[][];
+  grid: SlotCell[][];
   lines?: SlotLineResult[];
   matchType: string;
   matchedSymbol?: string | null;
@@ -25,7 +25,7 @@ interface SlotGifData {
 }
 
 interface ReelPlan {
-  strip: SlotSymbol[];
+  strip: SlotCell[];
   targetIdx: number;
   spinFrames: number;
   settleStart: number;
@@ -293,7 +293,7 @@ function drawReelBox(
   rx: number,
   ry: number,
   offset: number,
-  columnStrip: SlotSymbol[],
+  columnStrip: SlotCell[],
   accent: string,
   highlightRows: Set<number> | null,
   pulse: number,
@@ -544,10 +544,10 @@ function drawFooter(
 
 // 為每一欄建一條 6 格 strip：把 grid 該欄的 top/mid/bot 放在連續 3 格，
 // 剩餘 3 格用 SYMBOLS 補（轉動時當填料），這樣滾到目標時剛好對齊 3 列。
-function buildColumnStrip(gridCol: SlotSymbol[]) {
+function buildColumnStrip(gridCol: SlotCell[]) {
   const N = STRIP_LEN;
   const T = 1 + Math.floor(Math.random() * (N - 3)); // 1..N-3 → top visible index
-  const strip: SlotSymbol[] = new Array(N).fill(null);
+  const strip: SlotCell[] = new Array(N).fill(null);
   strip[T]     = SYMBOL_BY_ID[gridCol[0].id];
   strip[T + 1] = SYMBOL_BY_ID[gridCol[1].id];
   strip[T + 2] = SYMBOL_BY_ID[gridCol[2].id];
@@ -559,7 +559,7 @@ function buildColumnStrip(gridCol: SlotSymbol[]) {
   return { strip, targetIdx: T };
 }
 
-function buildReelPlan({ grid }: { grid: SlotSymbol[][] }) {
+function buildReelPlan({ grid }: { grid: SlotCell[][] }) {
   const SPIN_BASE   = 4;
   const SPIN_DELTA  = 2;
   const SETTLE_LEN  = 3;

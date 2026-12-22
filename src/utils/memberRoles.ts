@@ -19,3 +19,15 @@ export function hasRole(member: MemberLike, roleId: string | null | undefined): 
   if (!roles || Array.isArray(roles)) return false;
   return roles.cache.has(roleId);
 }
+
+/**
+ * 伺服器內顯示名稱。快取命中時 member 是 GuildMember（有 displayName），未命中時是
+ * APIInteractionGuildMember（沒有這個欄位），後者回落到呼叫端給的 fallback
+ * （通常是 user.username）——與型別化之前的 `member?.displayName || username` 同行為。
+ */
+export function displayNameOf(member: MemberLike, fallback: string): string {
+  if (member && "displayName" in member && member.displayName) {
+    return member.displayName;
+  }
+  return fallback;
+}

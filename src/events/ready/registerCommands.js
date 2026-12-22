@@ -4,6 +4,7 @@ require("colors");
 const { serverId } = require("../../config");
 const getApplicationCommands = require("../../utils/getApplicationCommands");
 const getLocalCommands = require("../../utils/getLocalCommands");
+const toCommandJSON = require("../../utils/commandData");
 
 module.exports = async (client) => {
   try {
@@ -21,8 +22,10 @@ module.exports = async (client) => {
       // 只作為母指令 subcommand 存在的模組（如 /賭場 底下的遊戲）不獨立註冊
       if (subcommandOnly) continue;
 
-      // 將 SlashCommandBuilder 序列化為純 JSON，確保所有 option 都帶有 type 欄位
-      const commandJSON = data.toJSON();
+      // 將 SlashCommandBuilder 序列化為純 JSON，確保所有 option 都帶有 type 欄位。
+      // /賭場 母指令的 data 本身就是 JSON body（options 由各遊戲動態組出來），
+      // 直接呼叫 data.toJSON() 會丟 TypeError 而讓整個註冊迴圈中斷。
+      const commandJSON = toCommandJSON(data);
       const commandName = commandJSON.name;
 
       // 跳過已標記為刪除的指令

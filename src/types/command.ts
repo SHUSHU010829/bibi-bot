@@ -12,16 +12,23 @@ import type {
   SlashCommandBuilder,
   SlashCommandOptionsOnlyBuilder,
   SlashCommandSubcommandsOnlyBuilder,
+  RESTPostAPIChatInputApplicationCommandsJSONBody,
 } from "discord.js";
 
+/**
+ * `data` 有兩種形狀：多數指令是 SlashCommandBuilder，少數（/賭場 母指令、幾支用
+ * 迴圈組 option 的賭場遊戲）直接就是序列化好的 JSON body。取 JSON 一律走
+ * `utils/commandData`，不要直接呼叫 `data.toJSON()`。
+ */
 export type CommandData =
   | SlashCommandBuilder
   | SlashCommandOptionsOnlyBuilder
-  | SlashCommandSubcommandsOnlyBuilder;
+  | SlashCommandSubcommandsOnlyBuilder
+  | RESTPostAPIChatInputApplicationCommandsJSONBody;
 
 export interface BibiCommand {
   data: CommandData;
-  run: (client: Client, interaction: ChatInputCommandInteraction) => Promise<void>;
+  run: (client: Client, interaction: ChatInputCommandInteraction) => Promise<unknown>;
   /** 查詢類指令設 true，提示呼叫端這支是 ephemeral（見 CLAUDE.md UX 檢查 #7） */
   ephemeral?: boolean;
   /** 只有 developersId 名單可用 */
@@ -32,7 +39,11 @@ export interface BibiCommand {
   subcommandOnly?: boolean;
   /** 只在 serverId（測試伺服器）可用 */
   testMode?: boolean;
+  /** 跳過 commandChannelGuard 的頻道判斷 */
+  skipChannelGuard?: boolean;
+  /** 覆寫頻道桶（預設依資料夾分流，見 utils/commandChannelGuard） */
+  channelBuckets?: string[];
   userPermissions?: bigint[];
   botPermissions?: bigint[];
-  autocomplete?: (client: Client, interaction: AutocompleteInteraction) => Promise<void>;
+  autocomplete?: (client: Client, interaction: AutocompleteInteraction) => Promise<unknown>;
 }

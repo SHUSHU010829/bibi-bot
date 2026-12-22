@@ -1,27 +1,30 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { spin } = require("../../features/casino/slot/slotMachine");
-const {
-  contribute: contributeJackpot,
-  bustPool: bustJackpot,
-  getPool: getJackpotPool,
-  getCfg: getJackpotCfg,
-} = require("../../features/casino/slot/jackpotPool");
-const {
-  checkAndAnnouncePoolMilestones: checkSlotPoolMilestones,
-} = require("../../features/casino/slot/poolAnnouncer");
-const generateSlotGif = require("../../utils/generateSlotGif");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
-const { buildCasinoEmbed } = require("../../features/casino/casinoEmbed");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { spin } from "../../features/casino/slot/slotMachine";
+import {
+  contribute as contributeJackpot,
+  bustPool as bustJackpot,
+  getPool as getJackpotPool,
+  getCfg as getJackpotCfg,
+} from "../../features/casino/slot/jackpotPool";
+import {
+  checkAndAnnouncePoolMilestones as checkSlotPoolMilestones,
+} from "../../features/casino/slot/poolAnnouncer";
+import generateSlotGif = require("../../utils/generateSlotGif");
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type { SendableChannels } from "discord.js";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getSlotConfig() {
   return casino?.slot || {};
@@ -42,7 +45,7 @@ function describeMatch(matchType) {
   }
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("拉霸")
     .setDescription("拉霸試手氣！🎰")
@@ -78,8 +81,8 @@ module.exports = {
       const rawBet = interaction.options.getString("下注");
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const jackpotCfg = getJackpotCfg();
@@ -122,7 +125,7 @@ module.exports = {
       // Phase 3（僅 jackpot 路徑）：必須序列 bet → contribute → bust 才能拿到真實爆池金額
       let jackpotBust = 0;
       let jackpotPool;
-      let jackpotBetResult = null;
+      let jackpotBetResult: Awaited<ReturnType<typeof grantCoins>> = null;
       if (isJackpot) {
         jackpotBetResult = await grantCoins(client, {
           userId,
@@ -282,13 +285,18 @@ module.exports = {
         !attachment && jackpotEnabled && jackpotPool != null
           ? `${MONEY_EMOJI} 目前 Jackpot Pool：**${jackpotPool.toLocaleString()}**`
           : "";
-      const extraLines = [reelsLine, jackpotLine, fallbackPoolLine, bankruptLine].filter(Boolean);
+      const extraLines = [
+        reelsLine,
+        jackpotLine,
+        fallbackPoolLine,
+        bankruptLine,
+      ].filter((line): line is string => Boolean(line));
 
       const embed = buildCasinoEmbed({
         game: "🎰 拉霸",
         user: {
           id: interaction.user.id,
-          displayName: interaction.member?.displayName || interaction.user.username,
+          displayName: displayNameOf(interaction.member, interaction.user.username),
           avatarURL: interaction.user.displayAvatarURL(),
         },
         outcome,
@@ -313,7 +321,7 @@ module.exports = {
         try {
           const ch = await client.channels.fetch(announceChannelId).catch(() => null);
           if (ch?.isTextBased?.()) {
-            ch.send(
+            (ch as SendableChannels).send(
               `💥💥💥 **拉霸 JACKPOT 爆池！** <@${userId}> 中了 **+${jackpotBust.toLocaleString()}** credits 累積彩池（七七七！）`
             ).catch(() => {});
           }
@@ -334,3 +342,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

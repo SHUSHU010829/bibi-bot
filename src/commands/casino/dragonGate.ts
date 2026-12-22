@@ -1,22 +1,24 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
 
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const { startGame } = require("../../features/casino/dragonGate/engine");
-const { renderMessage } = require("../../features/casino/dragonGate/renderer");
-const { saveLastBet } = require("../../features/casino/replay");
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import { startGame } from "../../features/casino/dragonGate/engine";
+import { renderMessage } from "../../features/casino/dragonGate/renderer";
+import { saveLastBet } from "../../features/casino/replay";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getDragonGateConfig() {
   return casino?.dragonGate || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("射龍門")
     .setDescription("🐉 入場費 50。看完柱牌再決定要不要補注射第三張！")
@@ -50,16 +52,15 @@ module.exports = {
       const houseEdge = cfg.houseEdge ?? 0.05;
 
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username =
-        interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       // 同時只能有一局未結算
       const existing = await client.dragonGateGamesCollection.findOne({
         userId,
         guildId,
-        status: { $in: ["awaitingChoice", "playing"] },
+        status: "awaitingChoice",
       });
       if (existing) {
         return interaction.editReply(
@@ -148,3 +149,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

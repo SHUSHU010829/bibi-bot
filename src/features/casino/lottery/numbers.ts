@@ -18,7 +18,10 @@ export interface LotteryTypeConfig {
   special?: LotterySpecialConfig;
 }
 
-export const LOTTERY_CONFIG: Record<string, LotteryTypeConfig> = {
+/** 內建玩法的 key。listLotteryTypes() 回傳的就是這些。 */
+export type LotteryTypeKey = "6_49" | "3_20" | "power_38_8";
+
+export const LOTTERY_CONFIG: Record<LotteryTypeKey, LotteryTypeConfig> = {
   "6_49": {
     range: 49,
     pickCount: 6,
@@ -41,12 +44,20 @@ export const LOTTERY_CONFIG: Record<string, LotteryTypeConfig> = {
   },
 };
 
-export function getLotteryConfig(lotteryType: string): LotteryTypeConfig | null {
-  return LOTTERY_CONFIG[lotteryType] || null;
+// 傳內建的 key 時一定有設定，傳使用者 / DB 來的字串才可能是 null。
+export function getLotteryConfig(lotteryType: LotteryTypeKey): LotteryTypeConfig;
+export function getLotteryConfig(
+  lotteryType: string | null | undefined,
+): LotteryTypeConfig | null;
+export function getLotteryConfig(
+  lotteryType: string | null | undefined,
+): LotteryTypeConfig | null {
+  if (!lotteryType) return null;
+  return LOTTERY_CONFIG[lotteryType as LotteryTypeKey] || null;
 }
 
-export function listLotteryTypes(): string[] {
-  return Object.keys(LOTTERY_CONFIG);
+export function listLotteryTypes(): LotteryTypeKey[] {
+  return Object.keys(LOTTERY_CONFIG) as LotteryTypeKey[];
 }
 
 /** 隨機抽 count 個不重複號碼（1..max），回傳排序後的陣列。 */

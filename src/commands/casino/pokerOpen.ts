@@ -1,17 +1,19 @@
-require("colors");
-const {
+import "colors";
+import {
   SlashCommandBuilder,
   InteractionContextType,
-} = require("discord.js");
+} from "discord.js";
 
-const { casino } = require("../../config");
-const { createTable } = require("../../features/casino/poker/service");
+import { casino } from "../../config";
+import { createTable } from "../../features/casino/poker/service";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 function getCfg() {
   return casino?.poker || {};
 }
 
-module.exports = {
+const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("多人德州")
     .setDescription("開一桌多人德州撲克 🃏（會自動建立執行緒，桌面在裡面跑）")
@@ -47,17 +49,20 @@ module.exports = {
       if (sub !== "開桌") {
         return interaction.editReply("未知子指令。");
       }
-      const maxPlayers = interaction.options.getInteger("max_players");
-      const blind = interaction.options.getInteger("blind");
+      const maxPlayers = interaction.options.getInteger("max_players", true);
+      const blind = interaction.options.getInteger("blind", true);
 
+      if (!interaction.inCachedGuild()) {
+        return interaction.editReply("🔧 開桌失敗，請呼叫舒舒！");
+      }
       const result = await createTable(client, interaction, { maxPlayers, blind });
-      if (result.error) return interaction.editReply(result.error);
+      if ("error" in result) return interaction.editReply(result.error);
 
       const buyIn = result.doc.buyIn.toLocaleString();
       const cfg = getCfg();
       const ttlMin = Math.round((cfg.gameTtlSeconds || 900) / 60);
       return interaction.editReply(
-        `🃏 **${interaction.member?.displayName || interaction.user.username}** 開了一桌德州撲克 → ${result.thread}\n` +
+        `🃏 **${displayNameOf(interaction.member, interaction.user.username)}** 開了一桌德州撲克 → ${result.thread}\n` +
           `進桌費 **${buyIn}** credits ・ 大盲 **${blind}** ・ 上限 **${maxPlayers}** 人 ・ 倒數 **${ttlMin}** 分鐘\n` +
           `其他人到 ${result.thread} 點「🪑 加入」入座，開桌者按「🃏 開始」開局！`
       );
@@ -69,3 +74,5 @@ module.exports = {
     }
   },
 };
+
+export = command;

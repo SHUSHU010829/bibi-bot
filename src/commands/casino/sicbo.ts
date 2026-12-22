@@ -1,24 +1,28 @@
-require("colors");
-const crypto = require("crypto");
-const {
+import "colors";
+import crypto = require("crypto");
+import {
   SlashCommandBuilder,
   AttachmentBuilder,
   InteractionContextType,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { coinSystem, casino } = require("../../config");
-const grantCoins = require("../../features/economy/grantCoins");
-const parseBetAmount = require("../../utils/parseBetAmount");
-const { rollThree } = require("../../features/casino/sicbo/dice");
-const { settleRound } = require("../../features/casino/sicbo/engine");
-const {
+} from "discord.js";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { coinSystem, casino } from "../../config";
+import grantCoins = require("../../features/economy/grantCoins");
+import parseBetAmount = require("../../utils/parseBetAmount");
+import { rollThree } from "../../features/casino/sicbo/dice";
+import { settleRound } from "../../features/casino/sicbo/engine";
+import {
   isValidBet,
   describeBet,
   NEEDS_VALUE,
-} = require("../../features/casino/sicbo/paytable");
-const generateSicboCard = require("../../utils/generateSicboCard");
-const { saveLastBet, buildReplayRow } = require("../../features/casino/replay");
-const { buildCasinoEmbed } = require("../../features/casino/casinoEmbed");
+} from "../../features/casino/sicbo/paytable";
+import generateSicboCard = require("../../utils/generateSicboCard");
+import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
+import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type { SicboBet } from "../../features/casino/sicbo/engine";
+import type { SicboBetType } from "../../features/casino/sicbo/paytable";
+import { displayNameOf } from "../../utils/memberRoles";
+import type { BibiCommand } from "../../types/command";
 
 const BET_CHOICES = [
   { name: "大 (11-17)", value: "big" },
@@ -66,7 +70,7 @@ const builder = new SlashCommandBuilder()
   .setContexts(InteractionContextType.Guild);
 for (let i = 1; i <= MAX_BETS; i += 1) buildBetOptionGroup(builder, i);
 
-module.exports = {
+const command: BibiCommand = {
   data: builder.toJSON(),
 
   subcommandOnly: true,
@@ -84,18 +88,21 @@ module.exports = {
 
       const minBet = casino?.sicbo?.minBet ?? 10;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
-      const username = interaction.member?.displayName || interaction.user.username;
+      const guildId = interaction.guildId as string;
+      const username = displayNameOf(interaction.member, interaction.user.username);
       const member = interaction.member;
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
       const balance = before?.totalCoins || 0;
 
       // 解析 1~3 注
-      const bets = [];
+      const bets: SicboBet[] = [];
       for (let i = 1; i <= MAX_BETS; i += 1) {
         const suffix = i === 1 ? "" : String(i);
-        const type = interaction.options.getString(`押法${suffix}`);
+        // 押法是 addChoices 固定的選項，不會是別的字串
+        const type = interaction.options.getString(
+          `押法${suffix}`,
+        ) as SicboBetType | null;
         const amountRaw = interaction.options.getString(`金額${suffix}`);
         const valueRaw = interaction.options.getInteger(`數值${suffix}`);
         if (!type) continue;
@@ -202,13 +209,12 @@ module.exports = {
       }
 
       // 圖卡：以最高賠率那注作主要顯示，其他注列在文字
-      const primary = round.results.reduce((best, r) => {
-        if (!best) return r;
-        if (r.payout > best.payout) return r;
-        return best;
-      }, null);
+      // bets 至少一注（上面已擋 0 注），results 與 bets 一對一，所以不必給初始值
+      const primary = round.results.reduce((best, r) =>
+        r.payout > best.payout ? r : best,
+      );
 
-      let attachment = null;
+      let attachment: AttachmentBuilder | null = null;
       try {
         const buf = await generateSicboCard({
           userId,
@@ -281,7 +287,7 @@ module.exports = {
         game: "🎲 骰寶",
         user: {
           id: interaction.user.id,
-          displayName: interaction.member?.displayName || interaction.user.username,
+          displayName: displayNameOf(interaction.member, interaction.user.username),
           avatarURL: interaction.user.displayAvatarURL(),
         },
         outcome,
@@ -307,3 +313,5 @@ module.exports = {
     }
   },
 };
+
+export = command;
