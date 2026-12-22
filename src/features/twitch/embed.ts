@@ -32,7 +32,7 @@ const buildThumbnailUrl = (
 export const buildLiveStreamMessage = ({
   stream,
   user,
-}: { stream?: TwitchStream | null; user?: TwitchUser | null } = {}) => {
+}: { stream?: TwitchStream | null; user?: Partial<TwitchUser> | null } = {}) => {
   const login = (user?.login || stream?.user_login || "").toLowerCase();
   const displayName = user?.display_name || stream?.user_name || login;
   const channelUrl = `https://www.twitch.tv/${login}`;
@@ -64,7 +64,7 @@ export const buildLiveStreamMessage = ({
   const thumb = buildThumbnailUrl(stream?.thumbnail_url);
   if (thumb) embed.setImage(thumb);
 
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setStyle(ButtonStyle.Link)
       .setLabel("Watch Stream")

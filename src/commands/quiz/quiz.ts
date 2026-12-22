@@ -4,6 +4,8 @@ import {
   MessageFlags,
   InteractionContextType,
 } from "discord.js";
+import type { Guild } from "discord.js";
+import type { QuizMode } from "../../types/db";
 
 import { coinSystem } from "../../config";
 import {
@@ -122,7 +124,7 @@ const command: BibiCommand = {
       const optB = interaction.options.getString("選項b", true).trim();
       const optC = interaction.options.getString("選項c")?.trim() || null;
       const optD = interaction.options.getString("選項d")?.trim() || null;
-      const mode = interaction.options.getString("模式") || MODE_SPLIT;
+      const mode = (interaction.options.getString("模式") || MODE_SPLIT) as QuizMode;
       const minutesOpt = interaction.options.getInteger("分鐘");
       // 搶答獨佔模式預設不限時，平分模式預設 1 分鐘
       const minutes =
@@ -143,7 +145,7 @@ const command: BibiCommand = {
       }
 
       const { quizDoc, message } = await createQuiz(client, {
-        guild: interaction.guild,
+        guild: interaction.guild as Guild,
         host: interaction.user,
         member: interaction.member,
         question,

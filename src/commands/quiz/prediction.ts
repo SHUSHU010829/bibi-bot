@@ -4,6 +4,7 @@ import {
   MessageFlags,
   InteractionContextType,
 } from "discord.js";
+import type { Guild } from "discord.js";
 
 import { coinSystem } from "../../config";
 import {
@@ -101,7 +102,7 @@ const command: BibiCommand = {
       if (optD) options.push({ key: "D", text: optD });
 
       const { quizDoc, message } = await createQuiz(client, {
-        guild: interaction.guild,
+        guild: interaction.guild as Guild,
         host: interaction.user,
         member: interaction.member,
         question,

@@ -12,6 +12,8 @@ export interface TwitchUser {
 /** Helix /streams 的一筆直播。 */
 export interface TwitchStream {
   id: string;
+  /** Helix 的開播狀態，目前只有 "live" */
+  type?: string;
   user_id: string;
   user_login: string;
   user_name: string;

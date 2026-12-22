@@ -12,14 +12,21 @@ import {  ContainerBuilder,
 import * as eventExchangeService from "./eventExchangeService";
 import type { DecoratedExchange } from "./eventExchangeService";
 import * as eventEngine from "./eventEngine";
+import type { EventExchangeReward } from "./eventEngine";
 
 export const EXCHANGE_BTN_PREFIX = "evt_exch_";
 export const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
 export const FISH_SELECT_PREFIX = "evtxfish_";
 export const ALL_FISH = "all";
+interface FishSpecies {
+  key: string;
+  name: string;
+  emoji: string;
+}
+
 const MAX_ITEMS = 6; // 元件上限保護：每項 4 元件（文字 + 列 + 2 鈕）+ 標題/下拉/提示約 10，6 項約 34 < 40
 
-export function rewardLabel(reward) {
+export function rewardLabel(reward?: EventExchangeReward | null) {
   switch (reward?.type) {
     case "coins":
       return `🪙 ${Number(reward.qty || 0).toLocaleString()} 幣`;
@@ -42,7 +49,7 @@ export function rewardLabel(reward) {
   }
 }
 
-function itemLine(x) {
+function itemLine(x: DecoratedExchange) {
   const fishDef = x.costFishDef || {};
   const fishName = `${fishDef.emoji || "🐟"} ${fishDef.name || x.cost.fish}`;
   const limitText =
@@ -59,7 +66,7 @@ function itemLine(x) {
   );
 }
 
-function itemButton(ownerId: string, x) {
+function itemButton(ownerId: string, x: DecoratedExchange) {
   const btn = new ButtonBuilder().setCustomId(`${EXCHANGE_BTN_PREFIX}${ownerId}_${x.id}`);
   if (x.soldOut) {
     return btn.setLabel("已達上限").setStyle(ButtonStyle.Secondary).setDisabled(true);
@@ -72,7 +79,7 @@ function itemButton(ownerId: string, x) {
 }
 
 // 可換 2 份以上才給「全部換」，稱號只能換一份不給。
-function itemAllButton(ownerId: string, x) {
+function itemAllButton(ownerId: string, x: DecoratedExchange) {
   if (x.maxTimes < 2 || x.reward?.type === "title") return null;
   return new ButtonBuilder()
     .setCustomId(`${EXCHANGE_ALL_BTN_PREFIX}${ownerId}_${x.id}`)
@@ -81,7 +88,7 @@ function itemAllButton(ownerId: string, x) {
     .setStyle(ButtonStyle.Primary);
 }
 
-function itemActionRow(ownerId: string, x) {
+function itemActionRow(ownerId: string, x: DecoratedExchange) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(itemButton(ownerId, x));
   const allBtn = itemAllButton(ownerId, x);
   if (allBtn) row.addComponents(allBtn);
@@ -89,8 +96,8 @@ function itemActionRow(ownerId: string, x) {
 }
 
 // 從兌換項目中抓出「不同的成本魚種」，供下拉選單切換顯示。
-function fishSpecies(items) {
-  const seen = new Map();
+function fishSpecies(items: DecoratedExchange[]): FishSpecies[] {
+  const seen = new Map<string, FishSpecies>();
   for (const x of items) {
     const key = x.cost.fish;
     if (!seen.has(key)) {
@@ -101,7 +108,7 @@ function fishSpecies(items) {
   return [...seen.values()];
 }
 
-function fishSelectRow(ownerId: string, species, selectedFish) {
+function fishSelectRow(ownerId: string, species: FishSpecies[], selectedFish: string) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${FISH_SELECT_PREFIX}${ownerId}`)
     .setPlaceholder("依魚種篩選兌換項目");

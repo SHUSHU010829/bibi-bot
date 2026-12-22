@@ -6,34 +6,41 @@ import {
 
 import { countdown as cfg } from "../../config";
 import { daysUntil, isIntervalMode, intervalLabel, hmLabel } from "./countdownService";
+import type { claimIntervalReminder, planInterval } from "./countdownService";
+import type { CountdownDoc } from "../../types/db";
+import type { WithId } from "mongodb";
 
-const COLORS = () => cfg?.colors || {};
+const COLORS = (): Record<string, number | undefined> => cfg?.colors || {};
 
-function epoch(targetAt) {
-  return Math.floor(new Date(targetAt).getTime() / 1000);
+type IntervalDoc = CountdownDoc;
+type IntervalPlan = Extract<ReturnType<typeof planInterval>, { ok: true }>;
+type IntervalClaim = NonNullable<Awaited<ReturnType<typeof claimIntervalReminder>>>;
+
+function epoch(targetAt: Date | string | null | undefined) {
+  return Math.floor(new Date(targetAt as Date).getTime() / 1000);
 }
 
-function whenLine(targetAt) {
+function whenLine(targetAt: Date | string | null | undefined) {
   const e = epoch(targetAt);
   return `📅 <t:${e}:F>（<t:${e}:R>）`;
 }
 
-function ts(at, style = "f") {
+function ts(at: Date | string | null | undefined, style = "f") {
   return `<t:${epoch(at)}:${style}>`;
 }
 
-function periodLine(doc) {
+function periodLine(doc: IntervalDoc) {
   return `📅 ${ts(doc.startAt)} ～ ${ts(doc.endAt)}`;
 }
 
-function scheduleLabel(doc) {
-  const every = intervalLabel(doc.intervalMinutes);
+function scheduleLabel(doc: IntervalDoc) {
+  const every = intervalLabel(doc.intervalMinutes as number);
   if (doc.dailyStartMin == null || doc.dailyEndMin == null) return every;
   return `${every}（每天 ${hmLabel(doc.dailyStartMin)}～${hmLabel(doc.dailyEndMin)}）`;
 }
 
 // 期間提醒建立成功的確認卡。
-export function buildIntervalRegisteredContainer(doc, plan) {
+export function buildIntervalRegisteredContainer(doc: IntervalDoc, plan: IntervalPlan) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().interval ?? 0x9b59b6)
     .addTextDisplayComponents(
@@ -65,7 +72,7 @@ export function buildIntervalRegisteredContainer(doc, plan) {
 }
 
 // 期間提醒每次到點的播報卡。
-export function buildIntervalAnnouncementContainer(doc, claim) {
+export function buildIntervalAnnouncementContainer(doc: IntervalDoc, claim: IntervalClaim) {
   const container = new ContainerBuilder()
     .setAccentColor(
       claim.isLast ? COLORS().arrival ?? 0x57f287 : COLORS().interval ?? 0x9b59b6,
@@ -91,7 +98,7 @@ export function buildIntervalAnnouncementContainer(doc, claim) {
 }
 
 // 建立成功後回給管理員的確認卡。
-export function buildRegisteredContainer(doc) {
+export function buildRegisteredContainer(doc: CountdownDoc) {
   const left = daysUntil(doc.targetAt);
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
@@ -120,7 +127,7 @@ export function buildRegisteredContainer(doc) {
 }
 
 // 里程碑 / 到期當天的自動播報卡。
-export function buildAnnouncementContainer(doc, kind, days) {
+export function buildAnnouncementContainer(doc: CountdownDoc, kind: string, days: number) {
   const isArrival = kind === "arrival";
   const urgent = !isArrival && days <= 3;
   const color = isArrival
@@ -150,7 +157,7 @@ export function buildAnnouncementContainer(doc, kind, days) {
 }
 
 // 管理員 /倒數 列表 的卡片。
-export function buildListContainer(docs) {
+export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
     .addTextDisplayComponents(

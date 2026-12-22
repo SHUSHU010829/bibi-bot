@@ -9,6 +9,9 @@ import type { Message } from "discord.js";
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
 const MAX_ATTACHMENT_BYTES = 256 * 1024;
 
+/** 來源訊息裡的一本書，欄位全由 normalizeBook 驗證 */
+type RawBook = Record<string, unknown>;
+
 const cleanText = (v: unknown, max: number) => {
   if (typeof v !== "string") return null;
   const t = v.trim();
@@ -57,21 +60,22 @@ export const normalizeBook = (
 
 // 接受 { books: [...] }、單本 { date, title, ... } 或 [...]。
 // 外層 { source, books } 的 source 會套到沒寫 source 的每一本。
-export const booksFromPayload = (payload) => {
+export const booksFromPayload = (payload: unknown): RawBook[] => {
   if (Array.isArray(payload)) return payload;
-  if (payload && Array.isArray(payload.books)) {
-    if (payload.source === undefined) return payload.books;
-    return payload.books.map((b) =>
+  const obj = (payload || {}) as { books?: unknown; source?: unknown; date?: unknown; title?: unknown };
+  if (Array.isArray(obj.books)) {
+    if (obj.source === undefined) return obj.books;
+    return obj.books.map((b: RawBook) =>
       b && typeof b === "object" && b.source === undefined
-        ? { ...b, source: payload.source }
+        ? { ...b, source: obj.source }
         : b,
     );
   }
-  if (payload && payload.date && payload.title) return [payload];
+  if (obj.date && obj.title) return [obj as RawBook];
   return [];
 };
 
-const parseJsonSafe = (text) => {
+const parseJsonSafe = (text: string) => {
   try {
     return JSON.parse(text);
   } catch {
@@ -115,7 +119,10 @@ const extractPayloads = async (
  * 解析一則訊息裡的書，依來源和期別（週四～下週三）分組。
  * unknownSource 是 source 寫了但不認得的本數（不會存）。
  */
-export const parseInboxMessage = async (message, { timezone, timeoutMs }) => {
+export const parseInboxMessage = async (
+  message: Message,
+  { timezone, timeoutMs }: { timezone: string; timeoutMs?: number },
+) => {
   const payloads = await extractPayloads(message, { timeoutMs });
   const raw = payloads.flatMap(booksFromPayload);
 

@@ -7,10 +7,44 @@ import * as store from "./store";
 import { buildPayload, postToWebhook, postToChannel } from "./webhook";
 import { SOURCES } from "./sources";
 import type { Kobo99WeekDoc } from "../../types/db";
+import type { SourceDef } from "./sources";
+import type { Client } from "discord.js";
+import type { Collection } from "mongodb";
 
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
 
-const nowIn = (cfg) => DateTime.now().setZone(cfg.timezone || "Asia/Taipei");
+/** config/kobo99.json 的 kobo99 區塊（排程器會把 readmoo 的覆寫併進來後再傳進來） */
+export interface Kobo99Config {
+  enabled?: boolean;
+  timezone?: string;
+  source?: string;
+  blogUrlTemplate: string;
+  requestTimeoutMs?: number;
+  keepDays?: number;
+  messageTemplate?: string;
+  readmoo?: { enabled?: boolean; messageTemplate?: string };
+}
+
+interface FetchJobArgs {
+  collection: Collection<Kobo99WeekDoc>;
+  cfg: Kobo99Config;
+  now?: DateTime;
+  force?: boolean;
+}
+
+interface SendJobArgs {
+  collection: Collection<Kobo99WeekDoc>;
+  cfg: Kobo99Config;
+  source?: SourceDef;
+  messageTemplate?: string;
+  webhookUrl?: string;
+  client?: Client;
+  channelId?: string;
+  now?: DateTime;
+  dryRun?: boolean;
+}
+
+const nowIn = (cfg: Kobo99Config) => DateTime.now().setZone(cfg.timezone || "Asia/Taipei");
 
 /**
  * 抓本期（週四～下週三）書單存進 Kobo99Weeks。已抓齊 7 天就跳過。
@@ -20,7 +54,7 @@ export const runFetchJob = async ({
   cfg,
   now = nowIn(cfg),
   force = false,
-}) => {
+}: FetchJobArgs) => {
   const cycle = cycleOf(now);
   const existing = await store.getWeek(collection, cycle.id);
   if (!force && store.isComplete(existing)) {
@@ -78,7 +112,7 @@ export const runSendJob = async ({
   channelId,
   now = nowIn(cfg),
   dryRun = false,
-}) => {
+}: SendJobArgs) => {
   // toISODate() 只有在 DateTime 本身無效（cfg.timezone 填了不存在的時區）時才回 null
   const today = now.toISODate() as string;
   const cycle = cycleOf(now);
@@ -133,9 +167,9 @@ export const runSendJob = async ({
   try {
     // 有設推播頻道就用 bot 身分發，否則走 webhook
     if (channelId)
-      await postToChannel(client, channelId, { books, messageText });
+      await postToChannel(client as Client, channelId, { books, messageText });
     else
-      await postToWebhook(webhookUrl, payload, {
+      await postToWebhook(webhookUrl as string, payload, {
         timeoutMs: cfg.requestTimeoutMs,
       });
   } catch (err) {

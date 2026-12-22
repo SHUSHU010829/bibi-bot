@@ -24,10 +24,32 @@ import * as battleEngine from "../dungeon/battleEngine";
 import { POTION_TIER_PREFS } from "../dungeon/battleEngine";
 import * as floorService from "../dungeon/floorService";
 import * as hpService from "../dungeon/hpService";
+import type { StatusKey } from "../dungeon/battleEngine";
 import * as swordBreakService from "../dungeon/swordBreakService";
 import { getFoodDefBonus, getFoodHpMaxBonus } from "../fishing/cookService";
 import { ObjectId } from "mongodb";
 import type { OreDef } from "./dropTable";
+
+// config 查表在這個檔只讀少數欄位，統一在這裡 cast 一次。
+interface WeaponDef {
+  name?: string;
+  emoji?: string;
+  atk?: number;
+  def?: number;
+  critRate?: number;
+  blockRate?: number;
+  reflectRate?: number;
+  durability?: number;
+}
+interface MonsterDef {
+  name: string;
+  emoji: string;
+  skills?: string[];
+}
+const weaponDefs = (dungeon?.weapons || {}) as unknown as Record<string, WeaponDef>;
+const shieldDefs = (dungeon?.shields || {}) as unknown as Record<string, WeaponDef>;
+const monsterDefs = (dungeon?.monsterDefs || {}) as unknown as Record<string, MonsterDef | undefined>;
+const oreDefs = (mining?.ores || {}) as unknown as Record<string, OreDef | undefined>;
 
 /** profile 的 $set 累積物件：floorService 等外部模組會 Object.assign 進動態欄位 */
 type ProfileSet = {
@@ -195,7 +217,7 @@ function clubBuildingPct(club: ClubLike | null, type: string): number {
   if (!club) return 0;
   const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
   const buffs = buildingService.buildingsBuffs(club);
-  return buffs[type] || 0;
+  return (buffs as Record<string, number | undefined>)[type] || 0;
 }
 function worldEventPct(type: string): number {
   const worldEventBuffs = require("../world_event/worldEventBuffs") as typeof import("../world_event/worldEventBuffs");
@@ -578,8 +600,7 @@ export async function enterDungeon(
         dungeon?.winRateMin ?? 0.2,
         dungeon?.winRateMax ?? 0.9
       );
-  const weapons = dungeon?.weapons || {};
-  const wdef = weapons[profile.weapon] || {};
+  const wdef = weaponDefs[profile.weapon] || {};
   // 訓練場 crit_rate_pct：整數百分比，疊加在武器 critRate（小數 0.1）之上
   const baseCritRate = wdef.critRate || 0;
   const critPct = clubBuildingPct(club, "crit_rate_pct");
@@ -658,7 +679,7 @@ export async function enterDungeon(
         oreGained = { ore: oreKey, qty };
       } else {
         // 背包滿了就折算成等值金幣，避免戰利品憑空消失
-        const price = mining?.ores?.[oreKey]?.price || 0;
+        const price = oreDefs[oreKey]?.price || 0;
         coinsGained += price * qty;
         oreOverflowToCoins = true;
         oreGained = { ore: oreKey, qty };
@@ -934,18 +955,28 @@ export async function rollbackDungeon(
 // ────────────────────────────────────────────────────────────────────────────
 
 
-function pickMonsterForFloor(theme, floor) {
+function pickMonsterForFloor(theme: string, floor: number) {
   const f = (dungeon?.floors || []).find((x) => x.floor === floor);
   if (!f) return null;
   // 主題影響怪物池：themeMonsterOverrides[theme][floor] 優先，沒設定 fallback 到 floor.monsterPool
-  const overrides = dungeon?.themeMonsterOverrides?.[theme];
+  const overrides = (dungeon?.themeMonsterOverrides as Record<string, Record<string, string[]> | undefined>)?.[theme];
   const pool = (overrides && overrides[String(floor)]) || f.monsterPool || [];
   const id = pool[Math.floor(Math.random() * pool.length)];
-  const def = dungeon?.monsterDefs?.[id];
-  if (!def) return { id, name: id, emoji: "👾" };
   const hp = randInt(f.monsterHpRange?.[0] || 100, f.monsterHpRange?.[1] || 200);
   const atk = randInt(f.monsterAtkRange?.[0] || 10, f.monsterAtkRange?.[1] || 15);
-  return { id, name: def.name, emoji: def.emoji, hp, atk, skills: def.skills || [], def: 0 };
+  const def = monsterDefs[id];
+  // config 沒有這隻怪的定義時名稱退回 id；HP／ATK 仍照樓層範圍給
+  // （原本這條只回名稱，戰鬥會拿到 undefined 的 HP）
+  if (!def) return { id, name: id, emoji: "👾", hp, atk, skills: [], def: 0 };
+  return {
+    id,
+    name: def.name,
+    emoji: def.emoji,
+    hp,
+    atk,
+    skills: (def.skills || []) as StatusKey[],
+    def: 0,
+  };
 }
 
 export async function getPlayerLevel(
@@ -1113,10 +1144,8 @@ export async function enterDungeonHp(
   const baseAtk = playerAtk(profile);
   const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
 
-  const weapons = dungeon?.weapons || {};
-  const wdef = weapons[profile.weapon as string] || weapons.fist || {};
-  const shields = dungeon?.shields || {};
-  const sdef = shields[profile.shield as string] || {};
+  const wdef = weaponDefs[profile.weapon as string] || weaponDefs.fist || {};
+  const sdef = shieldDefs[profile.shield as string] || {};
 
   const critPct = clubBuildingPct(club, "crit_rate_pct");
   const critRate = (wdef.critRate || 0) + (critPct / 100);
@@ -1275,7 +1304,7 @@ export async function enterDungeonHp(
         inc[`lifetime_ore.${oreKey}`] = (inc[`lifetime_ore.${oreKey}`] || 0) + qty;
         oreGained = { ore: oreKey, qty };
       } else {
-        const price = mining?.ores?.[oreKey]?.price || 0;
+        const price = oreDefs[oreKey]?.price || 0;
         coinsGained += price * qty;
         oreOverflowToCoins = true;
         oreGained = { ore: oreKey, qty };
@@ -1307,8 +1336,8 @@ export async function enterDungeonHp(
 
     // 通關保底金幣：不論戰利品骰到什麼，勝利就給樓層對應的保底金幣。
     // 高樓層保底顯著高於低樓層，讓「付出更多耐久 / 體力」換得對得起的回報。
-    if (f.clearReward > 0) {
-      clearRewardCoins = f.clearReward;
+    if ((f.clearReward ?? 0) > 0) {
+      clearRewardCoins = f.clearReward as number;
       coinsGained += clearRewardCoins;
     }
 
@@ -1355,11 +1384,11 @@ export async function enterDungeonHp(
       for (const k of ["stone", "coal", "iron", "gold", "diamond", "monster_slime"]) {
         if ((bp[k] || 0) > 0) candidates.push({ kind: "ore", key: k });
       }
-      const vb = profile.veggie_bag || {};
+      const vb = (profile.veggie_bag || {}) as Record<string, number>;
       for (const k of ["carrot", "corn", "strawberry", "black_rose"]) {
         if ((vb[k] || 0) > 0) candidates.push({ kind: "veggie", key: k });
       }
-      const fb = profile.fish_bag || {};
+      const fb = (profile.fish_bag || {}) as Record<string, number>;
       for (const k of ["small_fish", "crucian", "shark", "octopus", "lava_fish"]) {
         if ((fb[k] || 0) > 0) candidates.push({ kind: "fish", key: k });
       }
@@ -1522,7 +1551,7 @@ export async function enterDungeonHp(
   }
 
   if (won && isMiniBoss) {
-    const killCount = ((profile.mini_boss_kills || {})[themeId] || 0) + 1;
+    const killCount = ((profile.mini_boss_kills || {}) as Record<string, number>)[themeId] + 1 || 1;
     bus.emit("dungeon.mini_boss_defeated", { userId, guildId, theme: themeId, killCount });
   }
 

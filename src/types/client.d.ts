@@ -297,7 +297,7 @@ declare module "discord.js" {
     /** QuizGames */
     quizGamesCollection: Collection<QuizGameDoc>;
     /** Readmoo99Weeks */
-    readmoo99WeeksCollection: Collection<Document>;
+    readmoo99WeeksCollection: Collection<Kobo99WeekDoc>;
     /** Recommendations */
     recommendationsCollection: Collection<RecommendationDoc>;
     /** RedPacketGames */
