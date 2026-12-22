@@ -5,3 +5,4 @@ export * from "./mining";
 export * from "./fishing";
 export * from "./guildClub";
 export * from "./stock";
+export * from "./dungeon";

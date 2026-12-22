@@ -43,6 +43,7 @@ import type {
   StockTreasuryDoc,
   StockInsiderTipDoc,
   StockKingHistoryDoc,
+  SwordBreakDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -267,7 +268,7 @@ declare module "discord.js" {
     /** SurveyResponses */
     surveyResponsesCollection: Collection<Document>;
     /** SwordBreaks */
-    swordBreaksCollection: Collection<Document>;
+    swordBreaksCollection: Collection<SwordBreakDoc>;
     /** TheftLogs */
     theftLogsCollection: Collection<Document>;
     /** TheftProfiles */

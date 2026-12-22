@@ -1,21 +1,140 @@
-// @ts-check
 // Phase H+ 樓層 / 副本主題解鎖檢查與查詢
 //
 // 純函式（不碰 DB）：輸入「玩家 profile + level」+ config，輸出「可以走哪些主題 / 樓層 / 為什麼鎖」。
 // 命令層用這個產 select menu，戰鬥前用 isFloorUnlocked() 二次驗證。
 
-const { dungeon } = require("../../config");
+import { dungeon } from "../../config";
+import type { MiningProfile, MiningProfileDoc } from "../../types/db";
 
-function clearsFor(profile, theme, floor) {
-  return profile?.floor_unlocks?.[theme]?.clears?.[String(floor)] || 0;
+/** 主題的解鎖條件（config: dungeon.themes[].unlock） */
+export interface ThemeUnlockReq {
+  level?: number;
+  /** 前置主題 → 需通關的樓層 */
+  prereqFloor?: Record<string, number>;
+  prereqClears?: number;
 }
 
-function maxFloorFor(profile, theme) {
-  return profile?.floor_unlocks?.[theme]?.max_floor || 0;
+/** 副本主題（config: dungeon.themes[]） */
+export interface ThemeDef {
+  id: string;
+  name: string;
+  emoji?: string;
+  unlock?: ThemeUnlockReq | null;
 }
 
-function themeUnlockState(profile, level, themeId) {
-  const t = (dungeon?.themes || []).find((x) => x.id === themeId);
+/** 樓層定義（config: dungeon.floors[]） */
+export interface FloorDef {
+  floor: number;
+  name: string;
+  emoji?: string;
+  unlockLevel?: number;
+  prereqClears?: { floor: number; count?: number };
+  staminaCost?: number;
+  weaponDurabilityCost?: number;
+  monsterHpRange?: number[];
+  monsterAtkRange?: number[];
+  expectedTurns?: number[];
+  rewardMultiplier?: number;
+  clearReward?: number;
+  encounterRatePct?: number;
+  monsterPool?: string[];
+  petExp?: number;
+  miniBossUnlock?: { floor: number; clears?: number; rechargeClears?: number };
+}
+
+/** mini-BOSS 定義（config: dungeon.miniBosses[theme] 與其 variants[]） */
+export interface MiniBossDef {
+  id: string;
+  name: string;
+  emoji?: string;
+  hp: number;
+  atk: number;
+  staminaCost?: number;
+  weaponDurabilityCost?: number;
+  clearReward?: number;
+  petExp?: number;
+  phase2HpRatio?: number;
+  phase2AtkMult?: number;
+  armorTurns?: number;
+  paralyzeChance?: number;
+}
+
+interface MiniBossConfigEntry extends MiniBossDef {
+  variants?: Partial<MiniBossDef>[];
+}
+
+export type ThemeUnlockState =
+  | { unlocked: true; theme: ThemeDef }
+  | { unlocked: false; reason: "unknown_theme" }
+  | {
+      unlocked: false;
+      reason: "level";
+      theme: ThemeDef;
+      requirement: ThemeUnlockReq;
+      progress: { level: number };
+    }
+  | {
+      unlocked: false;
+      reason: "prereq_clears";
+      theme: ThemeDef;
+      requirement: ThemeUnlockReq;
+      progress: { preTheme: string; preFloor: number; cleared: number };
+    };
+
+export type FloorUnlockState =
+  | { unlocked: true; floor: FloorDef }
+  | { unlocked: false; reason: "theme_locked"; themeState: ThemeUnlockState }
+  | { unlocked: false; reason: "unknown_floor" }
+  | {
+      unlocked: false;
+      reason: "level";
+      floor: FloorDef;
+      requirement: { level: number | undefined };
+      progress: { level: number };
+    }
+  | {
+      unlocked: false;
+      reason: "prereq_clears";
+      floor: FloorDef;
+      requirement: { floor: number; count?: number };
+      progress: { theme: string; floor: number; cleared: number };
+    };
+
+export type MiniBossUnlockState =
+  | { unlocked: true; miniBoss: MiniBossDef }
+  | { unlocked: false; reason: "not_configured" }
+  | { unlocked: false; reason: "floor_locked"; floorState: FloorUnlockState }
+  | {
+      unlocked: false;
+      reason: "prereq_clears";
+      requirement: { clears: number; recharge: boolean };
+      progress: { theme: string; floor: number; cleared: number };
+    };
+
+/** 這支只讀 floor_unlocks / mini_boss_encounter_seq，normalize 過與沒過的 profile 都吃 */
+type FloorProfileLike = Pick<
+  Partial<MiningProfileDoc>,
+  "floor_unlocks" | "mini_boss_encounter_seq"
+> | null | undefined;
+
+const themes = (dungeon?.themes || []) as ThemeDef[];
+const floors = (dungeon?.floors || []) as FloorDef[];
+const miniBosses = (dungeon?.miniBosses || {}) as Record<string, MiniBossConfigEntry | undefined>;
+
+export function clearsFor(profile: FloorProfileLike, theme: string, floor: number | string): number {
+  return profile?.floor_unlocks?.[theme as keyof MiningProfile["floor_unlocks"]]?.clears?.[String(floor)] || 0;
+}
+
+export function maxFloorFor(profile: FloorProfileLike, theme: string): number {
+  return profile?.floor_unlocks?.[theme as keyof MiningProfile["floor_unlocks"]]?.max_floor || 0;
+}
+
+export function themeUnlockState(
+  profile: FloorProfileLike,
+  level: number,
+  themeId: string,
+): ThemeUnlockState {
+  const t = themes.find((x) => x.id === themeId);
   if (!t) return { unlocked: false, reason: "unknown_theme" };
   if (!t.unlock) return { unlocked: true, theme: t };
 
@@ -47,16 +166,21 @@ function themeUnlockState(profile, level, themeId) {
   return { unlocked: true, theme: t };
 }
 
-function listThemes(profile, level) {
-  return (dungeon?.themes || []).map((t) => themeUnlockState(profile, level, t.id));
+export function listThemes(profile: FloorProfileLike, level: number): ThemeUnlockState[] {
+  return themes.map((t) => themeUnlockState(profile, level, t.id));
 }
 
-function floorUnlockState(profile, level, themeId, floorNum) {
+export function floorUnlockState(
+  profile: FloorProfileLike,
+  level: number,
+  themeId: string,
+  floorNum: number,
+): FloorUnlockState {
   const themeState = themeUnlockState(profile, level, themeId);
   if (!themeState.unlocked) {
     return { unlocked: false, reason: "theme_locked", themeState };
   }
-  const f = (dungeon?.floors || []).find((x) => x.floor === floorNum);
+  const f = floors.find((x) => x.floor === floorNum);
   if (!f) return { unlocked: false, reason: "unknown_floor" };
 
   const playerLevel = level || 0;
@@ -85,27 +209,33 @@ function floorUnlockState(profile, level, themeId, floorNum) {
   return { unlocked: true, floor: f };
 }
 
-function listFloors(profile, level, themeId) {
-  return (dungeon?.floors || []).map((f) =>
-    floorUnlockState(profile, level, themeId, f.floor),
-  );
+export function listFloors(
+  profile: FloorProfileLike,
+  level: number,
+  themeId: string,
+): FloorUnlockState[] {
+  return floors.map((f) => floorUnlockState(profile, level, themeId, f.floor));
 }
 
 // 已對該主題 mini-BOSS 建立過的「通關檢查點」：上次擊敗時的 5F 累積通關數。
-// 初次挑戰前為 0；每次擊敗後寫成當下的 5F 通關數（見 buildMiniBossKillUpdate）。
-function miniBossClaimedClears(profile, themeId) {
-  return profile?.floor_unlocks?.[themeId]?.mini_boss_claimed_clears || 0;
+// 初次挑戰前為 0；每次擊敗後寫成當下的 5F 通關數（見 buildMiniBossConsumeUpdate）。
+function miniBossClaimedClears(profile: FloorProfileLike, themeId: string): number {
+  return (
+    profile?.floor_unlocks?.[themeId as keyof MiningProfile["floor_unlocks"]]
+      ?.mini_boss_claimed_clears || 0
+  );
 }
 
 // 主題 mini-BOSS 可能有多種變體（config: miniBosses[theme].variants）。
 // 每次遭遇「決定性」挑一隻（用 mini_boss_encounter_seq 當種子），確保面板顯示與實戰是同一隻，
 // 且每次重新遭遇會輪替不同 BOSS。共用成本欄位（體力/耐久/petExp）吃 base，戰鬥數值與機制吃選中者。
-function pickMiniBoss(profile, themeId) {
-  const base = dungeon?.miniBosses?.[themeId];
+export function pickMiniBoss(profile: FloorProfileLike, themeId: string): MiniBossDef | null {
+  const base = miniBosses[themeId];
   if (!base) return null;
   const variants = Array.isArray(base.variants) ? base.variants : [];
-  const pool = [base, ...variants];
-  const seq = profile?.mini_boss_encounter_seq?.[themeId] || 0;
+  const pool: Partial<MiniBossDef>[] = [base, ...variants];
+  const seq =
+    profile?.mini_boss_encounter_seq?.[themeId as keyof MiningProfile["mini_boss_encounter_seq"]] || 0;
   const chosen = pool.length > 1 ? pool[seq % pool.length] : base;
   return {
     id: chosen.id || base.id,
@@ -125,8 +255,12 @@ function pickMiniBoss(profile, themeId) {
   };
 }
 
-function miniBossUnlockState(profile, level, themeId) {
-  const f5 = (dungeon?.floors || []).find((x) => x.floor === 5);
+export function miniBossUnlockState(
+  profile: FloorProfileLike,
+  level: number,
+  themeId: string,
+): MiniBossUnlockState {
+  const f5 = floors.find((x) => x.floor === 5);
   if (!f5?.miniBossUnlock) return { unlocked: false, reason: "not_configured" };
   // mini-BOSS 必須先解鎖 5F 本身
   const f5State = floorUnlockState(profile, level, themeId, 5);
@@ -160,8 +294,11 @@ function miniBossUnlockState(profile, level, themeId) {
 // mini-BOSS 打過一場（不論勝敗）後呼叫：把「通關檢查點」推到當下的 5F 累積通關數，
 // 讓 miniBossUnlockState 的 available 歸零 → 必須重新刷 5F 才能再遇到 BOSS。
 // 用「打過就消耗」而非「擊敗才消耗」，避免戰敗被卡在無限強制遭遇。
-function buildMiniBossConsumeUpdate(profile, themeId) {
-  const f5 = (dungeon?.floors || []).find((x) => x.floor === 5);
+export function buildMiniBossConsumeUpdate(
+  profile: FloorProfileLike,
+  themeId: string,
+): { set: Record<string, number> } {
+  const f5 = floors.find((x) => x.floor === 5);
   const bossFloor = f5?.miniBossUnlock?.floor ?? 5;
   const cleared = clearsFor(profile, themeId, bossFloor);
   return { set: { [`floor_unlocks.${themeId}.mini_boss_claimed_clears`]: cleared } };
@@ -170,10 +307,18 @@ function buildMiniBossConsumeUpdate(profile, themeId) {
 // 戰鬥成功後呼叫：把 floor_unlocks 推進。回傳要寫到 $inc / $set 的 mongo update fragments。
 // - clears[theme][floor] += 1
 // - 如果該樓層通關數達到下一樓的 prereqClears，把 max_floor 抬高（並 emit floor_unlocked event）
-function buildClearedUpdate(profile, themeId, floorNum) {
-  const inc = {};
-  const set = {};
-  const events = [];
+export function buildClearedUpdate(
+  profile: FloorProfileLike,
+  themeId: string,
+  floorNum: number,
+): {
+  inc: Record<string, number>;
+  set: Record<string, number>;
+  events: { type: "floor_unlocked"; theme: string; floor: number }[];
+} {
+  const inc: Record<string, number> = {};
+  const set: Record<string, number> = {};
+  const events: { type: "floor_unlocked"; theme: string; floor: number }[] = [];
 
   inc[`floor_unlocks.${themeId}.clears.${floorNum}`] = 1;
 
@@ -182,7 +327,7 @@ function buildClearedUpdate(profile, themeId, floorNum) {
   const afterCleared = beforeCleared + 1;
 
   // 看看下一樓需要多少通關次數
-  const nextFloor = (dungeon?.floors || []).find((f) => f.floor === floorNum + 1);
+  const nextFloor = floors.find((f) => f.floor === floorNum + 1);
   if (nextFloor && nextFloor.prereqClears && nextFloor.prereqClears.floor === floorNum) {
     if (
       afterCleared >= (nextFloor.prereqClears.count || 0) &&
@@ -194,16 +339,3 @@ function buildClearedUpdate(profile, themeId, floorNum) {
   }
   return { inc, set, events };
 }
-
-module.exports = {
-  themeUnlockState,
-  listThemes,
-  floorUnlockState,
-  listFloors,
-  miniBossUnlockState,
-  pickMiniBoss,
-  buildClearedUpdate,
-  buildMiniBossConsumeUpdate,
-  clearsFor,
-  maxFloorFor,
-};

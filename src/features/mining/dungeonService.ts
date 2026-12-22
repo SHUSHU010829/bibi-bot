@@ -17,9 +17,11 @@ import type {
   MiningProfile,
   MiningProfileDoc,
   DungeonKey,
+  AutoPotionTierPref,
 } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import * as battleEngine from "../dungeon/battleEngine";
+import { POTION_TIER_PREFS } from "../dungeon/battleEngine";
 import * as floorService from "../dungeon/floorService";
 import * as hpService from "../dungeon/hpService";
 import * as swordBreakService from "../dungeon/swordBreakService";
@@ -1662,11 +1664,12 @@ export async function setAutoPotionPref(
 ) {
   if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
   const set: ProfileSet = { updatedAt: new Date() };
-  const VALID_TIERS = ["smallest", "largest", "small", "medium", "large"];
+  const validTier = (v: string | undefined): v is AutoPotionTierPref =>
+    !!v && POTION_TIER_PREFS.includes(v as AutoPotionTierPref);
   if (typeof autoPotion === "boolean") set.dungeon_auto_potion = autoPotion;
-  if (tier && VALID_TIERS.includes(tier)) set.dungeon_auto_potion_tier = tier;
+  if (validTier(tier)) set.dungeon_auto_potion_tier = tier;
   if (typeof autoStamina === "boolean") set.dungeon_auto_stamina = autoStamina;
-  if (staminaTier && VALID_TIERS.includes(staminaTier)) set.dungeon_auto_stamina_tier = staminaTier;
+  if (validTier(staminaTier)) set.dungeon_auto_stamina_tier = staminaTier;
   if (Object.keys(set).length <= 1) return { ok: false, reason: "no_change" };
   await client.miningProfilesCollection.updateOne({ userId, guildId }, { $set: set });
   return { ok: true };

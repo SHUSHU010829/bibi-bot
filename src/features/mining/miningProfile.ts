@@ -3,6 +3,7 @@ import type { Client } from "discord.js";
 import { mining, fishing, farming, dungeon } from "../../config";
 import { EQUIP_SLOTS, type EquipDef } from "./equipDurability";
 import type { MiningProfile, MiningProfileDoc, DungeonKey } from "../../types/db";
+import { POTION_TIER_PREFS } from "../dungeon/battleEngine";
 
 /**
  * 這支是 MiningProfiles 的 schema 來源。型別契約在 src/types/db/miningProfile.ts，
@@ -263,8 +264,10 @@ export function normalize(doc: MiningProfileDoc): MiningProfile {
 
   // Phase H+ 自動藥水偏好：開關 + 用哪瓶優先
   if (typeof doc.dungeon_auto_potion !== "boolean") doc.dungeon_auto_potion = true;
-  const VALID_TIERS = ["smallest", "largest", "small", "medium", "large"];
-  if (!doc.dungeon_auto_potion_tier || !VALID_TIERS.includes(doc.dungeon_auto_potion_tier)) {
+  if (
+    !doc.dungeon_auto_potion_tier ||
+    !POTION_TIER_PREFS.includes(doc.dungeon_auto_potion_tier)
+  ) {
     doc.dungeon_auto_potion_tier = "smallest";
   }
 
