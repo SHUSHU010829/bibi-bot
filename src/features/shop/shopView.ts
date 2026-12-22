@@ -1,4 +1,4 @@
-const {
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -9,17 +9,19 @@ const {
   SeparatorBuilder,
   SeparatorSpacingSize,
   MessageFlags,
-} = require("discord.js");
-const { getCatalog, getCategories } = require("./catalog");
-const { getTodayBoughtMap } = require("./dailyLimits");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { getOrCreate: getMiningProfile } = require("../mining/miningProfile");
-const backpackExpansion = require("./backpackExpansion");
-const backpackExpansionView = require("./backpackExpansionView");
+  type Client,
+} from "discord.js";
+import { getCatalog, getCategories, type ShopItem } from "./catalog";
+import { getTodayBoughtMap } from "./dailyLimits";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { getOrCreate as getMiningProfile } from "../mining/miningProfile";
+import * as backpackExpansion from "./backpackExpansion";
+import * as backpackExpansionView from "./backpackExpansionView";
+import type { MiningProfile } from "../../types/db";
 
 const PAGE_SIZE = 5;
 
-const CATEGORY_EMOJI = {
+const CATEGORY_EMOJI: Record<string, string> = {
   顏色身份組: "🎨",
   加成藥水: "🧪",
   卡面風格: "🎴",
@@ -30,25 +32,35 @@ const CATEGORY_EMOJI = {
 };
 
 // 取得頁面上有 dailyLimit 設定的商品 ID 列表
-function dailyLimitItemIds(items) {
-  return items.filter((it) => it.payload?.dailyLimit > 0).map((it) => it.id);
+function dailyLimitItemIds(items: ShopItem[]): string[] {
+  return items.filter((it) => (it.payload?.dailyLimit ?? 0) > 0).map((it) => it.id);
 }
 
 // 把「今日購買 X / N」附在描述後面；若達上限回傳 { reached: true } 讓上層 disable 購買鈕
-function dailyLimitInfo(item, boughtToday) {
+function dailyLimitInfo(
+  item: ShopItem,
+  boughtToday: number | undefined,
+): { limit: number; used: number; reached: boolean; line: string } | null {
   const limit = item.payload?.dailyLimit;
-  if (!(limit > 0)) return null;
+  if (!(limit !== undefined && limit > 0)) return null;
   const used = boughtToday || 0;
   const reached = used >= limit;
   return { limit, used, reached, line: `-# 🗓️ 今日購買：${used} / ${limit}${reached ? "（已達上限）" : ""}` };
 }
 
 // 顏色身份組：每件商品各自一個 Container，accent 即為顏色預覽
-function buildColorCategoryView(catIndex, cat, items, page, totalPages, cats) {
+function buildColorCategoryView(
+  catIndex: number,
+  cat: string,
+  items: ShopItem[],
+  page: number,
+  totalPages: number,
+  cats: string[],
+) {
   const start = page * PAGE_SIZE;
   const pageItems = items.slice(start, start + PAGE_SIZE);
   const catEmoji = CATEGORY_EMOJI[cat] || "🛒";
-  const components = [];
+  const components: ContainerBuilder[] = [];
 
   const headerContainer = new ContainerBuilder().setAccentColor(0xffd166);
   headerContainer.addTextDisplayComponents(
@@ -66,7 +78,7 @@ function buildColorCategoryView(catIndex, cat, items, page, totalPages, cats) {
         default: idx === catIndex,
       }))
     );
-  headerContainer.addActionRowComponents(new ActionRowBuilder().addComponents(catSelect));
+  headerContainer.addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(catSelect));
   components.push(headerContainer);
 
   if (pageItems.length === 0) {
@@ -106,14 +118,14 @@ function buildColorCategoryView(catIndex, cat, items, page, totalPages, cats) {
   footerContainer.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(`-# 第 ${page + 1} / ${totalPages} 頁`)
   );
-  const nav = (action, emoji, disabled, style = ButtonStyle.Secondary) =>
+  const nav = (action: string, emoji: string, disabled: boolean, style = ButtonStyle.Secondary) =>
     new ButtonBuilder()
       .setCustomId(`shop_nav_${catIndex}_${page}_${action}`)
       .setEmoji(emoji)
       .setStyle(style)
       .setDisabled(disabled);
   footerContainer.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       nav("first", "⏮️", page === 0),
       nav("prev", "◀️", page === 0),
       nav("refresh", "🔄", false, ButtonStyle.Primary),
@@ -127,7 +139,7 @@ function buildColorCategoryView(catIndex, cat, items, page, totalPages, cats) {
 }
 
 // 每件商品在清單上顯示的「效期 / 數量」提示。
-function itemMeta(item) {
+function itemMeta(item: ShopItem): string | null {
   if (item.type === "wallet_theme" || item.type === "mining_backpack") return "永久";
   if (item.durationDays) return `${item.durationDays} 天`;
   const m = item.payload?.durationMinutes;
@@ -149,7 +161,7 @@ function itemMeta(item) {
   return null;
 }
 
-function getItemsByCategory(catIndex) {
+function getItemsByCategory(catIndex: number): { cat: string | null; items: ShopItem[] } {
   const cats = getCategories();
   const cat = cats[catIndex];
   if (!cat) return { cat: null, items: [] };
@@ -159,7 +171,11 @@ function getItemsByCategory(catIndex) {
 // 組出商店面板（Components V2：公開、可翻頁、每件商品一個區塊 + 購買鈕配件）。
 // catIndex / page 皆會被夾在合法範圍內。
 // opts.client / opts.userId / opts.guildId 若有提供，會查詢當日購買數，顯示「今日 X/N」並在達上限時 disable 購買鈕。
-async function buildShopView(catIndex = 0, page = 0, opts = {}) {
+async function buildShopView(
+  catIndex = 0,
+  page = 0,
+  opts: { client?: Client; userId?: string; guildId?: string } = {},
+) {
   const cats = getCategories();
   if (!Number.isInteger(catIndex) || catIndex < 0 || catIndex >= cats.length) {
     catIndex = 0;
@@ -177,18 +193,18 @@ async function buildShopView(catIndex = 0, page = 0, opts = {}) {
 
   const start = page * PAGE_SIZE;
   const pageItems = items.slice(start, start + PAGE_SIZE);
-  const catEmoji = CATEGORY_EMOJI[cat] || "🛒";
+  const catEmoji = (cat && CATEGORY_EMOJI[cat]) || "🛒";
 
   // 批次查詢本頁有 dailyLimit 商品的今日購買數
   const { client, userId, guildId } = opts;
-  let boughtMap = new Map();
+  let boughtMap = new Map<string, number>();
   const limitIds = dailyLimitItemIds(pageItems);
   if (client && userId && guildId && limitIds.length) {
     boughtMap = await getTodayBoughtMap(client, { userId, guildId, itemIds: limitIds });
   }
 
   // 背包擴充的價格隨玩家目前容量變動，清單上直接顯示個人化的下一筆價格。
-  let backpackProfile = null;
+  let backpackProfile: MiningProfile | null = null;
   if (client?.miningProfilesCollection && userId && guildId
       && pageItems.some((it) => it.type === "mining_backpack")) {
     backpackProfile = await getMiningProfile(client, userId, guildId).catch(() => null);
@@ -214,7 +230,7 @@ async function buildShopView(catIndex = 0, page = 0, opts = {}) {
         default: idx === catIndex,
       }))
     );
-  container.addActionRowComponents(new ActionRowBuilder().addComponents(catSelect));
+  container.addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(catSelect));
 
   container.addSeparatorComponents(
     new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Small)
@@ -274,7 +290,7 @@ async function buildShopView(catIndex = 0, page = 0, opts = {}) {
   );
 
   // 分頁列（action 寫進 customId 確保唯一，目標頁由處理器計算後交給本函式夾範圍）
-  const nav = (action, emoji, disabled, style = ButtonStyle.Secondary) =>
+  const nav = (action: string, emoji: string, disabled: boolean, style = ButtonStyle.Secondary) =>
     new ButtonBuilder()
       .setCustomId(`shop_nav_${catIndex}_${page}_${action}`)
       .setEmoji(emoji)
@@ -282,7 +298,7 @@ async function buildShopView(catIndex = 0, page = 0, opts = {}) {
       .setDisabled(disabled);
 
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       nav("first", "⏮️", page === 0),
       nav("prev", "◀️", page === 0),
       nav("refresh", "🔄", false, ButtonStyle.Primary),
@@ -294,4 +310,4 @@ async function buildShopView(catIndex = 0, page = 0, opts = {}) {
   return { components: [container], flags: MessageFlags.IsComponentsV2 };
 }
 
-module.exports = { buildShopView, getItemsByCategory, PAGE_SIZE };
+export { buildShopView, getItemsByCategory, PAGE_SIZE };

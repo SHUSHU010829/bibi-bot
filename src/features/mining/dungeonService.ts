@@ -363,7 +363,8 @@ export async function useStaminaPotion(
     guildId,
     member,
     tier,
-  }: { userId: string; guildId: string; member?: MemberLike; tier?: StaminaTier },
+    // null = 未指定（背包的舊格式按鈕沒有 tier 段），與 undefined 同義
+  }: { userId: string; guildId: string; member?: MemberLike; tier?: StaminaTier | null },
 ): Promise<UseStaminaPotionResult> {
   if (!client?.miningProfilesCollection) return { ok: false, reason: "disabled" };
 

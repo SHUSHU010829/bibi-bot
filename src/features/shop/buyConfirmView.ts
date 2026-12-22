@@ -1,17 +1,12 @@
-// @ts-check
-const {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-} = require("discord.js");
-const { isStackable, stackMax } = require("./catalog");
-const { MONEY_EMOJI } = require("../../constants/coin");
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
+import { isStackable, stackMax, type ShopItem } from "./catalog";
+import { MONEY_EMOJI } from "../../constants/coin";
 
 const CONFIRM_PREFIX = "shop_confirm_";
 const CANCEL_ID = "shop_cancel";
 
 // 同 shopView 的效期 / 數量提示（這裡僅複製需要的判斷，避免循環相依）。
-function itemMeta(item) {
+function itemMeta(item: ShopItem): string | null {
   if (item.type === "wallet_theme" || item.type === "mining_backpack") return "永久";
   if (item.durationDays) return `${item.durationDays} 天`;
   const m = item.payload?.durationMinutes;
@@ -34,7 +29,7 @@ function itemMeta(item) {
 }
 
 // 把選擇數量夾在 [1, max] 內。
-function clampQty(item, qty) {
+function clampQty(item: ShopItem, qty: number): number {
   const max = stackMax(item);
   let q = Math.floor(Number(qty) || 1);
   if (q < 1) q = 1;
@@ -44,7 +39,7 @@ function clampQty(item, qty) {
 
 // 組出購買確認面板（僅自己可見的 ephemeral）。可堆疊商品的數量改由 Modal 輸入，
 // 這裡只負責「一次買 1 筆」的非堆疊商品確認。
-function buildBuyConfirmView(item, qty = 1) {
+function buildBuyConfirmView(item: ShopItem, qty = 1) {
   const stackable = isStackable(item);
   const quantity = stackable ? clampQty(item, qty) : 1;
   const subtotal = item.price * quantity;
@@ -62,10 +57,10 @@ function buildBuyConfirmView(item, qty = 1) {
     lines.push(`・小計：**${subtotal.toLocaleString()}** ${MONEY_EMOJI}`);
   }
 
-  const components = [];
+  const components: ActionRowBuilder<ButtonBuilder>[] = [];
 
   components.push(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(`${CONFIRM_PREFIX}${quantity}_${item.id}`)
         .setLabel(`確認購買・${subtotal.toLocaleString()} 金幣`)
@@ -82,9 +77,4 @@ function buildBuyConfirmView(item, qty = 1) {
   return { content: lines.join("\n"), components };
 }
 
-module.exports = {
-  buildBuyConfirmView,
-  clampQty,
-  CONFIRM_PREFIX,
-  CANCEL_ID,
-};
+export { buildBuyConfirmView, clampQty, CONFIRM_PREFIX, CANCEL_ID };

@@ -1,4 +1,4 @@
-const {
+import {
   ActionRowBuilder,
   StringSelectMenuBuilder,
   ContainerBuilder,
@@ -8,9 +8,11 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { mining, shop, fishing, farming, dungeon, craft } = require("../../config");
-const {
+  type Client,
+  type GuildMember,
+} from "discord.js";
+import { mining, shop, fishing, farming, dungeon, craft } from "../../config";
+import {
   getOrCreate,
   backpackCapacity,
   backpackUsed,
@@ -18,48 +20,52 @@ const {
   fishBagUsed,
   veggieBagCapacity,
   veggieBagUsed,
-} = require("../mining/miningProfile");
-const { COIN_EMOJI, MONEY_EMOJI } = require("../../constants/coin");
-const {
-  DONOR_THEME_ITEM_ID,
-  CARDNO_OPEN_ID,
-} = require("../donation/customCardNumber");
-const { getPickaxeRepairCost, applyRepairDiscount } = require("../mining/mineService");
-const buildingService = require("../guild_club/buildingService");
-const { effectiveMaxOf, baseWithBonus, bonusSuffix } = require("../mining/equipDurability");
-const dungeonService = require("../mining/dungeonService");
-const orePriceEngine = require("../market/orePriceEngine");
-const eventEngine = require("../event/eventEngine");
-const bossView = require("../boss/bossView");
-const bossItems = require("../boss/bossItems");
+} from "../mining/miningProfile";
+import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
+import { DONOR_THEME_ITEM_ID, CARDNO_OPEN_ID } from "../donation/customCardNumber";
+import { getPickaxeRepairCost, applyRepairDiscount } from "../mining/mineService";
+import * as buildingService from "../guild_club/buildingService";
+import { effectiveMaxOf, baseWithBonus, bonusSuffix } from "../mining/equipDurability";
+import * as dungeonService from "../mining/dungeonService";
+import * as orePriceEngine from "../market/orePriceEngine";
+import * as eventEngine from "../event/eventEngine";
+import * as bossView from "../boss/bossView";
+import * as bossItems from "../boss/bossItems";
+import type { MiningProfile, UserInventoryDoc } from "../../types/db";
+import type { WithId } from "mongodb";
+import type { StaminaTier } from "../mining/dungeonService";
+import type { ShopItemType } from "./catalog";
+
+// （resolveFishDef 含已結束活動，讓限定魚活動後仍顯示得出名稱、賣得掉）。
+type FishDef = { name: string; emoji: string; rarity: string; price?: number };
 
 // 魚袋顯示用的魚定義表：基礎魚 + 魚袋內持有、但不在基礎圖鑑的限定活動魚
-// （resolveFishDef 含已結束活動，讓限定魚活動後仍顯示得出名稱、賣得掉）。
-function bagFishDefs(bag) {
-  const defs = { ...(fishing?.fish || {}) };
-  for (const key of Object.keys(bag || {})) {
-    if (!defs[key] && (bag[key] || 0) > 0) {
+function bagFishDefs(bag: Record<string, number> | null | undefined): Record<string, FishDef> {
+  const defs: Record<string, FishDef> = { ...((fishing?.fish || {}) as unknown as Record<string, FishDef>) };
+  const owned = bag || {};
+  for (const key of Object.keys(owned)) {
+    if (!defs[key] && (owned[key] || 0) > 0) {
       const d = eventEngine.resolveFishDef(key);
       if (d) defs[key] = d;
     }
   }
   return defs;
 }
-const { getSellableItem, SELL_MODAL_OPEN_PREFIX, SELL_PICK_PREFIX } = require("./sellableItems");
+import { getSellableItem, SELL_MODAL_OPEN_PREFIX, SELL_PICK_PREFIX } from "./sellableItems";
 
 const FISH_SECTION_MAX = 6;
-const foodBag = require("../fishing/foodBag");
-const foodBagView = require("../fishing/foodBagView");
-const trapTiers = require("../farm/trapTiers");
+import * as foodBag from "../fishing/foodBag";
+import * as foodBagView from "../fishing/foodBagView";
+import * as trapTiers from "../farm/trapTiers";
 
-function trendLabel(price, base) {
+function trendLabel(price: number, base: number | undefined): string {
   if (!base) return "";
   const pct = Math.round((price / base - 1) * 100);
   return pct > 0 ? ` ▲+${pct}%` : pct < 0 ? ` ▼${pct}%` : " ▬";
 }
 
 // 容量百分比 + 號誌燈（依使用率上色）。
-function capacityBar(used, cap) {
+function capacityBar(used: number, cap: number): { pct: number; mark: string } {
   const ratio = cap > 0 ? Math.min(1, used / cap) : 0;
   const pct = Math.round(ratio * 100);
   let mark = "🟢";
@@ -69,13 +75,13 @@ function capacityBar(used, cap) {
 }
 
 // 單一袋子的容量顯示：用量 / 上限（百分比）+ 號誌；有 % 就不再畫進度條。
-function bagLine(emoji, name, used, cap) {
+function bagLine(emoji: string, name: string, used: number, cap: number): string {
   const { pct, mark } = capacityBar(used, cap);
   return `${emoji} **${name}**　${used} / ${cap}（${pct}%）${mark}`;
 }
 
 // 食物倉庫最快到期時間（ms epoch），用於背包總覽提示；無新鮮食物回 null。
-function soonestFoodExpiry(profile, now = Date.now()) {
+function soonestFoodExpiry(profile: MiningProfile, now = Date.now()): number | null {
   const fresh = foodBag.listFresh(profile, now);
   if (fresh.length === 0) return null;
   const cfg = fishing?.foodStorage || {};
@@ -100,7 +106,7 @@ const USE_WHETSTONE_WEAPON_CONFIRM_PREFIX = "mining_use_whetstone_weapon_confirm
 const USE_WHETSTONE_SHIELD_PREFIX = "mining_use_whetstone_shield_";
 const USE_WHETSTONE_SHIELD_CONFIRM_PREFIX = "mining_use_whetstone_shield_confirm_";
 
-function parseUseWhetstoneWeaponId(customId) {
+function parseUseWhetstoneWeaponId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(USE_WHETSTONE_WEAPON_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(USE_WHETSTONE_WEAPON_CONFIRM_PREFIX.length);
@@ -113,7 +119,7 @@ function parseUseWhetstoneWeaponId(customId) {
   return null;
 }
 
-function parseUseWhetstoneShieldId(customId) {
+function parseUseWhetstoneShieldId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(USE_WHETSTONE_SHIELD_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(USE_WHETSTONE_SHIELD_CONFIRM_PREFIX.length);
@@ -131,7 +137,7 @@ const USE_STAMINA_POTION_PREFIX = "mining_use_stamina_potion_";
 
 const USE_TREASURE_MAP_PREFIX = "use_treasure_map_";
 
-function parseUseTreasureMapId(customId) {
+function parseUseTreasureMapId(customId: string | null | undefined): string | null {
   if (!customId || !customId.startsWith(USE_TREASURE_MAP_PREFIX)) return null;
   return customId.slice(USE_TREASURE_MAP_PREFIX.length);
 }
@@ -139,27 +145,29 @@ function parseUseTreasureMapId(customId) {
 // 連續通行證「啟用」按鈕：batch_activate_pass_<ownerId>
 const ACTIVATE_BATCH_PASS_PREFIX = "batch_activate_pass_";
 
-function parseActivateBatchPassId(customId) {
+function parseActivateBatchPassId(customId: string | null | undefined): string | null {
   if (!customId || !customId.startsWith(ACTIVATE_BATCH_PASS_PREFIX)) return null;
   return customId.slice(ACTIVATE_BATCH_PASS_PREFIX.length);
 }
 
 // customId 格式：mining_use_stamina_potion_<tier>_<ownerId>（<tier> ∈ small/medium/large）
 // 舊格式 mining_use_stamina_potion_<ownerId>（無 tier）仍相容 → tier=null（用持有中最大的）。
-function parseUseStaminaPotionId(customId) {
+function parseUseStaminaPotionId(
+  customId: string | null | undefined,
+): { ownerId: string; tier: StaminaTier | null } | null {
   if (!customId || !customId.startsWith(USE_STAMINA_POTION_PREFIX)) return null;
   const rest = customId.slice(USE_STAMINA_POTION_PREFIX.length);
   if (!rest) return null;
   const parts = rest.split("_");
-  if (["small", "medium", "large"].includes(parts[0])) {
-    const tier = parts[0];
+  if ((["small", "medium", "large"] as string[]).includes(parts[0])) {
+    const tier = parts[0] as StaminaTier;
     const ownerId = parts.slice(1).join("_");
     return ownerId ? { ownerId, tier } : null;
   }
   return { ownerId: rest, tier: null };
 }
 
-function parseUseWhetstoneInferiorId(customId) {
+function parseUseWhetstoneInferiorId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(USE_WHETSTONE_INFERIOR_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(USE_WHETSTONE_INFERIOR_CONFIRM_PREFIX.length);
@@ -177,7 +185,7 @@ function parseUseWhetstoneInferiorId(customId) {
 const REPAIR_MATERIAL_PREFIX = "mining_repair_material_";
 const REPAIR_MATERIAL_CONFIRM_PREFIX = "mining_repair_material_confirm_";
 
-function parseRepairMaterialId(customId) {
+function parseRepairMaterialId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   // 先比長的（confirm 是 preview 的超集）
   if (!customId) return null;
   if (customId.startsWith(REPAIR_MATERIAL_CONFIRM_PREFIX)) {
@@ -195,7 +203,7 @@ function parseRepairMaterialId(customId) {
 const REPAIR_WEAPON_PREFIX = "mining_repair_weapon_";
 const REPAIR_WEAPON_CONFIRM_PREFIX = "mining_repair_weapon_confirm_";
 
-function parseRepairWeaponId(customId) {
+function parseRepairWeaponId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(REPAIR_WEAPON_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(REPAIR_WEAPON_CONFIRM_PREFIX.length);
@@ -212,7 +220,7 @@ function parseRepairWeaponId(customId) {
 const REPAIR_ROD_PREFIX = "mining_repair_rod_";
 const REPAIR_ROD_CONFIRM_PREFIX = "mining_repair_rod_confirm_";
 
-function parseRepairRodId(customId) {
+function parseRepairRodId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(REPAIR_ROD_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(REPAIR_ROD_CONFIRM_PREFIX.length);
@@ -229,7 +237,7 @@ function parseRepairRodId(customId) {
 const REPAIR_SHIELD_PREFIX = "mining_repair_shield_";
 const REPAIR_SHIELD_CONFIRM_PREFIX = "mining_repair_shield_confirm_";
 
-function parseRepairShieldId(customId) {
+function parseRepairShieldId(customId: string | null | undefined): { ownerId: string; confirm: boolean } | null {
   if (!customId) return null;
   if (customId.startsWith(REPAIR_SHIELD_CONFIRM_PREFIX)) {
     const ownerId = customId.slice(REPAIR_SHIELD_CONFIRM_PREFIX.length);
@@ -242,7 +250,7 @@ function parseRepairShieldId(customId) {
   return null;
 }
 
-const TYPE_LABEL = {
+const TYPE_LABEL: Partial<Record<ShopItemType, string>> = {
   role_color: "🎨 顏色身份組",
   role_color_custom: "🎨 自訂顏色身份組",
   wallet_theme: "🎴 卡面風格",
@@ -251,24 +259,24 @@ const TYPE_LABEL = {
   casino_token: "🎲 賭場道具",
 };
 
-const EQUIPPABLE_TYPES = ["role_color", "role_color_custom", "wallet_theme", "card_accent", "custom_title"];
+const EQUIPPABLE_TYPES: ShopItemType[] = ["role_color", "role_color_custom", "wallet_theme", "card_accent", "custom_title"];
 
 // 統一的「裝備／設定道具」下拉選單 customId（見 events/interactionCreate/handleShopInteraction.js）。
 const UNIFIED_EQUIP_ID = "shop_equip_unified";
 
-function fmtExpiry(expiresAt) {
+function fmtExpiry(expiresAt: Date | null | undefined): string {
   if (!expiresAt) return "永久";
   const ts = Math.floor(new Date(expiresAt).getTime() / 1000);
   return `<t:${ts}:R>`;
 }
 
-function isUsable(it) {
+function isUsable(it: UserInventoryDoc): boolean {
   if (it.expired) return false;
   if (it.expiresAt && new Date(it.expiresAt).getTime() <= Date.now()) return false;
   return true;
 }
 
-function fmtExpiryPlain(expiresAt) {
+function fmtExpiryPlain(expiresAt: Date | null | undefined): string {
   if (!expiresAt) return "永久";
   const ms = new Date(expiresAt).getTime() - Date.now();
   if (ms <= 0) return "已過期";
@@ -281,13 +289,15 @@ function fmtExpiryPlain(expiresAt) {
 }
 
 // 純文字的型別標籤（去掉 emoji 前綴），用於選項描述。
-function typeLabelText(type) {
+function typeLabelText(type: ShopItemType): string {
   return (TYPE_LABEL[type] || type).replace(/^[^\s]+\s/, "");
 }
 
 // 單一「裝備／設定道具」選單：跨四種可裝備型別合併成同一個下拉。
-function buildUnifiedEquipMenu(grouped) {
-  const options = [];
+function buildUnifiedEquipMenu(
+  grouped: Map<ShopItemType, WithId<UserInventoryDoc>[]>,
+): ActionRowBuilder<StringSelectMenuBuilder> | null {
+  const options: { label: string; description: string; value: string }[] = [];
   for (const type of EQUIPPABLE_TYPES) {
     const list = (grouped.get(type) || []).filter(isUsable);
     for (const it of list) {
@@ -314,7 +324,7 @@ function buildUnifiedEquipMenu(grouped) {
     .setMaxValues(1)
     .addOptions(options);
 
-  return new ActionRowBuilder().addComponents(menu);
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(menu);
 }
 
 // 背包分類常數
@@ -333,7 +343,23 @@ const BACKPACK_CATEGORIES = [
 
 // 「全部」總覽 = 乾淨儀表板：金幣 + 三袋容量條 + 各區一行摘要。
 // 詳情與操作按鈕都收進各分類頁，避免這頁變成一面牆。
-async function buildDashboard(client, container, { userId, guildId, member, totalCoins, profile }) {
+async function buildDashboard(
+  client: Client,
+  container: ContainerBuilder,
+  {
+    userId,
+    guildId,
+    member,
+    totalCoins,
+    profile,
+  }: {
+    userId: string;
+    guildId: string;
+    member?: GuildMember | null;
+    totalCoins: number;
+    profile: MiningProfile | null;
+  },
+): Promise<void> {
   container.addSeparatorComponents(new SeparatorBuilder());
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
@@ -343,8 +369,8 @@ async function buildDashboard(client, container, { userId, guildId, member, tota
 
   // ── 三袋容量（一次擴充三袋共用同一加成）──
   if (profile) {
-    const capLines = ["### 📦 背包容量"];
-    const nearFull = [];
+    const capLines: string[] = ["### 📦 背包容量"];
+    const nearFull: string[] = [];
     if (mining?.enabled) {
       const used = backpackUsed(profile);
       const cap = backpackCapacity(profile, mining);
@@ -375,7 +401,7 @@ async function buildDashboard(client, container, { userId, guildId, member, tota
   }
 
   // ── 各區一行摘要 ──
-  const sum = ["### 📋 總覽"];
+  const sum: string[] = ["### 📋 總覽"];
 
   if (mining?.enabled && profile) {
     const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} }));
@@ -495,7 +521,22 @@ async function buildDashboard(client, container, { userId, guildId, member, tota
 // 統一背包：礦石 / 挖礦道具 / 釣魚 / 農場 / 食物 / 地下城 / 商店。
 // 「全部」是乾淨儀表板（buildDashboard），其餘分類各自展開詳情與操作按鈕。
 // 加成（身分組 / 食物 buff / 商店 buff）已移至 /狀態 指令，本頁不再重複顯示。
-async function buildBackpackView(client, { userId, guildId, member, displayName, category = "all" }) {
+async function buildBackpackView(
+  client: Client,
+  {
+    userId,
+    guildId,
+    member,
+    displayName,
+    category = "all",
+  }: {
+    userId: string;
+    guildId: string;
+    member?: GuildMember | null;
+    displayName: string;
+    category?: string;
+  },
+) {
   const container = new ContainerBuilder().setAccentColor(0x9b59b6);
 
   container.addTextDisplayComponents(
@@ -503,7 +544,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
   );
 
   container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
+    new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
       new StringSelectMenuBuilder()
         .setCustomId(`backpack_cat_${userId}`)
         .setPlaceholder("🔍 篩選分類…")
@@ -527,7 +568,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     totalCoins = coinDoc?.totalCoins || 0;
   }
 
-  let miningProfile = null;
+  let miningProfile: MiningProfile | null = null;
   if (
     client.miningProfilesCollection &&
     (mining?.enabled || fishing?.enabled || farming?.enabled)
@@ -535,7 +576,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     miningProfile = await getOrCreate(client, userId, guildId);
   }
 
-  const equipRows = [];
+  const equipRows: ActionRowBuilder<any>[] = [];
 
   // ════════════════ 全部：乾淨儀表板 ════════════════
   if (category === "all") {
@@ -589,7 +630,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
 
     const oreMarket = await orePriceEngine.getDailyPrices(client).catch(() => ({ prices: {} }));
     const orePriceMap = oreMarket?.prices || {};
-    const oreLines = [];
+    const oreLines: string[] = [];
     let totalValue = 0;
     for (const [key, def] of Object.entries(mining.ores)) {
       const qty = profile.backpack?.[key] || 0;
@@ -605,7 +646,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
 
     const guildBuildingBuffs = await buildingService
       .getMemberBuildingBuffs(client, userId, guildId)
-      .catch(() => ({}));
+      .catch(() => ({}) as Awaited<ReturnType<typeof buildingService.getMemberBuildingBuffs>>);
     const repairDiscountPct = guildBuildingBuffs.equipment_repair_discount_pct || 0;
     const equipMaxPct = guildBuildingBuffs.equipment_max_durability_pct || 0;
     const effMaxOf = (slot) => effectiveMaxOf(profile, slot, equipMaxPct);
@@ -619,9 +660,10 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
           : `耐久 ${profile.pickaxe_durability}`;
 
     const now = Date.now();
-    const inCooldown = (profile.mine_cooldown_at || 0) > now;
+    const mineCooldownAt = profile.mine_cooldown_at || 0;
+    const inCooldown = mineCooldownAt > now;
     const cdText = inCooldown
-      ? `<t:${Math.floor(profile.mine_cooldown_at / 1000)}:R> 可挖`
+      ? `<t:${Math.floor(mineCooldownAt / 1000)}:R> 可挖`
       : "✅ 現在可挖礦";
 
     const luckUses = profile.luck_potion_uses || 0;
@@ -635,14 +677,16 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       getPickaxeRepairCost(profile),
       repairDiscountPct
     );
+    // effMaxOf 可能回 null；JS 的 `x < null` 等同 `x < 0`，所以 `?? 0` 與原本等價。
+    const pickaxeEffMaxForRepair = effMaxOf("pickaxe") ?? 0;
     const canRepair =
       repairCost !== null &&
       profile.pickaxe !== "wood" &&
       typeof profile.pickaxe_durability === "number" &&
       typeof profile.pickaxe_max_durability === "number" &&
-      profile.pickaxe_durability < effMaxOf("pickaxe");
+      profile.pickaxe_durability < pickaxeEffMaxForRepair;
 
-    const formatCost = (cost) => {
+    const formatCost = (cost: Record<string, number> | null | undefined) => {
       if (!cost) return "";
       return Object.entries(cost)
         .map(([mat, qty]) => {
@@ -670,7 +714,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     // ── 挖礦道具 ──
     if (category === "mine") {
       container.addSeparatorComponents(new SeparatorBuilder());
-      const oreInvLines = [];
+      const oreInvLines: string[] = [];
       for (const [key, def] of Object.entries(mining.ores)) {
         const qty = profile.backpack?.[key] || 0;
         if (qty <= 0) continue;
@@ -717,7 +761,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
 
         const hintLines = [`🪨 **劣質磨石** ×${inferiorCount}`];
         hintLines.push("-# 通用修復 — 補滿耐久，該裝備最大耐久 -10（上限剩 < 20 時無法使用）");
-        const slots = [];
+        const slots: string[] = [];
         if (profile.pickaxe !== "wood") slots.push(`鎬 max ${pickaxeEffMax ?? "—"}`);
         if (profile.weapon !== "fist") slots.push(`武 max ${weaponEffMax ?? "—"}`);
         if (profile.shield) slots.push(`盾 max ${shieldEffMax ?? "—"}`);
@@ -728,7 +772,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
         );
         const sellable = getSellableItem("mining_whetstone_inferior");
         container.addActionRowComponents(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setCustomId(`${USE_WHETSTONE_INFERIOR_PREFIX}${userId}`)
               .setLabel("🛠️ 修鎬")
@@ -760,7 +804,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
                 ? "需要非木鎬才能修復"
                 : !canRepair && typeof profile.pickaxe_durability === "number" &&
                   typeof profile.pickaxe_max_durability === "number" &&
-                  profile.pickaxe_durability >= effMaxOf("pickaxe")
+                  profile.pickaxe_durability >= pickaxeEffMaxForRepair
                 ? "耐久已滿，不需要修復"
                 : "裝備鎬子後可使用"
             }`;
@@ -841,8 +885,8 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       );
     }
 
-    const explorerLines = [];
-    const explorerZero = [];
+    const explorerLines: string[] = [];
+    const explorerZero: string[] = [];
     if (mapFrags > 0) explorerLines.push(`📜 **藏寶圖碎片** ×${mapFrags} / 6\n-# 集滿到工坊合成藏寶圖`);
     else explorerZero.push("📜 藏寶圖碎片");
     if (stoneShards > 0) explorerLines.push(`<:crack_stone:1516055109199597708> **碎石** ×${stoneShards}\n-# 5 個合成劣質賭石、10 個合成優質賭石`);
@@ -871,7 +915,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     for (const line of explorerLines) {
       container.addTextDisplayComponents(new TextDisplayBuilder().setContent(line));
     }
-    const bottomZeroBits = [];
+    const bottomZeroBits: string[] = [];
     if (treasureMaps === 0) bottomZeroBits.push("🗺️ 藏寶圖");
     bottomZeroBits.push(...explorerZero);
     if (bottomZeroBits.length > 0) {
@@ -886,7 +930,8 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     const profile = miningProfile;
     const now = Date.now();
     const passCount = profile.batch_pass_count || 0;
-    const passActive = (profile.batch_pass_expires_at || 0) > now;
+    const passExpiresAt = profile.batch_pass_expires_at || 0;
+    const passActive = passExpiresAt > now;
 
     container.addSeparatorComponents(new SeparatorBuilder());
     container.addTextDisplayComponents(
@@ -895,7 +940,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
 
     if (passCount > 0 || passActive) {
       const passText = passActive
-        ? `🎟️ **連續通行證** ×${passCount}\n-# ✅ 生效中：<t:${Math.floor(profile.batch_pass_expires_at / 1000)}:R> 到期・可無視等級連續挖礦與釣魚`
+        ? `🎟️ **連續通行證** ×${passCount}\n-# ✅ 生效中：<t:${Math.floor(passExpiresAt / 1000)}:R> 到期・可無視等級連續挖礦與釣魚`
         : `🎟️ **連續通行證** ×${passCount}\n-# 啟用後 1 小時內無視等級連續挖礦與釣魚（仍照冷卻扣 CD 縮短券）`;
       container.addSectionComponents(
         new SectionBuilder()
@@ -996,7 +1041,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
           new TextDisplayBuilder().setContent(ownedFish.map((f) => f.line).join("\n"))
         );
         container.addActionRowComponents(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
             new StringSelectMenuBuilder()
               .setCustomId(`${SELL_PICK_PREFIX}${userId}_fish`)
               .setPlaceholder("🪙 選擇要賣出的魚…")
@@ -1178,7 +1223,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       }
 
       container.addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(`${foodBagView.OPEN_PREFIX}${userId}`)
             .setLabel("🥡 打開食物倉庫 / 食用")
@@ -1219,7 +1264,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       );
 
       // 體力藥水（小 / 中 / 大）：各級一個「使用」按鈕，緊貼該級數量。
-      const STAMINA_TIERS = [
+      const STAMINA_TIERS: { tier: StaminaTier; emoji: string; label: string; type: ShopItemType }[] = [
         { tier: "small",  emoji: "🥤", label: "小", type: "mining_stamina_potion" },
         { tier: "medium", emoji: "🧴", label: "中", type: "mining_stamina_potion_medium" },
         { tier: "large",  emoji: "🍶", label: "大", type: "mining_stamina_potion_large" },
@@ -1247,7 +1292,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       }
 
       // 生命藥水庫存
-      const potionLines = [];
+      const potionLines: string[] = [];
       potionLines.push(`### 💊 生命藥水`);
       potionLines.push(`💊 小（+20 HP）×${status.potions.small}・💊 中（+50 HP）×${status.potions.medium}・💊 大（補滿）×${status.potions.large}`);
       const autoLabel = status.autoPotion === false
@@ -1261,10 +1306,11 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       );
 
       // 樓層解鎖進度
-      const floorLines = ["### 🏚️ 樓層解鎖進度"];
+      const floorLines: string[] = ["### 🏚️ 樓層解鎖進度"];
       for (const ts of status.themes) {
+        // unknown_theme 那一支沒有 theme 欄位（原本靠 `if (!t) continue` 擋掉）
+        if (!("theme" in ts) || !ts.theme) continue;
         const t = ts.theme;
-        if (!t) continue;
         if (ts.unlocked) {
           const maxFloor = status.profile?.floor_unlocks?.[t.id]?.max_floor || 0;
           floorLines.push(`${t.emoji || ""} ${t.name}：最高 ${maxFloor}F 可挑戰`);
@@ -1286,10 +1332,10 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
       .limit(50)
       .toArray();
 
-    const grouped = new Map();
+    const grouped = new Map<ShopItemType, WithId<UserInventoryDoc>[]>();
     for (const it of items) {
       if (!grouped.has(it.type)) grouped.set(it.type, []);
-      grouped.get(it.type).push(it);
+      grouped.get(it.type)!.push(it);
     }
 
     container.addSeparatorComponents(new SeparatorBuilder());
@@ -1298,7 +1344,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
         new TextDisplayBuilder().setContent("### 🛍️ 商店道具\n-# 還沒有任何道具，到 `/商店` 逛逛吧！")
       );
     } else {
-      const sections = [];
+      const sections: string[] = [];
       for (const [type, list] of grouped.entries()) {
         const text = list
           .map((it) => {
@@ -1325,7 +1371,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
     );
     if (ownsDonorCard) {
       equipRows.push(
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(CARDNO_OPEN_ID)
             .setLabel("💳 設定卡號")
@@ -1350,7 +1396,7 @@ async function buildBackpackView(client, { userId, guildId, member, displayName,
   };
 }
 
-module.exports = {
+export {
   buildBackpackView,
   BACKPACK_CATEGORIES,
   USE_WHETSTONE_INFERIOR_PREFIX,
