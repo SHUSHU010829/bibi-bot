@@ -1,24 +1,35 @@
-// @ts-check
-const { getLevelProgress } = require("../../../utils/levelMath");
-const { getTier } = require("../../../utils/levelTier");
-const { getTwitchSubBonus } = require("../../../utils/twitchSubBonus");
-const { getServerBoostBonus } = require("../../../utils/serverBoostBonus");
+import type { Client, Guild, GuildMember, APIInteractionGuildMember } from "discord.js";
+import type { WithId } from "mongodb";
+import { getLevelProgress } from "../../../utils/levelMath";
+import { getTier } from "../../../utils/levelTier";
+import { getTwitchSubBonus } from "../../../utils/twitchSubBonus";
+import { getServerBoostBonus } from "../../../utils/serverBoostBonus";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
+import type { UserLevelsDoc } from "../../../types/db";
 
-function getPersonalMultiplier(member) {
+type MaybeMember = GuildMember | APIInteractionGuildMember | null | undefined;
+
+function getPersonalMultiplier(member: MaybeMember): number {
   if (!member) return 1;
-  const sub = getTwitchSubBonus(member);
-  const boost = getServerBoostBonus(member);
+  // 互動帶來的 APIInteractionGuildMember 的 roles 是字串陣列、沒有 cache，
+  // 兩個 bonus 函式自己會擋掉（回倍率 1），這裡不必先分辨是哪一種。
+  const gm = member as GuildMember;
+  const sub = getTwitchSubBonus(gm);
+  const boost = getServerBoostBonus(gm);
   return sub.multiplier * boost.multiplier;
 }
 
-function formatMultiplier(mult) {
+function formatMultiplier(mult: number): string {
   return Number.isInteger(mult) ? `${mult}` : `${mult.toFixed(2)}`;
 }
 
-async function buildMemberMap(guild, docs) {
-  const map = new Map();
+async function buildMemberMap(
+  guild: Guild | null,
+  docs: WithId<UserLevelsDoc>[],
+): Promise<Map<string, GuildMember>> {
+  const map = new Map<string, GuildMember>();
   if (!guild) return map;
-  const missing = [];
+  const missing: string[] = [];
   for (const d of docs) {
     const cached = guild.members.cache.get(d.userId);
     if (cached) map.set(d.userId, cached);
@@ -36,7 +47,10 @@ async function buildMemberMap(guild, docs) {
 }
 
 // 等級榜只有 all（全時）；period 參數忽略。
-async function fetchLevel(client, { guild, guildId, viewerId, viewerMember }) {
+async function fetchLevel(
+  client: Client,
+  { guild, guildId, viewerId, viewerMember }: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   if (!client.userLevelsCollection) {
     return { rows: [], total: 0, disabled: "🔧 等級系統尚未啟動" };
   }
@@ -71,8 +85,8 @@ async function fetchLevel(client, { guild, guildId, viewerId, viewerMember }) {
   });
 
   // 自己排名（若不在 top 10）
-  let myRank = null;
-  let myDetail = null;
+  let myRank: number | null = null;
+  let myDetail: string | null = null;
   if (viewerId && !rows.some((r) => r.id === viewerId)) {
     const myDoc = await client.userLevelsCollection.findOne({
       userId: viewerId,
@@ -95,4 +109,4 @@ async function fetchLevel(client, { guild, guildId, viewerId, viewerMember }) {
   return { rows, total, myRank, myDetail };
 }
 
-module.exports = fetchLevel;
+export = fetchLevel;

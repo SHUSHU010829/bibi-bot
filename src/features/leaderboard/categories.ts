@@ -1,28 +1,38 @@
-// @ts-check
 // /排行榜 類別註冊：定義所有可選類別與支援的時間區間。
-// 每個類別的 fetcher 函式統一回傳 { rows, total, myRank?, myDetail? }，
-// 由 render.js 用同一套樣板呈現。
+// 每個類別的 fetcher 函式統一回傳 LeaderboardResult，由 render.ts 用同一套樣板呈現。
 
-const fetchLevel = require("./fetchers/level");
-const fetchMessages = require("./fetchers/messages");
-const fetchVoice = require("./fetchers/voice");
-const fetchChannels = require("./fetchers/channels");
-const fetchMining = require("./fetchers/mining");
-const fetchMiningValue = require("./fetchers/miningValue");
-const fetchMiningDiamond = require("./fetchers/miningDiamond");
-const fetchTitles = require("./fetchers/titles");
-const fetchWeeklySummary = require("./fetchers/weeklySummary");
-const { fetchCasinoWinners, fetchCasinoLosers } = require("./fetchers/casino");
-const fetchSwordBreaker = require("./fetchers/swordBreaker");
+import fetchLevel from "./fetchers/level";
+import fetchMessages from "./fetchers/messages";
+import fetchVoice from "./fetchers/voice";
+import fetchChannels from "./fetchers/channels";
+import fetchMining from "./fetchers/mining";
+import fetchMiningValue from "./fetchers/miningValue";
+import fetchMiningDiamond from "./fetchers/miningDiamond";
+import fetchTitles from "./fetchers/titles";
+import fetchWeeklySummary from "./fetchers/weeklySummary";
+import { fetchCasinoWinners, fetchCasinoLosers } from "./fetchers/casino";
+import fetchSwordBreaker from "./fetchers/swordBreaker";
+import type { LeaderboardFetcher } from "./types";
 
-const PERIODS = {
+export interface LeaderboardCategory {
+  key: string;
+  label: string;
+  emoji: string;
+  accent: number;
+  description: string;
+  periods: string[];
+  defaultPeriod: string;
+  fetch: LeaderboardFetcher;
+}
+
+export const PERIODS: Record<string, string> = {
   today: "今天",
   week: "本週",
   month: "本月",
   all: "全部時間",
 };
 
-const CATEGORIES = [
+export const CATEGORIES: LeaderboardCategory[] = [
   {
     key: "level",
     label: "等級",
@@ -145,27 +155,22 @@ const CATEGORIES = [
   },
 ];
 
-const CAT_BY_KEY = new Map(CATEGORIES.map((c) => [c.key, c]));
-const DEFAULT_CATEGORY = "level";
+export const CAT_BY_KEY = new Map(CATEGORIES.map((c) => [c.key, c]));
+export const DEFAULT_CATEGORY = "level";
 
-function normalize(categoryKey, periodKey) {
+export function normalize(
+  categoryKey: string | null | undefined,
+  periodKey: string | null | undefined,
+): { cat: LeaderboardCategory; period: string } {
   // DEFAULT_CATEGORY 就是 CATEGORIES 裡的 key，Map 一定查得到
   const cat =
-    CAT_BY_KEY.get(categoryKey) ||
-    /** @type {(typeof CATEGORIES)[number]} */ (CAT_BY_KEY.get(DEFAULT_CATEGORY));
-  const period = cat.periods.includes(periodKey) ? periodKey : cat.defaultPeriod;
+    (categoryKey ? CAT_BY_KEY.get(categoryKey) : undefined) ||
+    (CAT_BY_KEY.get(DEFAULT_CATEGORY) as LeaderboardCategory);
+  const period =
+    periodKey && cat.periods.includes(periodKey) ? periodKey : cat.defaultPeriod;
   return { cat, period };
 }
 
-function periodLabel(period) {
+export function periodLabel(period: string): string {
   return PERIODS[period] || period;
 }
-
-module.exports = {
-  CATEGORIES,
-  CAT_BY_KEY,
-  DEFAULT_CATEGORY,
-  PERIODS,
-  normalize,
-  periodLabel,
-};

@@ -1,9 +1,13 @@
-// @ts-check
-const { mining } = require("../../../config");
-const rankService = require("../../mining/rankService");
+import type { Client } from "discord.js";
+import { mining } from "../../../config";
+import * as rankService from "../../mining/rankService";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
 
 // 挖礦只支援週榜（系統設計就是每週重置 + 頒礦坑之王），period 一律當 week 看。
-async function fetchMining(client, { guildId, viewerId }) {
+async function fetchMining(
+  client: Client,
+  { guildId, viewerId }: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   if (!mining?.enabled || !client.mineLogsCollection) {
     return { rows: [], total: 0, disabled: "🔧 挖礦系統尚未啟動！" };
   }
@@ -19,12 +23,12 @@ async function fetchMining(client, { guildId, viewerId }) {
   }));
 
   // 自己若不在 top 10，也算一下排名
-  let myRank = null;
-  let myDetail = null;
+  let myRank: number | null = null;
+  let myDetail: string | null = null;
   if (viewerId && !rows.some((r) => r.id === viewerId)) {
     const all = await rankService
       .currentWeekRanking(client, guildId, 9999)
-      .catch(() => /** @type {import("../../mining/rankService").RankRow[]} */ ([]));
+      .catch(() => [] as rankService.RankRow[]);
     const idx = all.findIndex((r) => r.userId === viewerId);
     if (idx >= 0) {
       myRank = idx + 1;
@@ -42,4 +46,4 @@ async function fetchMining(client, { guildId, viewerId }) {
   };
 }
 
-module.exports = fetchMining;
+export = fetchMining;

@@ -1,12 +1,21 @@
-// @ts-check
 // 稱號收藏排行：依 UserLevels.gameTitles 陣列長度排名（全時）。
 // 同時供 /排行榜 fetcher 與 Dashboard HTTP API 取用。
 
-// 回傳 [{ userId, titleCount }]
-async function topByTitleCount(client, guildId, limit = 10) {
+import type { Client } from "discord.js";
+
+export interface TitleCountRow {
+  userId: string;
+  titleCount: number;
+}
+
+export async function topByTitleCount(
+  client: Client,
+  guildId: string,
+  limit = 10,
+): Promise<TitleCountRow[]> {
   if (!client?.userLevelsCollection) return [];
   const rows = await client.userLevelsCollection
-    .aggregate([
+    .aggregate<TitleCountRow>([
       { $match: { guildId, gameTitles: { $exists: true, $ne: [] } } },
       {
         $project: {
@@ -19,8 +28,6 @@ async function topByTitleCount(client, guildId, limit = 10) {
       { $limit: limit },
     ])
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as TitleCountRow[]);
   return rows.map((r) => ({ userId: r.userId, titleCount: r.titleCount }));
 }
-
-module.exports = { topByTitleCount };

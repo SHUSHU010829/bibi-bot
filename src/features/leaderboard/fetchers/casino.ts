@@ -1,20 +1,30 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import type { Client } from "discord.js";
+import { DateTime } from "luxon";
+import type { Filter } from "mongodb";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
+import type { CoinTransaction } from "../../../types/db";
 
-function getDateFilter(period) {
+// 賭場榜不走 dateFilter.ts：它沒有「全部時間」（交易紀錄只留 30 天），
+// 而且 period 認不得時預設落在本週而非不過濾。
+function getDateFilter(period: string): Filter<CoinTransaction> {
   const now = DateTime.now().setZone("Asia/Taipei");
   switch (period) {
     case "today":
-      return { date: now.toISODate() };
+      return { date: now.toISODate() as string };
     case "month":
-      return { date: { $gte: now.startOf("month").toISODate() } };
+      return { date: { $gte: now.startOf("month").toISODate() as string } };
     case "week":
     default:
-      return { date: { $gte: now.startOf("week").toISODate() } };
+      return { date: { $gte: now.startOf("week").toISODate() as string } };
   }
 }
 
-function describeRange(range) {
+interface DateRange {
+  firstDate: string;
+  lastDate: string;
+}
+
+function describeRange(range: DateRange | null): string {
   if (!range?.firstDate || !range?.lastDate) return "無資料";
   const first = DateTime.fromISO(range.firstDate, { zone: "Asia/Taipei" });
   const last = DateTime.fromISO(range.lastDate, { zone: "Asia/Taipei" });
@@ -25,18 +35,27 @@ function describeRange(range) {
   return `${range.firstDate} ~ ${range.lastDate}・共 ${days} 天`;
 }
 
-async function fetchCasino(client, { guildId, period }, kind) {
+interface CasinoAggRow {
+  _id: string;
+  netProfit: number;
+  totalWagered: number;
+  totalPayout: number;
+}
+
+async function fetchCasino(
+  client: Client,
+  { guildId, period }: LeaderboardCtx,
+  kind: "winners" | "losers",
+): Promise<LeaderboardResult> {
   if (!client.coinTransactionsCollection) {
     return { rows: [], total: 0, disabled: "🔧 金幣系統尚未啟動" };
   }
 
   const sort = kind === "winners" ? -1 : 1;
   const profitFilter =
-    kind === "winners"
-      ? { netProfit: { $gt: 0 } }
-      : { netProfit: { $lt: 0 } };
+    kind === "winners" ? { netProfit: { $gt: 0 } } : { netProfit: { $lt: 0 } };
 
-  const baseMatch = {
+  const baseMatch: Filter<CoinTransaction> = {
     guildId,
     source: { $in: ["bet", "payout"] },
     "meta.game": { $ne: "redPacket" },
@@ -45,7 +64,7 @@ async function fetchCasino(client, { guildId, period }, kind) {
 
   const [data, rangeAgg] = await Promise.all([
     client.coinTransactionsCollection
-      .aggregate([
+      .aggregate<CasinoAggRow>([
         { $match: baseMatch },
         {
           $group: {
@@ -69,7 +88,7 @@ async function fetchCasino(client, { guildId, period }, kind) {
       ])
       .toArray(),
     client.coinTransactionsCollection
-      .aggregate([
+      .aggregate<DateRange>([
         { $match: baseMatch },
         {
           $group: {
@@ -111,12 +130,16 @@ async function fetchCasino(client, { guildId, period }, kind) {
   };
 }
 
-async function fetchCasinoWinners(client, ctx) {
+export async function fetchCasinoWinners(
+  client: Client,
+  ctx: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   return fetchCasino(client, ctx, "winners");
 }
 
-async function fetchCasinoLosers(client, ctx) {
+export async function fetchCasinoLosers(
+  client: Client,
+  ctx: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   return fetchCasino(client, ctx, "losers");
 }
-
-module.exports = { fetchCasinoWinners, fetchCasinoLosers };

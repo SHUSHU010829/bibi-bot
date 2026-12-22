@@ -1,29 +1,19 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import type { Client } from "discord.js";
+import { periodMatch } from "../dateFilter";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
+import type { VoiceStat } from "../../../types/db";
 
-function getDateFilter(period) {
-  const now = DateTime.now().setZone("Asia/Taipei");
-  switch (period) {
-    case "today":
-      return { date: now.toISODate() };
-    case "week":
-      return { date: { $gte: now.startOf("week").toISODate() } };
-    case "month":
-      return { date: { $gte: now.startOf("month").toISODate() } };
-    case "all":
-    default:
-      return {};
-  }
-}
-
-async function fetchVoice(client, { guildId, period }) {
+async function fetchVoice(
+  client: Client,
+  { guildId, period }: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   if (!client.voiceStatsCollection) {
     return { rows: [], total: 0, disabled: "🔧 語音統計尚未啟動" };
   }
 
   const data = await client.voiceStatsCollection
-    .aggregate([
-      { $match: { guildId, ...getDateFilter(period) } },
+    .aggregate<{ _id: string; totalMinutes: number }>([
+      { $match: { guildId, ...periodMatch<VoiceStat>(period) } },
       {
         $group: {
           _id: "$userId",
@@ -52,4 +42,4 @@ async function fetchVoice(client, { guildId, period }) {
   };
 }
 
-module.exports = fetchVoice;
+export = fetchVoice;

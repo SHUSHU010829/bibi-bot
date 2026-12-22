@@ -54,6 +54,9 @@ import type {
   StockInsiderTipDoc,
   StockKingHistoryDoc,
   SwordBreakDoc,
+  MessageStat,
+  VoiceStat,
+  ChannelActivity,
   BossEventDoc,
   BossDamageLogDoc,
   BossPlayerStatDoc,
@@ -117,7 +120,7 @@ declare module "discord.js" {
     /** CasinoLastBets */
     casinoLastBetsCollection: Collection<CasinoLastBetDoc>;
     /** ChannelActivity */
-    channelActivityCollection: Collection<Document>;
+    channelActivityCollection: Collection<ChannelActivity>;
     /** CoinDeposits */
     coinDepositsCollection: Collection<CoinDepositDoc>;
     /** CoinTransactions */
@@ -231,7 +234,7 @@ declare module "discord.js" {
     /** MarketplaceMailbox */
     marketplaceMailboxCollection: Collection<MarketplaceMail>;
     /** MessageStats */
-    messageStatsCollection: Collection<Document>;
+    messageStatsCollection: Collection<MessageStat>;
     /** MineLogs */
     mineLogsCollection: Collection<MineLog>;
     /** MinesGames */
@@ -333,7 +336,7 @@ declare module "discord.js" {
     /** VoiceSessions */
     voiceSessionsCollection: Collection<Document>;
     /** VoiceStats */
-    voiceStatsCollection: Collection<Document>;
+    voiceStatsCollection: Collection<VoiceStat>;
     /** VotingProposals */
     votingProposalsCollection: Collection<Document>;
     /** WantedList */

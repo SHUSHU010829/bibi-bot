@@ -1,29 +1,19 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import type { Client } from "discord.js";
+import { periodMatch } from "../dateFilter";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
+import type { MessageStat } from "../../../types/db";
 
-function getDateFilter(period) {
-  const now = DateTime.now().setZone("Asia/Taipei");
-  switch (period) {
-    case "today":
-      return { date: now.toISODate() };
-    case "week":
-      return { date: { $gte: now.startOf("week").toISODate() } };
-    case "month":
-      return { date: { $gte: now.startOf("month").toISODate() } };
-    case "all":
-    default:
-      return {};
-  }
-}
-
-async function fetchMessages(client, { guildId, period }) {
+async function fetchMessages(
+  client: Client,
+  { guildId, period }: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   if (!client.messageStatsCollection) {
     return { rows: [], total: 0, disabled: "🔧 訊息統計尚未啟動" };
   }
 
   const data = await client.messageStatsCollection
-    .aggregate([
-      { $match: { guildId, ...getDateFilter(period) } },
+    .aggregate<{ _id: string; totalMessages: number }>([
+      { $match: { guildId, ...periodMatch<MessageStat>(period) } },
       {
         $group: {
           _id: "$userId",
@@ -48,4 +38,4 @@ async function fetchMessages(client, { guildId, period }) {
   };
 }
 
-module.exports = fetchMessages;
+export = fetchMessages;

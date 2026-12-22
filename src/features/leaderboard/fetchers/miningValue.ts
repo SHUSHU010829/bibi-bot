@@ -1,10 +1,14 @@
-// @ts-check
-const { mining } = require("../../../config");
-const miningLeaderboard = require("../miningLeaderboard");
-const { COIN_EMOJI } = require("../../../constants/coin");
+import type { Client } from "discord.js";
+import { mining } from "../../../config";
+import * as miningLeaderboard from "../miningLeaderboard";
+import { COIN_EMOJI } from "../../../constants/coin";
+import type { LeaderboardCtx, LeaderboardResult } from "../types";
 
 // 挖礦市值榜：依 qty × 礦石單價加總，支援 week / month / all。
-async function fetchMiningValue(client, { guildId, viewerId, period }) {
+async function fetchMiningValue(
+  client: Client,
+  { guildId, viewerId, period }: LeaderboardCtx,
+): Promise<LeaderboardResult> {
   if (!mining?.enabled || !client.mineLogsCollection) {
     return { rows: [], total: 0, disabled: "🔧 挖礦系統尚未啟動！" };
   }
@@ -16,12 +20,12 @@ async function fetchMiningValue(client, { guildId, viewerId, period }) {
     detail: `**${r.value.toLocaleString()}** ${COIN_EMOJI}（${r.count} 次）`,
   }));
 
-  let myRank = null;
-  let myDetail = null;
+  let myRank: number | null = null;
+  let myDetail: string | null = null;
   if (viewerId && !rows.some((r) => r.id === viewerId)) {
     const all = await miningLeaderboard
       .byValue(client, guildId, period, 9999)
-      .catch(() => /** @type {import("../miningLeaderboard").MiningValueRow[]} */ ([]));
+      .catch(() => [] as miningLeaderboard.MiningValueRow[]);
     const idx = all.findIndex((r) => r.userId === viewerId);
     if (idx >= 0) {
       myRank = idx + 1;
@@ -38,4 +42,4 @@ async function fetchMiningValue(client, { guildId, viewerId, period }) {
   };
 }
 
-module.exports = fetchMiningValue;
+export = fetchMiningValue;

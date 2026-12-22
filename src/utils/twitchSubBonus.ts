@@ -1,7 +1,16 @@
-// @ts-check
-const { levelSystem } = require("../config");
+import type { GuildMember } from "discord.js";
+import { levelSystem } from "../config";
 
-const getTwitchSubBonus = (member, source) => {
+export interface SubBonus {
+  multiplier: number;
+  name: string | null;
+}
+
+/** source 只在 config 有限定 appliesTo 時才會縮小適用範圍；不給就一律套用。 */
+export const getTwitchSubBonus = (
+  member?: GuildMember | null,
+  source?: string,
+): SubBonus => {
   const cfg = levelSystem?.twitchSubBonus;
   if (!cfg?.enabled) return { multiplier: 1, name: null };
   if (!member?.roles?.cache) return { multiplier: 1, name: null };
@@ -11,7 +20,7 @@ const getTwitchSubBonus = (member, source) => {
   }
 
   const tiers = Array.isArray(cfg.tiers) ? cfg.tiers : [];
-  let best = null;
+  let best: (typeof tiers)[number] | null = null;
   for (const t of tiers) {
     if (!t?.roleId || !t?.multiplier || t.multiplier <= 1) continue;
     if (!member.roles.cache.has(t.roleId)) continue;
@@ -21,5 +30,3 @@ const getTwitchSubBonus = (member, source) => {
   if (!best) return { multiplier: 1, name: null };
   return { multiplier: best.multiplier, name: best.name || "Twitch 訂閱" };
 };
-
-module.exports = { getTwitchSubBonus };
