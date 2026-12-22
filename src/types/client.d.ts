@@ -22,6 +22,16 @@ import type {
   DuelGame,
   DungeonRun,
   FishLog,
+  GuildClub,
+  GuildClubMember,
+  GuildClubLog,
+  GuildClubApplication,
+  GuildClubInvitation,
+  GuildClubQuestClaim,
+  GuildClubContribution,
+  GuildWarehouseRow,
+  GuildWarehouseDaily,
+  GuildWarehouseLog,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -114,25 +124,25 @@ declare module "discord.js" {
     /** GoldHoldings */
     goldHoldingsCollection: Collection<Document>;
     /** GuildClubApplications */
-    guildClubApplicationsCollection: Collection<Document>;
+    guildClubApplicationsCollection: Collection<GuildClubApplication>;
     /** GuildClubContributions */
-    guildClubContributionsCollection: Collection<Document>;
+    guildClubContributionsCollection: Collection<GuildClubContribution>;
     /** GuildClubInvitations */
-    guildClubInvitationsCollection: Collection<Document>;
+    guildClubInvitationsCollection: Collection<GuildClubInvitation>;
     /** GuildClubLogs */
-    guildClubLogsCollection: Collection<Document>;
+    guildClubLogsCollection: Collection<GuildClubLog>;
     /** GuildClubMembers */
-    guildClubMembersCollection: Collection<Document>;
+    guildClubMembersCollection: Collection<GuildClubMember>;
     /** GuildClubQuestClaims */
-    guildClubQuestClaimsCollection: Collection<Document>;
+    guildClubQuestClaimsCollection: Collection<GuildClubQuestClaim>;
     /** GuildClubWarehouse */
-    guildClubWarehouseCollection: Collection<Document>;
+    guildClubWarehouseCollection: Collection<GuildWarehouseRow>;
     /** GuildClubWarehouseDaily */
-    guildClubWarehouseDailyCollection: Collection<Document>;
+    guildClubWarehouseDailyCollection: Collection<GuildWarehouseDaily>;
     /** GuildClubWarehouseLogs */
-    guildClubWarehouseLogsCollection: Collection<Document>;
+    guildClubWarehouseLogsCollection: Collection<GuildWarehouseLog>;
     /** GuildsClub */
-    guildsClubCollection: Collection<Document>;
+    guildsClubCollection: Collection<GuildClub>;
     /** HiloGames */
     hiloGamesCollection: Collection<Document>;
     /** HorseRaceGames */

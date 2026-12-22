@@ -27,7 +27,7 @@ interface GrantCoinsOpts {
   amount: number;
   username?: string;
   avatarHash?: string | null;
-  member?: MemberLike;
+  member?: MemberLike | null;
   meta?: Record<string, unknown>;
 }
 

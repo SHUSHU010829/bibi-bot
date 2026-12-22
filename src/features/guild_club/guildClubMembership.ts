@@ -1,37 +1,56 @@
-require("colors");
-const crypto = require("crypto");
-const { guildClub } = require("../../config");
-const service = require("./guildClubService");
-const guildClubDm = require("./guildClubDm");
-const guildClubChat = require("./guildClubChat");
+import "colors";
+import crypto from "crypto";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { guildClub } from "../../config";
+import * as service from "./guildClubService";
+import * as guildClubDm from "./guildClubDm";
+import * as guildClubChat from "./guildClubChat";
+import { fields } from "../../types/mongo";
+import type {
+  GuildClub,
+  GuildClubApplication,
+  GuildClubInvitation,
+  GuildClubMember,
+} from "../../types/db";
 
-const shortId = (prefix) =>
+const shortId = (prefix: string): string =>
   `${prefix}_${crypto.randomBytes(4).toString("hex")}`;
 
-const inviteExpireMs = () =>
+const inviteExpireMs = (): number =>
   (guildClub?.invitation?.expireHours || 168) * 3600 * 1000;
 
-const applicationExpireMs = () =>
+const applicationExpireMs = (): number =>
   (guildClub?.application?.expireHours || 168) * 3600 * 1000;
 
-const applicationCooldownMs = () =>
+const applicationCooldownMs = (): number =>
   (guildClub?.application?.rejectCooldownHours || 24) * 3600 * 1000;
 
-const applicationMessageMax = () =>
+const applicationMessageMax = (): number =>
   guildClub?.application?.messageMaxLength || 100;
 
+interface RejoinCooldown {
+  readyAt: number;
+  source: string;
+}
+
 // 退會/被踢後再加入冷卻：防止「主帳退會 → alt 加入 → 解散分錢 → 主帳再回鍋」
-const checkRejoinCooldown = async (client, userId) => {
+const checkRejoinCooldown = async (
+  client: Client,
+  userId: string,
+): Promise<RejoinCooldown | null> => {
   const ms = service.hoursToMs(service.antiLaunderingCfg().rejoinCooldownHours);
   if (!ms || ms <= 0) return null;
   const [leftLog, kickLog] = await Promise.all([
     service.findLastCooldownLog(client, { userId, source: "left_club" }),
     service.findLastCooldownLog(client, { userId, source: "kicked_from_club" }),
   ]);
-  const candidates = [leftLog, kickLog].filter(Boolean);
+  const candidates = [leftLog, kickLog].filter(
+    (x): x is NonNullable<typeof x> => Boolean(x),
+  );
   if (candidates.length === 0) return null;
   const latest = candidates.reduce((a, b) =>
-    new Date(a.createdAt) > new Date(b.createdAt) ? a : b
+    new Date(a.createdAt) > new Date(b.createdAt) ? a : b,
   );
   const readyAt = new Date(latest.createdAt).getTime() + ms;
   if (Date.now() >= readyAt) return null;
@@ -40,10 +59,34 @@ const checkRejoinCooldown = async (client, userId) => {
 
 // ─── 邀請（會長 → 玩家）────────────────────────────────────
 
-const invite = async (client, { leaderId, guildId, inviteeId }) => {
+type InviteResult =
+  | { ok: true; club: WithId<GuildClub>; invitation_id: string }
+  | { ok: false; reason: "disabled" }
+  | { ok: false; reason: "cannot_invite_self" }
+  | { ok: false; reason: "leader_not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "club_missing" }
+  | { ok: false; reason: "invitee_already_in_this_club" }
+  | { ok: false; reason: "invitee_in_other_club" }
+  | {
+      ok: false;
+      reason: "invitee_rejoin_cooldown";
+      readyAt: number;
+      source: string;
+    }
+  | { ok: false; reason: "club_full"; current: number; max: number }
+  | { ok: false; reason: "already_invited"; inviteId: string };
+
+export const invite = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    inviteeId,
+  }: { leaderId: string; guildId: string; inviteeId: string },
+): Promise<InviteResult> => {
   if (!guildClub?.enabled) return { ok: false, reason: "disabled" };
-  if (inviteeId === leaderId)
-    return { ok: false, reason: "cannot_invite_self" };
+  if (inviteeId === leaderId) return { ok: false, reason: "cannot_invite_self" };
 
   const leaderM = await service.getMembership(client, leaderId, guildId);
   if (!leaderM) return { ok: false, reason: "leader_not_in_club" };
@@ -70,7 +113,12 @@ const invite = async (client, { leaderId, guildId, inviteeId }) => {
 
   const members = await service.listMembers(client, club.guild_club_id);
   if (members.length >= club.max_members)
-    return { ok: false, reason: "club_full", current: members.length, max: club.max_members };
+    return {
+      ok: false,
+      reason: "club_full",
+      current: members.length,
+      max: club.max_members,
+    };
 
   const existing = await client.guildClubInvitationsCollection.findOne({
     guild_club_id: club.guild_club_id,
@@ -97,10 +145,38 @@ const invite = async (client, { leaderId, guildId, inviteeId }) => {
   return { ok: true, club, invitation_id };
 };
 
-const respondInvitation = async (
-  client,
-  { userId, guildId, invitation_id, accept }
-) => {
+type RespondInvitationResult =
+  | {
+      ok: true;
+      accepted: false;
+      invitation: WithId<GuildClubInvitation> | null;
+    }
+  | { ok: true; accepted: true; club: WithId<GuildClub> }
+  | { ok: false; reason: "invitation_missing" }
+  | { ok: false; reason: "not_invitee" }
+  | { ok: false; reason: "invitation_not_pending"; status: string }
+  | { ok: false; reason: "invitation_expired" }
+  | { ok: false; reason: "club_missing" }
+  | { ok: false; reason: "already_in_club" }
+  | { ok: false; reason: "rejoin_cooldown"; readyAt: number; source: string }
+  | { ok: false; reason: "club_full" }
+  | { ok: false; reason: "race_lost" }
+  | { ok: false; reason: "member_insert_failed"; error: string };
+
+export const respondInvitation = async (
+  client: Client,
+  {
+    userId,
+    guildId,
+    invitation_id,
+    accept,
+  }: {
+    userId: string;
+    guildId: string;
+    invitation_id: string;
+    accept: boolean;
+  },
+): Promise<RespondInvitationResult> => {
   const inv = await client.guildClubInvitationsCollection.findOne({
     invitation_id,
   });
@@ -114,10 +190,15 @@ const respondInvitation = async (
   if (!accept) {
     const upd = await client.guildClubInvitationsCollection.findOneAndUpdate(
       { invitation_id, status: "pending" },
-      { $set: { status: "declined", respondedAt: new Date() } },
-      { returnDocument: "after" }
+      {
+        $set: fields<GuildClubInvitation>({
+          status: "declined",
+          respondedAt: new Date(),
+        }),
+      },
+      { returnDocument: "after" },
     );
-    return { ok: true, accepted: false, invitation: upd?.value || upd };
+    return { ok: true, accepted: false, invitation: upd };
   }
 
   // 接受：再次驗證 + 原子更新狀態 → 寫入成員
@@ -140,13 +221,18 @@ const respondInvitation = async (
   if (members.length >= club.max_members)
     return { ok: false, reason: "club_full" };
 
-  const acceptedNow = await client.guildClubInvitationsCollection.findOneAndUpdate(
-    { invitation_id, status: "pending" },
-    { $set: { status: "accepted", respondedAt: new Date() } },
-    { returnDocument: "after" }
-  );
-  if (!(acceptedNow?.value || acceptedNow))
-    return { ok: false, reason: "race_lost" };
+  const acceptedNow =
+    await client.guildClubInvitationsCollection.findOneAndUpdate(
+      { invitation_id, status: "pending" },
+      {
+        $set: fields<GuildClubInvitation>({
+          status: "accepted",
+          respondedAt: new Date(),
+        }),
+      },
+      { returnDocument: "after" },
+    );
+  if (!acceptedNow) return { ok: false, reason: "race_lost" };
 
   try {
     await client.guildClubMembersCollection.insertOne({
@@ -158,7 +244,11 @@ const respondInvitation = async (
       total_donated: 0,
     });
   } catch (e) {
-    return { ok: false, reason: "member_insert_failed", error: e.message };
+    return {
+      ok: false,
+      reason: "member_insert_failed",
+      error: (e as Error).message,
+    };
   }
 
   guildClubChat
@@ -170,7 +260,30 @@ const respondInvitation = async (
 
 // ─── 申請（玩家 → 會長）────────────────────────────────────
 
-const apply = async (client, { applicantId, guildId, clubName, message }) => {
+type ApplyResult =
+  | { ok: true; club: WithId<GuildClub>; application_id: string }
+  | { ok: false; reason: "disabled" }
+  | { ok: false; reason: "already_in_club" }
+  | { ok: false; reason: "rejoin_cooldown"; readyAt: number; source: string }
+  | { ok: false; reason: "club_not_found" }
+  | { ok: false; reason: "club_full"; current: number; max: number }
+  | { ok: false; reason: "rejected_cooldown"; readyAt: number }
+  | { ok: false; reason: "already_pending"; application_id: string };
+
+export const apply = async (
+  client: Client,
+  {
+    applicantId,
+    guildId,
+    clubName,
+    message,
+  }: {
+    applicantId: string;
+    guildId: string;
+    clubName?: string | null;
+    message?: string | null;
+  },
+): Promise<ApplyResult> => {
   if (!guildClub?.enabled) return { ok: false, reason: "disabled" };
 
   const existing = await service.getMembership(client, applicantId, guildId);
@@ -185,12 +298,21 @@ const apply = async (client, { applicantId, guildId, clubName, message }) => {
       source: cd.source,
     };
 
-  const club = await service.getClubByName(client, guildId, (clubName || "").trim());
+  const club = await service.getClubByName(
+    client,
+    guildId,
+    (clubName || "").trim(),
+  );
   if (!club) return { ok: false, reason: "club_not_found" };
 
   const members = await service.listMembers(client, club.guild_club_id);
   if (members.length >= club.max_members)
-    return { ok: false, reason: "club_full", current: members.length, max: club.max_members };
+    return {
+      ok: false,
+      reason: "club_full",
+      current: members.length,
+      max: club.max_members,
+    };
 
   const cooldownStart = new Date(Date.now() - applicationCooldownMs());
   const recentlyRejected = await client.guildClubApplicationsCollection.findOne({
@@ -201,7 +323,7 @@ const apply = async (client, { applicantId, guildId, clubName, message }) => {
   });
   if (recentlyRejected) {
     const readyAt =
-      recentlyRejected.respondedAt.getTime() + applicationCooldownMs();
+      recentlyRejected.respondedAt!.getTime() + applicationCooldownMs();
     return { ok: false, reason: "rejected_cooldown", readyAt };
   }
 
@@ -211,7 +333,11 @@ const apply = async (client, { applicantId, guildId, clubName, message }) => {
     status: "pending",
   });
   if (pending)
-    return { ok: false, reason: "already_pending", application_id: pending.application_id };
+    return {
+      ok: false,
+      reason: "already_pending",
+      application_id: pending.application_id,
+    };
 
   const trimmedMsg =
     typeof message === "string"
@@ -246,10 +372,20 @@ const apply = async (client, { applicantId, guildId, clubName, message }) => {
   return { ok: true, club, application_id };
 };
 
-const listPendingApplications = async (
-  client,
-  { leaderId, guildId }
-) => {
+type ListPendingResult =
+  | {
+      ok: true;
+      club: WithId<GuildClub>;
+      applications: WithId<GuildClubApplication>[];
+    }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "club_missing" };
+
+export const listPendingApplications = async (
+  client: Client,
+  { leaderId, guildId }: { leaderId: string; guildId: string },
+): Promise<ListPendingResult> => {
   const m = await service.getMembership(client, leaderId, guildId);
   if (!m) return { ok: false, reason: "not_in_club" };
   if (!service.isManager(m.role)) return { ok: false, reason: "not_leader" };
@@ -265,10 +401,49 @@ const listPendingApplications = async (
   return { ok: true, club, applications: items };
 };
 
-const respondApplication = async (
-  client,
-  { leaderId, guildId, application_id, approve }
-) => {
+type RespondApplicationResult =
+  | {
+      ok: true;
+      approved: false;
+      application: WithId<GuildClubApplication> | null;
+    }
+  | {
+      ok: true;
+      approved: true;
+      club: WithId<GuildClub>;
+      applicantId: string;
+    }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "application_missing" }
+  | { ok: false; reason: "not_your_club_application" }
+  | { ok: false; reason: "application_not_pending"; status: string }
+  | { ok: false; reason: "club_missing" }
+  | { ok: false; reason: "applicant_already_in_club" }
+  | {
+      ok: false;
+      reason: "applicant_rejoin_cooldown";
+      readyAt: number;
+      source: string;
+    }
+  | { ok: false; reason: "club_full" }
+  | { ok: false; reason: "race_lost" }
+  | { ok: false; reason: "member_insert_failed"; error: string };
+
+export const respondApplication = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    application_id,
+    approve,
+  }: {
+    leaderId: string;
+    guildId: string;
+    application_id: string;
+    approve: boolean;
+  },
+): Promise<RespondApplicationResult> => {
   const m = await service.getMembership(client, leaderId, guildId);
   if (!m) return { ok: false, reason: "not_in_club" };
   if (!service.isManager(m.role)) return { ok: false, reason: "not_leader" };
@@ -286,15 +461,15 @@ const respondApplication = async (
     const upd = await client.guildClubApplicationsCollection.findOneAndUpdate(
       { application_id, status: "pending" },
       {
-        $set: {
+        $set: fields<GuildClubApplication>({
           status: "rejected",
           respondedAt: new Date(),
           responded_by: leaderId,
-        },
+        }),
       },
-      { returnDocument: "after" }
+      { returnDocument: "after" },
     );
-    return { ok: true, approved: false, application: upd?.value || upd };
+    return { ok: true, approved: false, application: upd };
   }
 
   const club = await service.getClubById(client, app.guild_club_id);
@@ -303,7 +478,7 @@ const respondApplication = async (
   const applicantMembership = await service.getMembership(
     client,
     app.applicant_id,
-    guildId
+    guildId,
   );
   if (applicantMembership)
     return { ok: false, reason: "applicant_already_in_club" };
@@ -324,16 +499,15 @@ const respondApplication = async (
   const approved = await client.guildClubApplicationsCollection.findOneAndUpdate(
     { application_id, status: "pending" },
     {
-      $set: {
+      $set: fields<GuildClubApplication>({
         status: "approved",
         respondedAt: new Date(),
         responded_by: leaderId,
-      },
+      }),
     },
-    { returnDocument: "after" }
+    { returnDocument: "after" },
   );
-  if (!(approved?.value || approved))
-    return { ok: false, reason: "race_lost" };
+  if (!approved) return { ok: false, reason: "race_lost" };
 
   try {
     await client.guildClubMembersCollection.insertOne({
@@ -345,7 +519,11 @@ const respondApplication = async (
       total_donated: 0,
     });
   } catch (e) {
-    return { ok: false, reason: "member_insert_failed", error: e.message };
+    return {
+      ok: false,
+      reason: "member_insert_failed",
+      error: (e as Error).message,
+    };
   }
 
   guildClubChat
@@ -361,7 +539,22 @@ const respondApplication = async (
 
 // ─── 退會 / 踢人 / 轉讓 ────────────────────────────────────
 
-const leave = async (client, { userId, guildId }) => {
+type LeaveResult =
+  | {
+      ok: true;
+      club: WithId<GuildClub>;
+      managerIds: string[];
+      rejoinReadyAt: number | null;
+    }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "club_missing" }
+  | { ok: false; reason: "leader_with_members"; memberCount: number }
+  | { ok: false; reason: "leader_must_disband" };
+
+export const leave = async (
+  client: Client,
+  { userId, guildId }: { userId: string; guildId: string },
+): Promise<LeaveResult> => {
   const m = await service.getMembership(client, userId, guildId);
   if (!m) return { ok: false, reason: "not_in_club" };
 
@@ -406,14 +599,30 @@ const leave = async (client, { userId, guildId }) => {
   });
 
   const rejoinMs = service.hoursToMs(
-    service.antiLaunderingCfg().rejoinCooldownHours
+    service.antiLaunderingCfg().rejoinCooldownHours,
   );
   const rejoinReadyAt = rejoinMs > 0 ? now.getTime() + rejoinMs : null;
 
   return { ok: true, club, managerIds, rejoinReadyAt };
 };
 
-const kick = async (client, { leaderId, guildId, targetId }) => {
+type KickResult =
+  | { ok: true; club: WithId<GuildClub>; targetId: string }
+  | { ok: false; reason: "cannot_kick_self" }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "target_not_in_your_club" }
+  | { ok: false; reason: "vice_cannot_kick_manager" }
+  | { ok: false; reason: "club_missing" };
+
+export const kick = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    targetId,
+  }: { leaderId: string; guildId: string; targetId: string },
+): Promise<KickResult> => {
   if (targetId === leaderId) return { ok: false, reason: "cannot_kick_self" };
 
   const leaderM = await service.getMembership(client, leaderId, guildId);
@@ -453,7 +662,27 @@ const kick = async (client, { leaderId, guildId, targetId }) => {
   return { ok: true, club, targetId };
 };
 
-const transfer = async (client, { leaderId, guildId, newLeaderId }) => {
+type TransferResult =
+  | {
+      ok: true;
+      club: WithId<GuildClub>;
+      oldLeaderId: string;
+      newLeaderId: string;
+    }
+  | { ok: false; reason: "cannot_transfer_to_self" }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "target_not_in_your_club" }
+  | { ok: false; reason: "club_missing" };
+
+export const transfer = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    newLeaderId,
+  }: { leaderId: string; guildId: string; newLeaderId: string },
+): Promise<TransferResult> => {
   if (newLeaderId === leaderId)
     return { ok: false, reason: "cannot_transfer_to_self" };
 
@@ -470,26 +699,44 @@ const transfer = async (client, { leaderId, guildId, newLeaderId }) => {
 
   await client.guildClubMembersCollection.updateOne(
     { userId: newLeaderId, guildId, guild_club_id: club.guild_club_id },
-    { $set: { role: "leader" } }
+    { $set: fields<GuildClubMember>({ role: "leader" }) },
   );
   await client.guildClubMembersCollection.updateOne(
     { userId: leaderId, guildId, guild_club_id: club.guild_club_id },
-    { $set: { role: "member" } }
+    { $set: fields<GuildClubMember>({ role: "member" }) },
   );
   await client.guildsClubCollection.updateOne(
     { guild_club_id: club.guild_club_id },
-    { $set: { leader_id: newLeaderId, updated_at: new Date() } }
+    {
+      $set: fields<GuildClub>({
+        leader_id: newLeaderId,
+        updated_at: new Date(),
+      }),
+    },
   );
 
   return { ok: true, club, oldLeaderId: leaderId, newLeaderId };
 };
 
-const promoteViceLeader = async (
-  client,
-  { leaderId, guildId, targetId }
-) => {
-  if (targetId === leaderId)
-    return { ok: false, reason: "cannot_promote_self" };
+type PromoteResult =
+  | { ok: true; club: WithId<GuildClub>; targetId: string }
+  | { ok: false; reason: "cannot_promote_self" }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "target_not_in_your_club" }
+  | { ok: false; reason: "already_vice_leader" }
+  | { ok: false; reason: "target_is_leader" }
+  | { ok: false; reason: "club_missing" };
+
+export const promoteViceLeader = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    targetId,
+  }: { leaderId: string; guildId: string; targetId: string },
+): Promise<PromoteResult> => {
+  if (targetId === leaderId) return { ok: false, reason: "cannot_promote_self" };
 
   const leaderM = await service.getMembership(client, leaderId, guildId);
   if (!leaderM) return { ok: false, reason: "not_in_club" };
@@ -500,24 +747,35 @@ const promoteViceLeader = async (
     return { ok: false, reason: "target_not_in_your_club" };
   if (targetM.role === "vice_leader")
     return { ok: false, reason: "already_vice_leader" };
-  if (targetM.role === "leader")
-    return { ok: false, reason: "target_is_leader" };
+  if (targetM.role === "leader") return { ok: false, reason: "target_is_leader" };
 
   const club = await service.getClubById(client, leaderM.guild_club_id);
   if (!club) return { ok: false, reason: "club_missing" };
 
   await client.guildClubMembersCollection.updateOne(
     { userId: targetId, guildId, guild_club_id: club.guild_club_id },
-    { $set: { role: "vice_leader" } }
+    { $set: fields<GuildClubMember>({ role: "vice_leader" }) },
   );
 
   return { ok: true, club, targetId };
 };
 
-const demoteViceLeader = async (
-  client,
-  { leaderId, guildId, targetId }
-) => {
+type DemoteResult =
+  | { ok: true; club: WithId<GuildClub>; targetId: string }
+  | { ok: false; reason: "not_in_club" }
+  | { ok: false; reason: "not_leader" }
+  | { ok: false; reason: "target_not_in_your_club" }
+  | { ok: false; reason: "target_not_vice_leader" }
+  | { ok: false; reason: "club_missing" };
+
+export const demoteViceLeader = async (
+  client: Client,
+  {
+    leaderId,
+    guildId,
+    targetId,
+  }: { leaderId: string; guildId: string; targetId: string },
+): Promise<DemoteResult> => {
   const leaderM = await service.getMembership(client, leaderId, guildId);
   if (!leaderM) return { ok: false, reason: "not_in_club" };
   if (leaderM.role !== "leader") return { ok: false, reason: "not_leader" };
@@ -533,21 +791,8 @@ const demoteViceLeader = async (
 
   await client.guildClubMembersCollection.updateOne(
     { userId: targetId, guildId, guild_club_id: club.guild_club_id },
-    { $set: { role: "member" } }
+    { $set: fields<GuildClubMember>({ role: "member" }) },
   );
 
   return { ok: true, club, targetId };
-};
-
-module.exports = {
-  invite,
-  respondInvitation,
-  apply,
-  listPendingApplications,
-  respondApplication,
-  leave,
-  kick,
-  transfer,
-  promoteViceLeader,
-  demoteViceLeader,
 };

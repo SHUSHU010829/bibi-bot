@@ -12,7 +12,12 @@ import { getFoodAtkBonus, formatFoodBuffLines } from "../fishing/cookService";
 import { effectiveMaxOf } from "./equipDurability";
 import { warnThresholds } from "../dungeon/equipDurabilityView";
 import * as bus from "../eventBus";
-import type { MiningProfile, MiningProfileDoc, DungeonKey } from "../../types/db";
+import type {
+  GuildClubBuildings,
+  MiningProfile,
+  MiningProfileDoc,
+  DungeonKey,
+} from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import * as battleEngine from "../dungeon/battleEngine";
 import * as floorService from "../dungeon/floorService";
@@ -46,6 +51,7 @@ interface ResultExtras {
 /** 公會 doc（這支只讀 level，其餘交給 buildingService） */
 interface ClubLike {
   level?: number;
+  buildings?: GuildClubBuildings;
   [key: string]: unknown;
 }
 

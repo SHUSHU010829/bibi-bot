@@ -33,10 +33,11 @@ import {
   worldEvents,
 } from "../../config";
 import * as buildingService from "../guild_club/buildingService";
+import type { BuildingBuffs } from "../guild_club/buildingService";
 import * as worldEventBuffs from "../world_event/worldEventBuffs";
 import * as roleCdPerks from "./roleCdPerks";
 import { hasRole, hasRoleCache, type MemberLike } from "../../utils/memberRoles";
-import type { MiningProfile } from "../../types/db";
+import type { GuildClubBuildings, MiningProfile } from "../../types/db";
 
 /** config.eventSystem.events[].effects 裡與挖礦有關的兩個鍵（見 features/event/eventEngine.js） */
 interface EventMiningEffects {
@@ -55,6 +56,7 @@ export interface ClubForBuffs {
   guild_club_id: string;
   name: string;
   level: number;
+  buildings?: GuildClubBuildings;
   active_banquet?: { expires_at?: number; buffs?: ClubBuff[] } | null;
 }
 
@@ -64,7 +66,7 @@ export interface GuildClubBuffs {
   buffs: ClubBuff[];
   /** buff type → 加總後的值（公會等級 + 建築 + 時效內的宴會） */
   buffsByType: Record<string, number>;
-  buildingBuffs: Record<string, number>;
+  buildingBuffs: BuildingBuffs;
   activeBanquet: NonNullable<ClubForBuffs["active_banquet"]> | null;
 }
 
@@ -126,9 +128,9 @@ export async function getGuildClubBuffs(
     buffsByType[b.type] = (buffsByType[b.type] || 0) + (b.value || 0);
   }
   // 疊加公會建築（礦坑 / 訓練場）buff；倉庫擴建另外處理（容量加成）。
-  const fromBuildings: Record<string, number> = buildingService.buildingsBuffs(club);
+  const fromBuildings = buildingService.buildingsBuffs(club);
   for (const [k, v] of Object.entries(fromBuildings)) {
-    buffsByType[k] = (buffsByType[k] || 0) + v;
+    buffsByType[k] = (buffsByType[k] || 0) + (v || 0);
   }
   // 公會宴會：時效內把宴會的 buff 加進來，過期就忽略。
   const banquet = club.active_banquet;
