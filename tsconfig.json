@@ -1,6 +1,5 @@
 {
-  // Phase 0：只當「型別檢查閘門」用，不產生任何輸出。
-  // checkJs 關著，改用逐檔 `// @ts-check` 開啟，讓尚未整理過的檔案不會擋住 CI。
+  // src/ 底下已經沒有 .js，allowJs 關掉可以確保不會再被加回來。
   // 各階段要怎麼收緊見 docs/TYPESCRIPT_MIGRATION_PLAN.md §4.4 與 §7.2。
   "compilerOptions": {
     "target": "ES2022",
@@ -8,8 +7,7 @@
     "module": "commonjs",
     "moduleResolution": "node10",
     "rootDir": "src",
-    "allowJs": true,
-    "checkJs": false,
+    "allowJs": false,
     "outDir": "dist",
     "sourceMap": true,
     // tsbuildinfo 一定要放在 dist 裡面：快取留著、dist 卻被刪掉時，tsc 會判定「沒有檔案
@@ -21,10 +19,14 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
+    // Phase 6：逐一打開 strict 底下的子選項，全部清乾淨之後再換成 "strict": true。
     "strict": false,
-    // Phase 3 前先單獨打開：關著的時候 discriminated union 只窄得掉「成功支」，
-    // 讀失敗支的 reason 永遠會 TS2339（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §4.4）。
     "strictNullChecks": true,
+    "strictFunctionTypes": true,
+    "strictBindCallApply": true,
+    "strictPropertyInitialization": true,
+    "noImplicitThis": true,
+    "alwaysStrict": true,
     "types": ["node"]
   },
   "include": ["src/**/*"],

@@ -9,7 +9,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import { randomUUID } from "crypto";
-import config from "../../../config";
+import * as config from "../../../config";
 
 function getTemplateColor(templateKey) {
   const colors = {

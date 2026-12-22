@@ -1,4 +1,3 @@
-// @ts-check
 import { guildWarehouse, farming } from "../../config";
 
 // 世界事件徵集物資的中文名稱表（單一來源，view 與公告共用）。

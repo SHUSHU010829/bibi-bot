@@ -1,4 +1,3 @@
-// @ts-check
 import "colors";
 import { DateTime } from "luxon";
 import { welfareSystem } from "../../config";

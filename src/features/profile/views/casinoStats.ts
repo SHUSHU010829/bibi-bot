@@ -1,4 +1,3 @@
-// @ts-check
 // 個人賭場統計：總下注、總派彩、RTP、各遊戲分項
 import "colors";
 import {

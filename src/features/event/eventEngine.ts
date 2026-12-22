@@ -1,7 +1,7 @@
 import "colors";
 
 import { DateTime } from "luxon";
-import config from "../../config";
+import * as config from "../../config";
 
 // Phase S5 — 限時活動 / 節日系統框架核心
 //
