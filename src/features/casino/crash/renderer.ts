@@ -4,39 +4,48 @@
 //   playing：純文字 + 收手按鈕（每 tick edit，畫圖太貴所以略過）
 //   settled：完整結算卡片（贏 / 輸 兩種底色）
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const generateCrashCard = require("../../../utils/generateCrashCard");
-const { multiplierAt } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
+import { multiplierAt, msOf, type CrashState } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { CrashGameDoc } from "../../../types/db/casino";
+import generateCrashCard = require("../../../utils/generateCrashCard");
 
-// startedAt 在 DB 是 Date、開局當下是 number，統一轉成 ms。
-function startedAtMs(state) {
-  return state.startedAt instanceof Date
-    ? state.startedAt.getTime()
-    : state.startedAt;
-}
+/**
+ * renderer 同時吃「剛開局的引擎 state（＋gameId）」與「mongo doc」：
+ * 前者時間欄位是 epoch ms、後者是 Date，兩邊都靠引擎的 msOf() 正規化。
+ */
+type CrDoc = (CrashGameDoc | (CrashState & { gameId: string; userId?: string })) & {
+  _id?: ObjectId;
+};
 
 // 火箭是否還在蓄勢（還沒真的升空）。蓄勢期間 now < startedAt。
-function isLaunching(state, now = Date.now()) {
-  const started = startedAtMs(state);
-  return typeof started === "number" && now < started;
+function isLaunching(state: CrDoc, now = Date.now()): boolean {
+  return now < msOf(state.startedAt);
 }
 
 // 發射前確認用 payload：列出本局參數＋玩家必須知道的注意事項，按下確認才扣款開局。
-function buildConfirmPayload({
+export function buildConfirmPayload({
   bet,
   autocashout,
   balance,
   username,
   userId,
   avatarURL,
+}: {
+  bet: number;
+  autocashout: number | null;
+  balance: number;
+  username?: string;
+  userId: string;
+  avatarURL?: string;
 }) {
   const autoText =
     autocashout != null
@@ -65,7 +74,7 @@ function buildConfirmPayload({
   });
 
   const autoArg = autocashout != null ? autocashout.toFixed(2) : "0";
-  const row = new ActionRowBuilder().addComponents(
+  const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`cr_start_${userId}_${bet}_${autoArg}`)
       .setLabel("確認發射")
@@ -86,8 +95,11 @@ function buildConfirmPayload({
   };
 }
 
-function buildCashOutButton(state, now = Date.now()) {
-  return new ActionRowBuilder().addComponents(
+export function buildCashOutButton(
+  state: CrDoc,
+  now = Date.now()
+): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`cr_cash_${state.gameId}`)
       .setLabel("收手")
@@ -98,7 +110,10 @@ function buildCashOutButton(state, now = Date.now()) {
   );
 }
 
-function renderPlayingText(state, { username, balance } = {}) {
+export function renderPlayingText(
+  state: CrDoc,
+  { username, balance }: { username?: string; balance?: number } = {}
+): string {
   const now = Date.now();
   const m = multiplierAt(state, now);
   const handle = username ? `@${username}` : "";
@@ -123,7 +138,7 @@ function renderPlayingText(state, { username, balance } = {}) {
 }
 
 // 升空中的 embed 內文行（圖卡太貴，飛行階段只用文字＋每 tick 更新）。
-function playingLines(state) {
+function playingLines(state: CrDoc): string[] {
   const now = Date.now();
   const m = multiplierAt(state, now);
   const headline = isLaunching(state, now)
@@ -141,7 +156,7 @@ function playingLines(state) {
 }
 
 // 結算時的輸贏判定：回傳顏色用的 outcome 與淨輸贏 net。
-function settleOutcome(state) {
+function settleOutcome(state: CrDoc): { outcome: CasinoOutcome; net: number | undefined } {
   if (state.status !== "settled") return { outcome: "neutral", net: undefined };
   if (state.result === "cashout") {
     return { outcome: "win", net: (state.payout || 0) - state.bet };
@@ -151,8 +166,8 @@ function settleOutcome(state) {
 }
 
 // 圖片渲染失敗時，把結算牌況寫進 embed 內文的備援文字行。
-function settledLines(state) {
-  const lines = [];
+function settledLines(state: CrDoc): string[] {
+  const lines: string[] = [];
   if (state.autocashout != null) {
     lines.push(`自動收手目標：×${state.autocashout.toFixed(2)}`);
   }
@@ -160,14 +175,17 @@ function settledLines(state) {
   return lines;
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: CrDoc): string {
   if (state.result === "cashout") {
     return `🚀 **成功收手！** ×${state.cashoutAt.toFixed(2)} ＝ +${state.payout.toLocaleString()} credits（本局爆炸於 ×${state.bust.toFixed(2)}）`;
   }
   return `💥 **火箭爆炸！** −${state.bet.toLocaleString()} credits（爆炸於 ×${state.bust.toFixed(2)}${state.autocashout != null ? `，目標 ×${state.autocashout.toFixed(2)}` : ""}）`;
 }
 
-function renderSettledText(state, { username, balance } = {}) {
+export function renderSettledText(
+  state: CrDoc,
+  { username, balance }: { username?: string; balance?: number } = {}
+): string {
   const handle = username ? `@${username}` : "";
   const lines = [
     `🚀 **火箭** ・ Bet: **${state.bet.toLocaleString()}**${handle ? ` ・ ${handle}` : ""}`,
@@ -186,7 +204,20 @@ function renderSettledText(state, { username, balance } = {}) {
 
 // 升空中：火箭還在飛 → neutral 底色，只顯示下注（餘額不顯示，飛行中還沒結算）。
 // 註：飛行階段不畫圖卡（太貴），直接把當下倍率塞進 embed 內文行＋頁尾。
-function buildPlayingPayload(state, { username, balance, userId, avatarURL } = {}) {
+export function buildPlayingPayload(
+  state: CrDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   void balance; // 飛行中不顯示餘額
   const embed = buildCasinoEmbed({
     game: "🚀 火箭",
@@ -205,15 +236,28 @@ function buildPlayingPayload(state, { username, balance, userId, avatarURL } = {
   };
 }
 
-async function buildSettledPayload(state, { username, balance, userId, avatarURL } = {}) {
+export async function buildSettledPayload(
+  state: CrDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const components = state.userId
     ? [buildReplayRow("crash", state.userId, { name: username })]
     : [];
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateCrashCard({
       username,
@@ -224,7 +268,7 @@ async function buildSettledPayload(state, { username, balance, userId, avatarURL
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
     console.log(
-      `[WARN] crash card render failed, falling back to text: ${e.message}`,
+      `[WARN] crash card render failed, falling back to text: ${(e as Error).message}`,
     );
     fallbackLines = settledLines(state); // 沒有圖時改用文字呈現本局結果
   }
@@ -243,13 +287,3 @@ async function buildSettledPayload(state, { username, balance, userId, avatarURL
 
   return { content: "", embeds: [embed], components, files, attachments: [] };
 }
-
-module.exports = {
-  buildConfirmPayload,
-  buildPlayingPayload,
-  buildSettledPayload,
-  renderPlayingText,
-  renderSettledText,
-  settleHeadline,
-  buildCashOutButton,
-};

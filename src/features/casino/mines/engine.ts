@@ -1,4 +1,3 @@
-// @ts-check
 // 踩地雷（Mines）核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -15,21 +14,50 @@
 // Provably-fair 風格：開局時就把地雷位置抽好存進 state.mineSet，
 // 玩家每格選擇都是對既定佈局的揭曉。
 
-const DEFAULT_HOUSE_EDGE = 0.02;
-const DEFAULT_COLS = 5;
-const DEFAULT_ROWS = 4;
-const DEFAULT_MINES = 3;
+/** 結算結果；cashout = 玩家主動收手，win = 翻完所有安全格 */
+export type MinesResult = "cashout" | "win" | "lose";
 
-function round2(n) {
+export interface MinesState {
+  bet: number;
+  status: "playing" | "settled";
+  cols: number;
+  rows: number;
+  /** 總格數 = cols × rows */
+  n: number;
+  /** 地雷數 */
+  mines: number;
+  /** 開局就抽好的地雷位置（provably-fair） */
+  mineSet: number[];
+  /** 已翻開的安全格 */
+  revealed: number[];
+  /** 失敗時踩到的格子 */
+  hitTile: number | null;
+  multiplier: number;
+  houseEdge: number;
+  result: MinesResult | null;
+  /** 最終派彩（含本金）；輸 = 0 */
+  payout: number;
+}
+
+export const DEFAULT_HOUSE_EDGE = 0.02;
+export const DEFAULT_COLS = 5;
+export const DEFAULT_ROWS = 4;
+export const DEFAULT_MINES = 3;
+
+export function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
-function floor2(n) {
+export function floor2(n: number): number {
   return Math.floor(n * 100) / 100;
 }
 
 // 在 [0, N) 中隨機挑 M 個不重複位置當地雷。
-function pickMines(n, m, rng = Math.random) {
-  const pool = [];
+function pickMines(
+  n: number,
+  m: number,
+  rng: () => number = Math.random
+): number[] {
+  const pool: number[] = [];
   for (let i = 0; i < n; i += 1) pool.push(i);
   for (let i = pool.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
@@ -39,7 +67,12 @@ function pickMines(n, m, rng = Math.random) {
 }
 
 // 翻開 k 個安全格後的累積倍率。
-function calcMultiplier(n, m, k, houseEdge = DEFAULT_HOUSE_EDGE) {
+export function calcMultiplier(
+  n: number,
+  m: number,
+  k: number,
+  houseEdge = DEFAULT_HOUSE_EDGE
+): number {
   if (k <= 0) return 1;
   const edge = Math.max(0, Math.min(0.5, houseEdge));
   let mult = 1;
@@ -49,14 +82,21 @@ function calcMultiplier(n, m, k, houseEdge = DEFAULT_HOUSE_EDGE) {
   return floor2(mult * (1 - edge));
 }
 
-function startGame({
+export function startGame({
   bet,
   mines = DEFAULT_MINES,
   cols = DEFAULT_COLS,
   rows = DEFAULT_ROWS,
   houseEdge = DEFAULT_HOUSE_EDGE,
   rng = Math.random,
-}) {
+}: {
+  bet: number;
+  mines?: number;
+  cols?: number;
+  rows?: number;
+  houseEdge?: number;
+  rng?: () => number;
+}): MinesState {
   const n = cols * rows;
   const m = Math.max(1, Math.min(n - 1, mines));
   return {
@@ -76,12 +116,12 @@ function startGame({
   };
 }
 
-function isMine(state, tile) {
+export function isMine(state: MinesState, tile: number): boolean {
   return state.mineSet.includes(tile);
 }
 
 // 玩家翻一格。
-function reveal(state, tile) {
+export function reveal(state: MinesState, tile: number): MinesState {
   if (state.status !== "playing") return state;
   if (!Number.isInteger(tile) || tile < 0 || tile >= state.n) return state;
   if (state.revealed.includes(tile)) return state;
@@ -107,22 +147,29 @@ function reveal(state, tile) {
 }
 
 // 玩家收手。
-function cashOut(state) {
+export function cashOut(state: MinesState): MinesState {
   if (state.status !== "playing") return state;
   if (state.revealed.length <= 0) return state;
   return finalize(state, "cashout", floorPayout(state.bet, state.multiplier));
 }
 
-function floorPayout(bet, multiplier) {
+function floorPayout(bet: number, multiplier: number): number {
   return Math.floor(bet * multiplier + 1e-9);
 }
 
-function finalize(state, result, payout) {
+function finalize(
+  state: MinesState,
+  result: MinesResult,
+  payout: number
+): MinesState {
   return { ...state, status: "settled", result, payout };
 }
 
 // 下一格翻對時的倍率（給按鈕預覽用）。
-function nextMultiplier(state) {
+// 參數只收用得到的欄位，renderer 拿 doc（status / result 比引擎寬）進來才不用轉型。
+export function nextMultiplier(
+  state: Pick<MinesState, "n" | "mines" | "revealed" | "houseEdge">
+): number {
   return calcMultiplier(
     state.n,
     state.mines,
@@ -131,17 +178,3 @@ function nextMultiplier(state) {
   );
 }
 
-module.exports = {
-  startGame,
-  reveal,
-  cashOut,
-  isMine,
-  calcMultiplier,
-  nextMultiplier,
-  round2,
-  floor2,
-  DEFAULT_HOUSE_EDGE,
-  DEFAULT_COLS,
-  DEFAULT_ROWS,
-  DEFAULT_MINES,
-};

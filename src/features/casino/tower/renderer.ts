@@ -4,18 +4,23 @@
 //   ✅ 你踩過的安全格      💥 踩爆的陷阱       💣 揭曉的陷阱
 //   ⬜ 揭曉的安全格        🟦 目前可選的格     ⬛ 還沒爬到的格
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { MONEY_EMOJI } = require("../../../constants/coin");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
+import { MONEY_EMOJI } from "../../../constants/coin";
 
-const { resolveDifficulty, round2 } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generateTowerCard = require("../../../utils/generateTowerCard");
+import { resolveDifficulty, round2 } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { TowerGameDoc } from "../../../types/db/casino";
+import generateTowerCard = require("../../../utils/generateTowerCard");
+
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type TwDoc = TowerGameDoc & { _id?: ObjectId };
 
 const TILE = {
   picked: "✅",
@@ -30,12 +35,12 @@ const TILE = {
 const NUM_EMOJI = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣"];
 
 // 清完第 floor 層（0-based）後的累積倍率 = floorMul^(floor+1)。
-function reachMultiplier(state, floor) {
+export function reachMultiplier(state: TwDoc, floor: number): number {
   return round2(Math.pow(state.floorMultiplier, floor + 1));
 }
 
 // 某一層、某一格在當前 state 下該顯示哪個圖示。
-function tileGlyph(state, floor, tile) {
+function tileGlyph(state: TwDoc, floor: number, tile: number): string {
   const isPlaying = state.status === "playing";
 
   if (floor < state.currentFloor) {
@@ -54,8 +59,8 @@ function tileGlyph(state, floor, tile) {
   return TILE.locked;
 }
 
-function floorRow(state, floor) {
-  const tiles = [];
+function floorRow(state: TwDoc, floor: number): string {
+  const tiles: string[] = [];
   for (let t = 0; t < state.tilesPerFloor; t += 1) {
     tiles.push(tileGlyph(state, floor, t));
   }
@@ -66,15 +71,15 @@ function floorRow(state, floor) {
   return `${here}${top}F${String(floor + 1).padStart(2, " ")}　${tiles.join(" ")}　×${mult.toFixed(2)}`;
 }
 
-function renderTower(state) {
-  const lines = [];
+export function renderTower(state: TwDoc): string {
+  const lines: string[] = [];
   for (let f = state.maxFloors - 1; f >= 0; f -= 1) {
     lines.push(floorRow(state, f));
   }
   return lines.join("\n");
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: TwDoc): string {
   switch (state.result) {
     case "win":
       return `🏆 **登頂成功！** 攻下整座塔，拿走 ${state.payout.toLocaleString()} credits（×${state.accMultiplier.toFixed(2)}）`;
@@ -87,8 +92,8 @@ function settleHeadline(state) {
   }
 }
 
-function buildTileButtons(state) {
-  const row = new ActionRowBuilder();
+function buildTileButtons(state: TwDoc): ActionRowBuilder<ButtonBuilder> {
+  const row = new ActionRowBuilder<ButtonBuilder>();
   for (let t = 0; t < state.tilesPerFloor; t += 1) {
     row.addComponents(
       new ButtonBuilder()
@@ -101,7 +106,7 @@ function buildTileButtons(state) {
   return row;
 }
 
-function buildCashRow(state) {
+function buildCashRow(state: TwDoc): ActionRowBuilder<ButtonBuilder> {
   const canCashOut = state.currentFloor > 0;
   const amount = canCashOut
     ? Math.floor(state.bet * state.accMultiplier + 1e-9)
@@ -109,7 +114,7 @@ function buildCashRow(state) {
   const label = canCashOut
     ? `收手 +${amount.toLocaleString()}`
     : "收手（至少爬 1 層）";
-  return new ActionRowBuilder().addComponents(
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`tw_cash_${state.gameId}`)
       .setLabel(label)
@@ -119,7 +124,7 @@ function buildCashRow(state) {
   );
 }
 
-function settleOutcome(state) {
+function settleOutcome(state: TwDoc): { outcome: CasinoOutcome; net: number | undefined } {
   if (state.status === "playing") return { outcome: "neutral", net: undefined };
   switch (state.result) {
     case "lose":
@@ -132,14 +137,27 @@ function settleOutcome(state) {
   }
 }
 
-async function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  state: TwDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const isPlaying = state.status === "playing";
   const diff = resolveDifficulty(state.difficulty);
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
+  let files: AttachmentBuilder[] = [];
   let imageOk = false;
-  let fallbackLines = [];
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateTowerCard(state, {
       username,
@@ -149,7 +167,9 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
     files = [new AttachmentBuilder(buf, { name: `tower-${state.gameId}-${state.currentFloor}.png` })];
     imageOk = true;
   } catch (e) {
-    console.log(`[WARN] tower card render failed, falling back to text: ${e.message}`);
+    console.log(
+      `[WARN] tower card render failed, falling back to text: ${(e as Error).message}`
+    );
     fallbackLines = [
       `難度：**${diff.label}**（${state.tilesPerFloor} 格 ${state.trapsPerFloor} 雷）・每層 ×${state.floorMultiplier.toFixed(2)}`,
       "```",
@@ -200,10 +220,3 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
 
   return { content: "", embeds: [embed], components, files: [] };
 }
-
-module.exports = {
-  renderMessage,
-  renderTower,
-  settleHeadline,
-  reachMultiplier,
-};

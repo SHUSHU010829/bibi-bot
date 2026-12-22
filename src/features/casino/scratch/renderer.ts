@@ -3,19 +3,31 @@
 // 主視覺是刮刮卡圖（generateScratchCard）：上方幸運號碼、下方 3×3 你的號碼。
 // 按鈕是刮開介面：未刮 ❓，刮開後顯示號碼；對中幸運號碼的格變綠。
 
-const {
+import {
   ActionRowBuilder,
   AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
+} from "discord.js";
+import type { ObjectId } from "mongodb";
 
-const { isMatch } = require("./engine");
-const { buildReplayRow } = require("../replay");
-const { buildCasinoEmbed } = require("../casinoEmbed");
-const generateScratchCard = require("../../../utils/generateScratchCard");
+import { isMatch } from "./engine";
+import { buildReplayRow } from "../replay";
+import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
+import type { ScratchGameDoc } from "../../../types/db/casino";
+import generateScratchCard = require("../../../utils/generateScratchCard");
 
-function cellFace(state, idx) {
+/** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
+type ScDoc = ScratchGameDoc & { _id?: ObjectId };
+
+interface CellFace {
+  label: string | null;
+  emoji: string | undefined;
+  style: ButtonStyle;
+  disabled: boolean;
+}
+
+function cellFace(state: ScDoc, idx: number): CellFace {
   const revealed = state.revealed.includes(idx);
   if (!revealed) {
     return { label: null, emoji: "❓", style: ButtonStyle.Secondary, disabled: false };
@@ -29,10 +41,10 @@ function cellFace(state, idx) {
   };
 }
 
-function buildCardRows(state) {
-  const rows = [];
+export function buildCardRows(state: ScDoc): ActionRowBuilder<ButtonBuilder>[] {
+  const rows: ActionRowBuilder<ButtonBuilder>[] = [];
   for (let r = 0; r < 3; r += 1) {
-    const row = new ActionRowBuilder();
+    const row = new ActionRowBuilder<ButtonBuilder>();
     for (let c = 0; c < 3; c += 1) {
       const idx = r * 3 + c;
       const face = cellFace(state, idx);
@@ -49,8 +61,8 @@ function buildCardRows(state) {
   return rows;
 }
 
-function buildAllRow(state) {
-  return new ActionRowBuilder().addComponents(
+function buildAllRow(state: ScDoc): ActionRowBuilder<ButtonBuilder> {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`sc_all_${state.gameId}`)
       .setLabel("全部刮開")
@@ -59,15 +71,15 @@ function buildAllRow(state) {
   );
 }
 
-function matchedNumbers(state) {
-  const nums = [];
+function matchedNumbers(state: ScDoc): number[] {
+  const nums: number[] = [];
   for (let i = 0; i < state.cells.length; i += 1) {
     if (isMatch(state, i)) nums.push(state.cells[i].number);
   }
   return nums;
 }
 
-function settleHeadline(state) {
+export function settleHeadline(state: ScDoc): string {
   if (state.result === "win") {
     const nums = matchedNumbers(state);
     const head =
@@ -79,26 +91,41 @@ function settleHeadline(state) {
   return `🎫 **銘謝惠顧…** 沒對中任何幸運號碼，再來一張試試！`;
 }
 
-function settleOutcome(state) {
+function settleOutcome(state: ScDoc): { outcome: CasinoOutcome; net: number | undefined } {
   if (state.status === "playing") return { outcome: "neutral", net: undefined };
   return state.result === "win"
     ? { outcome: "win", net: (state.payout || 0) - state.bet }
     : { outcome: "lose", net: -state.bet };
 }
 
-async function renderMessage(state, { username, balance, userId, avatarURL } = {}) {
+export async function renderMessage(
+  state: ScDoc,
+  {
+    username,
+    balance,
+    userId,
+    avatarURL,
+  }: {
+    username?: string;
+    balance?: number;
+    userId?: string;
+    avatarURL?: string;
+  } = {}
+) {
   const isPlaying = state.status === "playing";
   const { outcome, net } = settleOutcome(state);
 
-  let files = [];
-  let imageName;
-  let fallbackLines = [];
+  let files: AttachmentBuilder[] = [];
+  let imageName: string | undefined;
+  let fallbackLines: string[] = [];
   try {
     const buf = await generateScratchCard(state, { username, balance });
     imageName = `scratch-${state.gameId}-${state.revealed.length}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(`[WARN] scratch card render failed, falling back to text: ${e.message}`);
+    console.log(
+      `[WARN] scratch card render failed, falling back to text: ${(e as Error).message}`
+    );
     fallbackLines = isPlaying
       ? [
           `幸運號碼：**${state.luckyNumbers.join("・")}**`,
@@ -130,5 +157,3 @@ async function renderMessage(state, { username, balance, userId, avatarURL } = {
 
   return { content: "", embeds: [embed], components, files };
 }
-
-module.exports = { renderMessage, buildCardRows, settleHeadline };
