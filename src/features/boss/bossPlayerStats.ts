@@ -3,24 +3,98 @@
 //
 // 為什麼不直接讀 BossEvents / BossDamageLogs：前者 30 天就清掉、後者是逐刀紀錄，
 // 拿來算「每人近 5 場平均」又慢又短。這裡一場一人一筆，保留 180 天（TTL 錨在 settledAt）。
-require("colors");
-const { DateTime } = require("luxon");
-const { boss } = require("../../config");
+import "colors";
+import type { Client } from "discord.js";
+import type { AnyBulkWriteOperation, Collection, WithId } from "mongodb";
+import { DateTime } from "luxon";
+import { boss } from "../../config";
+import type {
+  BossDamageLogDoc,
+  BossEventDoc,
+  BossPlayerStatDoc,
+  BossSpawnSource,
+} from "../../types/db";
 
-function acfg() {
-  return boss?.adaptiveHp || {};
+/** config: boss.adaptiveHp（這支只用到預估相關的那幾個） */
+interface AdaptiveHpCfg {
+  unusedHitWeight?: number;
+  windowFights?: number;
+  weekendDays?: number[];
+  minFights?: number;
+  perPlayerFights?: number;
+  recencyDecay?: number;
+  newcomerAllowance?: boolean;
 }
 
-function col(client) {
+/** settleBoss 算好的排行榜一列 */
+export interface RankingRow {
+  userId: string;
+  username?: string;
+  damage: number;
+  attacks?: number;
+  counters?: number;
+}
+
+/** forecast() 預估的一名玩家 */
+export interface ForecastPlayer {
+  userId: string;
+  username: string;
+  /** 出席率（0–1） */
+  attendance: number;
+  /** 近 N 場的每刀平均傷害（新的權重高） */
+  perSlot: number;
+  fightsSeen: number;
+  expected: number;
+}
+
+/** 從細到粗，forecast 實際用到哪一層資料 */
+export type ForecastScope = "same_day" | "same" | "all" | "none";
+
+export interface Forecast {
+  expected: number;
+  regulars: number;
+  newcomer: number;
+  newcomerPerFight: number;
+  hitsPerPlayer: number;
+  fights: number;
+  scope: ForecastScope;
+  dayType?: "weekday" | "weekend";
+  players: ForecastPlayer[];
+}
+
+function acfg(): AdaptiveHpCfg {
+  return (boss?.adaptiveHp || {}) as AdaptiveHpCfg;
+}
+
+function col(client: Client): Collection<BossPlayerStatDoc> | null {
   return client.bossPlayerStatsCollection || null;
 }
 
 // attackLimit 由 bossEngine 算好傳進來（本場基礎出刀數＋號角），本模組不 require engine 以免循環。
-async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken, attackLimit, effortRatio }) {
+export async function recordFight(
+  client: Client,
+  {
+    bossDoc,
+    ranking,
+    logs,
+    killed,
+    barsBroken,
+    attackLimit,
+    effortRatio,
+  }: {
+    bossDoc: BossEventDoc | null;
+    ranking?: RankingRow[];
+    logs?: BossDamageLogDoc[];
+    killed?: boolean;
+    barsBroken?: number;
+    attackLimit?: number;
+    effortRatio?: number | null;
+  },
+): Promise<void> {
   const c = col(client);
   if (!c || !bossDoc) return;
   const settledAt = new Date();
-  const itemDmg = new Map();
+  const itemDmg = new Map<string, number>();
   for (const l of logs || []) {
     if (l.via_item && !l.is_counter) itemDmg.set(l.user_id, (itemDmg.get(l.user_id) || 0) + (l.damage || 0));
   }
@@ -40,13 +114,13 @@ async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken,
   // 打死的場次，傷害被血量封頂（剩下的刀砍不出去），直接拿來預估會讓下一場血量長不上去。
   // 補上「剩餘刀數 × 本場每刀平均 × unusedHitWeight」當作潛在輸出；權重保守，不是每個人都會砍滿。
   const unusedWeight = acfg().unusedHitWeight ?? 0.5;
-  const capacityOf = (r, hits) => {
+  const capacityOf = (r: RankingRow, hits: number) => {
     const dmg = r.damage || 0;
     if (!killed || hits <= 0) return dmg;
     const unused = Math.max(0, base.attack_limit - hits);
     return Math.round(dmg + unused * (dmg / hits) * unusedWeight);
   };
-  const ops = (ranking || []).map((r) => ({
+  const ops: AnyBulkWriteOperation<BossPlayerStatDoc>[] = (ranking || []).map((r) => ({
     updateOne: {
       filter: { boss_id: bossDoc.boss_id, user_id: r.userId },
       update: {
@@ -81,11 +155,11 @@ async function recordFight(client, { bossDoc, ranking, logs, killed, barsBroken,
     },
   });
   await c.bulkWrite(ops, { ordered: false })
-    .catch((e) => console.log(`[BOSS] 戰績寫入失敗 ${bossDoc.boss_id}: ${e.message}`.red));
+    .catch((e: Error) => console.log(`[BOSS] 戰績寫入失敗 ${bossDoc.boss_id}: ${e.message}`.red));
 }
 
 // 平日 / 週末：上線人數差很多，出席率要分開算。時區跟排程同一個。
-function dayTypeOf(ms) {
+function dayTypeOf(ms: number): "weekday" | "weekend" {
   const tz = boss?.saturdaySpawn?.timezone || "Asia/Taipei";
   const weekend = acfg().weekendDays || [6, 7];
   return weekend.includes(DateTime.fromMillis(ms, { zone: tz }).weekday) ? "weekend" : "weekday";
@@ -93,7 +167,18 @@ function dayTypeOf(ms) {
 
 // 最近的場次摘要，由細到粗：同類型＋同為平日/週末 → 同類型 → 全部，哪一層先湊滿 minFights 就用哪層。
 // at：要預估的那場的時間（決定平日/週末）；不傳就不分。
-async function recentFights(client, guildId, spawnSource, limit, before, at) {
+export async function recentFights(
+  client: Client,
+  guildId: string,
+  spawnSource?: BossSpawnSource | null,
+  limit?: number,
+  before?: number | null,
+  at?: number | null,
+): Promise<{
+  fights: BossPlayerStatDoc[];
+  scope: ForecastScope;
+  dayType?: "weekday" | "weekend";
+}> {
   const c = col(client);
   if (!c) return { fights: [], scope: "none" };
   const n = limit ?? acfg().windowFights ?? 10;
@@ -101,7 +186,7 @@ async function recentFights(client, guildId, spawnSource, limit, before, at) {
   const when = before != null ? { fight_started_at: { $lt: before } } : {};
   if (spawnSource) {
     const pool = await c.find({ guild_id: guildId, user_id: null, spawn_source: spawnSource, ...when })
-      .sort({ fight_started_at: -1 }).limit(n * 4).toArray().catch(() => []);
+      .sort({ fight_started_at: -1 }).limit(n * 4).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
     if (at != null) {
       const dayType = dayTypeOf(at);
       const sameDay = pool.filter((f) => dayTypeOf(f.fight_started_at) === dayType).slice(0, n);
@@ -111,12 +196,12 @@ async function recentFights(client, guildId, spawnSource, limit, before, at) {
     if (same.length >= min) return { fights: same, scope: "same" };
   }
   const all = await c.find({ guild_id: guildId, user_id: null, ...when })
-    .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => []);
+    .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
   return { fights: all, scope: "all" };
 }
 
 // 近期權重平均：rows 已依時間新到舊排好，第 i 筆權重 decay^i。
-function weightedAvg(values, decay) {
+function weightedAvg(values: number[], decay: number): number {
   let sum = 0;
   let w = 0;
   values.forEach((v, i) => {
@@ -133,7 +218,13 @@ function weightedAvg(values, decay) {
 // 每刀平均＝damage / attack_limit：用「可出刀數」而不是實際出刀數，體力不夠、沒打滿的人自然算得比較低。
 // before：只看這個時間點以前的資料，用來還原「某場開打前」的預估名單。
 // at：要預估的那場在什麼時候（平日/週末出席率不同），預設現在。
-async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, at = Date.now() } = {}) {
+export async function forecast(
+  client: Client,
+  guildId: string,
+  spawnSource: BossSpawnSource | null | undefined,
+  hitsPerPlayer: number,
+  { before, at = Date.now() }: { before?: number | null; at?: number | null } = {},
+): Promise<Forecast | null> {
   const a = acfg();
   const c = col(client);
   const { fights, scope, dayType } = await recentFights(client, guildId, spawnSource, undefined, before, at);
@@ -141,9 +232,12 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, a
 
   const bossIds = fights.map((f) => f.boss_id);
   const windowRows = await c.find({ guild_id: guildId, boss_id: { $in: bossIds }, user_id: { $ne: null } })
-    .toArray().catch(() => []);
-  const attendance = new Map();
-  for (const r of windowRows) attendance.set(r.user_id, (attendance.get(r.user_id) || 0) + 1);
+    .toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
+  const attendance = new Map<string, number>();
+  for (const r of windowRows) {
+    if (r.user_id == null) continue;
+    attendance.set(r.user_id, (attendance.get(r.user_id) || 0) + 1);
+  }
   const userIds = [...attendance.keys()];
   if (!userIds.length) return null;
 
@@ -155,14 +249,15 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, a
     user_id: { $in: userIds },
     ...(before != null ? { fight_started_at: { $lt: before } } : {}),
   })
-    .sort({ fight_started_at: -1 }).toArray().catch(() => []);
-  const byUser = new Map();
+    .sort({ fight_started_at: -1 }).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
+  const byUser = new Map<string, BossPlayerStatDoc[]>();
   for (const r of history) {
+    if (r.user_id == null) continue;
     if (!byUser.has(r.user_id)) byUser.set(r.user_id, []);
-    byUser.get(r.user_id).push(r);
+    byUser.get(r.user_id)!.push(r);
   }
 
-  const players = [];
+  const players: ForecastPlayer[] = [];
   for (const uid of userIds) {
     const rows = byUser.get(uid) || [];
     const recent = rows.slice(0, perN);
@@ -170,7 +265,7 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, a
       recent.map((r) => (r.capacity_damage ?? r.damage ?? 0) / Math.max(1, r.attack_limit || 1)),
       decay,
     );
-    const rate = attendance.get(uid) / fights.length;
+    const rate = (attendance.get(uid) || 0) / fights.length;
     players.push({
       userId: uid,
       username: recent[0]?.username || "",
@@ -190,7 +285,7 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, a
   if (a.newcomerAllowance && fights.length > 1) {
     const oldest = fights[fights.length - 1].boss_id;
     const windowSet = new Set(bossIds.filter((id) => id !== oldest));
-    const firsts = [];
+    const firsts: number[] = [];
     for (const uid of userIds) {
       const rows = byUser.get(uid) || [];
       const first = rows[rows.length - 1];
@@ -215,19 +310,34 @@ async function forecast(client, guildId, spawnSource, hitsPerPlayer, { before, a
 }
 
 // 個人戰績：最近 N 場 + 平均 / 最佳 / 出席率（出席率以同期間的場次摘要為分母）。
-async function playerSummary(client, guildId, userId, limit = 10) {
+export async function playerSummary(
+  client: Client,
+  guildId: string,
+  userId: string,
+  limit = 10,
+): Promise<{
+  rows: BossPlayerStatDoc[];
+  avgDamage?: number;
+  perSlot?: number;
+  best?: BossPlayerStatDoc | null;
+  attendance?: number | null;
+  windowFights?: number;
+} | null> {
   const c = col(client);
   if (!c) return null;
   const rows = await c.find({ guild_id: guildId, user_id: userId })
-    .sort({ fight_started_at: -1 }).limit(limit).toArray().catch(() => []);
+    .sort({ fight_started_at: -1 }).limit(limit).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
   if (!rows.length) return { rows: [] };
   const fights = await c.find({ guild_id: guildId, user_id: null })
-    .sort({ fight_started_at: -1 }).limit(limit).toArray().catch(() => []);
+    .sort({ fight_started_at: -1 }).limit(limit).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
   const fightIds = new Set(fights.map((f) => f.boss_id));
   const attended = rows.filter((r) => fightIds.has(r.boss_id)).length;
   const totalDmg = rows.reduce((s, r) => s + (r.damage || 0), 0);
   const totalSlots = rows.reduce((s, r) => s + Math.max(1, r.attack_limit || 1), 0);
-  const best = rows.reduce((b, r) => (!b || r.damage > b.damage ? r : b), null);
+  const best = rows.reduce<BossPlayerStatDoc | null>(
+    (b, r) => (!b || (r.damage || 0) > (b.damage || 0) ? r : b),
+    null,
+  );
   return {
     rows,
     avgDamage: totalDmg / rows.length,
@@ -240,7 +350,10 @@ async function playerSummary(client, guildId, userId, limit = 10) {
 
 // 某場打死時「照出席率本來會來、但還沒出手魔王就倒了」的常客，他們打得出的傷害。
 // 名單用那場開打前的預估還原，所以跟當時設定血量的依據是同一批人。
-async function absentCapacity(client, bossId) {
+export async function absentCapacity(
+  client: Client,
+  bossId: string,
+): Promise<{ damage: number; players: number; attendees: number }> {
   const c = col(client);
   const none = { damage: 0, players: 0, attendees: 0 };
   if (!c) return none;
@@ -251,7 +364,7 @@ async function absentCapacity(client, bossId) {
     at: fight.fight_started_at,
   }).catch(() => null);
   const attendees = await c.find({ boss_id: fight.boss_id, user_id: { $ne: null } })
-    .project({ user_id: 1 }).toArray().catch(() => []);
+    .project({ user_id: 1 }).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
   const came = new Set(attendees.map((r) => r.user_id));
   let damage = 0;
   let players = 0;
@@ -262,5 +375,3 @@ async function absentCapacity(client, bossId) {
   }
   return { damage, players, attendees: came.size };
 }
-
-module.exports = { recordFight, recentFights, forecast, absentCapacity, playerSummary };
