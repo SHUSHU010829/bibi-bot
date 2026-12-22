@@ -3,6 +3,11 @@
 // 各抄了一份一模一樣的實作。
 
 /** 代換 tpl 裡的 {key}。tpl 為空時回 null（呼叫端一律用 filter(Boolean) 濾掉）。 */
+export function fmt(tpl: string, vars: Record<string, string | number>): string;
+export function fmt(
+  tpl: string | null | undefined,
+  vars: Record<string, string | number>,
+): string | null;
 export function fmt(
   tpl: string | null | undefined,
   vars: Record<string, string | number>,

@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -6,22 +6,34 @@ const {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { boss, craft } = require("../../config");
-const { COIN_EMOJI } = require("../../constants/coin");
-const { plainifyUserMentions } = require("../../utils/plainifyUserMentions");
-const bossEngine = require("./bossEngine");
-const bossSkills = require("./bossSkills");
-const bossBars = require("./bossBars");
-const bossPlayerEvents = require("./bossPlayerEvents");
-const bossItems = require("./bossItems");
-const bossSpawnWindow = require("./bossSpawnWindow");
-const dungeonService = require("../mining/dungeonService");
-const { materialLabel } = require("../mining/craftMaterials");
+} from "discord.js";
+import type { Guild } from "discord.js";
+import { boss, craft } from "../../config";
+import { COIN_EMOJI } from "../../constants/coin";
+import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import * as bossEngine from "./bossEngine";
+import * as bossSkills from "./bossSkills";
+import * as bossBars from "./bossBars";
+import * as bossPlayerEvents from "./bossPlayerEvents";
+import * as bossItems from "./bossItems";
+import * as bossSpawnWindow from "./bossSpawnWindow";
+import * as dungeonService from "../mining/dungeonService";
+import { materialLabel } from "../mining/craftMaterials";
+import type { BossEventDoc } from "../../types/db";
+import type { StaminaTier } from "../mining/dungeonService";
+import type { BossSettlement } from "./bossTypes";
+
+type AttackResult = Awaited<ReturnType<typeof bossEngine.applyAttack>>;
+/** 成功的那一刀；失敗支由指令層先攔下來，不會走到 view。 */
+type AttackHit = Extract<AttackResult, { ok: true }>;
+type ItemUseResult = Awaited<ReturnType<typeof bossItems.useItem>>;
+type AmmoState = Awaited<ReturnType<typeof bossEngine.sealingAmmoState>>;
+type ItemInventory = Awaited<ReturnType<typeof bossItems.inventory>>;
+type SummonProgress = Awaited<ReturnType<typeof import("./bossSummon").progress>>;
 
 // 「召喚場什麼時候會出現」的統一說法：出沒時段與預告都從 config 讀，各處共用一份，
 // 免得改了時段之後某個角落還印著舊時間。
-function summonWindowHint() {
+export function summonWindowHint() {
   if (!bossSpawnWindow.enabled()) {
     return "多打 /地下城 累積討伐能量就能提前召喚一隻額外魔王。";
   }
@@ -31,7 +43,7 @@ function summonWindowHint() {
     + "多打 /地下城 累積討伐能量就能召喚。";
 }
 
-function nameOf(guild, userId) {
+function nameOf(guild: Guild | null | undefined, userId: string): string {
   return plainifyUserMentions(guild, `<@${userId}>`);
 }
 
@@ -43,23 +55,24 @@ const COLOR_EXPIRED = 0x7f8c8d;
 const COLOR_ERROR = 0xe74c3c;
 const COLOR_AMMO = 0x9b59b6;
 
-function phaseColor(phase) {
+export function phaseColor(phase: string | undefined): number {
   if (phase === "enraged") return COLOR_ENRAGED;
   if (phase === "broken") return COLOR_BROKEN;
   return COLOR_NORMAL;
 }
 
-function rageLine(stacks, counterRate) {
+function rageLine(stacks: number | undefined, counterRate: number | undefined): string | null {
   if (!stacks || stacks <= 0) return null;
   return `-# 😡 魔王怒氣 Lv.${stacks} — 反擊率升至 ${Math.round((counterRate || 0) * 100)}%（越打越兇）`;
 }
 
-function phaseLabel(phase) {
-  return boss?.phases?.[phase]?.label || phase;
+export function phaseLabel(phase: string | undefined): string {
+  // config 沒有對應標籤時就原樣回 phase（實際的 boss doc 一定帶 phase）。
+  return ((phase ? boss?.phases?.[phase]?.label : null) || phase) as string;
 }
 
 // 場上生效中的魔王技能。攻擊結果 / 戰況 / 看板共用同一份文字。
-function addSkillLines(container, bossDoc) {
+function addSkillLines(container: ContainerBuilder, bossDoc: BossEventDoc) {
   const lines = bossSkills.statusLines(bossDoc);
   if (!lines.length) return;
   container.addTextDisplayComponents(
@@ -67,25 +80,25 @@ function addSkillLines(container, bossDoc) {
   );
 }
 
-function hpBar(current, max, len = 16) {
+export function hpBar(current: number, max: number, len = 16): string {
   const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0;
   const filled = Math.round(ratio * len);
   return "█".repeat(filled) + "░".repeat(len - filled) + ` ${current.toLocaleString()}/${max.toLocaleString()}`;
 }
 
 // 分段血條場顯示「第 N 條血 + 這條還剩多少」，舊的單條場退回原本的長血條。
-function hpBlock(b) {
+export function hpBlock(b: BossEventDoc): string {
   return bossBars.hpBlock(b, hpBar);
 }
 
 // 這一刀推進了當前血條多少——總血量很厚的時候，玩家靠這個看見自己的貢獻。
-function hitPctLine(result) {
+function hitPctLine(result: Pick<AttackHit, "hitBarPct">): string | null {
   if (result?.hitBarPct == null) return "";
   return `\n-# 🩸 這一刀打掉本條血的 **${result.hitBarPct}%**`;
 }
 
 // 打爆血條 / 反攻號角：跟著打出那一刀的結果一起出現。
-function addBarEventLines(container, events) {
+function addBarEventLines(container: ContainerBuilder, events: AttackHit["barEvents"]) {
   for (const e of events || []) {
     if (!e?.text) continue;
     container.addTextDisplayComponents(
@@ -95,7 +108,7 @@ function addBarEventLines(container, events) {
 }
 
 // 戰況面板：我在「這條血」排第幾、打爆時預估分到多少。
-function barStandingLine(b, userId, displayName) {
+function barStandingLine(b: BossEventDoc, userId: string, displayName: string): string | null {
   const st = bossBars.myBarStanding(b, userId);
   if (!st) return null;
   const bar = `第 ${st.index + 1} 條血`;
@@ -105,7 +118,7 @@ function barStandingLine(b, userId, displayName) {
   return `-# 💰 ${displayName} 在${bar}排第 **${st.rank}/${st.count}**，現在打爆可分到約 **${st.coins.toLocaleString()}** 逼幣（獎勵池 ${st.pool.toLocaleString()}）`;
 }
 
-function attackButton(userId) {
+function attackButton(userId: string): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(`boss_attack_${userId}`)
     .setLabel("再次攻擊")
@@ -113,7 +126,7 @@ function attackButton(userId) {
     .setStyle(ButtonStyle.Danger);
 }
 
-function infoButton(userId) {
+function infoButton(userId: string): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(`boss_info_${userId}`)
     .setLabel("查看戰況")
@@ -122,7 +135,7 @@ function infoButton(userId) {
 }
 
 // 封魔彈藥：庫存可事先囤，但只能投入「正在場上的這隻魔王」，所以按鈕只長在戰鬥訊息上。
-function sealingAmmoButton(userId, ammo) {
+function sealingAmmoButton(userId: string, ammo: NonNullable<AmmoState>): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(`boss_ammo_${userId}`)
     .setLabel(`封魔彈藥 ×${ammo.count}`)
@@ -136,8 +149,8 @@ function ammoEffectText() {
 }
 
 // 出刀上限的來源拆解：庫存與彈藥各加了幾刀寫清楚，玩家才看得出投彈真的有效。
-function limitBreakdown(result) {
-  const bits = [];
+function limitBreakdown(result: AttackHit): string {
+  const bits: string[] = [];
   if (result?.bonusAttacks > 0) bits.push(`庫存 +${result.bonusAttacks}`);
   if (result?.ammoAttacks > 0) bits.push(`彈藥 +${result.ammoAttacks}`);
   return bits.length ? `（含${bits.join("・")}）` : "";
@@ -154,12 +167,12 @@ function ammoCraftHint() {
 }
 
 // 投彈入口說明：合成成功訊息、背包、戰況都指向這一段，避免各自寫一份而分岔。
-function ammoUsageHint() {
+export function ammoUsageHint() {
   return `魔王在場時到 \`/魔王 戰況\` 按「💥 封魔彈藥」投入，該場${ammoEffectText()}（不會過期，單場限用 1 個）`;
 }
 
 // 戰況面板的彈藥狀態行：已投入 / 手上有幾個 / 一個都沒有各講清楚，不要只在有貨時才提。
-function ammoStatusLine(ammo) {
+export function ammoStatusLine(ammo: AmmoState | null | undefined): string | null {
   if (!ammo?.enabled) return null;
   if (ammo.active) return `-# 💥 封魔彈藥已投入本場：${ammoEffectText()}（單場限用 1 個）`;
   if (ammo.count > 0) {
@@ -169,7 +182,7 @@ function ammoStatusLine(ammo) {
 }
 
 // 討伐道具：先開道具面板（boss_items_<ownerId>），由玩家挑要丟哪一個，不直接丟最貴的。
-function bossItemsButton(userId, inv) {
+function bossItemsButton(userId: string, inv: NonNullable<ItemInventory>): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(`boss_items_${userId}`)
     .setLabel(`討伐道具 ×${inv.totalCount}`)
@@ -187,7 +200,7 @@ function bossItemCraftHint(def) {
 }
 
 // 討伐道具的使用說明只寫一份：合成成功訊息（指令 / 工坊）、背包、戰況都指向這裡。
-function bossItemUsageHint(key) {
+export function bossItemUsageHint(key) {
   const def = bossItems.itemDef(key);
   if (!def) return "魔王在場時到 `/魔王 道具` 丟出去";
   const effect = bossItems.effectLabel(def);
@@ -197,7 +210,7 @@ function bossItemUsageHint(key) {
 }
 
 // 戰況面板的討伐道具狀態行：手上有幾個、本場還能丟幾個，沒有的時候也要講怎麼做。
-function bossItemsStatusLine(inv) {
+function bossItemsStatusLine(inv: ItemInventory | null | undefined): string | null {
   if (!inv?.enabled) return null;
   if (inv.totalCount > 0) {
     const bits = inv.items
@@ -213,7 +226,7 @@ function bossItemsStatusLine(inv) {
 }
 
 // 先開藥水選擇面板（boss_potion_<ownerId>），由玩家挑小 / 中 / 大，不直接灌下最大的一瓶。
-function staminaPotionButton(userId) {
+function staminaPotionButton(userId: string): ButtonBuilder {
   return new ButtonBuilder()
     .setCustomId(`boss_potion_${userId}`)
     .setLabel("喝體力藥水")
@@ -230,7 +243,7 @@ function buffBlockContent(buffInfo, displayName) {
   for (const f of buffInfo.foodBuffs || []) {
     lines.push(`${f.emoji} **${f.name}**：${f.desc}${f.expire}`);
   }
-  const gbits = [];
+  const gbits: string[] = [];
   if (buffInfo.bossAtkPct > 0) gbits.push(`攻擊力 +${Math.round(buffInfo.bossAtkPct * 100)}%`);
   if (buffInfo.bossDmgPct > 0) gbits.push(`傷害 +${buffInfo.bossDmgPct}%`);
   if (gbits.length) lines.push(`🏰 公會世界王加成：${gbits.join("・")}`);
@@ -243,7 +256,7 @@ function buffBlockContent(buffInfo, displayName) {
 }
 
 // 戰鬥中即時提示「目前參加獎檔位 + 離下一檔還差多少傷害」，讓玩家看得到繼續打的回報。
-function participationProgressLine(myDamage) {
+function participationProgressLine(myDamage: number): string | null {
   const tiers = [...(boss?.rewards?.participation?.tiers || [])]
     .sort((a, b) => (a.minDamage ?? 0) - (b.minDamage ?? 0));
   const current = bossEngine.participationTier(myDamage);
@@ -287,7 +300,7 @@ function addPlayerFxLines(container, labels, displayName) {
   );
 }
 
-function addParticipationLine(container, myDamage) {
+function addParticipationLine(container: ContainerBuilder, myDamage: number) {
   const line = participationProgressLine(myDamage);
   if (line) container.addTextDisplayComponents(new TextDisplayBuilder().setContent(line));
 }
@@ -304,8 +317,8 @@ function addBuffBlock(container, buffInfo, displayName) {
 // 手上有沒投入的封魔彈藥時多一顆投彈鈕（本場已投入或庫存為 0 就不占版面）。
 // ActionRow 最多 5 顆按鈕：攻擊 / 封魔彈藥 / 討伐道具 / 體力藥水 / 戰況，剛好塞滿，
 // 再加東西就得拆第二排。
-function actionRow(userId, { canAttack, staminaEmpty, ammo, items } = {}) {
-  const row = new ActionRowBuilder();
+function actionRow(userId: string, { canAttack, staminaEmpty, ammo, items }: { canAttack?: boolean; staminaEmpty?: boolean; ammo?: AmmoState | null; items?: ItemInventory | null } = {}) {
+  const row = new ActionRowBuilder<ButtonBuilder>();
   if (canAttack) {
     const btn = attackButton(userId);
     if (staminaEmpty) btn.setDisabled(true);
@@ -321,7 +334,7 @@ function actionRow(userId, { canAttack, staminaEmpty, ammo, items } = {}) {
   return row;
 }
 
-function buildAttackResultContainer({ userId, displayName, result }) {
+export function buildAttackResultContainer({ userId, displayName, result }: { userId: string; displayName: string; result: AttackHit }) {
   const b = result.boss;
   const phase = result.phaseAfter;
   const color = result.killed ? COLOR_VICTORY : phaseColor(phase);
@@ -432,7 +445,7 @@ function buildAttackResultContainer({ userId, displayName, result }) {
   return container;
 }
 
-function buildComboResultContainer({ userId, displayName, hits, stopReason }) {
+export function buildComboResultContainer({ userId, displayName, hits, stopReason }: { userId: string; displayName: string; hits: AttackHit[]; stopReason?: string | null }) {
   const last = hits[hits.length - 1];
   const b = last.boss;
   const phase = last.phaseAfter;
@@ -461,7 +474,7 @@ function buildComboResultContainer({ userId, displayName, hits, stopReason }) {
 
   const hitLines = hits.map((h, i) => {
     if (h.isCounter) return `**第 ${i + 1} 刀** 被反擊（-2 體力）`;
-    const extras = [];
+    const extras: string[] = [];
     if (h.isCrit) extras.push(`💥 會心`);
     if (h.phaseChanged) extras.push(`進入 ${phaseLabel(h.phaseAfter)}`);
     if (h.comboTriggered) extras.push(`⚡ 觸發 Combo`);
@@ -500,11 +513,13 @@ function buildComboResultContainer({ userId, displayName, hits, stopReason }) {
     }
   }
 
-  const stopHint = {
-    stamina_drained: `已自動停止：${displayName} 體力歸零`,
-    attack_limit_reached: `已自動停止：${displayName} 用完本場攻擊次數`,
-    killed: null,
-  }[stopReason];
+  const stopHint = (stopReason
+    ? ({
+      stamina_drained: `已自動停止：${displayName} 體力歸零`,
+      attack_limit_reached: `已自動停止：${displayName} 用完本場攻擊次數`,
+      killed: null,
+    } as Record<string, string | null>)[stopReason]
+    : null);
   if (stopHint) {
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${stopHint}`));
   } else if (lowStamina) {
@@ -523,7 +538,9 @@ function buildComboResultContainer({ userId, displayName, hits, stopReason }) {
         );
     }
     for (const h of hits) addBarEventLines(container, h.barEvents);
-    const broken = hits.map((h) => h.skillBroken).filter((s) => s?.text);
+    const broken = hits
+      .map((h) => h.skillBroken)
+      .filter((s): s is NonNullable<AttackHit["skillBroken"]> & { text: string } => !!s?.text);
     for (const s of broken) {
       container.addTextDisplayComponents(new TextDisplayBuilder().setContent(s.text));
     }
@@ -545,7 +562,7 @@ function buildComboResultContainer({ userId, displayName, hits, stopReason }) {
   return { container, killed, phaseChange, comboTriggered };
 }
 
-function buildInfoContainer({ userId, displayName, boss: b, ranking, totalDamage, comboActive, guild, ammo, items }) {
+export function buildInfoContainer({ userId, displayName, boss: b, ranking, totalDamage, comboActive, guild, ammo, items }) {
   const phase = b.phase || "normal";
   // ends_at 為 null＝無時限場（招喚場 durationMinutes 設 0 時），待到被擊殺為止。
   const noLimit = b.ends_at == null;
@@ -621,13 +638,13 @@ function buildInfoContainer({ userId, displayName, boss: b, ranking, totalDamage
 
 // 喝體力藥水前的選瓶面板：列出小 / 中 / 大各持有幾瓶，玩家自己挑一瓶再喝。
 // 每個 tier 的按鈕沿用背包的處理器（mining_use_stamina_potion_<tier>_<ownerId>）。
-const POTION_TIERS = [
+const POTION_TIERS: { tier: StaminaTier; emoji: string }[] = [
   { tier: "small", emoji: "🥤" },
   { tier: "medium", emoji: "🧴" },
   { tier: "large", emoji: "🍶" },
 ];
 
-function buildStaminaPotionPickerContainer({ userId, displayName, profile, stamina, staminaMax: max }) {
+export function buildStaminaPotionPickerContainer({ userId, displayName, profile, stamina, staminaMax: max }) {
   const owned = POTION_TIERS.map((t) => {
     const meta = dungeonService.STAMINA_POTION_TIERS[t.tier];
     const restore = dungeonService.staminaPotionRestore(t.tier);
@@ -658,14 +675,14 @@ function buildStaminaPotionPickerContainer({ userId, displayName, profile, stami
       new TextDisplayBuilder().setContent(`🔋 目前體力：**${stamina}/${max}**`),
     );
 
-  const empty = [];
+  const empty: string[] = [];
   for (const t of owned) {
     if (t.count <= 0) {
       empty.push(`${t.emoji} ${t.name}`);
       continue;
     }
     container.addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`mining_use_stamina_potion_${t.tier}_${userId}`)
           .setLabel(`${t.name} ×${t.count}：${t.restoreText}`)
@@ -684,7 +701,7 @@ function buildStaminaPotionPickerContainer({ userId, displayName, profile, stami
 
 // 討伐道具面板：每個道具一段文字 + 緊接著自己的「丟出去」按鈕（不要把按鈕全堆在最底下）。
 // 持有 0 的道具不佔版面，統一收到底部一行。
-function buildBossItemsContainer({ userId, displayName, inv }) {
+export function buildBossItemsContainer({ userId, displayName, inv }: { userId: string; displayName: string; inv: ItemInventory & { boss: NonNullable<ItemInventory["boss"]> } }) {
   const b = inv.boss;
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_AMMO)
@@ -695,7 +712,7 @@ function buildBossItemsContainer({ userId, displayName, inv }) {
     )
     .addSeparatorComponents(new SeparatorBuilder());
 
-  const empty = [];
+  const empty: string[] = [];
   for (const item of inv.items) {
     if (item.count <= 0) {
       empty.push(`${item.def.emoji} ${item.def.name}`);
@@ -740,7 +757,7 @@ function buildBossItemsContainer({ userId, displayName, inv }) {
 }
 
 // 丟出道具的結果：傷害、魔王剩餘血量、附帶效果、剩餘庫存，再附上「繼續砍」的快捷。
-function buildBossItemUsedContainer({ userId, displayName, result }) {
+export function buildBossItemUsedContainer({ userId, displayName, result }: { userId: string; displayName: string; result: Extract<ItemUseResult, { ok: true }> }) {
   const b = result.boss;
   const container = new ContainerBuilder()
     .setAccentColor(result.killed ? COLOR_VICTORY : COLOR_AMMO)
@@ -764,11 +781,12 @@ function buildBossItemUsedContainer({ userId, displayName, result }) {
     );
 
   addBarEventLines(container, result.barEvents);
-  if (result.debuff) {
+  const debuffDef = result.debuff?.def;
+  if (result.debuff && debuffDef) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `✨ **${result.debuff.def.emoji} ${result.debuff.def.name}** 已掛上魔王：`
-          + `全場傷害 **×${result.debuff.def.damageTakenMult}**，<t:${Math.floor(result.debuff.expiresAt / 1000)}:R> 結束\n`
+        `✨ **${debuffDef.emoji} ${debuffDef.name}** 已掛上魔王：`
+          + `全場傷害 **×${debuffDef.damageTakenMult}**，<t:${Math.floor(result.debuff.expiresAt / 1000)}:R> 結束\n`
           + `-# ${bossItems.NO_STACK_HINT}`,
       ),
     );
@@ -792,7 +810,7 @@ function buildBossItemUsedContainer({ userId, displayName, result }) {
 }
 
 // 使用失敗：每種原因都要寫清楚「為什麼不行」＋「現在能做什麼」。
-function buildBossItemErrorContainer(reason, { def, inv } = {}) {
+export function buildBossItemErrorContainer(reason: string | undefined, { def, inv }: { def?: ReturnType<typeof bossItems.itemDef> | null; inv?: ItemInventory | null } = {}) {
   if (reason === "no_boss") {
     return buildErrorContainer({
       title: "🌙 現在沒有魔王在場",
@@ -833,7 +851,7 @@ function buildBossItemErrorContainer(reason, { def, inv } = {}) {
 }
 
 // 手上還有沒投入的彈藥時，把「投彈」直接掛在錯誤訊息上（最常見的情境：攻擊次數用完）。
-function addSealingAmmoOffer(container, userId, ammo) {
+export function addSealingAmmoOffer(container: ContainerBuilder, userId: string, ammo: AmmoState | null | undefined) {
   if (!ammo?.enabled || ammo.active || !(ammo.count > 0)) return container;
   return container
     .addTextDisplayComponents(
@@ -841,10 +859,10 @@ function addSealingAmmoOffer(container, userId, ammo) {
         `-# 💥 你還有 **${ammo.count}** 個封魔彈藥沒投入——投進去這場就${ammoEffectText()}`,
       ),
     )
-    .addActionRowComponents(new ActionRowBuilder().addComponents(sealingAmmoButton(userId, ammo)));
+    .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(sealingAmmoButton(userId, ammo)));
 }
 
-function buildSealingAmmoUsedContainer({ userId, displayName, result }) {
+export function buildSealingAmmoUsedContainer({ userId, displayName, result }: { userId: string; displayName: string; result: Extract<Awaited<ReturnType<typeof bossEngine.useSealingAmmo>>, { ok: true }> }) {
   const b = result.boss;
   return new ContainerBuilder()
     .setAccentColor(COLOR_AMMO)
@@ -870,7 +888,7 @@ function buildSealingAmmoUsedContainer({ userId, displayName, result }) {
 }
 
 // 投彈失敗：每種原因都要講清楚「為什麼不行」＋「現在該做什麼」。
-function buildSealingAmmoErrorContainer(reason, ammo) {
+export function buildSealingAmmoErrorContainer(reason: string | undefined, ammo: AmmoState | null | undefined) {
   const count = ammo?.count || 0;
   if (reason === "no_boss") {
     return buildErrorContainer({
@@ -905,7 +923,7 @@ function buildSealingAmmoErrorContainer(reason, ammo) {
   });
 }
 
-function buildErrorContainer({ title, body, hint }) {
+export function buildErrorContainer({ title, body, hint }: { title: string; body: string; hint?: string | null }) {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERROR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -939,8 +957,8 @@ function participationSummary(payouts) {
 
 // 本場榮譽：尾刀 / MVP / 首刀 / 開團王 / 被龍揍王 併成一個區塊，一人一行。
 // 拆成五個獨立區塊時每則都要自己的標題，戰報會被標題灌爆。
-function honorLines({ guild, payouts, killed, killerUserId, killerBonus, killerRare, mvpUserId, firstStrikerUserId, firstStrikeBonus, comboMvpUserId, punchingBagUserId }) {
-  const lines = [];
+function honorLines({ guild, payouts, killed, killerUserId, killerBonus, killerRare, mvpUserId, firstStrikerUserId, firstStrikeBonus, comboMvpUserId, punchingBagUserId }: BossSettlement & { guild?: Guild | null }) {
+  const lines: string[] = [];
   if (killed && killerUserId) {
     lines.push(
       `🗡️ **最後一擊**　${nameOf(guild, killerUserId)}　＋${killerBonus.toLocaleString()} ${COIN_EMOJI}・✨ ×${killerRare}`,
@@ -967,7 +985,7 @@ function topReportLines(payouts, rewarded, guild) {
   return payouts.slice(0, 5).map((p, i) => {
     const who = `**#${i + 1}** ${nameOf(guild, p.userId)}　${p.damage.toLocaleString()} 傷害`;
     if (!rewarded) return who;
-    const extras = [];
+    const extras: string[] = [];
     const rare = (p.rareReward || 0) + (p.barRare || 0);
     if (rare) extras.push(`✨ ×${rare}`);
     if (p.diamondReward) extras.push(`💎 ×${p.diamondReward}`);
@@ -986,7 +1004,7 @@ function gradeLine(settlement) {
   return `## ${g.emoji} 討伐評價：${g.key}　${g.label}\n${progress}`;
 }
 
-function buildSettlementContainer(settlement) {
+export function buildSettlementContainer(settlement: BossSettlement & { guild?: Guild | null }) {
   const { bossDoc, killed, rewarded, payouts, totalDamage, totalPool, guild } = settlement;
   const container = new ContainerBuilder().setAccentColor(killed ? COLOR_VICTORY : COLOR_EXPIRED);
 
@@ -1037,10 +1055,10 @@ function buildSettlementContainer(settlement) {
   const killBonus = killed ? (boss?.rewards?.killBonus ?? 0) : 0;
   const killXpBonus = killed ? (boss?.rewards?.killXpBonus ?? 0) : 0;
   if (participation || killBonus > 0 || killXpBonus > 0) {
-    const lines = [];
+    const lines: string[] = [];
     if (participation) lines.push(participation.line, participation.detail);
     if (killBonus > 0 || killXpBonus > 0) {
-      const gains = [];
+      const gains: string[] = [];
       if (killBonus > 0) gains.push(`＋${killBonus.toLocaleString()} ${COIN_EMOJI}`);
       if (killXpBonus > 0) gains.push(`＋${killXpBonus} 經驗`);
       lines.push(`✨ **擊殺加碼**（全體參戰者）　${gains.join("・")}`);
@@ -1084,18 +1102,20 @@ function buildSettlementContainer(settlement) {
   return container;
 }
 
-function sourceLabel(source) {
-  return boss?.sourceLabels?.[source] || boss?.sourceLabels?.manual || "魔王戰";
+function sourceLabel(source: string | undefined): string {
+  return (source ? boss?.sourceLabels?.[source] : null) || boss?.sourceLabels?.manual || "魔王戰";
 }
 
-function fightResultMark(r) {
+function fightResultMark(r: { killed?: boolean; bars_total?: number | null; bars_broken?: number | null }): string {
   if (r.killed) return "🏆";
   if ((r.bars_total || 1) > 1) return `💨 ${r.bars_broken || 0}/${r.bars_total}`;
   return "💨";
 }
 
 // /魔王 戰績：最近 N 場的個人輸出。查詢類 → 呼叫端用 ephemeral。
-function buildPlayerStatsContainer({ displayName, summary }) {
+type PlayerSummary = Awaited<ReturnType<typeof import("./bossPlayerStats").playerSummary>>;
+
+export function buildPlayerStatsContainer({ displayName, summary }: { displayName: string; summary: PlayerSummary | null | undefined }) {
   if (!summary?.rows?.length) {
     return buildErrorContainer({
       title: "📭 還沒有魔王戰績",
@@ -1105,11 +1125,11 @@ function buildPlayerStatsContainer({ displayName, summary }) {
   }
   const { rows, avgDamage, perSlot, best, attendance, windowFights } = summary;
   const head = [
-    `平均每場 **${Math.round(avgDamage).toLocaleString()}** 傷害・每刀平均 **${Math.round(perSlot).toLocaleString()}**`,
-    `最佳單場 **${best.damage.toLocaleString()}**（<t:${Math.floor(best.fight_started_at / 1000)}:d> ${sourceLabel(best.spawn_source)}）`,
+    `平均每場 **${Math.round(avgDamage ?? 0).toLocaleString()}** 傷害・每刀平均 **${Math.round(perSlot ?? 0).toLocaleString()}**`,
+    `最佳單場 **${(best?.damage ?? 0).toLocaleString()}**（<t:${Math.floor((best?.fight_started_at ?? 0) / 1000)}:d> ${sourceLabel(best?.spawn_source)}）`,
   ];
   if (attendance != null) {
-    head.push(`出席：近 ${windowFights} 場來了 **${Math.round(attendance * windowFights)}** 場`);
+    head.push(`出席：近 ${windowFights} 場來了 **${Math.round(attendance * (windowFights ?? 0))}** 場`);
   }
   const lines = rows.map((r) =>
     `<t:${Math.floor(r.fight_started_at / 1000)}:d> ${sourceLabel(r.spawn_source)}　`
@@ -1165,7 +1185,7 @@ function difficultyLine(adj) {
 }
 
 // /bossstats：下一場怎麼估出來的 + 近期場次。管理員用，ephemeral。
-function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights }) {
+export function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights }) {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_AMMO)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# 📈 魔王血量報表 — ${sourceLabel(source)}`))
@@ -1221,7 +1241,7 @@ function buildBossStatsReportContainer({ guild, source, scaled, forecast, fights
   return container;
 }
 
-function energyBar(current, max, len = 16) {
+function energyBar(current: number, max: number, len = 16): string {
   const ratio = max > 0 ? Math.max(0, Math.min(1, current / max)) : 0;
   const filled = Math.round(ratio * len);
   return "🟪".repeat(filled) + "⬜".repeat(len - filled);
@@ -1229,8 +1249,8 @@ function energyBar(current, max, len = 16) {
 
 // 召喚條件不只有能量條：人數不夠 / 本週場次用完 / 冷卻中 / 場上已有魔王都會卡住。
 // 每個條件都要各自寫出「達成沒、目前多少、還差多少」，否則玩家只看到能量條不動就以為壞了。
-function summonConditionLines(p) {
-  const lines = [];
+function summonConditionLines(p: SummonProgress): string[] {
+  const lines: string[] = [];
   const energyLeft = Math.max(0, p.threshold - p.energy);
   lines.push(
     energyLeft > 0
@@ -1279,7 +1299,7 @@ function summonConditionLines(p) {
 }
 
 // 「還差多少」換算成實際要打幾場，讓卡在中間的進度看得出來還有多遠、不是壞掉。
-function energyEtaLine(p) {
+function energyEtaLine(p: SummonProgress): string | null {
   const left = Math.max(0, p.threshold - p.energy);
   if (left <= 0) return null;
   // 現有貢獻者的額度加起來已經補不完剩下的能量 → 再多打幾場也不會動，缺的是新的人。
@@ -1289,15 +1309,15 @@ function energyEtaLine(p) {
       + `（其中 **${p.cappedContributors}** 位已達每人上限 ${p.perContributorCap}）`
       + `——至少要再 **${newcomers}** 位還沒貢獻過的冒險者一起打地下城，能量條才會繼續動。`;
   }
-  const parts = [];
+  const parts: string[] = [];
   if (p.energyPerClear > 0) parts.push(`**${Math.ceil(left / p.energyPerClear)}** 場地下城通關`);
   if (p.energyPerMiniBoss > 0) parts.push(`**${Math.ceil(left / p.energyPerMiniBoss)}** 隻 mini-BOSS`);
   if (!parts.length) return null;
   return `-# 📐 還差 **${left.toLocaleString()}** 能量 ≈ 全社群再打 ${parts.join("，或 ")}。`;
 }
 
-function myProgressLines(p) {
-  const lines = [];
+function myProgressLines(p: SummonProgress): string[] {
+  const lines: string[] = [];
   if (p.requiresMiniBoss && p.minContributors > 0) {
     const clearsText = p.contributorMinClears > 0
       ? `・通關 **${p.myClears} / ${p.contributorMinClears}** 次`
@@ -1328,7 +1348,7 @@ function myProgressLines(p) {
 
 // 已預約出沒的召喚場：能量條會歸零，這裡要把「魔王什麼時候來」講清楚，
 // 否則玩家看到條子被清空會以為召喚失敗。
-function pendingSpawnLines(p) {
+function pendingSpawnLines(p: SummonProgress): string[] {
   const sec = Math.floor(p.pendingSpawnAt / 1000);
   const lines = [
     "**🔮 魔王已被喚醒！**",
@@ -1343,7 +1363,7 @@ function pendingSpawnLines(p) {
   return lines;
 }
 
-function buildSummonProgressContainer(p) {
+export function buildSummonProgressContainer(p: SummonProgress) {
   const full = p.energy >= p.threshold;
   const container = new ContainerBuilder().setAccentColor(full ? COLOR_VICTORY : 0x9b59b6);
   container
@@ -1432,29 +1452,3 @@ function buildSummonProgressContainer(p) {
   }
   return container;
 }
-
-module.exports = {
-  hpBlock,
-  buildPlayerStatsContainer,
-  buildBossStatsReportContainer,
-  summonWindowHint,
-  buildAttackResultContainer,
-  buildComboResultContainer,
-  buildInfoContainer,
-  buildStaminaPotionPickerContainer,
-  buildBossItemsContainer,
-  buildBossItemUsedContainer,
-  buildBossItemErrorContainer,
-  buildSealingAmmoUsedContainer,
-  buildSealingAmmoErrorContainer,
-  addSealingAmmoOffer,
-  buildErrorContainer,
-  ammoStatusLine,
-  ammoUsageHint,
-  bossItemUsageHint,
-  buildSettlementContainer,
-  buildSummonProgressContainer,
-  phaseLabel,
-  phaseColor,
-  hpBar,
-};

@@ -653,7 +653,7 @@ export async function spawnBoss(client: Client, { guildId, name, emoji, hp, dura
 
 export async function getBossInfo(client: Client, guildId: string) {
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_active" };
+  if (!bossDoc) return { ok: false as const, reason: "no_active" };
   const logs = await client.bossDamageLogsCollection
     .find({ boss_id: bossDoc.boss_id, is_counter: false })
     .toArray();
@@ -666,7 +666,7 @@ export async function getBossInfo(client: Client, guildId: string) {
     .sort((a, b) => b.damage - a.damage);
   const totalDamage = ranking.reduce((s, r) => s + r.damage, 0);
   return {
-    ok: true,
+    ok: true as const,
     boss: bossDoc,
     ranking,
     totalDamage,
@@ -1379,11 +1379,11 @@ export async function sealingAmmoState(client: Client, { userId, guildId }: { us
 // 單場限用 1 個 —— 用 ammo_users.<userId> 不存在當條件，兩邊都原子。
 export async function useSealingAmmo(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
   const acfg = cfg().sealingAmmo || {};
-  if (!acfg.enabled) return { ok: false, reason: "disabled" };
+  if (!acfg.enabled) return { ok: false as const, reason: "disabled" };
 
   const bossDoc = await getActiveBoss(client, guildId);
-  if (!bossDoc) return { ok: false, reason: "no_boss" };
-  if ((bossDoc.ammo_users || {})[userId]) return { ok: false, reason: "already_used" };
+  if (!bossDoc) return { ok: false as const, reason: "no_boss" };
+  if ((bossDoc.ammo_users || {})[userId]) return { ok: false as const, reason: "already_used" };
 
   const dec = await client.miningProfilesCollection.findOneAndUpdate(
     { userId, guildId, sealing_ammo_count: { $gte: 1 } },
@@ -1391,7 +1391,7 @@ export async function useSealingAmmo(client: Client, { userId, guildId }: { user
     { returnDocument: "after" },
   );
   const decDoc = resultDoc(dec);
-  if (!decDoc) return { ok: false, reason: "no_ammo" };
+  if (!decDoc) return { ok: false as const, reason: "no_ammo" };
 
   // 投彈前先把「本場已花掉的攻擊庫存」落成實數（只補沒有欄位的舊場次）：
   // 少了這一步，投彈當下的額度會用 used - baseLimit 回推，彈藥的 +N 會被自己抵消掉。
@@ -1418,11 +1418,11 @@ export async function useSealingAmmo(client: Client, { userId, guildId }: { user
     await client.miningProfilesCollection
       .updateOne({ userId, guildId }, { $inc: { sealing_ammo_count: 1 } })
       .catch(() => {});
-    return { ok: false, reason: "already_used" };
+    return { ok: false as const, reason: "already_used" };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     bossDamagePct: acfg.bossDamagePct || 0,
     attackLimitBonus: acfg.attackLimitBonus || 0,
     boss: bossDoc,

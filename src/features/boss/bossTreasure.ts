@@ -6,51 +6,64 @@
 //   - 真寶箱 → 金幣（可再「賭一把」翻倍或歸零）＋機率碎片/鑽石。
 //   - 擬態怪 → 多半反咬一口只給安慰獎，但有機率被你反殺爆一筆。
 // 狀態存在 boss doc 的 active_treasure，搶奪 / 賭局 / 過期都用原子更新避免重複。
-require("colors");
-const {
+import "colors";
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { boss } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const bossBoard = require("./bossBoard");
+} from "discord.js";
+import type { ButtonInteraction, Client, Guild, SendableChannels } from "discord.js";
+import { boss } from "../../config";
+import grantCoins = require("../economy/grantCoins");
+import * as bossBoard from "./bossBoard";
+import { fmt } from "./bossText";
+import { resultDoc } from "../../utils/mongoDoc";
+import type { BossEventDoc, BossTreasure } from "../../types/db";
 
-const PREFIX = "boss_chest_";
-const TAKE_PREFIX = "boss_gtake_";
-const ROLL_PREFIX = "boss_groll_";
+export const PREFIX = "boss_chest_";
+export const TAKE_PREFIX = "boss_gtake_";
+export const ROLL_PREFIX = "boss_groll_";
 const EXPIRED_MARK = "__expired__";
 const RARE_KEY = "legendary_fragments";
 
-function tcfg() {
+type TreasureCfg = Partial<typeof boss.treasure> & { enabled?: boolean };
+
+/** 寶箱檔位。config 的 tiers 每一條欄位不齊（傳說檔才有 banner / diamond），所以多半選填。 */
+interface TierDef {
+  key: string;
+  name?: string;
+  emoji?: string;
+  banner?: string;
+  weight?: number;
+  coinMin?: number;
+  coinMax?: number;
+  rareChance?: number;
+  rareQty?: number;
+  diamond?: number;
+  mimicChance?: number;
+}
+
+function tcfg(): TreasureCfg {
   return boss?.treasure || {};
 }
 
-function pickFrom(arr) {
+function pickFrom<T>(arr: T[] | undefined | null): T | null {
   if (!Array.isArray(arr) || arr.length === 0) return null;
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function rand(min, max) {
+function rand(min: number, max: number): number {
   return Math.floor(min + Math.random() * (max - min + 1));
 }
 
-function fmt(tpl, vars) {
-  let out = tpl;
-  for (const [k, v] of Object.entries(vars)) {
-    out = out.replace(new RegExp(`\\{${k}\\}`, "g"), v);
-  }
-  return out;
-}
-
-function tierList() {
-  const list = tcfg().tiers;
+function tierList(): TierDef[] {
+  const list = tcfg().tiers as TierDef[] | undefined;
   if (Array.isArray(list) && list.length) return list;
   return [{ key: "wood", name: "寶箱", emoji: "🎁", weight: 1, coinMin: 300, coinMax: 900, rareChance: 0.12, rareQty: 1, diamond: 0 }];
 }
 
-function pickTier() {
+function pickTier(): TierDef {
   const list = tierList();
   const total = list.reduce((s, t) => s + (t.weight || 0), 0);
   if (total <= 0) return list[0];
@@ -62,36 +75,37 @@ function pickTier() {
   return list[list.length - 1];
 }
 
-function tierByKey(key) {
+function tierByKey(key: string): TierDef {
   return tierList().find((t) => t.key === key) || tierList()[0];
 }
 
-async function resolveChannel(client, id) {
+// isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
+async function resolveChannel(client: Client, id: string | undefined | null): Promise<SendableChannels | null> {
   if (!id) return null;
   const ch = await client.channels.fetch(id).catch(() => null);
-  return ch?.isTextBased?.() ? ch : null;
+  return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
 }
 
-async function grantDiamond(client, { userId, guildId, qty }) {
+async function grantDiamond(client: Client, { userId, guildId, qty }: { userId: string; guildId: string | null; qty: number }) {
   if (!client.miningProfilesCollection || qty <= 0) return;
   await client.miningProfilesCollection.updateOne(
-    { userId, guildId },
+    { userId, guildId: guildId as string },
     { $inc: { "backpack.diamond": qty, "lifetime_ore.diamond": qty }, $set: { updatedAt: new Date() } },
     { upsert: true },
   ).catch(() => {});
 }
 
-async function grantRare(client, { userId, guildId, qty }) {
+async function grantRare(client: Client, { userId, guildId, qty }: { userId: string; guildId: string | null; qty: number }) {
   if (!client.miningProfilesCollection || qty <= 0) return;
   await client.miningProfilesCollection.updateOne(
-    { userId, guildId },
+    { userId, guildId: guildId as string },
     { $inc: { [RARE_KEY]: qty }, $set: { updatedAt: new Date() } },
     { upsert: true },
   ).catch(() => {});
 }
 
-function openRow(bossId, treasureId, disabled = false) {
-  return new ActionRowBuilder().addComponents(
+function openRow(bossId: string, treasureId: string, disabled = false) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${PREFIX}${bossId}_${treasureId}`)
       .setLabel("開寶箱")
@@ -101,8 +115,8 @@ function openRow(bossId, treasureId, disabled = false) {
   );
 }
 
-function gambleRow(bossId, treasureId, userId, coins) {
-  return new ActionRowBuilder().addComponents(
+function gambleRow(bossId: string, treasureId: string, userId: string, coins: number) {
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${TAKE_PREFIX}${bossId}_${treasureId}_${userId}`)
       .setLabel(`收下 ${coins.toLocaleString()}`)
@@ -117,7 +131,7 @@ function gambleRow(bossId, treasureId, userId, coins) {
 }
 
 // 每分鐘掃描：收掉過期未開的寶箱、逾時自動收下賭局、機率生成新寶箱。
-async function tick(client, guild) {
+export async function tick(client: Client, guild: Guild | null | undefined) {
   const cfg = tcfg();
   if (!cfg.enabled) return;
   const guildId = guild?.id;
@@ -150,7 +164,7 @@ async function tick(client, guild) {
   await spawnTreasure(client, bossDoc);
 }
 
-async function spawnTreasure(client, bossDoc) {
+async function spawnTreasure(client: Client, bossDoc: BossEventDoc) {
   const cfg = tcfg();
   const ch = await resolveChannel(client, boss?.announceChannelId);
   if (!ch) return;
@@ -184,7 +198,7 @@ async function spawnTreasure(client, bossDoc) {
     },
     { returnDocument: "after" },
   );
-  if (!(claimRes?.value || claimRes)) return;
+  if (!resultDoc(claimRes)) return;
 
   const banner = tier.banner || `${tier.emoji || "🎁"} 戰場上滾出一個${tier.name || "寶箱"}！`;
   const flavor = pickFrom(cfg.spawnFlavors) || "手速最快的人才能開，先搶先贏！";
@@ -205,14 +219,14 @@ async function spawnTreasure(client, bossDoc) {
   }
 }
 
-async function expireTreasure(client, bossId, guildId, t) {
+async function expireTreasure(client: Client, bossId: string, guildId: string, t: BossTreasure) {
   // 原子標記已處理，避免掃描重複編輯。
   const res = await client.bossEventsCollection.findOneAndUpdate(
     { boss_id: bossId, "active_treasure.id": t.id, "active_treasure.claimed_by": null },
     { $set: { "active_treasure.claimed_by": EXPIRED_MARK } },
     { returnDocument: "after" },
   );
-  if (!(res?.value || res)) return;
+  if (!resultDoc(res)) return;
   bossBoard.scheduleRefresh(client, guildId, true);
   const ch = await resolveChannel(client, boss?.announceChannelId);
   if (!ch || !t.message_id) return;
@@ -226,7 +240,7 @@ async function expireTreasure(client, bossId, guildId, t) {
 }
 
 // 按鈕點擊：第一個按到的人搶下寶箱（無 owner 鎖，原子判定勝者）。
-async function claim(client, interaction) {
+export async function claim(client: Client, interaction: ButtonInteraction) {
   const cfg = tcfg();
   const rest = interaction.customId.slice(PREFIX.length);
   const sep = rest.lastIndexOf("_");
@@ -234,7 +248,7 @@ async function claim(client, interaction) {
   const bossId = rest.slice(0, sep);
   const treasureId = rest.slice(sep + 1);
   const userId = interaction.user.id;
-  const guildId = interaction.guildId;
+  const guildId = interaction.guildId as string; // 魔王寶箱只在公會頻道出現
   const username = interaction.user.username;
   const member = interaction.member;
   const userMention = `<@${userId}>`;
@@ -244,7 +258,7 @@ async function claim(client, interaction) {
     { $set: { "active_treasure.claimed_by": userId, "active_treasure.claimed_at": Date.now() } },
     { returnDocument: "after" },
   );
-  const doc = res?.value || res;
+  const doc = resultDoc(res);
   if (!doc) {
     return interaction.reply({
       content: "🥲 手慢了！這個寶箱已經被別人開走（或消失）了。",
@@ -252,13 +266,13 @@ async function claim(client, interaction) {
     }).catch(() => {});
   }
 
-  const t = doc.active_treasure;
+  const t = doc.active_treasure!;
   const tier = tierByKey(t.tier);
   const tierName = tier.name || "寶箱";
 
   // ── 擬態怪：反咬（安慰獎）或被反殺（爆一筆）──
   if (t.is_mimic) {
-    let resultText;
+    let resultText: string;
     if (Math.random() < (cfg.mimicSlayChance ?? 0)) {
       const coins = rand(cfg.mimicSlayCoinMin ?? 800, cfg.mimicSlayCoinMax ?? 1600);
       await grantCoins(client, { userId, guildId, username, member, amount: coins, source: "boss_treasure" }).catch(() => {});
@@ -284,7 +298,7 @@ async function claim(client, interaction) {
   }
 
   // ── 真寶箱：稀有碎片 / 鑽石當場入袋，金幣可再賭一把 ──
-  const extraLines = [];
+  const extraLines: string[] = [];
   if (tier.rareChance && Math.random() < tier.rareChance) {
     const qty = tier.rareQty ?? 1;
     await grantRare(client, { userId, guildId, qty });
@@ -292,15 +306,16 @@ async function claim(client, interaction) {
       user: userMention, rare: String(qty), tier: tierName,
     }));
   }
-  if ((tier.diamond ?? 0) > 0) {
-    await grantDiamond(client, { userId, guildId, qty: tier.diamond });
+  const diamondQty = tier.diamond ?? 0;
+  if (diamondQty > 0) {
+    await grantDiamond(client, { userId, guildId, qty: diamondQty });
     extraLines.push(fmt(pickFrom(cfg.chestDiamondMessages) || "💎 {user} 開出鑽石 ×{diamond}！", {
-      user: userMention, diamond: String(tier.diamond), tier: tierName,
+      user: userMention, diamond: String(diamondQty), tier: tierName,
     }));
   }
 
   const coins = rand(tier.coinMin ?? 300, tier.coinMax ?? 900);
-  const gcfg = cfg.gamble || {};
+  const gcfg: Partial<NonNullable<TreasureCfg["gamble"]>> = cfg.gamble || {};
 
   if (gcfg.enabled) {
     const deadline = Date.now() + (gcfg.windowSec ?? 30) * 1000;
@@ -325,7 +340,7 @@ async function claim(client, interaction) {
   return finalizeMessage(interaction, [openLine, ...extraLines].join("\n"), openRow(bossId, treasureId, true));
 }
 
-async function finalizeMessage(interaction, content, row) {
+async function finalizeMessage(interaction: ButtonInteraction, content: string, row: ActionRowBuilder<ButtonBuilder>) {
   await interaction.update({
     content,
     components: [row],
@@ -336,14 +351,14 @@ async function finalizeMessage(interaction, content, row) {
 }
 
 // 賭局按鈕：收下（take）或賭一把（roll）。只有戰利品擁有者能操作（owner 鎖）。
-async function resolveGamble(client, interaction, action) {
+export async function resolveGamble(client: Client, interaction: ButtonInteraction, action: "take" | "roll") {
   const cfg = tcfg();
-  const gcfg = cfg.gamble || {};
+  const gcfg: Partial<NonNullable<TreasureCfg["gamble"]>> = cfg.gamble || {};
   const prefix = action === "roll" ? ROLL_PREFIX : TAKE_PREFIX;
   const rest = interaction.customId.slice(prefix.length);
   const parts = rest.split("_");
-  const ownerId = parts.pop();
-  const treasureId = parts.pop();
+  const ownerId = parts.pop() as string;
+  const treasureId = parts.pop() as string;
   const bossId = parts.join("_");
 
   if (interaction.user.id !== ownerId) {
@@ -364,7 +379,7 @@ async function resolveGamble(client, interaction, action) {
     { $set: { "active_treasure.pending_gamble.resolved": true } },
     { returnDocument: "after" },
   );
-  const doc = res?.value || res;
+  const doc = resultDoc(res);
   if (!doc) {
     return interaction.reply({
       content: "⌛ 這場賭局已經結束了。",
@@ -372,13 +387,13 @@ async function resolveGamble(client, interaction, action) {
     }).catch(() => {});
   }
 
-  const pg = doc.active_treasure.pending_gamble;
-  const guildId = interaction.guildId;
+  const pg = doc.active_treasure!.pending_gamble!;
+  const guildId = interaction.guildId as string; // 魔王寶箱只在公會頻道出現
   const username = interaction.user.username;
   const member = interaction.member;
   const userMention = `<@${ownerId}>`;
   const base = pg.coins;
-  let resultText;
+  let resultText: string;
 
   if (action === "roll") {
     if (Math.random() < (gcfg.winChance ?? 0.5)) {
@@ -404,7 +419,7 @@ async function resolveGamble(client, interaction, action) {
 }
 
 // 逾時沒出手 → 自動收下（不賭），把金幣入袋，避免玩家離開就丟失戰利品。
-async function autoCollectGamble(client, bossDoc, t) {
+async function autoCollectGamble(client: Client, bossDoc: BossEventDoc, t: BossTreasure) {
   const cfg = tcfg();
   const res = await client.bossEventsCollection.findOneAndUpdate(
     {
@@ -415,9 +430,9 @@ async function autoCollectGamble(client, bossDoc, t) {
     { $set: { "active_treasure.pending_gamble.resolved": true } },
     { returnDocument: "after" },
   );
-  const doc = res?.value || res;
+  const doc = resultDoc(res);
   if (!doc) return;
-  const pg = doc.active_treasure.pending_gamble;
+  const pg = doc.active_treasure!.pending_gamble!;
   await grantCoins(client, {
     userId: pg.userId, guildId: bossDoc.guild_id, username: pg.username, amount: pg.coins, source: "boss_treasure",
   }).catch(() => {});
@@ -437,4 +452,3 @@ async function autoCollectGamble(client, bossDoc, t) {
   }
 }
 
-module.exports = { tick, claim, resolveGamble, PREFIX, TAKE_PREFIX, ROLL_PREFIX };
