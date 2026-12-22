@@ -1,4 +1,4 @@
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -6,17 +6,32 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { COIN_EMOJI } = require("../../constants/coin");
-const { theft } = require("../../config");
+} from "discord.js";
+import type { Client, SendableChannels } from "discord.js";
+import { COIN_EMOJI } from "../../constants/coin";
+import { theft } from "../../config";
+import type { HuntResult, FleeStage, FleeStepResult } from "./theftService";
+
+/** 反擊 / 認賠型事件（catchDetective 換皮）共用的結果形狀 */
+interface CatchOutcome {
+  win: boolean;
+  recovered?: number;
+  penalty?: number;
+}
 
 // 把治安動態推到設定的通緝廣播頻道。
 // 回傳是否有送出（未設頻道 / 與 skipChannelId 相同 → 不送，回 false，讓呼叫端決定退回原頻道）。
-async function broadcast(client, container, skipChannelId = null) {
+async function broadcast(
+  client: Client,
+  container: ContainerBuilder,
+  skipChannelId: string | null = null
+): Promise<boolean> {
   const chId = theft?.announceChannelId;
   if (!chId || chId === skipChannelId) return false;
-  const ch = await client.channels.fetch(chId).catch(() => null);
-  if (!ch?.isTextBased?.()) return false;
+  const raw = await client.channels.fetch(chId).catch(() => null);
+  // isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
+  if (!raw?.isTextBased?.()) return false;
+  const ch = raw as SendableChannels;
   await ch
     .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
     .catch(() => {});
@@ -24,7 +39,7 @@ async function broadcast(client, container, skipChannelId = null) {
 }
 
 // 紅色錯誤 Container（對齊 CLAUDE.md UX #2）：標題 + 具體差距 + -# 解決提示。
-function errorContainer(title, body, hint) {
+function errorContainer(title: string, body?: string, hint?: string): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -39,14 +54,18 @@ function errorContainer(title, body, hint) {
   return container;
 }
 
-function infoContainer(accent, content) {
+function infoContainer(accent: number, content: string): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(accent)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
 }
 
 // 追捕結果（公開）：成功搶下賞金 / 通緝犯逃脫。
-function huntResultContainer(result, hunterId, wantedUserId) {
+function huntResultContainer(
+  result: Extract<HuntResult, { ok: true }>,
+  hunterId: string,
+  wantedUserId: string
+): ContainerBuilder {
   if (result.success) {
     const fineNote =
       result.hunterFineShare > 0
@@ -67,7 +86,7 @@ function huntResultContainer(result, hunterId, wantedUserId) {
       );
   }
   // 逃脫達上限 → 成功脫罪、通緝解除
-  if (result.escaped) {
+  if ("escaped" in result && result.escaped) {
     return new ContainerBuilder()
       .setAccentColor(0x9b59b6)
       .addTextDisplayComponents(
@@ -81,12 +100,12 @@ function huntResultContainer(result, hunterId, wantedUserId) {
         new TextDisplayBuilder().setContent("-# 這隻老狐狸溜了…下次別再讓他失風就沒戲唱了。")
       );
   }
-  const lines = [];
+  const lines: string[] = [];
   if (result.escapeCount && result.clearAt) {
     lines.push(`-# 他已躲過 **${result.escapeCount}/${result.clearAt}** 次，躲滿就脫罪。你這次不能再追他了。`);
   }
   lines.push(
-    result.cooldownUntil
+    "cooldownUntil" in result && result.cooldownUntil
       ? `-# 他躲起來了，<t:${Math.floor(result.cooldownUntil / 1000)}:R> 之後其他人才能再追捕。`
       : "-# 賞金續留通緝榜，換人再試試看！"
   );
@@ -103,19 +122,24 @@ function huntResultContainer(result, hunterId, wantedUserId) {
 }
 
 // ── 失風追逃小遊戲 ────────────────────────────────────
-function riskWord(rate) {
+function riskWord(rate: number): string {
   if (rate < 0.2) return "穩";
   if (rate < 0.45) return "險";
   return "玩命";
 }
 
-function progressBar(distance, clear) {
+function progressBar(distance: number, clear: number): string {
   const filled = Math.max(0, Math.min(clear, distance));
   return "🟧".repeat(filled) + "⬜".repeat(Math.max(0, clear - filled));
 }
 
 // 逃亡進行中：進度條 + 各路線風險 + 每條路線一顆按鈕，全部限本人操作。
-function fleeChaseContainer(ownerId, token, stage, bounty) {
+function fleeChaseContainer(
+  ownerId: string,
+  token: string,
+  stage: FleeStage,
+  bounty: number
+): ContainerBuilder {
   const { distance, distanceToClear, routes } = stage;
   const container = new ContainerBuilder()
     .setAccentColor(0xe67e22)
@@ -140,7 +164,7 @@ function fleeChaseContainer(ownerId, token, stage, bounty) {
       )
     )
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         ...routes.map((r) =>
           new ButtonBuilder()
             .setCustomId(`theft_flee_${ownerId}_${token}_${r.key}`)
@@ -159,7 +183,7 @@ function fleeChaseContainer(ownerId, token, stage, bounty) {
 }
 
 // 逃亡終局（私人）：清白脫身 / 被逮上榜。
-function fleeOutcomeContainer(result) {
+function fleeOutcomeContainer(result: Extract<FleeStepResult, { ok: true }>): ContainerBuilder {
   if (result.outcome === "escaped") {
     return new ContainerBuilder()
       .setAccentColor(0x2ecc71)
@@ -173,7 +197,8 @@ function fleeOutcomeContainer(result) {
         new TextDisplayBuilder().setContent("-# 這次算你走運。收手金盆洗手，還是再幹一票？")
       );
   }
-  const expiresEpoch = Math.floor((result.expiresAt || Date.now()) / 1000);
+  const expiresAt = "expiresAt" in result ? result.expiresAt : 0;
+  const expiresEpoch = Math.floor((expiresAt || Date.now()) / 1000);
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(
@@ -191,7 +216,11 @@ function fleeOutcomeContainer(result) {
 }
 
 // 通緝令（公開廣播）：帶「我要追捕」按鈕，逃亡失敗上榜 / 逾時上榜共用。
-function wantedAnnounceContainer(userId, bounty, expiresAt) {
+function wantedAnnounceContainer(
+  userId: string,
+  bounty: number,
+  expiresAt: number
+): ContainerBuilder {
   const expiresEpoch = Math.floor(expiresAt / 1000);
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
@@ -205,7 +234,7 @@ function wantedAnnounceContainer(userId, bounty, expiresAt) {
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`theft_hunt_${userId}`)
           .setLabel("我要追捕")
@@ -216,7 +245,12 @@ function wantedAnnounceContainer(userId, bounty, expiresAt) {
 }
 
 // 懸賞通緝令（公開廣播）：報案人出錢把兇手掛上榜，帶「我要追捕」按鈕。
-function bountyAnnounceContainer(victimId, culpritId, bounty, expiresAt) {
+function bountyAnnounceContainer(
+  victimId: string,
+  culpritId: string,
+  bounty: number,
+  expiresAt: number
+): ContainerBuilder {
   const expiresEpoch = Math.floor(expiresAt / 1000);
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
@@ -230,7 +264,7 @@ function bountyAnnounceContainer(victimId, culpritId, bounty, expiresAt) {
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId(`theft_hunt_${culpritId}`)
           .setLabel("我要追捕")
@@ -241,19 +275,19 @@ function bountyAnnounceContainer(victimId, culpritId, bounty, expiresAt) {
 }
 
 // ── 看門狗被引開（沒擋下時的私人 flavor，只有小偷看得到）──
-const WATCHDOG_DISTRACTIONS = {
+const WATCHDOG_DISTRACTIONS: Record<string, string> = {
   lured: "🍖 你丟了根骨頭把看門狗引開，趁牠低頭啃食時得手！",
   asleep: "💤 看門狗正趴著打盹，你躡手躡腳摸了進去！",
   chase: "🐈 看門狗追野貓去了，你趁牠不在偷偷下手！",
 };
-function watchdogDistractionLine(event) {
-  return WATCHDOG_DISTRACTIONS[event] || WATCHDOG_DISTRACTIONS.lured;
+function watchdogDistractionLine(event: string | null | undefined): string {
+  return (event && WATCHDOG_DISTRACTIONS[event]) || WATCHDOG_DISTRACTIONS.lured;
 }
 
 // ── 報案壞事件（偵探出包）：私人 Container + 公開廣播文案 ──
-const n = (v) => (v || 0).toLocaleString();
+const n = (v: number | null | undefined): string => (v || 0).toLocaleString();
 
-const STYLE = {
+const STYLE: Record<string, ButtonStyle> = {
   Danger: ButtonStyle.Danger,
   Primary: ButtonStyle.Primary,
   Secondary: ButtonStyle.Secondary,
@@ -261,21 +295,67 @@ const STYLE = {
 };
 
 // 反擊型事件（走 catchDetective 的 50% 賭一把，各事件換皮）共用的兩顆按鈕
-function catchChoices(ctx, m) {
+/** 壞事件呈現資料共用的欄位（choices 的 ctx 由 reportBadEventContainer 算好） */
+interface EventCtx {
+  fee: number;
+  extra: number;
+  recoverable: number;
+  winPct: number;
+}
+
+interface EventChoice {
+  action: string;
+  emoji: string;
+  style: string;
+  label: string;
+  amount: number;
+}
+
+/** 反擊型事件的換皮文案（只有走 catchDetective 的那幾種事件有 action / giveup） */
+interface EventAction {
+  emoji: string;
+  verb: string;
+  winHead: string;
+  win: (recovered: number) => string;
+  loseHead: string;
+  lose: (penalty: number) => string;
+  loseZero: string;
+  bcWin: (uid: string, recovered: number) => string;
+  bcLose: (uid: string, penalty: number) => string;
+}
+
+interface EventMeta {
+  accent: number;
+  heading: string;
+  detail: (tierLabel: string, fee: number, extra: number, accused: string | null) => string;
+  broadcast: (uid: string, tierLabel: string, accused: string | null) => string;
+  prompt: string;
+  choices: (ctx: EventCtx, meta: EventMeta) => EventChoice[];
+  action?: EventAction;
+  giveup?: { emoji: string; label: string; head: string; body: string };
+}
+
+function catchChoices(ctx: EventCtx, m: EventMeta): EventChoice[] {
   return [
     {
       action: "catch",
-      emoji: m.action.emoji,
+      emoji: m.action!.emoji,
       style: "Danger",
-      label: `${m.action.verb}（${ctx.winPct}% 討回 ${n(ctx.recoverable)}）`,
+      label: `${m.action!.verb}（${ctx.winPct}% 討回 ${n(ctx.recoverable)}）`,
       amount: ctx.recoverable,
     },
-    { action: "giveup", emoji: m.giveup.emoji, style: "Secondary", label: m.giveup.label, amount: 0 },
+    {
+      action: "giveup",
+      emoji: m.giveup!.emoji,
+      style: "Secondary",
+      label: m.giveup!.label,
+      amount: 0,
+    },
   ];
 }
 
 // 每種壞事件的呈現資料：私人標題/內文、公開廣播、prompt、以及 choices（二選一按鈕）。
-const REPORT_BAD_EVENTS = {
+const REPORT_BAD_EVENTS: Record<string, EventMeta> = {
   abscond: {
     accent: 0xe67e22,
     heading: "🕵️‍♂️💨 偵探捲款跑路了！",
@@ -416,12 +496,27 @@ const REPORT_BAD_EVENTS = {
   },
 };
 
-function catchWinPct() {
+function catchWinPct(): number {
   return Math.round((theft?.report?.catch?.winRate ?? 0.5) * 100);
 }
 
 // 報案壞事件（私人 ephemeral）：標題/內文 + 該事件專屬的兩顆選項按鈕。
-function reportBadEventContainer(event, { tierLabel, fee, extra = 0, ownerId, accused = null }) {
+function reportBadEventContainer(
+  event: string,
+  {
+    tierLabel,
+    fee,
+    extra = 0,
+    ownerId,
+    accused = null,
+  }: {
+    tierLabel: string;
+    fee: number;
+    extra?: number;
+    ownerId: string;
+    accused?: string | null;
+  }
+): ContainerBuilder {
   const meta = REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond;
   const recoverable = (fee || 0) + (extra || 0);
   const ctx = { fee: fee || 0, extra: extra || 0, recoverable, winPct: catchWinPct() };
@@ -441,23 +536,28 @@ function reportBadEventContainer(event, { tierLabel, fee, extra = 0, ownerId, ac
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(meta.prompt))
-    .addActionRowComponents(new ActionRowBuilder().addComponents(...buttons));
+    .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons));
 }
 
 // 報案壞事件（公開廣播）：把偵探的糗事推到治安頻道增加趣味。
-function reportBadEventBroadcast(event, victimId, tierLabel, accused = null) {
+function reportBadEventBroadcast(
+  event: string,
+  victimId: string,
+  tierLabel: string,
+  accused: string | null = null
+): ContainerBuilder {
   const meta = REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond;
   return infoContainer(meta.accent, meta.broadcast(victimId, tierLabel, accused));
 }
 
 // 反擊結果（私人）：討回 / 反被坑，文案依事件換皮。
-function reportCatchContainer(event, result) {
-  const a = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).action;
+function reportCatchContainer(event: string, result: CatchOutcome): ContainerBuilder {
+  const a = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).action as EventAction;
   if (result.win) {
     return new ContainerBuilder()
       .setAccentColor(0xf1c40f)
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(`# ${a.winHead}\n${a.win(result.recovered)}`)
+        new TextDisplayBuilder().setContent(`# ${a.winHead}\n${a.win(result.recovered ?? 0)}`)
       )
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent("-# 這次沒讓他得逞，損失全數討回。")
@@ -467,7 +567,9 @@ function reportCatchContainer(event, result) {
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        result.penalty > 0 ? `# ${a.loseHead}\n${a.lose(result.penalty)}` : `# 😭 撲了個空\n${a.loseZero}`
+        (result.penalty ?? 0) > 0
+        ? `# ${a.loseHead}\n${a.lose(result.penalty ?? 0)}`
+        : `# 😭 撲了個空\n${a.loseZero}`
       )
     )
     .addTextDisplayComponents(
@@ -476,22 +578,32 @@ function reportCatchContainer(event, result) {
 }
 
 // 反擊結果（公開廣播），文案依事件換皮。
-function reportCatchBroadcast(event, victimId, result) {
-  const a = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).action;
+function reportCatchBroadcast(
+  event: string,
+  victimId: string,
+  result: CatchOutcome
+): ContainerBuilder {
+  const a = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).action as EventAction;
   return infoContainer(
     result.win ? 0xf1c40f : 0x95a5a6,
-    result.win ? a.bcWin(victimId, result.recovered) : a.bcLose(victimId, result.penalty)
+    result.win
+      ? a.bcWin(victimId, result.recovered ?? 0)
+      : a.bcLose(victimId, result.penalty ?? 0)
   );
 }
 
 // 認賠退場（私人），文案依事件換皮。
-function reportGiveupContainer(event) {
-  const g = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).giveup;
+function reportGiveupContainer(event: string): ContainerBuilder {
+  const g = (REPORT_BAD_EVENTS[event] || REPORT_BAD_EVENTS.abscond).giveup!;
   return infoContainer(0x95a5a6, `# ${g.head}\n${g.body}`);
 }
 
 // ── 監守自盜「報警抓他」──
-function reportSelfHeistContainer(result) {
+function reportSelfHeistContainer(result: {
+  win: boolean;
+  recovered?: number;
+  penalty?: number;
+}): ContainerBuilder {
   if (result.win) {
     return new ContainerBuilder()
       .setAccentColor(0xf1c40f)
@@ -506,26 +618,29 @@ function reportSelfHeistContainer(result) {
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        result.penalty > 0
+        (result.penalty ?? 0) > 0
           ? `# 🏃 讓他跑了\n他早有準備，反手誣賴你，你又被搜刮 **${n(result.penalty)}** ${COIN_EMOJI}…`
           : `# 🏃 讓他跑了\n他溜得比誰都快，好在你錢包空空沒得訛。`
       )
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("-# 監守自盜的老油條，跑起來也專業。"));
 }
-function reportSelfHeistBroadcast(victimId, result) {
+function reportSelfHeistBroadcast(
+  victimId: string,
+  result: { win: boolean; recovered?: number; penalty?: number }
+): ContainerBuilder {
   return infoContainer(
     result.win ? 0xf1c40f : 0x95a5a6,
     result.win
       ? `🚔 <@${victimId}> 報警逮到監守自盜的賊偵探，入袋 **${n(result.recovered)}** ${COIN_EMOJI}！`
-      : result.penalty > 0
+      : (result.penalty ?? 0) > 0
         ? `🏃 <@${victimId}> 想抓賊偵探反被誣賴，又被搜刮 **${n(result.penalty)}** ${COIN_EMOJI}！`
         : `🏃 <@${victimId}> 想抓賊偵探，被他溜了。`
   );
 }
 
 // ── 監守自盜「收編當內應」──
-function reportRecruitContainer() {
+function reportRecruitContainer(): ContainerBuilder {
   return infoContainer(
     0x2ecc71,
     "# 🤝 收編成功！\n你把這個賊偵探收編成內應，他答應**下次 `/報案` 免費**幫你查——以後有他罩著，查案不出包。"
@@ -533,7 +648,7 @@ function reportRecruitContainer() {
 }
 
 // ── 賭徒偵探「跟他賭」──
-function reportGambleContainer(result) {
+function reportGambleContainer(result: { win: boolean; payout: number }): ContainerBuilder {
   if (result.win) {
     return new ContainerBuilder()
       .setAccentColor(0xf1c40f)
@@ -551,7 +666,10 @@ function reportGambleContainer(result) {
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("-# 賭博一時爽…下次還是乖乖查案吧。"));
 }
-function reportGambleBroadcast(victimId, result) {
+function reportGambleBroadcast(
+  victimId: string,
+  result: { win: boolean; payout: number }
+): ContainerBuilder {
   return infoContainer(
     result.win ? 0xf1c40f : 0x95a5a6,
     result.win
@@ -561,7 +679,7 @@ function reportGambleBroadcast(victimId, result) {
 }
 
 // ── 賭徒偵探「不賭」──
-function reportGambleSkipContainer(result) {
+function reportGambleSkipContainer(result: { refunded: number }): ContainerBuilder {
   return infoContainer(
     0x95a5a6,
     `# 🚶 不賭\n你叫偵探別鬧，他摸摸鼻子把 **${n(result.refunded)}** ${COIN_EMOJI} 委託費退你了。`
@@ -569,7 +687,7 @@ function reportGambleSkipContainer(result) {
 }
 
 // ── 抓錯人「將錯就錯 / 道歉放人」──
-function reportMisidContainer(result) {
+function reportMisidContainer(result: { kind: string; cost: number }): ContainerBuilder {
   if (result.kind === "frame") {
     return new ContainerBuilder()
       .setAccentColor(0x95a5a6)
@@ -585,7 +703,10 @@ function reportMisidContainer(result) {
     `# 🙏 道歉放人\n你付了 **${n(result.cost)}** ${COIN_EMOJI} 名譽費向對方賠不是，把人放了。`
   );
 }
-function reportMisidBroadcast(victimId, result) {
+function reportMisidBroadcast(
+  victimId: string,
+  result: { kind: string; cost: number }
+): ContainerBuilder {
   return infoContainer(
     0x95a5a6,
     result.kind === "frame"
@@ -595,7 +716,7 @@ function reportMisidBroadcast(victimId, result) {
 }
 
 // ── 釣魚執法（好事件・終局・私人）──
-function reportFishingContainer({ stingLeft }) {
+function reportFishingContainer({ stingLeft }: { stingLeft: number }): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(0x2ecc71)
     .addTextDisplayComponents(
@@ -607,7 +728,7 @@ function reportFishingContainer({ stingLeft }) {
       new TextDisplayBuilder().setContent(`-# 目前陷阱數：**${stingLeft}**。守株待兔，就等賊上門。`)
     );
 }
-function reportFishingBroadcast(victimId) {
+function reportFishingBroadcast(victimId: string): ContainerBuilder {
   return infoContainer(
     0x2ecc71,
     `🎣 <@${victimId}> 的偵探設下釣魚執法陷阱，下個手癢的小偷準備當場失風吧！`
@@ -615,7 +736,7 @@ function reportFishingBroadcast(victimId) {
 }
 
 // ── 偵探喝掛（壞事件・終局・無選擇・私人）──
-function reportDrunkContainer({ refunded }) {
+function reportDrunkContainer({ refunded }: { refunded: number }): ContainerBuilder {
   return new ContainerBuilder()
     .setAccentColor(0xe67e22)
     .addTextDisplayComponents(
@@ -626,11 +747,11 @@ function reportDrunkContainer({ refunded }) {
     )
     .addTextDisplayComponents(new TextDisplayBuilder().setContent("-# 下次找個清醒點的偵探吧。"));
 }
-function reportDrunkBroadcast(victimId) {
+function reportDrunkBroadcast(victimId: string): ContainerBuilder {
   return infoContainer(0xe67e22, `🍺 <@${victimId}> 委託的偵探喝到不省人事，案子直接辦砸！`);
 }
 
-module.exports = {
+export {
   errorContainer,
   infoContainer,
   huntResultContainer,

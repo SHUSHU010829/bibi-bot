@@ -65,13 +65,15 @@ module.exports = async (client, interaction) => {
         member: interaction.member,
       });
       if (!result.ok) {
-        const cdEpoch = result.readyAt ? Math.floor(result.readyAt / 1000) : 0;
+        const cdEpoch = "readyAt" in result ? Math.floor(result.readyAt / 1000) : 0;
         const map = {
           self: ["🪞 不能追捕自己", "自首請用 /自首。", null],
           not_wanted: ["🕊️ 對方已不在逃", "這名通緝犯已被處理或自首了。", "刷新 /通緝榜 看看還有誰。"],
           daily_limit: [
             "🕵️ 今日追捕次數已用完",
-            `你今天已追捕 ${result.todayCount}/${result.dailyLimit} 次。`,
+            `你今天已追捕 ${"todayCount" in result ? result.todayCount : 0}/${
+              "dailyLimit" in result ? result.dailyLimit : 0
+            } 次。`,
             "明天（台灣時間 00:00）重置。",
           ],
           hunt_cooldown: [
@@ -278,6 +280,7 @@ module.exports = async (client, interaction) => {
       }
       if (action === "shreport") {
         const result = await theftService.selfHeistReport(client, { ...base, fee: amount });
+        if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportSelfHeistContainer(result));
         broadcast(client, reportSelfHeistBroadcast(ownerId, result)).catch(() => {});
         return;
@@ -288,12 +291,14 @@ module.exports = async (client, interaction) => {
       }
       if (action === "bet") {
         const result = await theftService.gambleBet(client, { ...base, fee: amount });
+        if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportGambleContainer(result));
         broadcast(client, reportGambleBroadcast(ownerId, result)).catch(() => {});
         return;
       }
       if (action === "betskip") {
         const result = await theftService.gambleSkip(client, { ...base, fee: amount });
+        if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         return show(reportGambleSkipContainer(result));
       }
       if (action === "frame" || action === "apolo") {
@@ -302,6 +307,7 @@ module.exports = async (client, interaction) => {
           fee: amount,
           kind: action === "frame" ? "frame" : "apologize",
         });
+        if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportMisidContainer(result));
         broadcast(client, reportMisidBroadcast(ownerId, result)).catch(() => {});
         return;

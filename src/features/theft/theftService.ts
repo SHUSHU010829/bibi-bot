@@ -1,16 +1,67 @@
-require("colors");
-const crypto = require("crypto");
-const { DateTime } = require("luxon");
-const { theft } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const buffResolver = require("../buff/buffResolver");
-const theftProfile = require("./theftProfile");
+import "colors";
+import crypto from "crypto";
+import { DateTime } from "luxon";
+import type { Client, GuildMember } from "discord.js";
+import type { Collection, WithId } from "mongodb";
+import { theft } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import * as buffResolver from "../buff/buffResolver";
+import * as theftProfile from "./theftProfile";
+import type { WantedDoc, TheftLogDoc, TheftLogType } from "../../types/db";
 
-const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
+
+/** 錢包級距：每一段只抽該段比例（upTo 為 null 代表最後一段無上限） */
+interface StealBracket {
+  upTo: number | null;
+  pct: number;
+}
+
+/** 報案可挑的偵探分級（config: theft.report.tiers；只有王牌偵探有 specialEvents） */
+export interface ReportTier {
+  key: string;
+  name: string;
+  emoji: string;
+  fee: number;
+  investigateRate: number;
+  investigateRateStale: number;
+  goodEventChance: number;
+  badEventChance: number;
+  desc?: string;
+  specialEvents?: { key: string; chance: number; loss?: number }[];
+}
+
+/** 逃亡小遊戲的一條路線（config: theft.escapeRun.routes） */
+interface FleeRoute {
+  key: string;
+  emoji: string;
+  name: string;
+  riskMul: number;
+  advance: number;
+}
+
+/** 加權隨機清單的一項（事件表、看門狗引開文案） */
+interface WeightedEntry {
+  key: string;
+  weight?: number;
+}
+
+/** 逃亡小遊戲某一關的即時風險，送給 view 畫路線按鈕 */
+export interface FleeStage {
+  distance: number;
+  distanceToClear: number;
+  routes: {
+    key: string;
+    emoji: string;
+    name: string;
+    advance: number;
+    catchRate: number;
+  }[];
+}
 
 // 累進級距：每一段錢包只抽該段的比例，越後面的錢比例越低。
 // 大戶總額仍隨財富上升，但邊際遞減，避免鯨魚一次被搬空。
-function grossSteal(wallet, brackets) {
+function grossSteal(wallet: number, brackets: StealBracket[] | undefined): number {
   if (!Array.isArray(brackets) || !brackets.length) return 0;
   let prev = 0;
   let total = 0;
@@ -25,21 +76,28 @@ function grossSteal(wallet, brackets) {
 }
 
 function cfg() {
-  return theft || {};
+  return theft;
 }
-function tz() {
+function tz(): string {
   return cfg().timezone || "Asia/Taipei";
 }
-function dayKey() {
-  return DateTime.now().setZone(tz()).toISODate();
+function dayKey(): string {
+  // toISODate() 只有在時區設定不合法時才回 null
+  return DateTime.now().setZone(tz()).toISODate() as string;
 }
-function dayStart() {
+function dayStart(): Date {
   return DateTime.now().setZone(tz()).startOf("day").toJSDate();
 }
 
 // 非阻塞觸發盜賊類稱號解鎖檢查（慣竊 / 賞金獵人）。
-function checkTheftTitles(client, userId, guildId, member) {
+function checkTheftTitles(
+  client: Client,
+  userId: string,
+  guildId: string,
+  member?: GuildMember | null
+): void {
   try {
+    // lazy require 刻意保留：gameTitleService 會反向依賴盜賊統計，改成頂層 import 會成環
     require("../gameTitles/gameTitleService")
       .check(client, { userId, guildId, member }, ["theft"])
       .catch(() => {});
@@ -48,26 +106,46 @@ function checkTheftTitles(client, userId, guildId, member) {
   }
 }
 
-async function getWallet(client, userId, guildId) {
+async function getWallet(
+  client: Client,
+  userId: string,
+  guildId: string
+): Promise<{ balance: number; createdAt: Date | null }> {
   const doc = await client.userCoinsCollection
     .findOne({ userId, guildId })
     .catch(() => null);
   return { balance: doc?.totalCoins || 0, createdAt: doc?.createdAt || null };
 }
 
-async function activeWanted(client, userId, guildId) {
+async function activeWanted(
+  client: Client,
+  userId: string,
+  guildId: string
+): Promise<WithId<WantedDoc> | null> {
   return client.wantedListCollection
     .findOne({ userId, guildId, status: "wanted" })
     .catch(() => null);
 }
 
 // ── 治安基金：犯罪者繳的錢（贖罪金燒掉那半 + 自首保釋）累積，週結算發給榜首獵人 ──
-function fundKey(guildId) {
+function fundKey(guildId: string): string {
   return `theft_fund:${guildId}`;
 }
-async function addToFund(client, guildId, amount) {
+// Counters 共用一個 index signature 型別（欄位推成 unknown），$inc 與讀取都吃不下數字，
+// 所以在這裡宣告治安基金那一筆的實際形狀。
+interface FundCounter {
+  _id: string;
+  pool?: number;
+  updatedAt?: Date;
+}
+
+function fundCounters(client: Client): Collection<FundCounter> {
+  return client.countersCollection as unknown as Collection<FundCounter>;
+}
+
+async function addToFund(client: Client, guildId: string, amount: number): Promise<void> {
   if (!client.countersCollection || !(amount > 0)) return;
-  await client.countersCollection
+  await fundCounters(client)
     .updateOne(
       { _id: fundKey(guildId) },
       { $inc: { pool: amount }, $set: { updatedAt: new Date() } },
@@ -75,14 +153,28 @@ async function addToFund(client, guildId, amount) {
     )
     .catch(() => {});
 }
-async function getFund(client, guildId) {
+async function getFund(client: Client, guildId: string): Promise<number> {
   if (!client.countersCollection) return 0;
-  const doc = await client.countersCollection.findOne({ _id: fundKey(guildId) }).catch(() => null);
+  const doc = await fundCounters(client)
+    .findOne({ _id: fundKey(guildId) })
+    .catch(() => null);
   return doc?.pool || 0;
 }
 // 週結算：本週逮捕人數最多的獵人依名次權重瓜分整池，池歸零。無人可領則累積到下週。
 // 排名以「逮捕人數」為主，人數相同再比賞金收入。
-async function payoutWeeklyFund(client, guildId) {
+interface FundWinner {
+  userId: string;
+  rank: number;
+  amount: number;
+  earned: number;
+  hunts: number;
+}
+
+export type PayoutResult =
+  | { paid: false; pool: number; reason: "empty" | "no_hunter" }
+  | { paid: true; pool: number; winners: FundWinner[] };
+
+async function payoutWeeklyFund(client: Client, guildId: string): Promise<PayoutResult | null> {
   const f = cfg().fund || {};
   if (!client.countersCollection || !client.theftLogsCollection) return null;
   const pool = await getFund(client, guildId);
@@ -90,15 +182,15 @@ async function payoutWeeklyFund(client, guildId) {
 
   const shares = f.shares && f.shares.length ? f.shares : [1];
   const since = new Date(Date.now() - (f.weekWindowMs ?? 604800000));
-  const agg = await client.theftLogsCollection
-    .aggregate([
+  const agg = (await client.theftLogsCollection
+    .aggregate<{ _id: string; earned: number; hunts: number }>([
       { $match: { guildId, type: "hunt", success: true, ts: { $gte: since } } },
       { $group: { _id: "$actor_id", earned: { $sum: "$amount" }, hunts: { $sum: 1 } } },
       { $sort: { hunts: -1, earned: -1 } },
       { $limit: shares.length },
     ])
     .toArray()
-    .catch(() => []);
+    .catch(() => [])) as { _id: string; earned: number; hunts: number }[];
   if (!agg.length) return { paid: false, pool, reason: "no_hunter" };
 
   // 名次不足時把權重重新歸一化，確保整池發完；餘數歸榜首。
@@ -131,7 +223,9 @@ async function payoutWeeklyFund(client, guildId) {
   return { paid: true, pool, winners };
 }
 
-async function logEvent(client, doc) {
+type LogInput = Omit<TheftLogDoc, "day" | "ts"> & { type: TheftLogType };
+
+async function logEvent(client: Client, doc: LogInput) {
   return client.theftLogsCollection
     .insertOne({ ...doc, day: dayKey(), ts: new Date() })
     .catch((e) => console.log(`[THEFT] log insert 失敗：${e.message}`.yellow));
@@ -140,7 +234,11 @@ async function logEvent(client, doc) {
 // 釋放託管的賞金（脫罪 / 到期時）：
 //   一般通緝＝通緝犯自己凍結的錢 → 退還本人；
 //   懸賞通緝（funded_by＝報案人出的錢）→ 進治安基金，不退兇手也不退報案人。
-async function releaseEscrowedBounty(client, wanted, reason) {
+async function releaseEscrowedBounty(
+  client: Client,
+  wanted: WantedDoc,
+  reason: string
+): Promise<void> {
   if (!(wanted.bounty > 0)) return;
   if (wanted.funded_by) {
     await addToFund(client, wanted.guildId, wanted.bounty);
@@ -149,7 +247,7 @@ async function releaseEscrowedBounty(client, wanted, reason) {
   await grantCoins(client, {
     userId: wanted.userId,
     guildId: wanted.guildId,
-    username: wanted.username,
+    username: wanted.username ?? undefined,
     amount: wanted.bounty,
     source: "bounty_refund",
     meta: { reason, wantedId: wanted.wanted_id },
@@ -157,7 +255,64 @@ async function releaseEscrowedBounty(client, wanted, reason) {
 }
 
 // ── /偷竊 ─────────────────────────────────────────────
-async function steal(client, { guildId, actorId, actorName, targetId, targetName, member }) {
+export type StealResult =
+  | { ok: false; reason: "disabled" | "self_wanted" | "target_newbie" | "race" }
+  | { ok: false; reason: "parole"; until: number }
+  | { ok: false; reason: "no_bounty_funds"; need: number; have: number }
+  | { ok: false; reason: "daily_limit"; dailyLimit: number; todayCount: number }
+  | { ok: false; reason: "pair_cooldown"; readyAt: number }
+  | { ok: false; reason: "target_poor"; minWallet: number }
+  | { ok: false; reason: "target_maxed" }
+  | { ok: false; reason: "target_watchdog"; pairReadyAt: number | null }
+  | {
+      ok: true;
+      success: true;
+      stolen: number;
+      net: number;
+      rake: number;
+      usedCloak: boolean;
+      watchdogDistracted: string | null;
+      notoriety: number;
+      stealCap: number;
+      cappedByNotoriety: boolean;
+      newBalance: number | null;
+    }
+  | {
+      ok: true;
+      success: false;
+      fleeing: false;
+      stung: boolean;
+      bounty: number;
+      expiresAt: number;
+    }
+  | {
+      ok: true;
+      success: false;
+      fleeing: true;
+      stung: boolean;
+      token: string;
+      bounty: number;
+      stage: FleeStage;
+    };
+
+async function steal(
+  client: Client,
+  {
+    guildId,
+    actorId,
+    actorName,
+    targetId,
+    targetName,
+    member,
+  }: {
+    guildId: string;
+    actorId: string;
+    actorName: string;
+    targetId: string;
+    targetName?: string;
+    member?: GuildMember | null;
+  }
+): Promise<StealResult> {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection || !client.theftLogsCollection) {
     return { ok: false, reason: "disabled" };
@@ -175,7 +330,7 @@ async function steal(client, { guildId, actorId, actorName, targetId, targetName
   // 自首後的假釋觀察期：期間不能再犯，代價從「純扣錢」延伸為時間成本
   const actorProf = await theftProfile.getOrCreate(client, actorId, guildId);
   if ((actorProf.parole_until || 0) > Date.now()) {
-    return { ok: false, reason: "parole", until: actorProf.parole_until };
+    return { ok: false, reason: "parole", until: actorProf.parole_until ?? 0 };
   }
 
   // 賞金本金門檻：錢包須付得起失風的託管賞金
@@ -244,7 +399,7 @@ async function steal(client, { guildId, actorId, actorName, targetId, targetName
   // 看門狗：最後一道防線，有 watchdogBlockRate 機率擋下（非必定）。
   //   擋下 → 消耗一隻、回 target_watchdog；
   //   沒擋下 → 看門狗被引開（食物 / 睡著 / 追貓），小偷趁隙得手，狗沒消耗、留著下次守。
-  let watchdogDistracted = null;
+  let watchdogDistracted: string | null = null;
   if ((targetProfile.watchdog_count || 0) > 0) {
     if (Math.random() < (c.defense?.watchdogBlockRate ?? 0.7)) {
       await client.theftProfilesCollection.updateOne(
@@ -308,7 +463,7 @@ async function steal(client, { guildId, actorId, actorName, targetId, targetName
       (s.baseCap ?? 3000) + notoriety * (s.capPerNotoriety ?? 300),
       hardCap
     );
-    const gross = grossSteal(targetWallet.balance, s.brackets);
+    const gross = grossSteal(targetWallet.balance, s.brackets as StealBracket[] | undefined);
     let stolen = clamp(gross, s.stealMin ?? 100, stealCap);
     stolen = Math.min(stolen, targetWallet.balance);
     // 被惡名上限壓住（且還有成長空間）→ 提示玩家再有名一點能偷更多
@@ -357,8 +512,8 @@ async function steal(client, { guildId, actorId, actorName, targetId, targetName
     checkTheftTitles(client, actorId, guildId, member);
 
     return {
-      ok: true,
-      success: true,
+      ok: true as const,
+      success: true as const,
       stolen,
       net,
       rake,
@@ -441,20 +596,78 @@ async function steal(client, { guildId, actorId, actorName, targetId, targetName
   if (!e.enabled || !fleeRoutes(e).length) {
     const w = await becomeWanted(client, { userId: actorId, guildId, username: actorName });
     return {
-      ok: true,
-      success: false,
-      fleeing: false,
+      ok: true as const,
+      success: false as const,
+      fleeing: false as const,
       stung,
       bounty: w?.bounty ?? bounty,
       expiresAt: w?.expiresAt ?? Date.now() + wantedTtlMs,
     };
   }
 
-  return { ok: true, success: false, fleeing: true, stung, token: fleeToken, bounty, stage: fleeStageInfo(e, 0) };
+  return {
+    ok: true as const,
+    success: false as const,
+    fleeing: true as const,
+    stung,
+    token: fleeToken,
+    bounty,
+    stage: fleeStageInfo(e, 0),
+  };
 }
 
 // ── /追捕 ─────────────────────────────────────────────
-async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId, member }) {
+export type HuntResult =
+  | { ok: false; reason: "disabled" | "self" | "not_wanted" | "already_failed" | "race" }
+  | { ok: false; reason: "hunt_cooldown"; readyAt: number }
+  | { ok: false; reason: "daily_limit"; dailyLimit: number; todayCount: number }
+  | {
+      ok: true;
+      success: false;
+      escaped: true;
+      escapeCount: number;
+      clearAt: number;
+      hunterAtk: number;
+      wantedAtk: number;
+      bounty: number;
+    }
+  | {
+      ok: true;
+      success: false;
+      hunterAtk: number;
+      wantedAtk: number;
+      bounty: number;
+      cooldownUntil: number;
+      escapeCount: number;
+      clearAt: number;
+    }
+  | {
+      ok: true;
+      success: true;
+      bounty: number;
+      fine: number;
+      hunterFineShare: number;
+      hunterAtk: number;
+      wantedAtk: number;
+      hunterBalance: number | null;
+    };
+
+async function huntWanted(
+  client: Client,
+  {
+    guildId,
+    hunterId,
+    hunterName,
+    wantedUserId,
+    member,
+  }: {
+    guildId: string;
+    hunterId: string;
+    hunterName?: string;
+    wantedUserId: string;
+    member?: GuildMember | null;
+  }
+): Promise<HuntResult> {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection) return { ok: false, reason: "disabled" };
   const h = c.hunt || {};
@@ -488,7 +701,7 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
     { $set: { status: "resolving", updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!(locked?.value || locked)) return { ok: false, reason: "race" };
+  if (!locked) return { ok: false, reason: "race" };
 
   const [hunterAtk, wantedAtk] = await Promise.all([
     buffResolver.getEffectiveAtk(client, hunterId, guildId).catch(() => 0),
@@ -524,7 +737,16 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
       await theftProfile
         .adjustNotoriety(client, wantedUserId, guildId, -(c.notoriety?.expireLoss ?? 1))
         .catch(() => {});
-      return { ok: true, success: false, escaped: true, escapeCount, clearAt, hunterAtk, wantedAtk, bounty: wanted.bounty };
+      return {
+        ok: true as const,
+        success: false as const,
+        escaped: true as const,
+        escapeCount,
+        clearAt,
+        hunterAtk,
+        wantedAtk,
+        bounty: wanted.bounty,
+      };
     }
 
     // 尚未脫罪：復原通緝、記下這名獵人（不能再追）、進入躲藏冷卻。
@@ -544,7 +766,16 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
         $inc: { escape_count: 1 },
       }
     );
-    return { ok: true, success: false, hunterAtk, wantedAtk, bounty: wanted.bounty, cooldownUntil, escapeCount, clearAt };
+    return {
+      ok: true as const,
+      success: false as const,
+      hunterAtk,
+      wantedAtk,
+      bounty: wanted.bounty,
+      cooldownUntil,
+      escapeCount,
+      clearAt,
+    };
   }
 
   // 抓到：託管賞金給獵人
@@ -566,7 +797,7 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
     const fineDebit = await grantCoins(client, {
       userId: wantedUserId,
       guildId,
-      username: wanted.username,
+      username: wanted.username ?? undefined,
       amount: -fine,
       source: "bounty_fine",
       meta: { hunterId },
@@ -623,8 +854,8 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
   checkTheftTitles(client, hunterId, guildId, member);
 
   return {
-    ok: true,
-    success: true,
+    ok: true as const,
+    success: true as const,
     bounty: wanted.bounty,
     fine,
     hunterFineShare,
@@ -635,24 +866,35 @@ async function huntWanted(client, { guildId, hunterId, hunterName, wantedUserId,
 }
 
 // ── /自首 ─────────────────────────────────────────────
-/**
- * @typedef {| { ok: false; reason: "disabled" | "bounty_no_surrender" | "not_wanted" }
- *   | { ok: false; reason: "surrender_needs_hunt"; need: number; have: number }
- *   | { ok: false; reason: "surrender_locked"; readyAt: number }
- *   | {
- *       ok: true;
- *       bail: number;
- *       refunded: number;
- *       bounty: number;
- *       disgorge: number;
- *       forfeitPct: number;
- *       repeatCount: number;
- *       paroleUntil: number;
- *     }} SurrenderResult
- */
+export type SurrenderResult =
+  | { ok: false; reason: "disabled" | "bounty_no_surrender" | "not_wanted" }
+  | { ok: false; reason: "surrender_needs_hunt"; need: number; have: number }
+  | { ok: false; reason: "surrender_locked"; readyAt: number }
+  | {
+      ok: true;
+      bail: number;
+      refunded: number;
+      bounty: number;
+      disgorge: number;
+      forfeitPct: number;
+      repeatCount: number;
+      paroleUntil: number;
+    };
 
-/** @returns {Promise<SurrenderResult>} */
-async function surrender(client, { guildId, userId, username, member }) {
+async function surrender(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    member,
+  }: {
+    guildId: string;
+    userId: string;
+    username?: string;
+    member?: GuildMember | null;
+  }
+): Promise<SurrenderResult> {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection) return { ok: false, reason: "disabled" };
   const s = c.surrender || {};
@@ -693,7 +935,7 @@ async function surrender(client, { guildId, userId, username, member }) {
     { $set: { status: "resolving", updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  const wanted = locked?.value || locked;
+  const wanted = locked;
   if (!wanted) return { ok: false, reason: "not_wanted" };
 
   const now = Date.now();
@@ -762,7 +1004,7 @@ async function surrender(client, { guildId, userId, username, member }) {
   );
 
   return {
-    ok: true,
+    ok: true as const,
     bail,
     refunded: wanted.bounty - bail,
     bounty: wanted.bounty,
@@ -776,12 +1018,19 @@ async function surrender(client, { guildId, userId, username, member }) {
 // ── 偵探分級 ───────────────────────────────────────────
 // 報案可挑不同等級的偵探：越貴查到率越高、遇上壞事件（跑路/被收買/黑吃黑）機率越低、
 // 好事件（線人爆料保證破案）機率越高。所有數值 config 驅動，指令選單也由這份清單生成。
-function reportTiers() {
-  return cfg().report?.tiers || [];
+function reportTiers(): ReportTier[] {
+  return (cfg().report?.tiers || []) as ReportTier[];
 }
 
-function resolveTier(tierKey) {
-  const r = cfg().report || {};
+function resolveTier(tierKey?: string | null): ReportTier {
+  // 舊 config 相容欄位（detectiveFee / investigateRate / abscondChance）現在的 JSON 沒有，
+  // 但 tiers 空掉時仍要能退回單一偵探，所以這裡放寬成選填。
+  const r = cfg().report as typeof theft.report & {
+    detectiveFee?: number;
+    investigateRate?: number;
+    investigateRateStale?: number;
+    abscondChance?: number;
+  };
   const tiers = reportTiers();
   const chosen =
     (tierKey && tiers.find((t) => t.key === tierKey)) ||
@@ -802,7 +1051,7 @@ function resolveTier(tierKey) {
 }
 
 // 依 weight 隨機挑一個 event key；空清單回 null。
-function pickWeighted(list) {
+function pickWeighted(list: WeightedEntry[] | undefined): string | null {
   const items = (list || []).filter((e) => (e.weight ?? 1) > 0);
   if (!items.length) return null;
   const total = items.reduce((s, e) => s + (e.weight ?? 1), 0);
@@ -815,7 +1064,74 @@ function pickWeighted(list) {
 }
 
 // ── /報案 ─────────────────────────────────────────────
-async function report(client, { guildId, userId, username, tierKey }) {
+/** 偵查出來的一名兇手（amount 為查到的金額，totalStolen 為窗口內實際被偷總額） */
+export interface Culprit {
+  actorId: string;
+  amount: number;
+  count: number;
+  totalStolen: number;
+}
+
+export type ReportResult =
+  | { ok: false; reason: "disabled" }
+  | { ok: false; reason: "insufficient"; fee: number; have: number; tier: ReportTier }
+  | {
+      ok: true;
+      charged: false;
+      found: false;
+      culprits: Culprit[];
+      noCase: true;
+      tier: ReportTier;
+    }
+  | {
+      ok: true;
+      charged: true;
+      badEvent: "arale";
+      fee: number;
+      araleLoss: number;
+      tier: ReportTier;
+    }
+  | {
+      ok: true;
+      charged: true;
+      badEvent: "crooked";
+      fee: number;
+      extraStolen: number;
+      tier: ReportTier;
+    }
+  | { ok: true; charged: true; badEvent: "drunk"; fee: number; refunded: number; tier: ReportTier }
+  | { ok: true; charged: true; badEvent: string; fee: number; tier: ReportTier }
+  | {
+      ok: true;
+      charged: true;
+      goodEvent: "fishing";
+      fee: number;
+      tier: ReportTier;
+      stingLeft: number;
+    }
+  | {
+      ok: true;
+      charged: true;
+      found: boolean;
+      culprits: Culprit[];
+      fee: number;
+      refunded: boolean;
+      totalCases: number;
+      tier: ReportTier;
+      informant: boolean;
+      counterRob: { culpritId: string; amount: number } | null;
+      freeReport: boolean;
+    };
+
+async function report(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    tierKey,
+  }: { guildId: string; userId: string; username?: string; tierKey?: string | null }
+): Promise<ReportResult> {
   const c = cfg();
   if (!c.enabled || !client.theftLogsCollection) return { ok: false, reason: "disabled" };
   const r = c.report || {};
@@ -835,21 +1151,28 @@ async function report(client, { guildId, userId, username, tierKey }) {
     .find({ guildId, type: "steal", target_id: userId, success: true, ts: { $gte: since } })
     .sort({ ts: -1 })
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<TheftLogDoc>[]);
 
   // 已強制決鬥或已放過的兇手視為已結案，不再列入偵查（同窗口只能處理一次）
   const settled = events.length
     ? await client.theftLogsCollection
         .find({ guildId, type: { $in: ["revenge", "forgive", "bounty"] }, actor_id: userId, ts: { $gte: since } })
         .toArray()
-        .catch(() => [])
-    : [];
+        .catch(() => [] as WithId<TheftLogDoc>[])
+    : ([] as WithId<TheftLogDoc>[]);
   const settledSet = new Set(settled.map((e) => e.target_id));
   const openEvents = events.filter((ev) => !settledSet.has(ev.actor_id));
 
   // 沒有任何（未結）案件可查 → 退費（無事可查不收錢）
   if (!openEvents.length) {
-    return { ok: true, charged: false, found: false, culprits: [], noCase: true, tier };
+    return {
+      ok: true as const,
+      charged: false as const,
+      found: false as const,
+      culprits: [],
+      noCase: true as const,
+      tier,
+    };
   }
 
   // 收編的內應這次免費 → 有案可查才用掉免費額度
@@ -892,15 +1215,22 @@ async function report(client, { guildId, userId, username, tierKey }) {
             meta: { tier: tier.key },
           });
         }
-        return { ok: true, charged: true, badEvent: "arale", fee, araleLoss: loss, tier };
+        return {
+          ok: true as const,
+          charged: true as const,
+          badEvent: "arale" as const,
+          fee,
+          araleLoss: loss,
+          tier,
+        };
       }
       // 其餘專屬壞事件（如王牌偵探也會捲款跑路）走一般壞事件呈現與後續選擇
-      return { ok: true, charged: true, badEvent: sp.key, fee, tier };
+      return { ok: true as const, charged: true as const, badEvent: sp.key, fee, tier };
     }
 
     // 壞事件（互斥、優先於調查）：越菜的偵探越常出包。
     if (Math.random() < (tier.badEventChance ?? 0)) {
-      const bad = pickWeighted(eventsCfg.bad) || "abscond";
+          const bad = pickWeighted(eventsCfg.bad) || "abscond";
       if (bad === "crooked") {
         const w2 = (await getWallet(client, userId, guildId)).balance;
         const extra = Math.min(
@@ -918,7 +1248,14 @@ async function report(client, { guildId, userId, username, tierKey }) {
             meta: { tier: tier.key },
           });
         }
-        return { ok: true, charged: true, badEvent: "crooked", fee, extraStolen: extra, tier };
+        return {
+          ok: true as const,
+          charged: true as const,
+          badEvent: "crooked" as const,
+          fee,
+          extraStolen: extra,
+          tier,
+        };
       }
       // 偵探喝掛：醉倒沒查成，但良心發現退你一部分委託費（無後續選擇）
       if (bad === "drunk") {
@@ -933,10 +1270,17 @@ async function report(client, { guildId, userId, username, tierKey }) {
             meta: { event: "drunk", tier: tier.key },
           });
         }
-        return { ok: true, charged: true, badEvent: "drunk", fee, refunded: refund, tier };
+        return {
+          ok: true as const,
+          charged: true as const,
+          badEvent: "drunk" as const,
+          fee,
+          refunded: refund,
+          tier,
+        };
       }
       // selfheist 監守自盜 / gambler 賭徒偵探 / misid 抓錯人 → 交由後續按鈕選擇處理
-      return { ok: true, charged: true, badEvent: bad, fee, tier };
+      return { ok: true as const, charged: true as const, badEvent: bad, fee, tier };
     }
   }
 
@@ -951,20 +1295,27 @@ async function report(client, { guildId, userId, username, tierKey }) {
       { $inc: { sting_count: 1 }, $set: { updatedAt: new Date() } },
       { returnDocument: "after" }
     );
-    const stingLeft = (upd?.value || upd)?.sting_count ?? 1;
-    return { ok: true, charged: true, goodEvent: "fishing", fee, tier, stingLeft };
+    const stingLeft = upd?.sting_count ?? 1;
+    return {
+      ok: true as const,
+      charged: true as const,
+      goodEvent: "fishing" as const,
+      fee,
+      tier,
+      stingLeft,
+    };
   }
 
   // 線索隨時間變冷：越久前的竊案越難查，接近窗口邊緣時查到率降到 investigateRateStale
   // 該兇手在窗口內偷你的總額（不受偵查 RNG 影響）→ 懸賞金基準，與 placeBounty 實扣同源
-  const fullByActor = new Map();
+  const fullByActor = new Map<string, number>();
   for (const ev of openEvents) {
     fullByActor.set(ev.actor_id, (fullByActor.get(ev.actor_id) || 0) + (ev.amount || 0));
   }
 
   const investigateRate = tier.investigateRate ?? 0.7;
   const investigateRateStale = tier.investigateRateStale ?? investigateRate;
-  const byActor = new Map();
+  const byActor = new Map<string, { actorId: string; amount: number; count: number }>();
   for (const ev of openEvents) {
     const ageFrac = clamp((nowMs - new Date(ev.ts).getTime()) / windowMs, 0, 1);
     const rate = investigateRate + (investigateRateStale - investigateRate) * ageFrac;
@@ -977,9 +1328,9 @@ async function report(client, { guildId, userId, username, tierKey }) {
 
   // 線人爆料 / 黑吃黑反殺：把窗口內偷最多的主嫌強制納入（即使上面 RNG 沒查到他）
   let informant = false;
-  let counterRob = null;
+  let counterRob: { culpritId: string; amount: number } | null = null;
   if (goodEvent === "informant" || goodEvent === "counterrob") {
-    let topId = null;
+    let topId: string | null = null;
     let topAmt = -1;
     for (const [aid, amt] of fullByActor) {
       if (amt > topAmt) {
@@ -1048,8 +1399,8 @@ async function report(client, { guildId, userId, username, tierKey }) {
   }
 
   return {
-    ok: true,
-    charged: true,
+    ok: true as const,
+    charged: true as const,
     found: culprits.length > 0,
     culprits,
     fee,
@@ -1063,10 +1414,23 @@ async function report(client, { guildId, userId, username, tierKey }) {
 }
 
 // ── 報案壞事件後「試圖逮捕偵探」：50% 討回全部損失，失敗被反咬多搶一筆 ──
-async function catchDetective(client, { guildId, userId, username, recoverable }) {
+export type CatchResult =
+  | { ok: false; reason: "disabled" }
+  | { ok: true; win: true; recovered: number }
+  | { ok: true; win: false; penalty: number };
+
+async function catchDetective(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    recoverable,
+  }: { guildId: string; userId: string; username?: string; recoverable: number }
+): Promise<CatchResult> {
   const c = cfg();
   if (!c.enabled || !client.theftLogsCollection) return { ok: false, reason: "disabled" };
-  const cc = c.report?.catch || {};
+  const cc = c.report?.catch;
 
   if (Math.random() < (cc.winRate ?? 0.5)) {
     const recovered = Math.max(0, Math.floor(recoverable || 0));
@@ -1080,7 +1444,7 @@ async function catchDetective(client, { guildId, userId, username, recoverable }
         meta: {},
       });
     }
-    return { ok: true, win: true, recovered };
+    return { ok: true as const, win: true as const, recovered };
   }
 
   const wallet = (await getWallet(client, userId, guildId)).balance;
@@ -1099,12 +1463,12 @@ async function catchDetective(client, { guildId, userId, username, recoverable }
       meta: {},
     });
   }
-  return { ok: true, win: false, penalty };
+  return { ok: true as const, win: false as const, penalty };
 }
 
 // 反擊失敗時被反咬多搶的金額（與 catchDetective 同一套 catch 參數）
-async function catchPenalty(client, userId, guildId) {
-  const cc = cfg().report?.catch || {};
+async function catchPenalty(client: Client, userId: string, guildId: string): Promise<number> {
+  const cc = cfg().report?.catch;
   const wallet = (await getWallet(client, userId, guildId)).balance;
   return Math.min(
     Math.max(Math.floor(wallet * (cc.losePenaltyPct ?? 0.12)), cc.losePenaltyMin ?? 0),
@@ -1114,11 +1478,24 @@ async function catchPenalty(client, userId, guildId) {
 }
 
 // ── 監守自盜「報警抓他」：50% 討回委託費 + 獎金，失敗被反咬 ──
-async function selfHeistReport(client, { guildId, userId, username, fee }) {
+export type SelfHeistResult =
+  | { ok: false; reason: "disabled" }
+  | { ok: true; win: true; recovered: number; bonus: number }
+  | { ok: true; win: false; penalty: number };
+
+async function selfHeistReport(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    fee,
+  }: { guildId: string; userId: string; username?: string; fee: number }
+): Promise<SelfHeistResult> {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
-  const cc = c.report?.catch || {};
-  const ep = c.report?.eventParams || {};
+  const cc = c.report?.catch;
+  const ep = c.report?.eventParams;
   if (Math.random() < (cc.winRate ?? 0.5)) {
     const bonus = Math.max(0, Math.floor(ep.selfHeistBonus ?? 0));
     const recovered = Math.max(0, Math.floor(fee || 0)) + bonus;
@@ -1132,7 +1509,7 @@ async function selfHeistReport(client, { guildId, userId, username, fee }) {
         meta: { event: "selfheist" },
       });
     }
-    return { ok: true, win: true, recovered, bonus };
+    return { ok: true as const, win: true as const, recovered, bonus };
   }
   const penalty = await catchPenalty(client, userId, guildId);
   if (penalty > 0) {
@@ -1145,11 +1522,14 @@ async function selfHeistReport(client, { guildId, userId, username, fee }) {
       meta: { event: "selfheist" },
     });
   }
-  return { ok: true, win: false, penalty };
+  return { ok: true as const, win: false as const, penalty };
 }
 
 // ── 監守自盜「收編當內應」：下次報案免費 ──
-async function recruitInsider(client, { guildId, userId }) {
+async function recruitInsider(
+  client: Client,
+  { guildId, userId }: { guildId: string; userId: string }
+): Promise<{ ok: false; reason: "disabled" } | { ok: true }> {
   const c = cfg();
   if (!c.enabled || !client.theftProfilesCollection) return { ok: false, reason: "disabled" };
   await client.theftProfilesCollection.updateOne(
@@ -1161,10 +1541,22 @@ async function recruitInsider(client, { guildId, userId }) {
 }
 
 // ── 賭徒偵探「跟他賭」：50% 委託費雙倍退還，失敗全沒 ──
-async function gambleBet(client, { guildId, userId, username, fee }) {
+export type GambleResult =
+  | { ok: false; reason: "disabled" }
+  | { ok: true; win: boolean; payout: number };
+
+async function gambleBet(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    fee,
+  }: { guildId: string; userId: string; username?: string; fee: number }
+): Promise<GambleResult> {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
-  const cc = c.report?.catch || {};
+  const cc = c.report?.catch;
   if (Math.random() < (cc.winRate ?? 0.5)) {
     const payout = Math.max(0, Math.floor(fee || 0)) * 2;
     if (payout > 0) {
@@ -1183,7 +1575,15 @@ async function gambleBet(client, { guildId, userId, username, fee }) {
 }
 
 // ── 賭徒偵探「不賭」：偵探摸魚沒查，退回委託費 ──
-async function gambleSkip(client, { guildId, userId, username, fee }) {
+async function gambleSkip(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    fee,
+  }: { guildId: string; userId: string; username?: string; fee: number }
+): Promise<{ ok: false; reason: "disabled" } | { ok: true; refunded: number }> {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
   const refunded = Math.max(0, Math.floor(fee || 0));
@@ -1201,10 +1601,19 @@ async function gambleSkip(client, { guildId, userId, username, fee }) {
 }
 
 // ── 抓錯人：將錯就錯付錢辦人（白花錢）/ 道歉放人（付名譽費）──
-async function misidAct(client, { guildId, userId, username, fee, kind }) {
+async function misidAct(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    fee,
+    kind,
+  }: { guildId: string; userId: string; username?: string; fee: number; kind: string }
+): Promise<{ ok: false; reason: "disabled" } | { ok: true; kind: string; cost: number }> {
   const c = cfg();
   if (!c.enabled) return { ok: false, reason: "disabled" };
-  const ep = c.report?.eventParams || {};
+  const ep = c.report?.eventParams;
   const mul = kind === "frame" ? ep.misidFrameMul ?? 1 : ep.misidApologyMul ?? 0.3;
   const wallet = (await getWallet(client, userId, guildId)).balance;
   const cost = Math.min(Math.floor((fee || 0) * mul), wallet);
@@ -1222,18 +1631,31 @@ async function misidAct(client, { guildId, userId, username, fee, kind }) {
 }
 
 // ── 報案後的強制決鬥：贏了從兇手錢包討回被偷金額的一半 ──
-/**
- * @returns {Promise<
- *   | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" }
- *   | { ok: true; win: false; victimAtk: number; culpritAtk: number }
- *   | { ok: true; win: true; recover: number; stolen: number; victimAtk: number; culpritAtk: number }
- * >}
- */
-async function revengeDuel(client, { guildId, victimId, victimName, culpritId, member }) {
+export type RevengeResult =
+  | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" }
+  | { ok: true; win: false; victimAtk: number; culpritAtk: number }
+  | { ok: true; win: true; recover: number; stolen: number; victimAtk: number; culpritAtk: number };
+
+async function revengeDuel(
+  client: Client,
+  {
+    guildId,
+    victimId,
+    victimName,
+    culpritId,
+    member,
+  }: {
+    guildId: string;
+    victimId: string;
+    victimName?: string;
+    culpritId: string;
+    member?: GuildMember | null;
+  }
+): Promise<RevengeResult> {
   const c = cfg();
   if (!c.enabled || !client.theftLogsCollection) return { ok: false, reason: "disabled" };
   if (victimId === culpritId) return { ok: false, reason: "self" };
-  const rv = c.revenge || {};
+  const rv = c.revenge;
   const since = new Date(Date.now() - (c.report?.windowHours ?? 24) * 3600 * 1000);
 
   // 只能決鬥一次：同一窗口內對同一兇手已討過帳
@@ -1246,8 +1668,8 @@ async function revengeDuel(client, { guildId, victimId, victimName, culpritId, m
   const events = await client.theftLogsCollection
     .find({ guildId, type: "steal", actor_id: culpritId, target_id: victimId, success: true, ts: { $gte: since } })
     .toArray()
-    .catch(() => []);
-  const stolen = events.reduce((s, e) => s + (e.amount || 0), 0);
+    .catch(() => [] as WithId<TheftLogDoc>[]);
+  const stolen = events.reduce((sum, e) => sum + (e.amount || 0), 0);
   if (stolen <= 0) return { ok: false, reason: "no_case" };
 
   // 判定：攻擊力 + 隨機（比照追捕計分）
@@ -1265,7 +1687,7 @@ async function revengeDuel(client, { guildId, victimId, victimName, culpritId, m
   // 成敗都記一筆，確保只能決鬥一次
   await logEvent(client, { guildId, type: "revenge", actor_id: victimId, target_id: culpritId, success: win, amount: 0 });
 
-  if (!win) return { ok: true, win: false, victimAtk, culpritAtk };
+  if (!win) return { ok: true as const, win: false as const, victimAtk, culpritAtk };
 
   // 贏 → 從兇手錢包討回一半（上限為兇手現有錢包）
   const wantRecover = Math.floor(stolen * (rv.recoverPct ?? 0.5));
@@ -1291,11 +1713,14 @@ async function revengeDuel(client, { guildId, victimId, victimName, culpritId, m
       });
     }
   }
-  return { ok: true, win: true, recover, stolen, victimAtk, culpritAtk };
+  return { ok: true as const, win: true as const, recover, stolen, victimAtk, culpritAtk };
 }
 
 // ── 報案後選擇放過兇手：一筆勾銷，之後報案不再列出他 ──
-async function forgiveCulprit(client, { guildId, victimId, culpritId }) {
+async function forgiveCulprit(
+  client: Client,
+  { guildId, victimId, culpritId }: { guildId: string; victimId: string; culpritId: string }
+): Promise<{ ok: false; reason: "disabled" | "self" | "already_done" | "no_case" } | { ok: true }> {
   const c = cfg();
   if (!c.enabled || !client.theftLogsCollection) return { ok: false, reason: "disabled" };
   if (victimId === culpritId) return { ok: false, reason: "self" };
@@ -1325,22 +1750,35 @@ async function forgiveCulprit(client, { guildId, victimId, culpritId }) {
 }
 
 // 懸賞金 = 被偷總額 × 比例，夾最低值。/報案 按鈕標示與 placeBounty 實扣共用這一份，保證一致。
-function bountyPlaceAmount(stolen) {
-  const r = cfg().report || {};
+function bountyPlaceAmount(stolen: number): number {
+  const r = cfg().report;
   return Math.max(Math.floor((stolen || 0) * (r.bountyPlacePct ?? 0.5)), r.bountyPlaceMin ?? 0);
 }
 
 // ── 報案後「懸賞通緝」：報案人出錢把成功偷他的兇手掛上通緝榜 ──
 // 賞金由報案人託管：被抓→獵人領走 + 贖罪金補償報案人；逃掉/到期→賞金進治安基金（不退兇手也不退報案人）。
 // 被懸賞者不能自首（見 surrender 的 funded_by 檢查），只能被追捕或撐到時效。
-/**
- * @returns {Promise<
- *   | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" | "already_wanted" }
- *   | { ok: false; reason: "insufficient"; need: number; have: number }
- *   | { ok: true; bounty: number; expiresAt: number; culpritId: string }
- * >}
- */
-async function placeBounty(client, { guildId, victimId, victimName, culpritId, culpritName }) {
+export type PlaceBountyResult =
+  | { ok: false; reason: "disabled" | "self" | "already_done" | "no_case" | "already_wanted" }
+  | { ok: false; reason: "insufficient"; need: number; have: number }
+  | { ok: true; bounty: number; expiresAt: number; culpritId: string };
+
+async function placeBounty(
+  client: Client,
+  {
+    guildId,
+    victimId,
+    victimName,
+    culpritId,
+    culpritName,
+  }: {
+    guildId: string;
+    victimId: string;
+    victimName?: string;
+    culpritId: string;
+    culpritName?: string;
+  }
+): Promise<PlaceBountyResult> {
   const c = cfg();
   if (!c.enabled || !client.wantedListCollection || !client.theftLogsCollection) {
     return { ok: false, reason: "disabled" };
@@ -1365,8 +1803,8 @@ async function placeBounty(client, { guildId, victimId, victimName, culpritId, c
   const events = await client.theftLogsCollection
     .find({ guildId, type: "steal", actor_id: culpritId, target_id: victimId, success: true, ts: { $gte: since } })
     .toArray()
-    .catch(() => []);
-  const stolen = events.reduce((s, e) => s + (e.amount || 0), 0);
+    .catch(() => [] as WithId<TheftLogDoc>[]);
+  const stolen = events.reduce((sum, e) => sum + (e.amount || 0), 0);
   if (stolen <= 0) return { ok: false, reason: "no_case" };
 
   // 兇手已在逃 / 通緝中 → 不能再掛（他已經在榜上了）
@@ -1430,22 +1868,24 @@ async function placeBounty(client, { guildId, victimId, victimName, culpritId, c
     amount: bounty,
   });
 
-  return { ok: true, bounty, expiresAt, culpritId };
+  return { ok: true as const, bounty, expiresAt, culpritId };
 }
 
 // ── 失風追逃：章節式逃跑小遊戲 ───────────────────────
 // 偷竊失手不會立刻上通緝榜，而是先進入「逃亡」：逐關選路線甩開追捕。
 // 躲到終點 → 清白脫身（從未被通緝、不扣賞金）；被逮 / 逾時未逃成 → 才上通緝榜、凍結賞金。
-function fleeCfg() {
-  return cfg().escapeRun || {};
+type FleeCfg = typeof theft.escapeRun;
+
+function fleeCfg(): FleeCfg {
+  return cfg().escapeRun;
 }
 
-function fleeRoutes(e) {
-  return Array.isArray(e.routes) && e.routes.length ? e.routes : [];
+function fleeRoutes(e: FleeCfg): FleeRoute[] {
+  return Array.isArray(e.routes) && e.routes.length ? (e.routes as FleeRoute[]) : [];
 }
 
 // 該關某路線的被逮率：熱度隨已逃距離上升，再乘路線風險係數。
-function stepCatchRate(e, distance, route) {
+function stepCatchRate(e: FleeCfg, distance: number, route: FleeRoute): number {
   const heat = Math.min(
     (e.baseCatchRate ?? 0.2) + distance * (e.catchRatePerDistance ?? 0.1),
     e.catchRateMax ?? 0.85
@@ -1454,7 +1894,7 @@ function stepCatchRate(e, distance, route) {
 }
 
 // 把某關各路線的即時風險組成回傳給 view（含被逮率、前進格數）。
-function fleeStageInfo(e, distance) {
+function fleeStageInfo(e: FleeCfg, distance: number): FleeStage {
   const clear = e.distanceToClear ?? 4;
   return {
     distance,
@@ -1471,16 +1911,21 @@ function fleeStageInfo(e, distance) {
 
 // 把逃亡失敗者正式送上通緝榜：託管賞金、狀態轉 wanted、時效由此刻起算。
 // 回傳 { bounty, expiresAt, username }；若已無 fleeing 局可轉（競態 / 已結算）回 null。
-async function becomeWanted(client, { userId, guildId, username, token }) {
-  const b = cfg().bounty || {};
-  const filter = { userId, guildId, status: "fleeing" };
-  if (token) filter["flee.token"] = token;
-  const locked = await client.wantedListCollection.findOneAndUpdate(
-    filter,
-    { $set: { status: "resolving", updated_at: new Date() } },
+async function becomeWanted(
+  client: Client,
+  {
+    userId,
+    guildId,
+    username,
+    token,
+  }: { userId: string; guildId: string; username?: string | null; token?: string }
+): Promise<{ bounty: number; expiresAt: number; username?: string | null } | null> {
+  const b = cfg().bounty;
+  const doc = await client.wantedListCollection.findOneAndUpdate(
+    { userId, guildId, status: "fleeing", ...(token ? { "flee.token": token } : {}) },
+    { $set: { status: "resolving" as const, updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  const doc = locked?.value || locked;
   if (!doc) return null;
 
   const wallet = (await getWallet(client, userId, guildId)).balance;
@@ -1489,7 +1934,7 @@ async function becomeWanted(client, { userId, guildId, username, token }) {
     await grantCoins(client, {
       userId,
       guildId,
-      username: username || doc.username,
+      username: username || doc.username || undefined,
       amount: -escrowAmount,
       source: "bounty_escrow",
       meta: { targetId: doc.reason_target_id },
@@ -1500,7 +1945,7 @@ async function becomeWanted(client, { userId, guildId, username, token }) {
     { userId, guildId, status: "resolving" },
     {
       $set: {
-        status: "wanted",
+        status: "wanted" as const,
         bounty: escrowAmount,
         wanted_at: new Date(),
         expires_at: new Date(expiresAt),
@@ -1516,7 +1961,36 @@ async function becomeWanted(client, { userId, guildId, username, token }) {
 }
 
 // 逃亡的一關：選路線 → 擲判定。前進 / 清白脫身 / 被逮上榜。token compare-and-set 防重複結算。
-async function fleeStep(client, { guildId, userId, username, token, routeKey }) {
+export type FleeStepResult =
+  | { ok: false; reason: "stale" }
+  | {
+      ok: true;
+      outcome: "caught";
+      route: FleeRoute;
+      distance: number;
+      bounty: number;
+      expiresAt: number;
+    }
+  | { ok: true; outcome: "escaped"; route: FleeRoute; distance: number; bounty: number }
+  | {
+      ok: true;
+      outcome: "advance";
+      route: FleeRoute;
+      token: string;
+      bounty: number;
+      stage: FleeStage;
+    };
+
+async function fleeStep(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    token,
+    routeKey,
+  }: { guildId: string; userId: string; username?: string; token: string; routeKey: string }
+): Promise<FleeStepResult> {
   const e = fleeCfg();
   const route = fleeRoutes(e).find((r) => r.key === routeKey);
   if (!route) return { ok: false, reason: "stale" };
@@ -1535,7 +2009,14 @@ async function fleeStep(client, { guildId, userId, username, token, routeKey }) 
     const w = await becomeWanted(client, { userId, guildId, username, token });
     if (!w) return { ok: false, reason: "stale" };
     await logEvent(client, { guildId, type: "flee", actor_id: userId, success: false, amount: w.bounty });
-    return { ok: true, outcome: "caught", route, distance, bounty: w.bounty, expiresAt: w.expiresAt };
+    return {
+      ok: true as const,
+      outcome: "caught" as const,
+      route,
+      distance,
+      bounty: w.bounty,
+      expiresAt: w.expiresAt,
+    };
   }
 
   const nextDistance = distance + (route.advance ?? 1);
@@ -1544,11 +2025,17 @@ async function fleeStep(client, { guildId, userId, username, token, routeKey }) 
     // 清白脫身：從未託管、無需退款；狀態轉 escaped（不上榜、不驚動任何人）
     const res = await client.wantedListCollection.findOneAndUpdate(
       { userId, guildId, status: "fleeing", "flee.token": token },
-      { $set: { status: "escaped", updated_at: new Date() }, $unset: { flee: "" } }
+      { $set: { status: "escaped" as const, updated_at: new Date() }, $unset: { flee: "" } }
     );
-    if (!(res?.value || res)) return { ok: false, reason: "stale" };
+    if (!res) return { ok: false, reason: "stale" };
     await logEvent(client, { guildId, type: "flee", actor_id: userId, success: true, amount: 0 });
-    return { ok: true, outcome: "escaped", route, distance: nextDistance, bounty };
+    return {
+      ok: true as const,
+      outcome: "escaped" as const,
+      route,
+      distance: nextDistance,
+      bounty,
+    };
   }
 
   const nextToken = crypto.randomUUID();
@@ -1563,19 +2050,28 @@ async function fleeStep(client, { guildId, userId, username, token, routeKey }) 
       },
     }
   );
-  if (!(res?.value || res)) return { ok: false, reason: "stale" };
-  return { ok: true, outcome: "advance", route, token: nextToken, bounty, stage: fleeStageInfo(e, nextDistance) };
+  if (!res) return { ok: false, reason: "stale" };
+  return {
+    ok: true as const,
+    outcome: "advance" as const,
+    route,
+    token: nextToken,
+    bounty,
+    stage: fleeStageInfo(e, nextDistance),
+  };
 }
 
 // cron：逾時未逃成的逃亡 → 送上通緝榜（放著不玩＝視同沒逃掉）。回傳新上榜清單供公告。
-async function sweepFleeingTimeouts(client) {
+async function sweepFleeingTimeouts(
+  client: Client
+): Promise<{ userId: string; guildId: string; bounty: number; expiresAt: number }[]> {
   if (!client.wantedListCollection) return [];
   const now = new Date();
   const stale = await client.wantedListCollection
     .find({ status: "fleeing", "flee.expires_at": { $lte: now } })
     .toArray()
-    .catch(() => []);
-  const listed = [];
+    .catch(() => [] as WithId<WantedDoc>[]);
+  const listed: { userId: string; guildId: string; bounty: number; expiresAt: number }[] = [];
   for (const doc of stale) {
     const w = await becomeWanted(client, {
       userId: doc.userId,
@@ -1596,14 +2092,18 @@ async function sweepFleeingTimeouts(client) {
   return listed;
 }
 
-async function listWanted(client, guildId) {
+/** 通緝榜的一列：DB 文件 + 當下錢包餘額（wallet 不存 DB） */
+export type WantedRow = WithId<WantedDoc> & { wallet: number };
+
+async function listWanted(client: Client, guildId: string): Promise<WantedRow[]> {
   if (!client.wantedListCollection) return [];
-  const rows = await client.wantedListCollection
+  const docs = await client.wantedListCollection
     .find({ guildId, status: "wanted" })
     .sort({ bounty: -1 })
     .limit(25)
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as WithId<WantedDoc>[]);
+  const rows = docs as WantedRow[];
   for (const row of rows) {
     row.wallet = (await getWallet(client, row.userId, guildId)).balance;
   }
@@ -1611,13 +2111,13 @@ async function listWanted(client, guildId) {
 }
 
 // ── cron：通緝時效到期 → 退回託管賞金、惡名 −1 ──────────
-async function expireWanted(client, wanted) {
+async function expireWanted(client: Client, wanted: WantedDoc): Promise<boolean> {
   const locked = await client.wantedListCollection.findOneAndUpdate(
     { userId: wanted.userId, guildId: wanted.guildId, status: "wanted" },
-    { $set: { status: "resolving", updated_at: new Date() } },
+    { $set: { status: "resolving" as const, updated_at: new Date() } },
     { returnDocument: "after" }
   );
-  if (!(locked?.value || locked)) return false;
+  if (!locked) return false;
 
   await releaseEscrowedBounty(client, wanted, "wanted_expired");
   await client.wantedListCollection.updateOne(
@@ -1630,7 +2130,7 @@ async function expireWanted(client, wanted) {
   return true;
 }
 
-module.exports = {
+export {
   steal,
   huntWanted,
   surrender,

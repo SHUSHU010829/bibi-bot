@@ -51,6 +51,9 @@ import type {
   BossPlayerStatDoc,
   BossSummonStateDoc,
   CounterDoc,
+  WantedDoc,
+  TheftProfileDoc,
+  TheftLogDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -277,9 +280,9 @@ declare module "discord.js" {
     /** SwordBreaks */
     swordBreaksCollection: Collection<SwordBreakDoc>;
     /** TheftLogs */
-    theftLogsCollection: Collection<Document>;
+    theftLogsCollection: Collection<TheftLogDoc>;
     /** TheftProfiles */
-    theftProfilesCollection: Collection<Document>;
+    theftProfilesCollection: Collection<TheftProfileDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<Document>;
     /** TwitchLiveState */
@@ -305,7 +308,7 @@ declare module "discord.js" {
     /** VotingProposals */
     votingProposalsCollection: Collection<Document>;
     /** WantedList */
-    wantedListCollection: Collection<Document>;
+    wantedListCollection: Collection<WantedDoc>;
     /** WelfareClaims */
     welfareClaimsCollection: Collection<Document>;
     /** WorkProfiles */

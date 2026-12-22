@@ -1,6 +1,6 @@
 // 頻道置頂「即時通緝看板」：由 bot 維護一則置頂訊息，通緝狀態一變就重繪。
 // 倒數用 <t:…:R>（Discord 客戶端自動更新），故僅在通緝集合/狀態改變時才 edit。
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -8,17 +8,26 @@ const {
   ButtonBuilder,
   ButtonStyle,
   MessageFlags,
-} = require("discord.js");
-const { theft } = require("../../config");
-const theftService = require("./theftService");
+} from "discord.js";
+import type { Client, SendableChannels } from "discord.js";
+import { theft } from "../../config";
+import * as theftService from "./theftService";
 
 const MAX_SHOWN = 7;
 
-function boardKey(guildId) {
+function boardKey(guildId: string): string {
   return `theftBoard:${guildId}`;
 }
 
-async function render(client, guildId) {
+// isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
+async function resolveChannel(client: Client): Promise<SendableChannels | null> {
+  const id = theft?.announceChannelId;
+  if (!id) return null;
+  const ch = await client.channels.fetch(id).catch(() => null);
+  return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
+}
+
+async function render(client: Client, guildId: string): Promise<ContainerBuilder> {
   const rows = await theftService.listWanted(client, guildId);
   const clearAt = theft?.hunt?.escapeClearCount ?? 5;
 
@@ -32,10 +41,10 @@ async function render(client, guildId) {
       .addTextDisplayComponents(new TextDisplayBuilder().setContent("-# 目前海清河晏，無人在逃。"));
   } else {
     for (const w of rows.slice(0, MAX_SHOWN)) {
-      const ttl = Math.floor(new Date(w.expires_at).getTime() / 1000);
-      const hiding = w.hunt_cooldown_until && Date.now() < w.hunt_cooldown_until;
+      const ttl = Math.floor(new Date(w.expires_at ?? 0).getTime() / 1000);
+      const hiding = !!w.hunt_cooldown_until && Date.now() < w.hunt_cooldown_until;
       const statusLine = hiding
-        ? `🫥 躲藏中 — <t:${Math.floor(w.hunt_cooldown_until / 1000)}:R> 後可追捕`
+        ? `🫥 躲藏中 — <t:${Math.floor((w.hunt_cooldown_until ?? 0) / 1000)}:R> 後可追捕`
         : "🎯 可追捕";
       container
         .addSeparatorComponents(new SeparatorBuilder())
@@ -47,13 +56,13 @@ async function render(client, guildId) {
           )
         )
         .addActionRowComponents(
-          new ActionRowBuilder().addComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()
               .setCustomId(`theft_hunt_${w.userId}`)
               .setLabel("追捕")
               .setEmoji("🕵️")
               .setStyle(ButtonStyle.Danger)
-              .setDisabled(!!hiding)
+              .setDisabled(hiding)
           )
         );
     }
@@ -82,23 +91,23 @@ async function render(client, guildId) {
 }
 
 // 重繪置頂看板（沒有就建立並置頂）。derive guildId 自廣播頻道，單一頻道即可。
-async function refresh(client) {
+async function refresh(client: Client): Promise<void> {
   try {
     const chId = theft?.announceChannelId;
     if (!chId || !client.countersCollection) return;
-    const ch = await client.channels.fetch(chId).catch(() => null);
-    if (!ch?.isTextBased?.()) return;
-    const guildId = ch.guildId || ch.guild?.id;
+    const ch = await resolveChannel(client);
+    if (!ch) return;
+    const guildId = "guildId" in ch ? ch.guildId : null;
     if (!guildId) return;
 
     const payload = {
       components: [await render(client, guildId)],
-      flags: MessageFlags.IsComponentsV2,
+      flags: MessageFlags.IsComponentsV2 as const,
     };
 
     const rec = await client.countersCollection.findOne({ _id: boardKey(guildId) }).catch(() => null);
     if (rec?.messageId) {
-      const msg = await ch.messages.fetch(rec.messageId).catch(() => null);
+      const msg = await ch.messages.fetch(String(rec.messageId)).catch(() => null);
       if (msg) {
         await msg.edit(payload).catch(() => {});
         return;
@@ -120,4 +129,4 @@ async function refresh(client) {
   }
 }
 
-module.exports = { refresh };
+export { refresh };
