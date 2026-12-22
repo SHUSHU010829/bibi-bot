@@ -96,7 +96,7 @@ export async function createRoom(client, interaction, visibility) {
     interaction.member?.displayName || interaction.user.username;
 
   if (interaction.channel.type !== ChannelType.GuildText) {
-    return { error: "not_text_channel" };
+    return { error: "not_text_channel" as const };
   }
 
   const existing = await client.gameRoomsCollection.findOne({
@@ -104,7 +104,7 @@ export async function createRoom(client, interaction, visibility) {
     ownerId,
     status: "open",
   });
-  if (existing) return { error: "already_open", existing };
+  if (existing) return { error: "already_open" as const, existing };
 
   const seq = await nextRoomSeq(client, guildId);
   const name = roomName(seq, displayName);
@@ -121,7 +121,7 @@ export async function createRoom(client, interaction, visibility) {
       reason: `遊戲房 by ${displayName}`,
     });
   } catch (e) {
-    return { error: "thread_create_failed", detail: e.message };
+    return { error: "thread_create_failed" as const, detail: e.message };
   }
 
   await thread.members.add(ownerId).catch(() => {});

@@ -849,20 +849,20 @@ echo "ts=$(find src -name '*.ts' | wc -l)" \
      "guard=$(grep -rho '|| {}' src | wc -l)"
 ```
 
-| 指標 | 現況（Phase 5 第一批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 5 第二批完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **500** / 834 | 80 / 794 | 500 / 794 | 835 / 835 |
+| `.ts` 檔案數 / 總數 | **613** / 836 | 80 / 794 | 500 / 794 | 835 / 835 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
 | strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
-| 有 `// @ts-check` 的 `.js` | **188**（轉成 `.ts` 的不再需要） | 450 | — | — |
-| `\|\| {}` 防禦寫法 | **724** | < 700 | < 200 | 0 |
+| 有 `// @ts-check` 的 `.js` | **137**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | **688** | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **102** / 126 | 10 / 126 | 60 / 126 ✅ | 126 / 126 |
 | 有宣告回傳 union 的 service | **50+** | 30 ✅ | — | — |
 | 單元測試檔案數 | **6**（33 個 test case） | 6 | 10 | — |
 | `madge --circular` 循環數 | **0**（盤點時 4） | 2 ✅ | 2 | 0 |
 
-`src/features/` 與 `src/utils/` 都已經 100% 是 TypeScript（0 個 `.js`）。剩下的
-334 個 `.js` 全部落在 Phase 5 的範圍：`events` 193、`commands` 111、`httpServer` 17、
+`src/features/`、`src/utils/` 與 `src/commands/` 都已經 100% 是 TypeScript（0 個 `.js`）。
+剩下的 223 個 `.js` 全部落在 Phase 5 的範圍：`events` 193、`httpServer` 17、
 `scripts` 4、`tool` 3、`services` 2、`config` 2（刻意保留，見 Phase 5 第一批）、
 `handlers` 1、`index.js` 1。
 
@@ -1765,6 +1765,76 @@ Phase 6 連同 `module` 設定一起處理。
 66,153 行 —— `events` 193、`commands` 111、`httpServer` 17、`scripts` 4、`tool` 3、
 `services` 2、`config` 2、`handlers` 1、`index.js` 1。
 下一步：Phase 5 第二批（`commands`）。
+
+---
+
+### Phase 5 第二批：`src/commands/` 全部 111 檔（已完成）
+
+28,101 行、27 個分類一次清完，依分類拆成四個 PR：
+
+| PR | 範圍 | 檔數 |
+| --- | --- | --- |
+| #872 | `casino`（含 `/賭場` 母指令）＋ 修好指令註冊整個中斷的線上回歸 | 23 |
+| #873 | `mining` + `fishing` + `farm` | 20 |
+| #874 | `economy` + `stock` + `guild_club` + `boss` | 26 |
+| 本批 | 其餘 19 個分類（general / event / dev / profile / level / quiz / title / world_event / food / draw / weather / shop / roles / leaderboard / ask / post / stats / ticket / recommendation） | 42 |
+
+**`src/utils/commandData.ts`（#872 新增）**：這個 repo 的 `data` 有兩種形狀——
+`SlashCommandBuilder` 與**已經序列化好的 JSON body**（`/賭場` 的 options 要從 20 支遊戲
+動態組出來，所以直接寫成 JSON）。`registerCommands` 裡那段「`toJSON` 不是函式就 `{ ...data }`」
+在 #869 被當成死碼刪掉，於是每次啟動都丟 `data.toJSON is not a function`、被外層
+try/catch 吃掉 → `applicationCommands.set()` 從來沒被呼叫，**一支指令都沒送到 Discord**
+（Discord 留著舊版定義，所以表面上看不出來）。取 JSON 的邏輯抽成共用模組，
+`registerCommands` / `/賭場` / `smoke.js` 三處共用。
+
+**順手修掉的既有 bug**：
+1. `oreLabel` 的中文名稱表複製了 4 份，其中 `encounterService` 與 `handleStoneAppraisal`
+   只查 `mining.ores`，特殊礦 / 活動礦會把 snake_case key 印給玩家。
+   抽成 `src/features/mining/oreLabel.ts`（#873）。
+2. `/挖礦` 的背包空位行與 `/釣魚` 的耐久警告行可能把空字串 / null 餵給 `setContent`，
+   Discord 會整則訊息拒收（#873）。
+3. `/收成` 在 `ready_at` 缺漏時顯示 1970 年、`/贈送` 把 `interaction.member` 當
+   `GuildMember` 用（#873）。
+4. `/轉帳` 對已退出伺服器的收款人丟 TypeError、`/公會 寄售` 對沒有定義的 item id 丟
+   TypeError、`/通緝榜` 印 `<t:NaN:R>`、`BossStatus` 漏了 `/clearboss` 實際會寫的
+   `"aborted"`、`/稅務紀錄` 拿 `Number.isFinite` 當型別守衛（#874）。
+5. **`/檔案` 六個分頁的名字在快取沒命中時會變成玩家的 Discord 帳號名**：
+   `member?.displayName || target.username`，但 `interaction.member` 在快取未命中時是
+   `APIInteractionGuildMember`（只有 `nick`，沒有 `displayName`）。
+   `ProfileViewArgs.member` 放寬成 `MemberLike`，六支 view 一律改走
+   `displayNameOf()`（本批）。
+6. 三支指令在 `editReply` 上帶 `MessageFlags.Ephemeral`（editReply 吃不到，
+   ephemeral 在 `deferReply` 當下就定了）——死碼，已移除（本批）。
+
+**轉檔時踩到的型別坑**（補進 §11）：
+- **`.checks/shape.js` 要給絕對路徑**：相對的 `dist` 會 MODULE_NOT_FOUND，而腳本把
+  錯誤寫進輸出檔 → 兩邊都是空檔、diff 零差異，看起來像「完全沒變」。
+  **比對零差異時一定要先確認兩邊檔案真的有內容**（112 行 / 8,594 行）。
+- **成功分支沒有共同判別子的聯集要自己加一個 `kind`**：`theftService.report` 原本靠
+  「有沒有某個欄位」分流，TS 完全窄化不了；補上
+  `kind: "no_case" | "bad_event" | "good_event" | "investigated"` 之後指令層的分支才對得起來。
+- **`satisfies` 不能帶額外欄位**，所以 command 模組要外掛具名 API 時一律
+  `export = Object.assign(command, { ... })`。
+- **固定 choices 的欄位可以 cast 成 document 的聯集**（`/紅包 類型`、`/吃什麼 類別`），
+  但要在註解寫明「這個欄位是固定 choices」，不要放寬 document 型別。
+- **`interaction.options.getString("x")` 在必填欄位要寫 `getString("x", true)`**，
+  不要在下游補 `|| ""`——補了之後「Discord 沒送這個必填欄位」這種真的壞掉的情況會被吃掉。
+
+**驗收結果**：四個 PR 各自跑完整的 `npm run build`（含 clean）、`npm run test:dist` 33/33、
+`npm run smoke:dist` 5/5、`madge --circular src` 0 條。
+**export 形狀逐一比對**：112 個指令模組（含掛在函式上的 `autocomplete` 等 API），
+與 master 全量建置零差異。
+**指令 JSON 逐一比對**：111 支指令序列化後 8,594 行，零差異——
+這一關是這批最重要的驗收，因為指令定義只要有一個欄位跑掉，Discord 那邊就是
+「玩家看到的選單變了」。
+**非指令檔的產出比對**：本批改到的 18 個 feature 檔，逐一 diff 編出來的 `dist/*.js`，
+只有 `profile/views/*`（第 5 點的 bug 修正）、`reminderService`（`Object.assign` 取代
+`doc._id = id`）、`threadsLinkResolver`（`as const`）有差，全部如預期。
+
+**進度**：`src/commands/` 底下已經沒有 `.js`。全專案剩 223 個 `.js`、38,061 行 ——
+`events` 193、`httpServer` 17、`scripts` 4、`tool` 3、`services` 2、`config` 2、
+`handlers` 1、`index.js` 1。
+下一步：Phase 5 第三批（`events` 193 檔 33,914 行）。
 
 ---
 

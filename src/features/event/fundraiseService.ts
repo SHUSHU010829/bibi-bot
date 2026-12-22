@@ -73,7 +73,7 @@ function displayNameOf(member: MemberLike, user: User) {
 export interface ApplyFundraiseOpts {
   guild: Guild;
   host: User;
-  member: GuildMember | null;
+  member: MemberLike;
   name: string;
   description?: string | null;
   /** 選填：只影響進度條。 */
@@ -298,7 +298,7 @@ export async function applyFundraise(client: Client, opts: ApplyFundraiseOpts) {
   );
   doc.funding.reviewMessageId = reviewMsg.id;
 
-  return { ok: true, doc, reviewMessage: reviewMsg };
+  return { ok: true as const, doc, reviewMessage: reviewMsg };
 }
 
 export async function approve(
@@ -387,7 +387,7 @@ export async function approve(
     { returnDocument: "after" },
   );
 
-  return { ok: true, doc: withMessage, message: msg };
+  return { ok: true as const, doc: withMessage, message: msg };
 }
 
 export async function reject(
@@ -417,7 +417,7 @@ export async function reject(
       "狀態已不是「審核中」，可能已被通過或駁回。",
     );
   }
-  return { ok: true, doc: updated };
+  return { ok: true as const, doc: updated };
 }
 
 async function recordDonation(client, eventDoc, entry) {
@@ -535,7 +535,7 @@ export async function donateCoins(
     );
   }
 
-  return { ok: true, doc: updated, amount };
+  return { ok: true as const, doc: updated, amount };
 }
 
 export async function donateItem(
@@ -663,7 +663,7 @@ export async function donateItem(
     );
   }
 
-  return { ok: true, doc: updated, item, qty };
+  return { ok: true as const, doc: updated, item, qty };
 }
 
 // 募資 → 報名：把錢包鎖成獎金池（扣掉主辦人保留額），之後就走既有的活動流程。
@@ -705,7 +705,7 @@ export async function startRecruiting(
   if (!updated) {
     return err("❌ 狀態已改變", "這個活動已經不在募資階段了。");
   }
-  return { ok: true, doc: updated, prizePool, retention };
+  return { ok: true as const, doc: updated, prizePool, retention };
 }
 
 export async function listDonors(

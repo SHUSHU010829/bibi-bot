@@ -15,6 +15,7 @@ import { stockSystem } from "../../../config";
 import * as portfolioService from "../../stock/portfolioService";
 import * as shortService from "../../stock/shortService";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 
 type HoldingsTab = "long" | "short";
 
@@ -181,7 +182,7 @@ async function buildStockHoldingsView(
   const curPage = Math.min(Math.max(0, page), totalPages - 1);
   const pageItems = items.slice(curPage * PAGE_SIZE, curPage * PAGE_SIZE + PAGE_SIZE);
 
-  const displayName = member?.displayName || target.username;
+  const displayName = displayNameOf(member, target.username);
   const accent = activeTab === "short"
     ? shortPnlTotal >= 0 ? 0x2ecc71 : 0xe74c3c
     : totalPnl >= 0 ? 0x2ecc71 : 0xe74c3c;

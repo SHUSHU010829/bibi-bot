@@ -159,7 +159,7 @@ export function buildExchangeView({
           "-# 活動開跑時，用 `/釣魚` 撈到的限定魚就能來這裡換 CD 券、通行證、月光露水、金幣與限定稱號。",
         ),
       );
-    return { components: [container], flags: MessageFlags.IsComponentsV2 };
+    return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
   }
 
   const species = fishSpecies(items);
@@ -203,7 +203,7 @@ export function buildExchangeView({
     );
   }
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 export function parseExchangeButtonId(customId) {

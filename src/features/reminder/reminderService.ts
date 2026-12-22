@@ -196,7 +196,7 @@ export async function createReminder(
   if (repeatUntil && first.at > repeatUntil)
     return { ok: false as const, reason: "until_before_first" as const };
   const { insertedId } = await client.remindersCollection.insertOne(doc);
-  doc._id = insertedId;
+  const reminder = Object.assign(doc, { _id: insertedId });
   await insertJobs(client, [
     {
       reminderId: insertedId,
@@ -207,7 +207,7 @@ export async function createReminder(
     },
     ...userJobsFor(doc, doc.participants[0]),
   ]);
-  return { ok: true as const, reminder: doc };
+  return { ok: true as const, reminder };
 }
 
 export async function setMessageId(

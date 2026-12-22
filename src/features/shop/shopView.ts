@@ -135,7 +135,7 @@ function buildColorCategoryView(
   );
   components.push(footerContainer);
 
-  return { components, flags: MessageFlags.IsComponentsV2 };
+  return { components, flags: MessageFlags.IsComponentsV2 as const };
 }
 
 // 每件商品在清單上顯示的「效期 / 數量」提示。
@@ -307,7 +307,7 @@ async function buildShopView(
     )
   );
 
-  return { components: [container], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
 export { buildShopView, getItemsByCategory, PAGE_SIZE };

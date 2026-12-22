@@ -10,6 +10,7 @@ import type { Client } from "discord.js";
 
 import * as gameTitleService from "../../gameTitles/gameTitleService";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
+import { displayNameOf } from "../../../utils/memberRoles";
 import {
   BADGES,
   BADGE_CATEGORIES,
@@ -52,7 +53,7 @@ async function buildAchievementsView(
   const totalUnlocked = badgeUnlocked + gtUnlockedCount;
   const totalTotal = badgeTotal + gtTotalCount;
 
-  const displayName = member?.displayName || target.username;
+  const displayName = displayNameOf(member, target.username);
   const container = new ContainerBuilder()
     .setAccentColor(0x9b59b6)
     .addTextDisplayComponents(

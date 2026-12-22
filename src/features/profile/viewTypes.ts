@@ -1,9 +1,11 @@
-import type { AttachmentBuilder, ContainerBuilder, GuildMember, User } from "discord.js";
+import type { AttachmentBuilder, ContainerBuilder, User } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 
 /** /檔案 永遠以本人、公開訊息呈現，所以 target 一定是呼叫者本人。 */
 export interface ProfileViewArgs {
   target: User;
-  member: GuildMember | null;
+  /** 快取沒命中時是 APIInteractionGuildMember（沒有 displayName），一律走 displayNameOf() */
+  member: MemberLike;
   guildId: string;
 }
 
