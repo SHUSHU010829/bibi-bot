@@ -1,8 +1,13 @@
-require("colors");
-const { stockSystem } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const grantCoins = require("../economy/grantCoins");
-const { getMarketEntry, getLimitState, applyTradeImpact } = require("./tradeService");
+import "colors";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { stockSystem } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import grantCoins from "../economy/grantCoins";
+import { getMarketEntry, getLimitState, applyTradeImpact } from "./tradeService";
+import { fields } from "../../types/mongo";
+import type { ForcedCoverReason, StockMarketDoc, StockShortDoc } from "../../types/db";
+import type { TradeImpact } from "./tradeService";
 
 // 融券做空：借股票在高點賣出，等跌了再低點回補賺價差。
 // 採 100% 保證金（collateral = 開倉股數 × 開倉價），最大虧損以保證金為限。
@@ -10,29 +15,126 @@ const { getMarketEntry, getLimitState, applyTradeImpact } = require("./tradeServ
 //   1. 斷頭：浮虧達保證金的 forceCloseLossPct。
 //   2. 到期強制收盤：持有滿 maxHoldDays 天。
 
-function shortCfg() {
-  return stockSystem?.short || {};
+type MemberLike = Parameters<typeof grantCoins>[1]["member"];
+
+interface ShortCfg {
+  enabled?: boolean;
+  maxShares?: number;
+  feeRate?: number;
+  minFee?: number;
+  forceCloseLossPct?: number;
+  maxHoldDays?: number;
+  expiryWarnHours?: number;
+}
+
+interface OpenShortOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: MemberLike;
+  symbol: string;
+  shares: number;
+}
+
+interface CoverShortOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: MemberLike;
+  symbol: string;
+  shares: number | "all" | null | undefined;
+  /** 排程強制回補（斷頭 / 到期 / 下市）：略過漲停檢查 */
+  forced?: boolean;
+  reason?: ForcedCoverReason | null;
+}
+
+export type OpenShortResult =
+  | {
+      ok: false;
+      reason:
+        | "disabled"
+        | "invalid_shares"
+        | "no_symbol"
+        | "delist_warning"
+        | "limit_down"
+        | "exceeds_max_shares"
+        | "insufficient_balance"
+        | "grant_failed";
+      message: string;
+    }
+  | {
+      ok: true;
+      symbol: string;
+      name: string;
+      shares: number;
+      price: number;
+      collateral: number;
+      fee: number;
+      totalOut: number;
+      newShares: number;
+      newAvgShort: number;
+      balanceAfter: number;
+      expiresAt: Date | null;
+      maxHoldDays: number;
+      impact: TradeImpact;
+    };
+
+export type CoverShortResult =
+  | {
+      ok: false;
+      reason: "no_symbol" | "no_position" | "limit_up" | "invalid_shares" | "exceeds_position";
+      message: string;
+    }
+  | {
+      ok: true;
+      symbol: string;
+      name: string;
+      shares: number;
+      coverPrice: number;
+      avgShort: number;
+      pnl: number;
+      fee: number;
+      settlement: number;
+      collateralReturned: number;
+      remainingShares: number;
+      forced: boolean;
+      reason: ForcedCoverReason | null;
+      balanceAfter: number;
+      impact: TradeImpact;
+    };
+
+function shortCfg(): ShortCfg {
+  return (stockSystem?.short || {}) as ShortCfg;
 }
 
 // 融券到期日＝開倉日 + maxHoldDays；回傳 Date 或 null（未設定天數）
-function shortDeadline(position) {
+function shortDeadline(position: Pick<StockShortDoc, "createdAt"> | null | undefined): Date | null {
   const days = shortCfg().maxHoldDays ?? 0;
   if (!days || !position?.createdAt) return null;
   return new Date(new Date(position.createdAt).getTime() + days * 24 * 60 * 60 * 1000);
 }
 
-function calcShortFee(amount) {
+function calcShortFee(amount: number): number {
   const rate = shortCfg().feeRate ?? 0.01;
   const minFee = shortCfg().minFee ?? 5;
   return Math.max(minFee, Math.floor(amount * rate));
 }
 
-async function getShort(client, userId, guildId, symbol) {
+async function getShort(
+  client: Client,
+  userId: string,
+  guildId: string,
+  symbol: string,
+): Promise<WithId<StockShortDoc> | null> {
   if (!client.stockShortsCollection) return null;
   return client.stockShortsCollection.findOne({ userId, guildId, symbol });
 }
 
-async function getAllShorts(client, userId, guildId) {
+async function getAllShorts(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<WithId<StockShortDoc>[]> {
   if (!client.stockShortsCollection) return [];
   return client.stockShortsCollection
     .find({ userId, guildId, shares: { $gt: 0 } })
@@ -40,11 +142,14 @@ async function getAllShorts(client, userId, guildId) {
 }
 
 // 未實現損益（做空：開倉價高於現價才賺）
-function unrealizedShortPnl(position, currentPrice) {
+function unrealizedShortPnl(
+  position: Pick<StockShortDoc, "avgShort" | "shares">,
+  currentPrice: number,
+): number {
   return Math.floor((position.avgShort - currentPrice) * position.shares);
 }
 
-async function openShort(client, opts) {
+async function openShort(client: Client, opts: OpenShortOpts): Promise<OpenShortResult> {
   const { userId, guildId, username, member, symbol, shares } = opts;
   if (!shortCfg().enabled) {
     return { ok: false, reason: "disabled", message: "🔧 融券做空未開放。" };
@@ -134,23 +239,30 @@ async function openShort(client, opts) {
   await client.stockShortsCollection.updateOne(
     { userId, guildId, symbol },
     {
-      $set: { shares: newShares, avgShort: newAvg, collateral: newCollateral, updatedAt: now },
-      $setOnInsert: { userId, guildId, symbol, createdAt: now },
+      $set: fields<StockShortDoc>({
+        shares: newShares,
+        avgShort: newAvg,
+        collateral: newCollateral,
+        updatedAt: now,
+      }),
+      $setOnInsert: fields<StockShortDoc>({ userId, guildId, symbol, createdAt: now }),
     },
     { upsert: true },
   );
 
-  await client.stockTransactionsCollection.insertOne({
-    userId,
-    guildId,
-    symbol,
-    side: "short_open",
-    shares,
-    price,
-    collateral,
-    fee,
-    timestamp: new Date(),
-  }).catch(() => {});
+  await client.stockTransactionsCollection
+    .insertOne({
+      userId,
+      guildId,
+      symbol,
+      side: "short_open",
+      shares,
+      price,
+      collateral,
+      fee,
+      timestamp: new Date(),
+    })
+    .catch(() => {});
 
   const impact = await applyTradeImpact(client, market, guildId, "sell", shares).catch(() => null);
 
@@ -172,9 +284,9 @@ async function openShort(client, opts) {
   };
 }
 
-async function coverShort(client, opts) {
+async function coverShort(client: Client, opts: CoverShortOpts): Promise<CoverShortResult> {
   const { userId, guildId, username, member, symbol, forced = false, reason = null } = opts;
-  let { shares } = opts;
+  let shares = opts.shares;
 
   const market = await getMarketEntry(client, guildId, symbol);
   if (!market || market.enabled === false) {
@@ -209,12 +321,13 @@ async function coverShort(client, opts) {
       message: `❌ 融券部位不足！目前放空 ${position.shares} 股，無法回補 ${shares} 股。`,
     };
   }
+  const qty = shares;
 
   const coverPrice = market.currentPrice;
-  const cost = Math.floor(coverPrice * shares);
+  const cost = Math.floor(coverPrice * qty);
   const fee = calcShortFee(cost);
-  const pnl = Math.floor((position.avgShort - coverPrice) * shares); // 毛損益
-  const collateralPortion = Math.floor(position.collateral * (shares / position.shares));
+  const pnl = Math.floor((position.avgShort - coverPrice) * qty); // 毛損益
+  const collateralPortion = Math.floor(position.collateral * (qty / position.shares));
   // 結算入帳＝釋放的保證金 + 毛損益 − 手續費，下限 0（虧損以保證金為限）
   const settlement = Math.max(0, collateralPortion + pnl - fee);
 
@@ -225,49 +338,51 @@ async function coverShort(client, opts) {
     amount: settlement,
     source: "stock_short_settle",
     member,
-    meta: { symbol, shares, coverPrice, avgShort: position.avgShort, pnl, fee, forced },
+    meta: { symbol, shares: qty, coverPrice, avgShort: position.avgShort, pnl, fee, forced },
   });
 
-  const remaining = position.shares - shares;
+  const remaining = position.shares - qty;
   if (remaining <= 0) {
     await client.stockShortsCollection.deleteOne({ userId, guildId, symbol });
   } else {
     await client.stockShortsCollection.updateOne(
       { userId, guildId, symbol },
       {
-        $set: {
+        $set: fields<StockShortDoc>({
           shares: remaining,
           collateral: position.collateral - collateralPortion,
           updatedAt: new Date(),
-        },
+        }),
       },
     );
   }
 
-  await client.stockTransactionsCollection.insertOne({
-    userId,
-    guildId,
-    symbol,
-    side: "short_cover",
-    shares,
-    price: coverPrice,
-    proceeds: settlement,
-    fee,
-    pnl,
-    avgShort: position.avgShort,
-    forced,
-    reason,
-    timestamp: new Date(),
-  }).catch(() => {});
+  await client.stockTransactionsCollection
+    .insertOne({
+      userId,
+      guildId,
+      symbol,
+      side: "short_cover",
+      shares: qty,
+      price: coverPrice,
+      proceeds: settlement,
+      fee,
+      pnl,
+      avgShort: position.avgShort,
+      forced,
+      reason,
+      timestamp: new Date(),
+    })
+    .catch(() => {});
 
-  const impact = await applyTradeImpact(client, market, guildId, "buy", shares).catch(() => null);
+  const impact = await applyTradeImpact(client, market, guildId, "buy", qty).catch(() => null);
 
   const userCoins = await client.userCoinsCollection.findOne({ userId, guildId });
   return {
     ok: true,
     symbol,
     name: market.name,
-    shares,
+    shares: qty,
     coverPrice,
     avgShort: position.avgShort,
     pnl,
@@ -282,9 +397,17 @@ async function coverShort(client, opts) {
   };
 }
 
+/** runMarginScan 的統計；positions 為 0 時 warned 仍會回傳（0）。 */
+export interface MarginScanSummary {
+  scanned: number;
+  forced: number;
+  expired: number;
+  warned?: number;
+}
+
 // 掃描所有融券部位：浮虧達保證金 forceCloseLossPct 者斷頭、持有滿 maxHoldDays 者到期強制收盤，
 // 強制回補後私訊通知；接近到期（expiryWarnHours 內）則先私訊預警一次
-async function runMarginScan(client) {
+async function runMarginScan(client: Client): Promise<MarginScanSummary> {
   if (!shortCfg().enabled) return { scanned: 0, forced: 0, expired: 0 };
   if (!client.stockShortsCollection || !client.stockMarketCollection) {
     return { scanned: 0, forced: 0, expired: 0 };
@@ -296,8 +419,8 @@ async function runMarginScan(client) {
   const positions = await client.stockShortsCollection.find({ shares: { $gt: 0 } }).toArray();
   if (positions.length === 0) return { scanned: 0, forced: 0, expired: 0, warned: 0 };
 
-  const marketCache = new Map();
-  const getMarket = async (guildId, symbol) => {
+  const marketCache = new Map<string, WithId<StockMarketDoc> | null>();
+  const getMarket = async (guildId: string, symbol: string) => {
     const key = `${guildId}|${symbol}`;
     if (!marketCache.has(key)) {
       marketCache.set(key, await client.stockMarketCollection.findOne({ guildId, symbol }));
@@ -319,7 +442,10 @@ async function runMarginScan(client) {
       // 尚未觸發回補：到期前 expiryWarnHours 私訊預警一次（旗標避免每次掃描重複）
       if (deadline && warnMs > 0 && !pos.expiryWarned && now >= deadline.getTime() - warnMs) {
         await client.stockShortsCollection
-          .updateOne({ _id: pos._id }, { $set: { expiryWarned: true, expiryWarnedAt: new Date() } })
+          .updateOne(
+            { _id: pos._id },
+            { $set: fields<StockShortDoc>({ expiryWarned: true, expiryWarnedAt: new Date() }) },
+          )
           .catch(() => {});
         warned += 1;
         const pnl = Math.floor((pos.avgShort - market.currentPrice) * pos.shares);
@@ -335,12 +461,14 @@ async function runMarginScan(client) {
             );
           }
         } catch (err) {
-          console.log(`[STOCK-SHORT] 到期預警 DM 失敗 user=${pos.userId}: ${err?.message || err}`.yellow);
+          console.log(
+            `[STOCK-SHORT] 到期預警 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`.yellow,
+          );
         }
       }
       continue;
     }
-    const reason = isMarginCall ? "margin" : "expiry";
+    const coverReason: ForcedCoverReason = isMarginCall ? "margin" : "expiry";
 
     const result = await coverShort(client, {
       userId: pos.userId,
@@ -348,13 +476,15 @@ async function runMarginScan(client) {
       symbol: pos.symbol,
       shares: pos.shares,
       forced: true,
-      reason,
+      reason: coverReason,
     }).catch((e) => {
-      console.log(`[STOCK-SHORT] 強制回補失敗 user=${pos.userId} ${pos.symbol}: ${e?.message || e}`.yellow);
+      console.log(
+        `[STOCK-SHORT] 強制回補失敗 user=${pos.userId} ${pos.symbol}: ${(e as Error)?.message || e}`.yellow,
+      );
       return null;
     });
     if (!result?.ok) continue;
-    if (reason === "margin") forced += 1;
+    if (coverReason === "margin") forced += 1;
     else expired += 1;
 
     // 強制回補後該股買回會影響價格，刷新快取避免同批其他人用到舊價
@@ -362,7 +492,7 @@ async function runMarginScan(client) {
 
     const pnlText = `${result.pnl >= 0 ? "+" : ""}${result.pnl.toLocaleString()}`;
     const dm =
-      reason === "margin"
+      coverReason === "margin"
         ? `⚠️ **${result.name}（${pos.symbol}）** 融券遭強制回補（斷頭）：` +
           `以 ${result.coverPrice.toLocaleString()} 買回 ${result.shares} 股，` +
           `保證金結算入帳 ${result.settlement.toLocaleString()}（毛損益 ${pnlText}）。`
@@ -373,13 +503,15 @@ async function runMarginScan(client) {
       const user = await client.users.fetch(pos.userId).catch(() => null);
       if (user) await user.send(dm);
     } catch (err) {
-      console.log(`[STOCK-SHORT] 強制回補 DM 失敗 user=${pos.userId}: ${err?.message || err}`.yellow);
+      console.log(
+        `[STOCK-SHORT] 強制回補 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`.yellow,
+      );
     }
   }
   return { scanned: positions.length, forced, expired, warned };
 }
 
-module.exports = {
+export {
   openShort,
   coverShort,
   getShort,

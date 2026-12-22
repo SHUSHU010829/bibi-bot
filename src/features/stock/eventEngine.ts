@@ -1,19 +1,46 @@
-// @ts-check
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
-const { stockSystem, stockEventConfig } = require("../../config");
-const { applyEvent, clampToLimit } = require("./priceEngine");
+  type Client,
+  type SendableChannels,
+} from "discord.js";
+import type { Filter, WithId } from "mongodb";
+import { stockSystem, stockEventConfig } from "../../config";
+import { applyEvent, clampToLimit } from "./priceEngine";
+import { fields } from "../../types/mongo";
+import type {
+  StockEventChange,
+  StockEventDef,
+  StockEventDefDoc,
+  StockMarketDoc,
+} from "../../types/db";
 
-function getStaticEventDefs() {
-  return stockEventConfig?.events || [];
+/** 合併後的事件定義，多帶一個來源標記。 */
+export type MergedEventDef = StockEventDef & { source: "static" | "dynamic" | "adhoc" };
+
+interface SectorDef {
+  name: string;
+  symbols: string[];
 }
 
-async function getDynamicEventDefs(client, guildId) {
+interface FireEventOpts {
+  force?: boolean;
+  /** ad-hoc：直接帶入定義，不需要事先註冊 */
+  customDef?: StockEventDef;
+  triggeredBy?: string;
+}
+
+function getStaticEventDefs(): StockEventDef[] {
+  return (stockEventConfig?.events || []) as unknown as StockEventDef[];
+}
+
+async function getDynamicEventDefs(
+  client: Client,
+  guildId: string,
+): Promise<WithId<StockEventDefDoc>[]> {
   if (!client?.stockEventDefsCollection || !guildId) return [];
   return client.stockEventDefsCollection
     .find({ guildId, enabled: { $ne: false } })
@@ -21,10 +48,10 @@ async function getDynamicEventDefs(client, guildId) {
 }
 
 // 合併 static (config) + dynamic (DB) 事件定義；同 id 以 dynamic 覆蓋
-async function getMergedEventDefs(client, guildId) {
+async function getMergedEventDefs(client: Client, guildId: string): Promise<MergedEventDef[]> {
   const statics = getStaticEventDefs();
   const dynamics = await getDynamicEventDefs(client, guildId);
-  const map = new Map();
+  const map = new Map<string, MergedEventDef>();
   for (const e of statics) map.set(e.id, { ...e, source: "static" });
   for (const e of dynamics) {
     map.set(e.id, {
@@ -39,12 +66,16 @@ async function getMergedEventDefs(client, guildId) {
   return Array.from(map.values());
 }
 
-async function findEventById(client, guildId, eventId) {
+async function findEventById(
+  client: Client,
+  guildId: string,
+  eventId: string,
+): Promise<MergedEventDef | null> {
   const defs = await getMergedEventDefs(client, guildId);
   return defs.find((e) => e.id === eventId) || null;
 }
 
-async function isOnCooldown(client, guildId, eventId) {
+async function isOnCooldown(client: Client, guildId: string, eventId: string): Promise<boolean> {
   if (!client.stockEventsCollection) return false;
   const cooldownHours = stockEventConfig?.cooldownHours ?? 4;
   const cutoff = new Date(Date.now() - cooldownHours * 60 * 60 * 1000);
@@ -56,8 +87,14 @@ async function isOnCooldown(client, guildId, eventId) {
   return !!recent;
 }
 
+/** fireEvent 的結果；沒有任何個股變動時為 null。 */
+export interface FiredEvent {
+  def: MergedEventDef;
+  changes: StockEventChange[];
+}
+
 // 隨機抽事件並嘗試觸發；回傳 applied 事件或 null
-async function rollRandomEvent(client, guildId) {
+async function rollRandomEvent(client: Client, guildId: string): Promise<FiredEvent | null> {
   const chance = stockEventConfig?.randomEventChance ?? 0.05;
   if (Math.random() >= chance) return null;
   const events = await getMergedEventDefs(client, guildId);
@@ -72,46 +109,58 @@ async function rollRandomEvent(client, guildId) {
   return null;
 }
 
-function resolveSector(target) {
-  return stockSystem?.sectors?.[target] || null;
+function resolveSector(target: string): SectorDef | null {
+  return ((stockSystem?.sectors || {}) as unknown as Record<string, SectorDef>)[target] || null;
 }
 
-async function applyEffectToStocks(client, guildId, targetSymbol, effect) {
-  const filter = { guildId, enabled: { $ne: false } };
+async function applyEffectToStocks(
+  client: Client,
+  guildId: string,
+  targetSymbol: string,
+  effect: number,
+): Promise<StockEventChange[]> {
+  const filter: Filter<StockMarketDoc> = { guildId, enabled: { $ne: false } };
   if (targetSymbol && targetSymbol !== "ALL") {
     const sector = resolveSector(targetSymbol);
     filter.symbol = sector ? { $in: sector.symbols } : targetSymbol;
   }
 
   const stocks = await client.stockMarketCollection.find(filter).toArray();
-  const changes = [];
+  const changes: StockEventChange[] = [];
   for (const s of stocks) {
     const before = s.currentPrice;
-    const raw = applyEvent(before, effect, s.floor);
+    const raw = applyEvent(before, effect, s.floor as number);
     const after = clampToLimit(raw, s.openPrice || before, stockSystem?.limitBoard);
     if (after === before) continue;
     await client.stockMarketCollection.updateOne(
       { _id: s._id },
-      { $set: { currentPrice: after, updatedAt: new Date() } }
+      { $set: fields<StockMarketDoc>({ currentPrice: after, updatedAt: new Date() }) },
     );
     // 寫入歷史報價
     if (client.stockPricesCollection) {
-      await client.stockPricesCollection.insertOne({
-        guildId,
-        symbol: s.symbol,
-        price: after,
-        timestamp: new Date(),
-        source: "event",
-      }).catch(() => {});
+      await client.stockPricesCollection
+        .insertOne({
+          guildId,
+          symbol: s.symbol,
+          price: after,
+          timestamp: new Date(),
+          source: "event",
+        })
+        .catch(() => {});
     }
     changes.push({ symbol: s.symbol, name: s.name, before, after });
   }
   return changes;
 }
 
-async function fireEvent(client, guildId, eventId, opts = {}) {
+async function fireEvent(
+  client: Client,
+  guildId: string,
+  eventId: string,
+  opts: FireEventOpts = {},
+): Promise<FiredEvent | null> {
   // 支援 ad-hoc：opts.customDef 直接帶入定義（不需要事先註冊）
-  const def = opts.customDef
+  const def: MergedEventDef | null = opts.customDef
     ? { ...opts.customDef, source: "adhoc" }
     : await findEventById(client, guildId, eventId);
   if (!def) return null;
@@ -120,42 +169,49 @@ async function fireEvent(client, guildId, eventId, opts = {}) {
   const changes = await applyEffectToStocks(client, guildId, def.stock, def.effect);
   if (changes.length === 0) return null;
 
-  await client.stockEventsCollection.insertOne({
-    guildId,
-    eventId: def.id,
-    name: def.name,
-    effect: def.effect,
-    stock: def.stock,
-    dir: def.dir,
-    forced: !!opts.force,
-    triggeredBy: opts.triggeredBy || "system",
-    changes,
-    timestamp: new Date(),
-  }).catch(() => {});
+  await client.stockEventsCollection
+    .insertOne({
+      guildId,
+      eventId: def.id,
+      name: def.name,
+      effect: def.effect,
+      stock: def.stock,
+      dir: def.dir,
+      forced: !!opts.force,
+      triggeredBy: opts.triggeredBy || "system",
+      changes,
+      timestamp: new Date(),
+    })
+    .catch(() => {});
 
   await announceEvent(client, def, changes).catch((e) =>
-    console.log(`[STOCK-EVENT] 推播失敗：${e?.message || e}`.yellow)
+    console.log(`[STOCK-EVENT] 推播失敗：${(e as Error)?.message || e}`.yellow),
   );
 
   return { def, changes };
 }
 
-async function announceEvent(client, def, changes) {
+async function announceEvent(
+  client: Client,
+  def: MergedEventDef,
+  changes: StockEventChange[],
+): Promise<void> {
   const channelId = stockSystem?.announceChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return;
+  const ch = await client.channels.fetch(channelId).catch(() => null);
+  if (!ch?.isTextBased?.()) return;
+  const channel = ch as SendableChannels;
 
   const arrow = def.dir === "up" ? "📈" : "📉";
   const pct = (def.effect * 100).toFixed(1);
   const sign = def.effect >= 0 ? "+" : "";
   const sector = resolveSector(def.stock);
-  let scope;
+  let scope: string;
   if (def.stock === "ALL") scope = "全市場";
   else if (sector) scope = sector.name;
   else scope = changes[0]?.name || def.stock;
   const title = `${arrow} 突發新聞｜${scope}`;
-  let lines;
+  let lines: string[];
   if (def.stock === "ALL") {
     // 全市場事件所有個股同幅波動，逐檔列出是重複資訊 → 摘要 + 絕對變動最大的幾檔
     const movers = [...changes]
@@ -166,7 +222,9 @@ async function announceEvent(client, def, changes) {
       const diff = c.after - c.before;
       const dSign = diff >= 0 ? "+" : "";
       const tag = i === 0 ? (def.dir === "up" ? "漲最多 " : "跌最多 ") : "";
-      lines.push(`${tag}\`${c.symbol}\` ${c.name} ${c.before.toFixed(1)} → **${c.after.toFixed(1)}**（${dSign}${diff.toFixed(1)}）`);
+      lines.push(
+        `${tag}\`${c.symbol}\` ${c.name} ${c.before.toFixed(1)} → **${c.after.toFixed(1)}**（${dSign}${diff.toFixed(1)}）`,
+      );
     });
   } else {
     lines = changes
@@ -199,7 +257,7 @@ async function announceEvent(client, def, changes) {
     .catch(() => {});
 }
 
-module.exports = {
+export {
   rollRandomEvent,
   fireEvent,
   findEventById,

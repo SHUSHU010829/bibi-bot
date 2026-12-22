@@ -1,23 +1,44 @@
-const { DateTime } = require("luxon");
-const { stockSystem } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const grantCoins = require("../economy/grantCoins");
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { stockSystem } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import grantCoins from "../economy/grantCoins";
+import type { StockMarketDoc } from "../../types/db";
 
-const GRADE_LABEL = { normal: "一般線報", premium: "高級內線" };
-const GRADE_FLAVOR = {
+type MemberLike = Parameters<typeof grantCoins>[1]["member"];
+
+interface InsiderGradeCfg {
+  cost: number;
+  fakeChance?: number;
+}
+
+interface InsiderCfg {
+  enabled?: boolean;
+  grades?: Record<string, InsiderGradeCfg>;
+  dailyLimit?: number;
+  tipTtlMinutes?: number;
+}
+
+const GRADE_LABEL: Record<string, string> = { normal: "一般線報", premium: "高級內線" };
+const GRADE_FLAVOR: Record<string, string> = {
   normal: "消息來源：街頭巷議，真假參半",
   premium: "消息來源：內部管道，可信度較高",
 };
 
-function insiderCfg() {
-  return stockSystem?.insider || {};
+function insiderCfg(): InsiderCfg {
+  return (stockSystem?.insider || {}) as InsiderCfg;
 }
 
-function gradeLabel(grade) {
+function gradeLabel(grade: string): string {
   return GRADE_LABEL[grade] || grade;
 }
 
-async function pickTarget(client, guildId, symbol) {
+async function pickTarget(
+  client: Client,
+  guildId: string,
+  symbol: string | null | undefined,
+): Promise<WithId<StockMarketDoc> | null> {
   if (symbol) {
     const m = await client.stockMarketCollection.findOne({ guildId, symbol });
     if (!m || m.enabled === false) return null;
@@ -31,7 +52,7 @@ async function pickTarget(client, guildId, symbol) {
 }
 
 // 真情報方向 = 動能符號優先；動能接近 0 時看與合理價的偏離（低於合理價偏反彈）。
-function realDirectionUp(market) {
+function realDirectionUp(market: StockMarketDoc): boolean {
   const mom = market.momentum || 0;
   if (Math.abs(mom) > 1e-6) return mom > 0;
   const fair = market.fairValue || market.currentPrice;
@@ -39,7 +60,44 @@ function realDirectionUp(market) {
   return dev < 0;
 }
 
-async function buyTip(client, { userId, guildId, username, member, symbol, grade }) {
+interface BuyTipOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: MemberLike;
+  symbol?: string | null;
+  grade: string;
+}
+
+export type BuyTipResult =
+  | {
+      ok: false;
+      reason:
+        | "disabled"
+        | "bad_grade"
+        | "daily_limit"
+        | "no_symbol"
+        | "insufficient_balance"
+        | "grant_failed";
+      message: string;
+    }
+  | {
+      ok: true;
+      symbol: string;
+      name: string;
+      grade: string;
+      gradeLabel: string;
+      flavor: string;
+      cost: number;
+      /** 情報宣稱的方向（假消息會與真方向相反） */
+      up: boolean;
+      price: number;
+      remaining: number;
+      balanceAfter: number;
+    };
+
+async function buyTip(client: Client, opts: BuyTipOpts): Promise<BuyTipResult> {
+  const { userId, guildId, username, member, symbol, grade } = opts;
   const cfg = insiderCfg();
   if (!cfg.enabled) {
     return { ok: false, reason: "disabled", message: "🔒 內線情報暫未開放。" };
@@ -50,7 +108,7 @@ async function buyTip(client, { userId, guildId, username, member, symbol, grade
   }
 
   const tz = stockSystem?.timezone || "Asia/Taipei";
-  const today = DateTime.now().setZone(tz).toISODate();
+  const today = DateTime.now().setZone(tz).toISODate() as string;
   const startOfDay = DateTime.fromISO(today, { zone: tz }).toJSDate();
   const usedToday = await client.stockInsiderTipsCollection
     .countDocuments({ userId, guildId, createdAt: { $gte: startOfDay } })
@@ -133,4 +191,4 @@ async function buyTip(client, { userId, guildId, username, member, symbol, grade
   };
 }
 
-module.exports = { buyTip, gradeLabel };
+export { buyTip, gradeLabel };
