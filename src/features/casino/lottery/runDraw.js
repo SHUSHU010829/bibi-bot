@@ -977,14 +977,14 @@ async function reversePayouts(client, drawId) {
 
   const byUser = new Map();
   for (const p of payouts) {
-    const key = `${p.userId} ${p.guildId}`;
+    const key = `${p.userId}\0${p.guildId}`;
     byUser.set(key, (byUser.get(key) || 0) + (p.amount || 0));
   }
 
   let total = 0;
   for (const [key, amt] of byUser) {
     if (!amt) continue;
-    const [userId, guildId] = key.split(" ");
+    const [userId, guildId] = key.split("\0");
     await client.userCoinsCollection.updateOne(
       { userId, guildId },
       {
