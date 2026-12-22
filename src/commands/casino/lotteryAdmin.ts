@@ -26,6 +26,7 @@ import {
 } from "../../features/casino/lottery/reminderAnnouncer";
 import { listLotteryTypes, getLotteryConfig } from "../../features/casino/lottery/numbers";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -346,8 +347,8 @@ const command: BibiCommand = {
 
       return interaction.editReply("未知子指令");
     } catch (err) {
-      console.log(`[ERROR] /lotteryadmin:\n${err}\n${err.stack}`.red);
-      await interaction.editReply(`🔧 失敗:\`\`\`${err.message}\`\`\``).catch(() => {});
+      console.log(`[ERROR] /lotteryadmin:\n${err}\n${errStack(err)}`.red);
+      await interaction.editReply(`🔧 失敗:\`\`\`${errMessage(err)}\`\`\``).catch(() => {});
     }
   },
 };

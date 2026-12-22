@@ -8,6 +8,7 @@ import * as pendingTransferService from "../../features/economy/pendingTransferS
 import { buildOfferContainer } from "../../features/economy/pendingTransferView";
 import { fmt } from "../../features/bank/bankView";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 function transferNote(res) {
   switch (res.reason) {
@@ -127,7 +128,7 @@ async function handleBankModal(client, interaction) {
     const container = await renderTab(client, ctx, result.tab || "overview", result.note);
     return interaction.editReply(payload(container));
   } catch (error) {
-    console.log(`[ERROR] handleBankModal:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleBankModal:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply({ content: "🔧 操作失敗，請稍後再試。" }).catch(() => {});
   }
 }

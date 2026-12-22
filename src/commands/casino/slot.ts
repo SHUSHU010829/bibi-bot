@@ -25,6 +25,7 @@ import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
 import type { SendableChannels } from "discord.js";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getSlotConfig() {
   return casino?.slot || {};
@@ -335,7 +336,7 @@ const command: BibiCommand = {
         );
       }
     } catch (error) {
-      console.log(`[ERROR] /拉霸:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /拉霸:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 拉霸執行失敗，請呼叫舒舒！")
         .catch(() => {});

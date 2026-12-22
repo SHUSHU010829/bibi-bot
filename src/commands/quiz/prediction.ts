@@ -15,6 +15,7 @@ import {
   MAX_OPTION_LEN,
 } from "../../features/quiz/quizGame";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -119,7 +120,7 @@ const command: BibiCommand = {
           `預測 ID：\`${quizDoc.quizId}\``
       );
     } catch (error) {
-      const msg = error?.message || String(error);
+      const msg = errMessage(error) || String(error);
       const isUserError =
         msg.includes("餘額不足") ||
         msg.includes("題目") ||
@@ -128,7 +129,7 @@ const command: BibiCommand = {
         msg.includes("時間") ||
         msg.includes("發布頻道");
       if (!isUserError) {
-        console.log(`[ERROR] /預測 開設:\n${error}\n${error.stack || ""}`.red);
+        console.log(`[ERROR] /預測 開設:\n${error}\n${errStack(error) || ""}`.red);
       }
       await interaction.editReply(`❌ ${msg}`).catch(() => {});
     }

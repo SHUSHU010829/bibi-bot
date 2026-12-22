@@ -23,6 +23,7 @@ import { COVER_BUTTON_PREFIX } from "../../features/profile/views/stockHoldings"
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function parseCoverButtonId(customId) {
   if (!customId || !customId.startsWith(COVER_BUTTON_PREFIX)) return null;
@@ -180,8 +181,8 @@ async function handleProfileStockCover(client, interaction) {
       {
         source: "profile-stock-cover",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "/檔案 持股回補失敗"
     );

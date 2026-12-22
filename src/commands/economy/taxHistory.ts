@@ -16,6 +16,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { Filter } from "mongodb";
 import type { CoinTransaction } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const MAX_LIST = 12;
 
@@ -136,7 +137,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /我的稅務紀錄:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /我的稅務紀錄:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("❌ 查詢個人稅務紀錄時發生錯誤")
         .catch(() => {});

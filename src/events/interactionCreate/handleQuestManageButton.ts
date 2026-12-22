@@ -16,6 +16,7 @@ import { getQuestById } from "../../features/quests/questDefinitions";
 import { buildQuestContainer } from "../../features/quests/questView";
 import * as questRewards from "../../features/quests/questRewards";
 import { COIN_EMOJI } from "../../constants/coin";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const REASON_MSG = {
   disabled: "🔧 個人化任務系統未啟用。",
@@ -161,8 +162,8 @@ async function handleQuestManageButton(client, interaction) {
       {
         source: "quest-manage-button",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "重抽任務按鈕處理時出錯",
     );

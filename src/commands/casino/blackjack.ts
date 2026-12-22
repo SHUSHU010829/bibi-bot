@@ -15,6 +15,7 @@ import { saveLastBet } from "../../features/casino/replay";
 import type { BlackjackGameDoc } from "../../types/db/casino";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getBjConfig() {
   return casino?.blackjack || {};
@@ -187,7 +188,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /二十一點:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /二十一點:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 21 點執行失敗，請呼叫舒舒！")
         .catch(() => {});

@@ -20,6 +20,7 @@ import * as warehouseSettings from "../../features/guild_club/warehouse/warehous
 import * as warehouseSettingsService from "../../features/guild_club/warehouse/warehouseSettingsService";
 import * as guildWarehouseListingService from "../../features/guild_club/warehouse/guildWarehouseListingService";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleGuildWarehouseButton(client, interaction) {
   const id = interaction.customId || "";
@@ -165,7 +166,7 @@ async function handleTakeModalSubmit(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_WAREHOUSE] take modal 失敗：${e.stack || e.message}`.red);
+    console.log(`[GUILD_WAREHOUSE] take modal 失敗：${errStack(e) || errMessage(e)}`.red);
     return interaction.editReply({
       components: [
         warehouseView.buildErrorContainer({
@@ -290,7 +291,7 @@ async function handleConsignModalSubmit(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_WAREHOUSE] consign modal 失敗：${e.stack || e.message}`.red);
+    console.log(`[GUILD_WAREHOUSE] consign modal 失敗：${errStack(e) || errMessage(e)}`.red);
     return interaction.editReply({
       components: [
         warehouseView.buildErrorContainer({

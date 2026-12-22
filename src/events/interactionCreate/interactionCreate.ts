@@ -12,6 +12,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function interactionCreate(client, interaction) {
   try {
@@ -71,7 +72,7 @@ async function interactionCreate(client, interaction) {
     }
   } catch (error) {
     logger.error(
-      { source: "interaction-dispatch", customId: interaction?.customId, err: error.message, stack: error.stack },
+      { source: "interaction-dispatch", customId: interaction?.customId, err: errMessage(error), stack: errStack(error) },
       "處理互動時出錯"
     );
     trackError("interaction-dispatch", error, { customId: interaction?.customId });
@@ -153,7 +154,7 @@ async function handleVoteButton(client, interaction) {
 
   } catch (error) {
     logger.error(
-      { source: "vote-button", userId: interaction.user?.id, customId: interaction.customId, err: error.message, stack: error.stack },
+      { source: "vote-button", userId: interaction.user?.id, customId: interaction.customId, err: errMessage(error), stack: errStack(error) },
       "處理投票按鈕時出錯"
     );
     trackError("vote-button", error, { userId: interaction.user?.id, customId: interaction.customId });
@@ -169,7 +170,7 @@ async function handleVoteButton(client, interaction) {
         });
       }
     } catch (replyError) {
-      logger.error({ source: "vote-button", err: replyError.message }, "回覆錯誤訊息失敗");
+      logger.error({ source: "vote-button", err: errMessage(replyError) }, "回覆錯誤訊息失敗");
       trackError("vote-button", replyError);
     }
   }
@@ -302,7 +303,7 @@ async function updateVoteMessage(client, interaction, proposal) {
     });
   } catch (error) {
     logger.error(
-      { source: "vote-update", err: error.message, stack: error.stack },
+      { source: "vote-update", err: errMessage(error), stack: errStack(error) },
       "更新投票訊息時出錯"
     );
     trackError("vote-update", error);

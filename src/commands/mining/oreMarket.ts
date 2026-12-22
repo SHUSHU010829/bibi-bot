@@ -12,6 +12,7 @@ import { mining, fishing, farming } from "../../config";
 import orePriceEngine = require("../../features/market/orePriceEngine");
 import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 礦石 + 魚類 + 農產品選項，value 格式 "ore:<key>" / "fish:<key>" / "crop:<key>"
 function itemChoices() {
@@ -293,7 +294,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /行情:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /行情:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 查詢行情失敗，請呼叫舒舒！").catch(() => {});
     }
   },

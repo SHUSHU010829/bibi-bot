@@ -11,6 +11,7 @@ import foodBagView = require("../../features/fishing/foodBagView");
 import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -41,7 +42,7 @@ const command: BibiCommand = {
       appendNav(view, userId, "food");
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /食物:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /食物:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 食物倉庫查詢失敗，請呼叫舒舒！")
         .catch(() => {});

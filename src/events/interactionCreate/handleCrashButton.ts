@@ -7,6 +7,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleCrashButton(client, interaction) {
   try {
@@ -151,8 +152,8 @@ async function handleCrashButton(client, interaction) {
         source: "crash-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "火箭收手按鈕處理失敗",
     );

@@ -1,6 +1,7 @@
 import "colors";
 import { levelSystem } from "../../config";
 import grantXp = require("../../features/leveling/grantXp");
+import { errStack } from "../../utils/errorInfo";
 
 async function serverBoostGrant(client, oldMember, newMember) {
   try {
@@ -52,7 +53,7 @@ async function serverBoostGrant(client, oldMember, newMember) {
       );
     }
   } catch (error) {
-    console.log(`[ERROR] serverBoostGrant:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] serverBoostGrant:\n${error}\n${errStack(error)}`.red);
   }
 }
 

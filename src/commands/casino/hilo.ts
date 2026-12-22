@@ -14,6 +14,7 @@ import { renderMessage } from "../../features/casino/hilo/renderer";
 import { saveLastBet } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getHiloConfig() {
   return casino?.hilo || {};
@@ -156,7 +157,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /猜大小:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /猜大小:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 HI-LO 執行失敗，請呼叫舒舒！")
         .catch(() => {});

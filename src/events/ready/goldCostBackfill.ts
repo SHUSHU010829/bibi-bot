@@ -2,6 +2,7 @@ import "colors";
 
 import { bank } from "../../config";
 import * as goldService from "../../features/bank/goldService";
+import { errMessage } from "../../utils/errorInfo";
 
 // 一次性回填舊金庫成本基準。
 //
@@ -43,7 +44,7 @@ async function goldCostBackfill(client) {
       `[GOLD] 回填舊金庫成本基準 ${filled.modifiedCount} 筆（以今日賣出價 ${sell}/${bank.gold.unitLabel || "克"}）`.green,
     );
   } catch (e) {
-    console.log(`[GOLD] 金庫成本回填失敗：${e?.message || e}`.yellow);
+    console.log(`[GOLD] 金庫成本回填失敗：${errMessage(e) || e}`.yellow);
   }
 }
 

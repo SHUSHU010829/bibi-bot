@@ -9,6 +9,7 @@ MessageFlags,
 } from "discord.js";
 import * as creditService from "../../features/bank/creditService";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 // 可疑金流告警的「誤報，復原扣分」按鈕：管理員點擊後把扣掉的信用分補回。
 async function handleCreditRestoreButton(client, interaction) {
@@ -74,7 +75,7 @@ async function handleCreditRestoreButton(client, interaction) {
 
     await interaction.editReply({ embeds: [embed], components: [disabledRow] });
   } catch (error) {
-    console.log(`[ERROR] handleCreditRestoreButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleCreditRestoreButton:\n${error}\n${errStack(error)}`.red);
     await interaction
       .reply({ content: "🔧 復原失敗，請稍後再試。", flags: MessageFlags.Ephemeral })
       .catch(() => {});

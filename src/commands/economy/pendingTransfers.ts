@@ -7,6 +7,7 @@ import {
 import pendingTransferService = require("../../features/economy/pendingTransferService");
 import { buildStatusContainer } from "../../features/economy/pendingTransferView";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   channelBuckets: ["general", "marketplace", "mining"],
@@ -36,7 +37,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /待收:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /待收:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 查詢失敗，請呼叫舒舒！").catch(() => {});
     }
   },

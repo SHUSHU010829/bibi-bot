@@ -7,6 +7,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { MessageFlags } from "discord.js";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function getTowerConfig() {
   return casino?.tower || {};
@@ -156,8 +157,8 @@ async function handleTowerButton(client, interaction) {
         source: "tower-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "爬塔按鈕處理失敗"
     );

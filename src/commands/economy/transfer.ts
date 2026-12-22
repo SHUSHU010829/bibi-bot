@@ -12,6 +12,7 @@ import pendingTransferService = require("../../features/economy/pendingTransferS
 import { buildOfferContainer } from "../../features/economy/pendingTransferView";
 import type { Guild, InteractionEditReplyOptions } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function errPayload(opts: Parameters<typeof errorContainer>[0]): InteractionEditReplyOptions {
   return {
@@ -88,7 +89,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /轉帳:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /轉帳:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 轉帳失敗，請呼叫舒舒！").catch(() => {});
     }
   },

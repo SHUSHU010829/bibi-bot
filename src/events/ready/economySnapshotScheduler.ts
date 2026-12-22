@@ -4,6 +4,7 @@ import { registerCron } from "../../utils/cronRegistry";
 import { DateTime } from "luxon";
 import { requireIsoDate } from "../../utils/isoDate";
 import { aggregateFlow, getTopHolders } from "../../features/economy/economyDashboard";
+import { errCode, errMessage } from "../../utils/errorInfo";
 
 // 每天 00:05 Asia/Taipei 對每個 guild 計算金幣總量、active 存款本金、active 玩家數、
 // 昨日 flow（minted/burned by source）、Top10 集中度。
@@ -106,7 +107,7 @@ async function snapshotGuild(client, guildId) {
     );
     return doc;
   } catch (e) {
-    if (e?.code === 11000) {
+    if (errCode(e) === 11000) {
       // 同 guild 同日已有 snapshot（補跑或重複觸發）→ skip
       console.log(`[ECON-SNAP] ${guildId} ${date} 已存在，略過`.gray);
       return null;
@@ -126,7 +127,7 @@ async function runSweep(client) {
       if (doc) snapshots += 1;
     } catch (e) {
       console.log(
-        `[ECON-SNAP] guild=${guildId} snapshot 失敗：${e.message}`.red,
+        `[ECON-SNAP] guild=${guildId} snapshot 失敗：${errMessage(e)}`.red,
       );
     }
   }

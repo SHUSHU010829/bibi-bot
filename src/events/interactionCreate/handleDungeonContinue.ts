@@ -11,6 +11,7 @@ import { deferUpdateSafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import dungeonCmd = require("../../commands/mining/dungeon");
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -84,8 +85,8 @@ async function handleDungeonContinue(client, interaction) {
       {
         source: "dungeon-continue",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "地下城繼續探索處理失敗"
     );

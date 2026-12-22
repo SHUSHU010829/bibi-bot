@@ -21,6 +21,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function maxPerRound() {
   return casino?.bingoHall?.maxCardsPerRound ?? 20;
@@ -128,8 +129,8 @@ async function handleBingoHallButton(client, interaction) {
         source: "bingohall-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "賓果大廳買卡互動失敗"
     );

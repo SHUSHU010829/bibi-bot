@@ -8,6 +8,7 @@ import { fetchAppDetails } from "./steam";
 import type { SteamAppData } from "./steam";
 import { isAlreadyPushed, markPushed, ensureIndexes } from "./dedupe";
 import { buildFreeGameContainer } from "./embed";
+import { errMessage } from "../../utils/errorInfo";
 
 const isInActiveHours = (cfg) => {
   if (!cfg.activeHours) return true;
@@ -58,7 +59,7 @@ export const runFreeGamesJob = async ({
     stats.fetched = items.length;
   } catch (error) {
     console.log(
-      `[ERROR] 喜加一 API 拉取失敗 (${platform}): ${error.message}`.red,
+      `[ERROR] 喜加一 API 拉取失敗 (${platform}): ${errMessage(error)}`.red,
     );
     return stats;
   }
@@ -108,7 +109,7 @@ export const runFreeGamesJob = async ({
     } catch (error) {
       stats.errors += 1;
       console.log(
-        `[ERROR] 喜加一 推播失敗 [${platform}] appid=${item.appid}: ${error.message}`
+        `[ERROR] 喜加一 推播失敗 [${platform}] appid=${item.appid}: ${errMessage(error)}`
           .red,
       );
     }

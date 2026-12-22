@@ -7,6 +7,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import * as userSettings from "../../features/settings/userSettings";
 import * as userSettingsView from "../../features/settings/userSettingsView";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleUserSettingsButton(client, interaction) {
   if (!interaction.isButton()) return;
@@ -59,7 +60,7 @@ async function handleUserSettingsButton(client, interaction) {
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[ERROR] handleUserSettingsButton:\n${err}\n${err.stack}`);
+    console.log(`[ERROR] handleUserSettingsButton:\n${err}\n${errStack(err)}`);
     await interaction
       .followUp({
         content: "🔧 切換失敗，請呼叫舒舒！",

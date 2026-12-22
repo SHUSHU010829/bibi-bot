@@ -24,6 +24,7 @@ import {
 } from "../../features/farm/farmAnnouncer";
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function errorContainer(title, body, hint) {
   return new ContainerBuilder()
@@ -310,7 +311,7 @@ const command: BibiCommand = {
         hooks,
       ).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /農場 收成:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /農場 收成:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 收成失敗，請呼叫舒舒！").catch(() => {});
     }
   },

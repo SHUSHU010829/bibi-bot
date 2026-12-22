@@ -22,6 +22,7 @@ import * as appraisalService from "../../features/mining/stoneAppraisalService";
 import * as diamondAnnouncer from "../../features/mining/diamondAnnouncer";
 import { buildOverflowConfirmView } from "../../features/mining/overflowConfirm";
 import { COIN_EMOJI } from "../../constants/coin";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const APPRAISE_OVERFLOW_CONFIRM_PREFIX = "appraise_overflow_confirm_";
 const APPRAISE_OVERFLOW_CANCEL_PREFIX = "appraise_overflow_cancel_";
@@ -148,8 +149,8 @@ async function handleAppraisalInteraction(client, interaction) {
       {
         source: "stone-appraise",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "賭石處理失敗"
     );
@@ -317,8 +318,8 @@ async function runAppraisal(client, interaction, { ts, allowOverflow }) {
       {
         source: "stone-appraise",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "賭石處理失敗"
     );

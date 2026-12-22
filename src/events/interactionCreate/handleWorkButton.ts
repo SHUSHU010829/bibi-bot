@@ -12,6 +12,7 @@ import * as workService from "../../features/work/workService";
 import * as workView from "../../features/work/workView";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
+import { errStack } from "../../utils/errorInfo";
 
 const { PICK_PREFIX } = workView;
 
@@ -100,7 +101,7 @@ async function handleWorkButton(client, interaction) {
       [{ questId: "daily_work" }]
     );
   } catch (error) {
-    console.log(`[ERROR] workpick button:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] workpick button:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 打工失敗，請呼叫舒舒！").catch(() => {});
   }
 }

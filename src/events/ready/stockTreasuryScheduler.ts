@@ -13,6 +13,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import * as treasuryService from "../../features/stock/treasuryService";
 import { rollingWindow } from "../../features/stock/leaderboardService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { errMessage } from "../../utils/errorInfo";
 
 function treasuryCfg() {
   return stockSystem?.treasury || {};
@@ -212,7 +213,7 @@ async function runTreasuryDraw(client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[STOCK] 國庫回饋失敗 guild=${guildId}: ${e?.message || e}`.yellow);
+      console.log(`[STOCK] 國庫回饋失敗 guild=${guildId}: ${errMessage(e) || e}`.yellow);
     }
   }
   return { processed };

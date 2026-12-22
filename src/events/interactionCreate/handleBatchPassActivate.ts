@@ -17,6 +17,7 @@ ACTIVATE_BATCH_PASS_PREFIX,
 import * as mineService from "../../features/mining/mineService";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleBatchPassActivate(client, interaction) {
   if (!interaction.isButton()) return;
@@ -117,7 +118,7 @@ async function handleBatchPassActivate(client, interaction) {
     appendNav(view, interaction.user.id, "backpack");
     await interaction.editReply(view).catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] batch_activate_pass handler:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] batch_activate_pass handler:\n${err}\n${errStack(err)}`.red);
     await interaction
       .followUp({
         content: "🔧 啟用失敗，請呼叫舒舒！",

@@ -13,6 +13,7 @@ import type {
 } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import { gameTitles, mining, commandChannels } from "../../config";
+import { errMessage } from "../../utils/errorInfo";
 
 // 遊戲區共用稱號系統。
 // - 解鎖清單存 UserLevels.gameTitles（與 badges 平行）。
@@ -494,7 +495,7 @@ export async function check(
     }
     return newly;
   } catch (e) {
-    console.log(`[GAMETITLE] check failed: ${e.message}`.yellow);
+    console.log(`[GAMETITLE] check failed: ${errMessage(e)}`.yellow);
     return [];
   }
 }

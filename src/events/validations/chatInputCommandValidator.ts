@@ -36,6 +36,7 @@ allowedChannelsFor,
 } from "../../utils/commandChannelGuard";
 import { isGameRoom } from "../../features/gameRoom/service";
 import { recordUsage } from "../../utils/commandUsageTracker";
+import { errCode, errStack } from "../../utils/errorInfo";
 
 // 賭場類指令冷卻較短，避免打斷遊戲節奏
 const CASINO_COMMANDS = new Set(["賭場"]);
@@ -56,7 +57,7 @@ async function safeReply(interaction, payload) {
       await interaction.reply(finalPayload);
     }
   } catch (replyErr) {
-    if (replyErr?.code !== UNKNOWN_INTERACTION) {
+    if (errCode(replyErr) !== UNKNOWN_INTERACTION) {
       console.log(`[ERROR] 回覆驗證訊息失敗：${replyErr}`.red);
     }
   }
@@ -187,7 +188,7 @@ async function chatInputCommandValidator(client, interaction) {
       : `/${interaction.commandName}`;
     const userLabel = `${interaction.user?.tag ?? "?"}(${interaction.user?.id ?? "?"})`;
 
-    if (err?.code === UNKNOWN_INTERACTION) {
+    if (errCode(err) === UNKNOWN_INTERACTION) {
       // 互動已逾期，通常是指令在 3 秒內沒有 defer/reply。
       // 不要再嘗試回覆，避免再次拋出 10062 連鎖。
       console.log(
@@ -198,7 +199,7 @@ async function chatInputCommandValidator(client, interaction) {
     }
 
     console.log(
-      `[ERROR] ${cmdLabel} 執行失敗 user=${userLabel}\n${err?.stack || err}`
+      `[ERROR] ${cmdLabel} 執行失敗 user=${userLabel}\n${errStack(err) || err}`
         .red
     );
     await safeReply(interaction, {

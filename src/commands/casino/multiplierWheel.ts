@@ -17,6 +17,7 @@ import { buildCasinoContainer } from "../../features/casino/casinoEmbed";
 import generateMultiplierWheelGif = require("../../utils/generateMultiplierWheelGif");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getCfg() {
   return casino?.multiplierWheel || {};
@@ -216,7 +217,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (error) {
-      console.log(`[ERROR] /輪盤:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /輪盤:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 倍率轉盤執行失敗，請呼叫舒舒！")
         .catch(() => {});

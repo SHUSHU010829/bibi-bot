@@ -52,6 +52,7 @@ import type { Filter, WithId } from "mongodb";
 import type { LotteryTypeKey } from "../../features/casino/lottery/numbers";
 import type { LotteryDrawDoc, LotteryTicketDoc } from "../../types/db/casino";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -490,7 +491,7 @@ async function runBuy(client, interaction) {
       ],
     });
   } catch (err) {
-    console.log(`[ERROR] /彩券 購買:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 購買:\n${err}\n${errStack(err)}`.red);
     await interaction
       .editReply("🔧 樂透買票執行失敗,請呼叫舒舒!")
       .catch(() => {});
@@ -665,7 +666,7 @@ async function runWheel(client, interaction) {
         `開獎時間:<t:${drawAtUnix}:R>`
     );
   } catch (err) {
-    console.log(`[ERROR] /彩券 包牌:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 包牌:\n${err}\n${errStack(err)}`.red);
     await interaction
       .editReply("🔧 包牌執行失敗,請呼叫舒舒!")
       .catch(() => {});
@@ -710,7 +711,7 @@ async function runStatus(client, interaction) {
 
     await interaction.editReply(lines.join("\n\n"));
   } catch (err) {
-    console.log(`[ERROR] /彩券 資訊:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 資訊:\n${err}\n${errStack(err)}`.red);
     await interaction.editReply("🔧 查詢失敗。").catch(() => {});
   }
 }
@@ -1014,7 +1015,7 @@ async function runHistory(client, interaction) {
       }
     });
   } catch (err) {
-    console.log(`[ERROR] /彩券 歷史:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 歷史:\n${err}\n${errStack(err)}`.red);
     await interaction.editReply("🔧 查詢失敗。").catch(() => {});
   }
 }
@@ -1090,7 +1091,7 @@ async function runSubscribe(client, interaction) {
         `用 \`/彩券 訂閱 列表\` 查看 / 取消。`
     );
   } catch (err) {
-    console.log(`[ERROR] /彩券 訂閱 開啟:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 訂閱 開啟:\n${err}\n${errStack(err)}`.red);
     await interaction.editReply("🔧 訂閱建立失敗。").catch(() => {});
   }
 }
@@ -1141,7 +1142,7 @@ async function runSubscriptions(client, interaction) {
       components: components.slice(0, 5),
     });
   } catch (err) {
-    console.log(`[ERROR] /彩券 訂閱 列表:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 訂閱 列表:\n${err}\n${errStack(err)}`.red);
     await interaction.editReply("🔧 查詢失敗。").catch(() => {});
   }
 }
@@ -1219,7 +1220,7 @@ async function runUnsubscribeAll(client, interaction) {
           components: [],
         });
       } catch (e) {
-        console.log(`[ERROR] /彩券 訂閱 關閉 confirm:\n${e}\n${e.stack}`.red);
+        console.log(`[ERROR] /彩券 訂閱 關閉 confirm:\n${e}\n${errStack(e)}`.red);
       }
     });
 
@@ -1236,7 +1237,7 @@ async function runUnsubscribeAll(client, interaction) {
       }
     });
   } catch (err) {
-    console.log(`[ERROR] /彩券 訂閱 關閉:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] /彩券 訂閱 關閉:\n${err}\n${errStack(err)}`.red);
     await interaction.editReply("🔧 取消失敗。").catch(() => {});
   }
 }

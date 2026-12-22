@@ -30,6 +30,7 @@ import {
 import { COIN_EMOJI } from "../../constants/coin";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 「背包滿了，繼續挖礦讓溢出折金幣」確認鈕 customId
 const MINE_OVERFLOW_CONFIRM_PREFIX = "mine_overflow_confirm_";
@@ -611,7 +612,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       mineHooks
     );
   } catch (error) {
-    console.log(`[ERROR] /挖礦:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /挖礦:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 挖礦失敗，請呼叫舒舒！").catch(() => {});
   }
 }
@@ -1140,7 +1141,7 @@ async function runMineBatch(client, interaction, { count }) {
       hooks,
     );
   } catch (error) {
-    console.log(`[ERROR] 連續挖礦:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] 連續挖礦:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 連續挖礦失敗，請呼叫舒舒！").catch(() => {});
   }
 }

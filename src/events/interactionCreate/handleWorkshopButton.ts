@@ -29,6 +29,7 @@ import * as workshopView from "../../features/workshop/workshopView";
 import * as bossView from "../../features/boss/bossView";
 
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 const { TAB_PREFIX, CRAFT_SUB_PREFIX, REPAIR_TOOL_APPLY_PREFIX, CRAFT_PREFIX, CRAFT_ALL_PREFIX, CONFIRM_PREFIX, CANCEL_PREFIX, REPAIR_TOOL_PREFIX, TABS, CRAFT_SUBS, CRAFT_SUB_IDS } = workshopView;
 
@@ -329,7 +330,7 @@ async function runRepairTool(client, interaction, tier, target: EquipSlot = "pic
     });
     await refreshWorkshop(client, interaction, "repair").catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] wsRepairTool handler:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] wsRepairTool handler:\n${err}\n${errStack(err)}`.red);
   }
 }
 
@@ -379,7 +380,7 @@ async function handleWorkshopButton(client, interaction) {
           flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
         });
       } catch (err) {
-        console.log(`[ERROR] wsRepairTool select handler:\n${err}\n${err.stack}`.red);
+        console.log(`[ERROR] wsRepairTool select handler:\n${err}\n${errStack(err)}`.red);
       }
       return;
     }
@@ -388,7 +389,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       await refreshWorkshop(client, interaction, "craft", value);
     } catch (err) {
-      console.log(`[ERROR] wsCraftSub select handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsCraftSub select handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }
@@ -409,7 +410,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       await refreshWorkshop(client, interaction, tab);
     } catch (err) {
-      console.log(`[ERROR] wsTab handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsTab handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }
@@ -428,7 +429,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       await refreshWorkshop(client, interaction, "craft", sub);
     } catch (err) {
-      console.log(`[ERROR] wsCraftSub handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsCraftSub handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }
@@ -558,7 +559,7 @@ async function handleWorkshopButton(client, interaction) {
       await refreshWorkshop(client, interaction, "craft", craftSubForRecipe(recipeId)).catch(() => {});
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsCraft handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsCraft handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }
@@ -602,7 +603,7 @@ async function handleWorkshopButton(client, interaction) {
       await refreshWorkshop(client, interaction, "craft", craftSubForRecipe(recipeId)).catch(() => {});
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsCraftAll handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsCraftAll handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }
@@ -644,7 +645,7 @@ async function handleWorkshopButton(client, interaction) {
       });
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsConfirm handler:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] wsConfirm handler:\n${err}\n${errStack(err)}`.red);
     }
     return;
   }

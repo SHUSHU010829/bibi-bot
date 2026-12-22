@@ -26,6 +26,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 function getCfg() {
   return casino?.horseRacing || {};
@@ -77,9 +78,9 @@ async function handleHorseRaceButton(client, interaction) {
     }
   } catch (error) {
     // 互動已過期 / 已被回應，沒救了，直接丟掉
-    if (error?.code === 10062 || error?.code === 40060) {
+    if (errCode(error) === 10062 || errCode(error) === 40060) {
       logger.warn(
-        { source: "horse-button", code: error.code, customId: interaction.customId },
+        { source: "horse-button", code: errCode(error), customId: interaction.customId },
         "賽馬互動已過期或已被回應，略過",
       );
       return;
@@ -89,8 +90,8 @@ async function handleHorseRaceButton(client, interaction) {
         source: "horse-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "賽馬按鈕處理失敗",
     );

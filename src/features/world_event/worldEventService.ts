@@ -15,6 +15,7 @@ import type {
   WorldEventRewards,
   WorldEventState,
 } from "../../types/db";
+import { errMessage } from "../../utils/errorInfo";
 
 /** world_events.json 的一筆活動設定。 */
 export interface WorldEventDefConfig {
@@ -282,7 +283,7 @@ export async function tryOpenEvent(client: Client, eventId: string) {
   try {
     await client.worldEventsCollection.insertOne(doc);
   } catch (e) {
-    return { opened: false as const, reason: "insert_failed" as const, err: e.message };
+    return { opened: false as const, reason: "insert_failed" as const, err: errMessage(e) };
   }
 
   return { opened: true as const, event: doc };

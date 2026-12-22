@@ -20,6 +20,7 @@ const {
 import * as mineService from "../../features/mining/mineService";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -122,8 +123,8 @@ async function handleMineCdShortcutTicket(client, interaction) {
       {
         source: "mine-cd-shortcut-ticket",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "使用 CD 縮短券（挖礦訊息按鈕）時出錯",
     );

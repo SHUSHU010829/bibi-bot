@@ -28,6 +28,7 @@ import reminder = require("../../features/reminders/cooldownReminderService");
 import type { QuestHook } from "../../features/quests/types";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 冷卻中的 /釣魚 訊息上「🎫 使用 CD 縮短券」按鈕。
 // customId 格式：fish_cd_use_ticket_<ownerId>_<location>
@@ -1076,7 +1077,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       readyAt: newCooldownAt,
     }).catch(() => {});
   } catch (error) {
-    console.log(`[ERROR] /釣魚:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /釣魚:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 釣魚失敗，請呼叫舒舒！").catch(() => {});
   }
 }
@@ -1410,7 +1411,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
       })
       .catch(() => {});
   } catch (error) {
-    console.log(`[ERROR] 連續釣魚:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] 連續釣魚:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply("🔧 連續釣魚失敗，請呼叫舒舒！").catch(() => {});
   }
 }

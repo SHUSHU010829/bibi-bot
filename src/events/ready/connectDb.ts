@@ -1,6 +1,7 @@
 import "colors";
 
 import { MongoClient, Collection, Document } from "mongodb";
+import { errMessage } from "../../utils/errorInfo";
 
 async function connectDb(client) {
   // Idempotent guard：ready 事件理論上只跑一次（handler 改用 once），
@@ -874,7 +875,7 @@ async function connectDb(client) {
       }
     } catch (migrateError) {
       console.log(
-        `[WARNING] 修補舊資料失敗：${migrateError.message}`.yellow
+        `[WARNING] 修補舊資料失敗：${errMessage(migrateError)}`.yellow
       );
     }
 
@@ -890,7 +891,7 @@ async function connectDb(client) {
       );
     } catch (indexError) {
       console.log(
-        `[WARNING] Failed to create FoodList index (可能有重複資料需要先清理):\n${indexError.message}`.yellow
+        `[WARNING] Failed to create FoodList index (可能有重複資料需要先清理):\n${errMessage(indexError)}`.yellow
       );
     }
 
@@ -1948,7 +1949,7 @@ async function connectDb(client) {
       ).catch((e) => console.log(`[WARN] GameRooms owner 索引：${e.message}`.yellow));
     } catch (indexError) {
       console.log(
-        `[WARNING] Failed to create LevelSystem indexes:\n${indexError.message}`.yellow
+        `[WARNING] Failed to create LevelSystem indexes:\n${errMessage(indexError)}`.yellow
       );
     }
 
@@ -1979,7 +1980,7 @@ async function connectDb(client) {
         { $unset: { unlocked_titles: "", active_title: "" } }
       );
     } catch (migrateError) {
-      console.log(`[WARNING] 遊戲稱號遷移失敗：${migrateError.message}`.yellow);
+      console.log(`[WARNING] 遊戲稱號遷移失敗：${errMessage(migrateError)}`.yellow);
     }
 
     // 修補：舊版採集陷阱把 HP 打到 0 時錯把 hp_updated_at 設為 0，被 resolveHp 當成
@@ -1994,7 +1995,7 @@ async function connectDb(client) {
         console.log(`[DATA] HP 回復修補：重啟 ${stuck.modifiedCount} 位玩家的自然回復計時`.cyan);
       }
     } catch (migrateError) {
-      console.log(`[WARNING] HP 回復修補失敗：${migrateError.message}`.yellow);
+      console.log(`[WARNING] HP 回復修補失敗：${errMessage(migrateError)}`.yellow);
     }
 
     // 一次性遷移：把 UserLevels.cardAccent 對應的等級卡顏色補進 UserInventory，
@@ -2055,7 +2056,7 @@ async function connectDb(client) {
       }
     } catch (migrateError) {
       console.log(
-        `[WARNING] 等級卡顏色遷移失敗：${migrateError.message}`.yellow
+        `[WARNING] 等級卡顏色遷移失敗：${errMessage(migrateError)}`.yellow
       );
     }
 

@@ -83,8 +83,14 @@ export async function run(client, interaction) {
         });
         addedCount = result.insertedCount ?? toInsert.length;
       } catch (insertError) {
-        addedCount = insertError.result?.insertedCount ?? 0;
-        const failedNames = (insertError.writeErrors || [])
+        // ordered: false 的 insertMany 失敗時丟的是 MongoBulkWriteError，
+        // 成功的筆數在 result、每一筆的失敗原因在 writeErrors。
+        const bulkError = insertError as {
+          result?: { insertedCount?: number };
+          writeErrors?: { err?: { op?: { name?: string } } }[];
+        };
+        addedCount = bulkError.result?.insertedCount ?? 0;
+        const failedNames = (bulkError.writeErrors || [])
           .map((e) => e.err?.op?.name)
           .filter(Boolean);
         skippedItems.push(...failedNames);

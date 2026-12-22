@@ -9,6 +9,7 @@ ContainerBuilder,
 } from "discord.js";
 
 import * as eventEngine from "../../features/event/eventEngine";
+import { errCode, errMessage } from "../../utils/errorInfo";
 
 // Phase S5 — 限時活動排程：每分鐘掃描設定檔，活動開始 / 結束時發一次公告。
 //
@@ -40,8 +41,8 @@ async function claimAnnouncement(client, eventId, phase, occurrence) {
     });
     return true;
   } catch (e) {
-    if (e?.code === 11000) return false; // 已公告過
-    console.log(`[EVENT] 公告去重寫入失敗 ${eventId}/${phase}: ${e.message}`.yellow);
+    if (errCode(e) === 11000) return false; // 已公告過
+    console.log(`[EVENT] 公告去重寫入失敗 ${eventId}/${phase}: ${errMessage(e)}`.yellow);
     return false;
   }
 }

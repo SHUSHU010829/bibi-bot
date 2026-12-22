@@ -11,6 +11,7 @@ import { registerCron } from "../../utils/cronRegistry";
 import { marketplace } from "../../config";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { RENEW_PREFIX } from "../../features/marketplace/marketplaceView";
+import { errMessage } from "../../utils/errorInfo";
 
 // 每 5 分鐘掃過期市集掛單：
 // - 首次到期且可續租（收購 / 賣單 / 物物交換 / 無人出價的競標）→ 先 DM 賣家問是否續租，
@@ -88,7 +89,7 @@ async function sweepOnce(client) {
             const user = await client.users.fetch(listing.seller_id);
             await user.send(buildRenewDm(listing));
           } catch (e) {
-            console.log(`[WARN] 續租 DM 失敗（${listing.seller_id}）：${e?.message || e}`.yellow);
+            console.log(`[WARN] 續租 DM 失敗（${listing.seller_id}）：${errMessage(e) || e}`.yellow);
           }
           offered += 1;
         }

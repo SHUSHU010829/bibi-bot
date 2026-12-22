@@ -11,6 +11,7 @@ import {
 } from "../../features/leaderboard/categories";
 import { renderLeaderboard } from "../../features/leaderboard/render";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 整合所有排行榜的單一入口：等級、訊息、語音、頻道、挖礦、賭場贏家／輸家。
 // 進入後可以用下拉選單切換類別、按鈕切換時間區間，不用重打指令。
@@ -55,7 +56,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /排行榜:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /排行榜:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply({ content: "🔧 載入排行榜失敗，請呼叫舒舒！" })
         .catch(() => {});

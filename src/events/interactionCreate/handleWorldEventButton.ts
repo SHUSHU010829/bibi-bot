@@ -14,6 +14,7 @@ import { itemLabel } from "../../features/world_event/worldEventItems";
 import * as worldEventView from "../../features/world_event/worldEventView";
 import { guildWarehouse } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const splitId = (id) => id.split("|");
 
@@ -268,7 +269,7 @@ async function handleWorldEventButton(client, interaction) {
     if (prefix === "we_donate") return handleDonate(client, interaction);
     if (prefix === "we_give") return handleGive(client, interaction);
   } catch (e) {
-    console.log(`[WORLD_EVENT] ${id} 失敗：${e.stack || e.message}`.red);
+    console.log(`[WORLD_EVENT] ${id} 失敗：${errStack(e) || errMessage(e)}`.red);
   }
 }
 

@@ -18,6 +18,7 @@ import { buildCasinoContainer } from '../../features/casino/casinoEmbed';
 import generateRouletteGif = require('../../utils/generateRouletteGif');
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 下拉可選的押注（value = BET_TYPES key，name 為中文顯示）
 const BET_CHOICES = [
@@ -250,7 +251,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (err) {
-      console.log(`[ERROR] /輪盤:\n${err}\n${err.stack}`.red);
+      console.log(`[ERROR] /輪盤:\n${err}\n${errStack(err)}`.red);
       await interaction.editReply('🔧 輪盤執行失敗，請呼叫舒舒！').catch(() => {});
     }
   },

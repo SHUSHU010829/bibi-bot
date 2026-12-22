@@ -13,6 +13,7 @@ import bossBoard = require("../../features/boss/bossBoard");
 import bossAnnouncer = require("../../features/boss/bossAnnouncer");
 import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function hpLine(hp, maxHp) {
   const pct = maxHp > 0 ? Math.round(hp / maxHp * 100) : 0;
@@ -123,7 +124,7 @@ const command: BibiCommand = {
 
       return interaction.editReply(lines.join("\n"));
     } catch (e) {
-      console.log(`[BOSS] /bosshp 失敗：${e.stack || e.message}`.red);
+      console.log(`[BOSS] /bosshp 失敗：${errStack(e) || errMessage(e)}`.red);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

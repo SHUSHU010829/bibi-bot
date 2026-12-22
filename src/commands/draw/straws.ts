@@ -18,6 +18,7 @@ import getStraw = require("../../utils/getStraw");
 import changeTraditional = require("../../utils/changeTraditional");
 import generateFortuneCard = require("../../utils/generateFortuneCard");
 import type { BibiCommand } from "../../types/command";
+import { errMessage } from "../../utils/errorInfo";
 
 const WEEKDAY_EN = ["", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
@@ -71,7 +72,7 @@ const command: BibiCommand = {
         attachment = new AttachmentBuilder(pngBuffer, { name: fileName });
       } catch (cardErr) {
         console.log(
-          `[WARN] fortune card render failed, falling back to text: ${cardErr.message}`.yellow
+          `[WARN] fortune card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
         );
       }
 

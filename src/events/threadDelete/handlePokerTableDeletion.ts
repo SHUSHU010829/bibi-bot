@@ -11,6 +11,7 @@
 import "colors";
 
 import { closeTable } from "../../features/casino/poker/service";
+import { errStack } from "../../utils/errorInfo";
 
 async function handlePokerTableDeletion(client, thread) {
   try {
@@ -28,7 +29,7 @@ async function handlePokerTableDeletion(client, thread) {
     );
     await closeTable(client, doc, { reason: "thread_deleted" });
   } catch (err) {
-    console.log(`[ERROR] handlePokerThreadDelete:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] handlePokerThreadDelete:\n${err}\n${errStack(err)}`.red);
   }
 }
 

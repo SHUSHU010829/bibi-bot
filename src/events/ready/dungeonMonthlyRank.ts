@@ -22,6 +22,7 @@ ContainerBuilder,
 import { dungeon } from "../../config";
 import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { errMessage } from "../../utils/errorInfo";
 
 const TITLE_ID = "dungeon_conqueror";
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -203,7 +204,7 @@ async function runMonthlyRank(client) {
       const r = await processGuild(client, guildId, window);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[DUNGEON] 月榜結算失敗 guild=${guildId}: ${e.message}`.yellow);
+      console.log(`[DUNGEON] 月榜結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
     }
   }
   return { processed };

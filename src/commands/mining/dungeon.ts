@@ -38,6 +38,7 @@ import { oreLabel } from "../../features/mining/oreLabel";
 import type { FloorDef } from "../../features/dungeon/floorService";
 import type { StaminaTier } from "../../features/mining/dungeonService";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
 
@@ -229,7 +230,7 @@ function runPostTasks(client, interaction, result, notifyInfo) {
       );
       await applyStaminaNotifyPost(client, interaction, notifyInfo);
     } catch (e) {
-      console.log(`[WARN] /地下城 事後補登失敗：${e?.message || e}`.yellow);
+      console.log(`[WARN] /地下城 事後補登失敗：${errMessage(e) || e}`.yellow);
     }
   })();
 }
@@ -1315,7 +1316,7 @@ async function executeDungeon(client, interaction, { allowOverflow = false } = {
     });
     runPostTasks(client, interaction, result, notifyInfo);
   } catch (error) {
-    console.log(`[ERROR] /地下城:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] /地下城:\n${error}\n${errStack(error)}`.red);
     if (dungeonResult?.ok) {
       await dungeonService
         .rollbackDungeon(
@@ -1372,7 +1373,7 @@ const command: BibiCommand = {
     try {
       return await showEntryPanel(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] /地下城 panel: ${err}\n${err.stack}`.red);
+      console.log(`[ERROR] /地下城 panel: ${err}\n${errStack(err)}`.red);
       return interaction.editReply("🔧 地下城面板載入失敗，請呼叫舒舒！");
     }
   },

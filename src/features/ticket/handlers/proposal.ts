@@ -12,6 +12,7 @@ import {
 import { randomUUID } from "crypto";
 import * as config from "../../../config";
 import { finalizeProposal } from "../../voting/finalizeProposal";
+import { errStack } from "../../../utils/errorInfo";
 
 const PROPOSAL_TYPE_TO_TEMPLATE = {
   create: "game_create",
@@ -261,7 +262,7 @@ export async function run(client, interaction) {
     }
   } catch (error) {
     console.log(
-      `[ERROR] proposal 指令執行時出錯：\n${error}\n${error.stack}`.red,
+      `[ERROR] proposal 指令執行時出錯：\n${error}\n${errStack(error)}`.red,
     );
 
     if (interaction.deferred || interaction.replied) {

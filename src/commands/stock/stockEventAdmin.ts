@@ -17,6 +17,7 @@ import {
 } from "../../features/stock/eventEngine";
 import type { StockEventDir } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const TARGET_ALL = "ALL";
 
@@ -255,7 +256,7 @@ const command: BibiCommand = {
             { upsert: true }
           );
         } catch (e) {
-          return interaction.editReply(`❌ 寫入失敗：${e?.message || e}`);
+          return interaction.editReply(`❌ 寫入失敗：${errMessage(e) || e}`);
         }
 
         let suffix = "";
@@ -329,9 +330,9 @@ const command: BibiCommand = {
 
       return interaction.editReply("❌ 未知子指令。");
     } catch (error) {
-      console.log(`[ERROR] /stock-event:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /stock-event:\n${error}\n${errStack(error)}`.red);
       await interaction
-        .editReply(`🔧 指令失敗：${error?.message || error}`)
+        .editReply(`🔧 指令失敗：${errMessage(error) || error}`)
         .catch(() => {});
     }
   },

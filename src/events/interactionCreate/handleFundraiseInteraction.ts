@@ -9,6 +9,7 @@ import { refreshEventMessage, cancelEvent } from "../../features/event/hostedEve
 import { getOrCreate } from "../../features/mining/miningProfile";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const PREFIXES = [
   "fundreview_approve_",
@@ -426,9 +427,9 @@ async function handleCancelConfirm(client, interaction) {
       }),
     );
   } catch (error) {
-    console.log(`[ERROR] fundraise cancel ${doc.eventId}: ${error}\n${error.stack || ""}`.red);
+    console.log(`[ERROR] fundraise cancel ${doc.eventId}: ${error}\n${errStack(error) || ""}`.red);
     return interaction.editReply(
-      notice({ title: "❌ 取消失敗", body: error.message || String(error), kind: "bad" }),
+      notice({ title: "❌ 取消失敗", body: errMessage(error) || String(error), kind: "bad" }),
     );
   }
 }
@@ -471,7 +472,7 @@ async function handleFundraiseInteraction(client, interaction) {
       if (prefix === "fund_itemqty_") return await handleItemQtyModal(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleFundraiseInteraction (${customId}): ${error}\n${error.stack || ""}`.red);
+    console.log(`[ERROR] handleFundraiseInteraction (${customId}): ${error}\n${errStack(error) || ""}`.red);
     try {
       const payload = notice({
         title: "❌ 處理募資互動時發生錯誤",

@@ -8,6 +8,7 @@ import { closeRedPacket } from "../../features/casino/redPacket/service";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 async function ephemeral(interaction, content) {
   try {
@@ -41,7 +42,7 @@ async function handleRedPacketButton(client, interaction) {
     try {
       await interaction.deferUpdate();
     } catch (deferErr) {
-      if (deferErr?.code === 10062) return;
+      if (errCode(deferErr) === 10062) return;
       throw deferErr;
     }
 
@@ -128,8 +129,8 @@ async function handleRedPacketButton(client, interaction) {
         source: "redpacket-button",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "搶紅包按鈕處理失敗"
     );

@@ -11,6 +11,7 @@ import { deferReplySafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import deepMineCommand = require("../../commands/mining/deepMine");
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const PREFIX = "deepmine_again_";
 
@@ -62,8 +63,8 @@ async function handleDeepMineButton(client, interaction) {
       {
         source: "deepmine-again",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "再挖一次（深挖訊息按鈕）時出錯",
     );

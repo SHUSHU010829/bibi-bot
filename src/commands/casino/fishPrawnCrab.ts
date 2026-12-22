@@ -22,6 +22,7 @@ import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
 import type { FpcBet } from "../../features/casino/fishPrawnCrab/engine";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const BET_CHOICES = SYMBOLS.map((s) => ({
   name: `${s.emoji} ${s.name}`,
@@ -189,7 +190,7 @@ const command: BibiCommand = {
         });
       } catch (cardErr) {
         console.log(
-          `[WARN] fishPrawnCrab card render failed, falling back to text: ${cardErr.message}`.yellow
+          `[WARN] fishPrawnCrab card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
         );
       }
 
@@ -252,7 +253,7 @@ const command: BibiCommand = {
         components: [buildReplayRow("fishPrawnCrab", userId, { name: username })],
       });
     } catch (error) {
-      console.log(`[ERROR] /魚蝦蟹:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /魚蝦蟹:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 魚蝦蟹執行失敗，請呼叫舒舒！")
         .catch(() => {});

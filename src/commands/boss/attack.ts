@@ -13,6 +13,7 @@ import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import bossBoard = require("../../features/boss/bossBoard");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function runAttack(client, interaction, forcedCount?: number) {
   if (!boss?.enabled) {
@@ -201,7 +202,7 @@ const command: BibiCommand = {
     try {
       return await runAttack(client, interaction);
     } catch (e) {
-      console.log(`[BOSS] /魔王 攻擊 失敗：${e.stack || e.message}`.red);
+      console.log(`[BOSS] /魔王 攻擊 失敗：${errStack(e) || errMessage(e)}`.red);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

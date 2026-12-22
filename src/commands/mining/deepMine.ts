@@ -15,6 +15,7 @@ import { mining } from "../../config";
 import deepMineService = require("../../features/mining/deepMineService");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const COLOR_OK = 0x8e44ad;
 const COLOR_ERR = 0xe74c3c;
@@ -77,7 +78,7 @@ const command: BibiCommand = {
       await interaction.deferReply();
       return await execute(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /深挖: ${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /深挖: ${error}\n${errStack(error)}`.red);
       return interaction
         .editReply({ content: "🔧 指令執行失敗，請稍後再試。" })
         .catch(() => {});

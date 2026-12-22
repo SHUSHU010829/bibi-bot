@@ -16,6 +16,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 function getDragonGateConfig() {
   return casino?.dragonGate || {};
@@ -64,7 +65,7 @@ async function handleDragonGateButton(client, interaction) {
     }
   } catch (error) {
     logger.error(
-      { source: "dragonGate-button", userId: interaction.user?.id, customId: interaction.customId, err: error.message, stack: error.stack },
+      { source: "dragonGate-button", userId: interaction.user?.id, customId: interaction.customId, err: errMessage(error), stack: errStack(error) },
       "射龍門按鈕處理失敗"
     );
     trackError("dragonGate-button", error, { userId: interaction.user?.id, customId: interaction.customId });

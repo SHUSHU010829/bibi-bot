@@ -8,6 +8,7 @@ import {
 import { coinSystem } from "../../config";
 import { ctxOf, renderTab, payload } from "../../features/bank/bankHandlers";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 指令只負責「開頁」；買/賣/存/借等動作全部在頁面上用按鈕 + Modal 完成（見 bankModals / handleBankButton / handleBankModal）。
 const SUB_TO_TAB = {
@@ -43,7 +44,7 @@ const command: BibiCommand = {
       const container = await renderTab(client, ctx, tab);
       return interaction.editReply(payload(container));
     } catch (error) {
-      console.log(`[ERROR] /銀行:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /銀行:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 銀行指令執行失敗，請呼叫舒舒！").catch(() => {});
     }
   },

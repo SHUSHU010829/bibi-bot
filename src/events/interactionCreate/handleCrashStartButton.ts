@@ -15,6 +15,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // 按下「確認發射」後先暫停這段時間，火箭停在 ×1.00 蓄勢，過了才真正升空。
 const LAUNCH_DELAY_MS = 1_000;
@@ -242,8 +243,8 @@ async function handleCrashStartButton(client, interaction) {
         source: "crash-start",
         userId: interaction.user?.id,
         customId: interaction.customId,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "火箭確認按鈕處理失敗",
     );

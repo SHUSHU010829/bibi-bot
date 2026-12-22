@@ -10,6 +10,7 @@
 import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { donation } from "../../config";
+import { errMessage } from "../../utils/errorInfo";
 
 async function sweepOnce(client) {
   if (!client.donationRecordsCollection) return { processed: 0 };
@@ -79,7 +80,7 @@ async function sweepOnce(client) {
       processed += 1;
     } catch (err) {
       console.log(
-        `[ERROR] donation role expire trade=${record.tradeNo}: ${err.message}`.red,
+        `[ERROR] donation role expire trade=${record.tradeNo}: ${errMessage(err)}`.red,
       );
     }
   }

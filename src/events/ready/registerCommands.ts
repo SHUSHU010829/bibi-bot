@@ -51,14 +51,20 @@ async function registerCommands(client) {
     console.log(
       `[ERROR] An error occurred inside the command registry:\n${error}`.red
     );
-    if (error?.rawError) {
+    // DiscordAPIError / HTTPError 都可能帶這兩個欄位，所以維持鴨子型別取用，
+    // 不用 instanceof 把其中一種擋掉。
+    const apiError = error as {
+      rawError?: unknown;
+      requestBody?: { json?: unknown };
+    };
+    if (apiError.rawError) {
       console.log(
-        `[ERROR] Discord API rawError:\n${JSON.stringify(error.rawError, null, 2)}`.red
+        `[ERROR] Discord API rawError:\n${JSON.stringify(apiError.rawError, null, 2)}`.red
       );
     }
-    if (error?.requestBody) {
+    if (apiError.requestBody) {
       console.log(
-        `[ERROR] Request body json (truncated 4000):\n${JSON.stringify(error.requestBody.json).slice(0, 4000)}`.red
+        `[ERROR] Request body json (truncated 4000):\n${JSON.stringify(apiError.requestBody.json).slice(0, 4000)}`.red
       );
     }
   }

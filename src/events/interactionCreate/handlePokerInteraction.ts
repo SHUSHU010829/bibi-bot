@@ -28,6 +28,7 @@ import {
 renderEphemeralHand,
   renderHelp
 } from "../../features/casino/poker/renderer";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // 抑制未使用警告
 void findActiveGameInChannel;
@@ -474,7 +475,7 @@ async function handlePokerInteraction(client, interaction) {
     }
   } catch (error) {
     logger.error(
-      { source: "poker-interaction", userId: interaction.user?.id, customId: interaction.customId, err: error.message, stack: error.stack },
+      { source: "poker-interaction", userId: interaction.user?.id, customId: interaction.customId, err: errMessage(error), stack: errStack(error) },
       "撲克互動處理失敗"
     );
     trackError("poker-interaction", error, { userId: interaction.user?.id, customId: interaction.customId });

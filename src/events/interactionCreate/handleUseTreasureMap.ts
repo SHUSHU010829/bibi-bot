@@ -17,6 +17,7 @@ USE_TREASURE_MAP_PREFIX,
 import * as treasureMapService from "../../features/treasure/treasureMapService";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleUseTreasureMap(client, interaction) {
   if (!interaction.isButton()) return;
@@ -96,7 +97,7 @@ async function handleUseTreasureMap(client, interaction) {
     appendNav(view, interaction.user.id, "backpack");
     await interaction.editReply(view).catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] use_treasure_map handler:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] use_treasure_map handler:\n${err}\n${errStack(err)}`.red);
     await interaction.followUp({
       content: "🔧 使用失敗，請呼叫舒舒！",
       flags: MessageFlags.Ephemeral,

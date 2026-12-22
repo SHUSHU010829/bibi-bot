@@ -11,6 +11,7 @@ ACCEPT_PREFIX,
   buildSettledContainer,
   FAIL_COLOR
 } from "../../features/economy/pendingTransferView";
+import { errStack } from "../../utils/errorInfo";
 
 // 待收轉帳 / 贈送按鈕：
 //   ptx_accept_<recipientId>_<offerId>  → 收下（限收件方）
@@ -122,7 +123,7 @@ async function handlePendingTransferButton(client, interaction) {
     if (!res.ok) return replyEphemeral(interaction, "這筆邀請已被處理或不存在了。");
     await editSettled(interaction, buildRefundContainer(res.offer, "cancelled"));
   } catch (error) {
-    console.log(`[ERROR] handlePendingTransferButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handlePendingTransferButton:\n${error}\n${errStack(error)}`.red);
     await replyEphemeral(interaction, "🔧 處理失敗，請呼叫舒舒！");
   }
 }

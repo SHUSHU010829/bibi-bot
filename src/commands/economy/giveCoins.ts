@@ -14,6 +14,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { coinSystem } from "../../config";
 import type { Guild, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -179,7 +180,7 @@ const command: BibiCommand = {
         }
       }
     } catch (error) {
-      console.log(`[ERROR] /give-coins:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /give-coins:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 給金幣失敗，看 console")
         .catch(() => {});

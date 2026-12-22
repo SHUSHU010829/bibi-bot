@@ -14,6 +14,7 @@ import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import * as stockKingService from "../../features/stock/stockKingService";
 import { hallButtonRow } from "../../features/stock/stockKingView";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import { errMessage } from "../../utils/errorInfo";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
@@ -203,7 +204,7 @@ async function runWeeklyRank(client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[STOCK] 操盤週冠結算失敗 guild=${guildId}: ${e.message}`.yellow);
+      console.log(`[STOCK] 操盤週冠結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
     }
   }
   return { processed };

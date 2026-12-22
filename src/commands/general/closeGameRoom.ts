@@ -15,6 +15,7 @@ import {
   findOpenRoomByOwner,
 } from "../../features/gameRoom/service";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function errorContainer(title, detail, hint) {
   const container = new ContainerBuilder()
@@ -89,7 +90,7 @@ const command: BibiCommand = {
         reason: "command",
       });
     } catch (error) {
-      console.log(`[ERROR] /關房:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /關房:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 關房失敗，請稍後再試或呼叫舒舒！")
         .catch(() => {});

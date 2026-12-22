@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { randomUUID } from "crypto";
 import * as config from "../../../config";
+import { errStack } from "../../../utils/errorInfo";
 
 function getTemplateColor(templateKey) {
   const colors = {
@@ -181,7 +182,7 @@ async function handleVoteCreate(client, interaction) {
       });
     }
   } catch (error) {
-    console.log(`[ERROR] 發起投票時出錯：\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] 發起投票時出錯：\n${error}\n${errStack(error)}`.red);
     throw error;
   }
 }
@@ -194,7 +195,7 @@ export async function run(client, interaction) {
       await handleVoteCreate(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] vote 指令執行時出錯：\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] vote 指令執行時出錯：\n${error}\n${errStack(error)}`.red);
     if (!interaction.replied && !interaction.deferred) {
       await interaction.reply({
         content: "❌ 執行指令時發生錯誤！",

@@ -7,6 +7,7 @@ import {
 import workService = require("../../features/work/workService");
 import workView = require("../../features/work/workView");
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -40,7 +41,7 @@ const command: BibiCommand = {
         })
       );
     } catch (error) {
-      console.log(`[ERROR] /打工:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /打工:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 打工失敗，請呼叫舒舒！").catch(() => {});
     }
   },

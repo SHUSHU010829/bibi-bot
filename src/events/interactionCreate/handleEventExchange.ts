@@ -11,6 +11,7 @@ buildExchangeView,
   parseExchangeButtonId
 } from "../../features/event/eventExchangeView";
 import { consume } from "../../utils/rateLimiter";
+import { errStack } from "../../utils/errorInfo";
 
 function errorContainer(title, detail, hint) {
   const c = new ContainerBuilder()
@@ -147,7 +148,7 @@ async function handleEventExchange(client, interaction) {
     }
     return;
   } catch (error) {
-    console.log(`[ERROR] 兌換所按鈕:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] 兌換所按鈕:\n${error}\n${errStack(error)}`.red);
     return interaction
       .reply({ content: "🔧 兌換失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral })
       .catch(() => {});

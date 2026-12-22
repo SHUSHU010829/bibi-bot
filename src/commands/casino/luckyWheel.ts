@@ -17,6 +17,7 @@ import { buildCasinoContainer } from "../../features/casino/casinoEmbed";
 import generateLuckyWheelGif = require("../../utils/generateLuckyWheelGif");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 function getConfig() {
   return casino?.luckyWheel || {};
@@ -206,7 +207,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (error) {
-      console.log(`[ERROR] /幸運轉盤:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /幸運轉盤:\n${error}\n${errStack(error)}`.red);
       await interaction
         .editReply("🔧 幸運轉盤執行失敗，請呼叫舒舒！")
         .catch(() => {});

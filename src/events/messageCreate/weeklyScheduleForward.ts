@@ -12,6 +12,7 @@ import { rssWeeklySchedule } from "../../config";
 import { parseDateRange } from "../../features/rssWeeklyThreads/dateRange";
 import { weekWindowsFor } from "../../features/rssWeeklyThreads/weekWindow";
 import { getOrCreateWeeklyThread } from "../../features/rssWeeklyThreads/threadManager";
+import { errMessage } from "../../utils/errorInfo";
 
 const MAX_IMAGES = 4;
 
@@ -43,7 +44,7 @@ const downloadImage = async (url, filename) => {
     });
     return new AttachmentBuilder(Buffer.from(res.data), { name: filename });
   } catch (err) {
-    console.log(`[WARN] 周表轉貼圖片下載失敗 ${url}: ${err.message}`.yellow);
+    console.log(`[WARN] 周表轉貼圖片下載失敗 ${url}: ${errMessage(err)}`.yellow);
     return null;
   }
 };
@@ -151,7 +152,7 @@ async function weeklyScheduleForward(client, message) {
       );
     } catch (err) {
       console.log(
-        `[ERROR] 周表轉貼貼文失敗 thread=${win.label}: ${err.message}`.red,
+        `[ERROR] 周表轉貼貼文失敗 thread=${win.label}: ${errMessage(err)}`.red,
       );
     }
   }

@@ -7,6 +7,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import { settleRetroactive, CrashSettled } from "../../features/casino/crash/engine";
 import { buildSettledPayload } from "../../features/casino/crash/renderer";
+import { errMessage } from "../../utils/errorInfo";
 
 // 重啟 / 異常後沒被 tick 收尾的局：bustAt 過了還 playing → 回放邏輯結算
 //   有 autocashout 且 autocashoutAt < bustAt → 視為自動收手成功 → 補派彩
@@ -37,7 +38,7 @@ async function tryEditFinal(client, doc) {
     await msg.edit(payload);
   } catch (e) {
     console.log(
-      `[CR] cleanup edit msg failed game=${doc.gameId}: ${e.message}`.gray,
+      `[CR] cleanup edit msg failed game=${doc.gameId}: ${errMessage(e)}`.gray,
     );
   }
 }

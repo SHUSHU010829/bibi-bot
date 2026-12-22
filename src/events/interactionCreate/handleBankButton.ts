@@ -9,6 +9,7 @@ import { ctxOf, renderTab, payload } from "../../features/bank/bankHandlers";
 import { buildModal, buildTransferModal } from "../../features/bank/bankModals";
 import { fmt } from "../../features/bank/bankView";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 // /銀行 Hub 的下拉導覽、使用者選擇與快捷按鈕：全部原地更新同一則 ephemeral 訊息。
 async function handleBankButton(client, interaction) {
@@ -151,7 +152,7 @@ async function handleBankButton(client, interaction) {
       return show("gold", `✅ 黃金定存到期領回 **${fmt(res.payoutUnits)}** ${uLabel}`);
     }
   } catch (error) {
-    console.log(`[ERROR] handleBankButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleBankButton:\n${error}\n${errStack(error)}`.red);
     await interaction.editReply({ content: "🔧 操作失敗，請稍後再試。" }).catch(() => {});
   }
 }

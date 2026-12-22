@@ -16,6 +16,7 @@ import * as questClaimButton from "../../features/quests/questClaimButton";
 import { buildQuestContainer } from "../../features/quests/questView";
 import * as questRewards from "../../features/quests/questRewards";
 import { COIN_EMOJI } from "../../constants/coin";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -121,8 +122,8 @@ async function handleQuestClaimButton(client, interaction) {
       {
         source: "quest-claim-button",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "領錢按鈕處理時出錯"
     );

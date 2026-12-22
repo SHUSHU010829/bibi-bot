@@ -2,6 +2,7 @@ import "colors";
 import { DateTime } from "luxon";
 import { welfareSystem } from "../../config";
 import grantCoins from "../economy/grantCoins";
+import { errCode } from "../../utils/errorInfo";
 
 const getTz = () => welfareSystem?.resetTimezone || "Asia/Taipei";
 
@@ -193,7 +194,7 @@ export const claim = async (client, userId, guildId, member, username) => {
       };
     }
   } catch (e) {
-    if (e?.code === 11000) {
+    if (errCode(e) === 11000) {
       return { ok: false, reason: "race_lost" };
     }
     throw e;

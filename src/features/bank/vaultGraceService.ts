@@ -3,6 +3,7 @@ import type { Client, GuildMember } from "discord.js";
 import type { Collection } from "mongodb";
 import * as goldService from "./goldService";
 import type { GoldHoldingDoc } from "../../types/db";
+import { errMessage } from "../../utils/errorInfo";
 
 // 金庫容量上限上線時，既有持有者一定有人已經超出上限。不直接沒收 / 折現，
 // 而是給一段寬限期：先通知，期限內自己處理（賣出或提升信用評等擴容），
@@ -169,7 +170,7 @@ async function sweep(
       try {
         await onResult(res);
       } catch (e) {
-        console.log(`[GOLD-CAP] ${entry.userId} 通知失敗：${e.message}`.yellow);
+        console.log(`[GOLD-CAP] ${entry.userId} 通知失敗：${errMessage(e)}`.yellow);
       }
     }
   }

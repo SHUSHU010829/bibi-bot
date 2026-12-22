@@ -22,6 +22,7 @@ import * as engine from "./engine";
 import { renderTableMessage } from "./renderer";
 import { categoryLabel } from "./hand";
 import type { PokerGameDoc, PokerPlayer } from "../../../types/db/casino";
+import { errMessage } from "../../../utils/errorInfo";
 
 /** 從 mongo 讀回來的牌桌 */
 type PokerDoc = WithId<PokerGameDoc>;
@@ -140,7 +141,7 @@ export async function refreshTableMessage(
       console.log(`[POKER] refresh edit failed: ${e.message}`.red);
     });
   } catch (e) {
-    console.log(`[POKER] refreshTableMessage error: ${e.message}`.red);
+    console.log(`[POKER] refreshTableMessage error: ${errMessage(e)}`.red);
   }
 }
 
@@ -161,7 +162,7 @@ export async function postThreadAnnouncement(
       allowedMentions: { users: mentionUserIds.filter(Boolean) },
     });
   } catch (e) {
-    console.log(`[POKER] announcement failed: ${e.message}`.red);
+    console.log(`[POKER] announcement failed: ${errMessage(e)}`.red);
   }
 }
 
@@ -532,7 +533,7 @@ export async function createTable(
       member: interaction.member,
       meta: { game: "poker", result: "thread_create_failed" },
     });
-    return { error: `🔧 無法建立執行緒：${e.message}` };
+    return { error: `🔧 無法建立執行緒：${errMessage(e)}` };
   }
 
   const blinds = blindsFromBig(blind);
@@ -589,7 +590,7 @@ export async function createTable(
       meta: { game: "poker", result: "thread_send_failed" },
     });
     await thread.delete().catch(() => {});
-    return { error: `🔧 無法發送桌面訊息：${e.message}` };
+    return { error: `🔧 無法發送桌面訊息：${errMessage(e)}` };
   }
   doc.messageId = msg.id;
 

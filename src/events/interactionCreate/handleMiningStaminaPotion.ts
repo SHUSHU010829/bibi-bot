@@ -15,6 +15,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { parseUseStaminaPotionId } from "../../features/shop/backpackView";
 import * as dungeonService from "../../features/mining/dungeonService";
 import { deferReplySafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, payload) {
   try {
@@ -135,8 +136,8 @@ async function handleMiningStaminaPotion(client, interaction) {
       {
         source: "mining-use-stamina-potion",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "體力藥水按鈕出錯"
     );

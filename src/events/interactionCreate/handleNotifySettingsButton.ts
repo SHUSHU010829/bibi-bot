@@ -16,6 +16,7 @@ import * as notifyPrefs from "../../features/reminders/notifyPrefs";
 import * as notifySettingsView from "../../features/reminders/notifySettingsView";
 import * as questNotifyPref from "../../features/quests/questNotifyPref";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function replyEphemeral(interaction, content) {
   try {
@@ -144,8 +145,8 @@ async function handleNotifySettingsButton(client, interaction) {
       {
         source: "notify-settings-toggle",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "切換通知設定時出錯"
     );

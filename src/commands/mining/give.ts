@@ -18,6 +18,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { Choice } from "../../utils/choiceInput";
 import type { Guild, InteractionEditReplyOptions } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // 選單顯示「｜持有 N」，玩家貼整行回來時要剝掉才對得上品名。
 const OWNED_TAIL = [/[|｜]?\s*持有\s*[\d,]+/g];
@@ -156,7 +157,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /贈送:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /贈送:\n${error}\n${errStack(error)}`.red);
       await interaction.editReply("🔧 贈送失敗，請呼叫舒舒！").catch(() => {});
     }
   },

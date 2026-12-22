@@ -6,6 +6,7 @@ CLOSE_PREFIX,
   isGameRoom,
   closeRoom
 } from "../../features/gameRoom/service";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleGameRoomButton(client, interaction) {
   if (!interaction.isButton()) return;
@@ -40,7 +41,7 @@ async function handleGameRoomButton(client, interaction) {
       reason: "button",
     });
   } catch (err) {
-    console.log(`[ERROR] handleGameRoomButton:\n${err}\n${err.stack}`.red);
+    console.log(`[ERROR] handleGameRoomButton:\n${err}\n${errStack(err)}`.red);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp({

@@ -7,6 +7,7 @@ BUTTON_PREFIX,
   parsePagerCustomId
 } from "../../features/economy/coinHistory";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 async function handleCoinHistoryButton(client, interaction) {
   if (!interaction.isButton?.()) return;
@@ -59,7 +60,7 @@ async function handleCoinHistoryButton(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] handleCoinHistoryButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleCoinHistoryButton:\n${error}\n${errStack(error)}`.red);
     await interaction
       .editReply({ content: "❌ 翻頁失敗，請重新呼叫 `/我的金流紀錄`。" })
       .catch(() => {});

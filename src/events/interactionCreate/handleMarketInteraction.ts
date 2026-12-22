@@ -60,6 +60,7 @@ buildBrowseView,
 } from "../../features/marketplace/marketplaceView";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { MarketItemType, MarketListingType } from "../../types/db";
+import { errStack } from "../../utils/errorInfo";
 
 const PAGE_SIZE = 5;
 
@@ -854,7 +855,7 @@ async function handleMarketInteraction(client, interaction) {
     }
 
   } catch (error) {
-    console.log(`[ERROR] handleMarketInteraction:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleMarketInteraction:\n${error}\n${errStack(error)}`.red);
     try {
       const errMsg = { content: "🔧 操作失敗，請稍後再試。", flags: MessageFlags.Ephemeral };
       if (interaction.deferred || interaction.replied) {

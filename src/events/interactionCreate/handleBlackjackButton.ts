@@ -17,6 +17,7 @@ import { consume } from "../../utils/rateLimiter";
 import type { UpdateFilter } from "mongodb";
 import { fields, type Fields } from "../../types/mongo";
 import type { BlackjackGameDoc } from "../../types/db";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 function getBjConfig() {
   return casino?.blackjack || {};
@@ -56,7 +57,7 @@ async function handleBlackjackButton(client, interaction) {
     try {
       await interaction.deferUpdate();
     } catch (deferErr) {
-      if (deferErr?.code === 10062) {
+      if (errCode(deferErr) === 10062) {
         logger.warn(
           { source: "blackjack-button", gameId },
           "互動已逾期,無法 defer"
@@ -256,7 +257,7 @@ async function handleBlackjackButton(client, interaction) {
     trackSuccess("blackjack-button");
   } catch (error) {
     logger.error(
-      { source: "blackjack-button", userId: interaction.user?.id, customId: interaction.customId, err: error.message, stack: error.stack },
+      { source: "blackjack-button", userId: interaction.user?.id, customId: interaction.customId, err: errMessage(error), stack: errStack(error) },
       "21 點按鈕處理失敗"
     );
     trackError("blackjack-button", error, { userId: interaction.user?.id, customId: interaction.customId });

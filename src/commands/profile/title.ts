@@ -13,6 +13,7 @@ import gameTitleService = require("../../features/gameTitles/gameTitleService");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
+import { errStack } from "../../utils/errorInfo";
 
 // /稱號 = 等級卡上的稱號與展示徽章管理（合併原 /level title + /level displaybadges）
 //   - 設定：選一個已解鎖徽章 / 等級 tier / 遊戲稱號當稱號
@@ -98,7 +99,7 @@ const command: BibiCommand = {
       if (sub === "展示徽章") return runSetDisplayBadges(client, interaction);
       if (sub === "重置展示") return runResetDisplayBadges(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /稱號 ${sub}:\n${error}\n${error.stack}`.red);
+      console.log(`[ERROR] /稱號 ${sub}:\n${error}\n${errStack(error)}`.red);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});

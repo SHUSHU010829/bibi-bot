@@ -9,6 +9,7 @@ parseCustomId,
 } from "../../features/profile/render";
 import logger = require("../../utils/logger");
 import { trackError } from "../../utils/errorTracker";
+import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 
 async function handleProfileTab(client, interaction) {
   if (!interaction.isButton?.()) return;
@@ -33,7 +34,7 @@ async function handleProfileTab(client, interaction) {
   try {
     await interaction.deferUpdate();
   } catch (err) {
-    if (err?.code === 10062) return; // 互動已逾期
+    if (errCode(err) === 10062) return; // 互動已逾期
     throw err;
   }
 
@@ -52,8 +53,8 @@ async function handleProfileTab(client, interaction) {
       {
         source: "profile-tab",
         customId: cid,
-        err: error.message,
-        stack: error.stack,
+        err: errMessage(error),
+        stack: errStack(error),
       },
       "切換 /檔案 分頁失敗"
     );

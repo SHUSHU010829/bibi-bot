@@ -3,6 +3,7 @@ import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } 
 
 import { reminder as cfg } from "../../config";
 import { buildDeliveryContainer, buildGroupMessage, ts } from "./reminderView";
+import { errCode, errMessage } from "../../utils/errorInfo";
 
 const CANNOT_DM = 50007;
 
@@ -19,8 +20,8 @@ export async function sendDelivery(client, d) {
       });
       return "dm";
     } catch (e) {
-      if (e?.code !== CANNOT_DM) {
-        console.log(`[REMINDER] 私訊失敗 ${d.reminder._id}/${userId}：${e?.message || e}`.yellow);
+      if (errCode(e) !== CANNOT_DM) {
+        console.log(`[REMINDER] 私訊失敗 ${d.reminder._id}/${userId}：${errMessage(e) || e}`.yellow);
       }
     }
   }

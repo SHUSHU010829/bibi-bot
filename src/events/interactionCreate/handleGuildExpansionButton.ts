@@ -24,6 +24,7 @@ import * as warehouseService from "../../features/guild_club/warehouse/warehouse
 import * as expansionView from "../../features/guild_club/expansionView";
 import * as guildClubAnnouncer from "../../features/guild_club/guildClubAnnouncer";
 import { guildForge } from "../../config";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 const splitId = (id) => id.split("|");
 
@@ -662,7 +663,7 @@ async function handleGuildExpansionButton(client, interaction) {
     if (prefix === "gcx_banquet_open") return await handleBanquetOpen(client, interaction);
     if (prefix === "gcx_banquet_confirm") return await handleBanquetConfirm(client, interaction);
   } catch (e) {
-    console.log(`[GUILD_EXPANSION] ${id} 失敗：${e.stack || e.message}`.red);
+    console.log(`[GUILD_EXPANSION] ${id} 失敗：${errStack(e) || errMessage(e)}`.red);
     try {
       const view = expansionView.buildSimpleError({
         title: "❌ 操作出錯",

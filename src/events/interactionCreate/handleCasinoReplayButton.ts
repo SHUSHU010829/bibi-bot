@@ -13,6 +13,7 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { parseReplayId, getLastBet } from "../../features/casino/replay";
 import { isUnknownInteraction } from "../../utils/safeAck";
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 // game → 原 slash 指令模組路徑（懶載入，避免載入順序問題）
 const GAME_COMMAND_PATHS = {
@@ -132,8 +133,8 @@ async function handleCasinoReplayButton(client, interaction) {
       {
         source: "casino-replay",
         customId: interaction?.customId,
-        err: err.message,
-        stack: err.stack,
+        err: errMessage(err),
+        stack: errStack(err),
       },
       "賭場再來一局處理失敗"
     );

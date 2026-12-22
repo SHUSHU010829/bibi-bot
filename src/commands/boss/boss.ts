@@ -11,6 +11,7 @@ import bossSummon = require("../../features/boss/bossSummon");
 import bossView = require("../../features/boss/bossView");
 import bossItems = require("../../features/boss/bossItems");
 import bossPlayerStats = require("../../features/boss/bossPlayerStats");
+import { errMessage, errStack } from "../../utils/errorInfo";
 
 async function runStats(client, interaction) {
   const summary = await bossPlayerStats.playerSummary(client, interaction.guildId as string, interaction.user.id);
@@ -199,7 +200,7 @@ const command: BibiCommand = {
       }
       return await runInfo(client, interaction);
     } catch (e) {
-      console.log(`[BOSS] /魔王 戰況 失敗：${e.stack || e.message}`.red);
+      console.log(`[BOSS] /魔王 戰況 失敗：${errStack(e) || errMessage(e)}`.red);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

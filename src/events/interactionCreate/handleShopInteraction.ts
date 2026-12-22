@@ -38,6 +38,7 @@ MAX_LEN,
   ownsDonorCard,
   setCustomCardNumber
 } from "../../features/donation/customCardNumber";
+import { errStack } from "../../utils/errorInfo";
 
 const EQUIP_BTN_PREFIX = "shop_equip_btn_";
 const TITLE_OPEN_PREFIX = "shop_title_open_";
@@ -694,7 +695,7 @@ async function handleShopInteraction(client, interaction) {
       return handleCustomColorModalSubmit(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleShopInteraction:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleShopInteraction:\n${error}\n${errStack(error)}`.red);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: "🔧 處理商店互動時發生錯誤" });

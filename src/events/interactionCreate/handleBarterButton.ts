@@ -25,6 +25,7 @@ import { buildBoardContainer, errorContainer } from "../../features/barter/barte
 import { getItemDef } from "../../features/barter/itemCatalog";
 import { isGameRoom } from "../../features/gameRoom/service";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { errStack } from "../../utils/errorInfo";
 
 function statusPanel(text) {
   return new ContainerBuilder()
@@ -87,7 +88,7 @@ async function handleBarterButton(client, interaction) {
     if (action === "accept") return handleAccept(client, interaction, listingId);
     if (action === "cancel") return handleCancel(client, interaction, listingId);
   } catch (error) {
-    console.log(`[ERROR] handleBarterButton:\n${error}\n${error.stack}`.red);
+    console.log(`[ERROR] handleBarterButton:\n${error}\n${errStack(error)}`.red);
     const reply = {
       components: [errorContainer("🔧 操作失敗", "發生未預期錯誤。", "請呼叫舒舒！")],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
