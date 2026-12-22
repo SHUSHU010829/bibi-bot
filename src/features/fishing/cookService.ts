@@ -326,6 +326,49 @@ const FOOD_BUFF_ACTION_TYPES: Record<string, FoodBuffType[]> = {
   farm: ["farm_yield", "all_boost"],
 };
 
+/**
+ * 食物效果的中文說明（**全專案唯一一份**）。
+ *
+ * 這張表原本在 cookService.describeFoodBuff / cookView.describeBuff /
+ * foodBagView.buffShortDesc 各複製了一份，其中 foodBagView 那份停在 6 種、
+ * 漏掉 dungeon_def / dungeon_hp_max / fish_haste，於是「食用成功」與「覆蓋確認」
+ * 兩個畫面會把 `dungeon_def` 這種英文 key 直接印給玩家看（違反 CLAUDE.md UX #9）。
+ * 現在三個呼叫端一律走這一支，新增 buff 類型只需要改這裡。
+ *
+ * value 省略 / 非數字一律當 0：呼叫端常是 `buffDef?.value`，食譜漏填時
+ * 舊版會算出 NaN 並印成「打工收入 +NaN%」。
+ */
+export function foodBuffValueDesc(
+  type: FoodBuffType | string | null | undefined,
+  value: number | null | undefined,
+): string {
+  const v = Number(value) || 0;
+  const pct = () => Math.round(v * 100);
+  switch (type) {
+    case "work_income":
+      return `打工收入 +${pct()}%`;
+    case "dungeon_atk":
+      return `地下城 ATK +${Math.round(v)}`;
+    case "dungeon_def":
+      return `地下城 DEF +${Math.round(v)}`;
+    case "dungeon_hp_max":
+      return `地下城 HP 上限 +${Math.round(v)}`;
+    case "mine_luck":
+      return `挖礦幸運 +${pct()}%`;
+    case "all_boost":
+      return `全屬性 +${pct()}%`;
+    case "fish_fortune":
+      return `釣魚成功率 +${pct()}% ・ 稀有度提升`;
+    case "fish_haste":
+      return `釣魚冷卻 -${pct()}%`;
+    case "farm_yield":
+      return `農場收成 +${pct()}%`;
+    default:
+      // 認不得的 type（舊資料 / 新 config 忘了加標籤）也不印英文 key。
+      return "未知的食物效果";
+  }
+}
+
 // 取得單一 food buff 的顯示資料（emoji / name / desc / expire 子句）。
 export function describeFoodBuff(b: ActiveFoodBuff): {
   emoji: string;
@@ -342,18 +385,7 @@ export function describeFoodBuff(b: ActiveFoodBuff): {
   const name = recipe?.name || b.type;
   const emoji = recipe?.emoji || "🍽️";
   const v = currentBuffValue(b);
-  let desc: string;
-  if (b.type === "work_income") desc = `打工收入 +${Math.round(v * 100)}%`;
-  else if (b.type === "dungeon_atk") desc = `地下城 ATK +${Math.round(v)}`;
-  else if (b.type === "dungeon_def") desc = `地下城 DEF +${Math.round(v)}`;
-  else if (b.type === "dungeon_hp_max") desc = `地下城 HP 上限 +${Math.round(v)}`;
-  else if (b.type === "mine_luck") desc = `挖礦幸運 +${Math.round(v * 100)}%`;
-  else if (b.type === "all_boost") desc = `全屬性 +${Math.round(v * 100)}%`;
-  else if (b.type === "fish_fortune")
-    desc = `釣魚成功率 +${Math.round(v * 100)}% ・ 稀有度提升`;
-  else if (b.type === "fish_haste") desc = `釣魚冷卻 -${Math.round(v * 100)}%`;
-  else if (b.type === "farm_yield") desc = `農場收成 +${Math.round(v * 100)}%`;
-  else desc = b.type;
+  const desc = foodBuffValueDesc(b.type, v);
   let expire = "";
   if (b.uses_left !== null && b.uses_left !== undefined) {
     expire = `（剩 ${b.uses_left} 次）`;

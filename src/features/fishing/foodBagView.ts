@@ -14,6 +14,7 @@ import type { InteractionReplyOptions } from "discord.js";
 import { fishing } from "../../config";
 import * as foodBag from "./foodBag";
 import type { FreshFoodItem } from "./foodBag";
+import { foodBuffValueDesc } from "./cookService";
 import type { CookRecipe, FoodBuffPreview, UseFoodResult } from "./cookService";
 import type { ActiveFoodBuff, FoodBuffType, MiningProfile } from "../../types/db";
 
@@ -38,20 +39,13 @@ export function freshnessTag(fresh: number): string {
   return `🔴 快壞了（${pct}%）`;
 }
 
-// value 可能是 undefined（呼叫端是 buffDef?.value，食譜沒有 buff 時就會這樣），
-// 此時輸出會是 "+NaN%"。這一批只做轉換，維持原行為不動。
+// 食物效果的中文說明。表在 cookService.foodBuffValueDesc，這裡只是沿用的別名——
+// 不要在這裡再寫一份比對規則（這支原本自己留了一份只有 6 種的，於是漏掉三種）。
 export function buffShortDesc(
   type: FoodBuffType | string | undefined,
   value: number | undefined,
 ): string {
-  const v = value as number;
-  if (type === "work_income") return `打工收入 +${Math.round(v * 100)}%`;
-  if (type === "dungeon_atk") return `地下城 ATK +${Math.round(v)}`;
-  if (type === "mine_luck") return `挖礦幸運 +${Math.round(v * 100)}%`;
-  if (type === "all_boost") return `全屬性 +${Math.round(v * 100)}%`;
-  if (type === "fish_fortune") return `釣魚成功率 +${Math.round(v * 100)}%`;
-  if (type === "farm_yield") return `農場收成 +${Math.round(v * 100)}%`;
-  return `${type}`;
+  return foodBuffValueDesc(type, value);
 }
 
 // okCustomId：確認覆蓋後要觸發的按鈕 customId（單份走 instance、多份走 qty+recipe）。
