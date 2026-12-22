@@ -54,6 +54,8 @@ import type {
   StockInsiderTipDoc,
   StockKingHistoryDoc,
   SwordBreakDoc,
+  LevelRole,
+  LevelTransaction,
   QuestProgress,
   QuestAssignment,
   QuestSettings,
@@ -217,9 +219,9 @@ declare module "discord.js" {
     /** Kobo99Weeks */
     kobo99WeeksCollection: Collection<Document>;
     /** LevelRoles */
-    levelRolesCollection: Collection<Document>;
+    levelRolesCollection: Collection<LevelRole>;
     /** LevelTransactions */
-    levelTransactionsCollection: Collection<Document>;
+    levelTransactionsCollection: Collection<LevelTransaction>;
     /** Loans */
     loansCollection: Collection<LoanDoc>;
     /** LotteryDraws */

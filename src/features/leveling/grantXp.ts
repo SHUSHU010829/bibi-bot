@@ -1,29 +1,37 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { getLevelProgress } = require("../../utils/levelMath");
-const { levelSystem, coinSystem } = require("../../config");
-const { getCurrentMultiplier } = require("../../utils/xpMultiplier");
-const { getTwitchSubBonus } = require("../../utils/twitchSubBonus");
-const { getServerBoostBonus } = require("../../utils/serverBoostBonus");
-const syncLevelRoles = require("./levelRoles");
-const announceLevelUp = require("./levelUpAnnouncer");
-const checkBadges = require("./badgeChecker");
-const grantCoins = require("../economy/grantCoins");
-const { getActiveBuffMultiplier } = require("../shop/activeBuff");
+import "colors";
+import { DateTime } from "luxon";
+import type { Client, GuildMember, SendableChannels } from "discord.js";
+import type { MatchKeysAndValues, UpdateFilter } from "mongodb";
+import { getLevelProgress } from "../../utils/levelMath";
+import { levelSystem, coinSystem } from "../../config";
+import { getCurrentMultiplier } from "../../utils/xpMultiplier";
+import type { XpSource } from "../../utils/xpMultiplier";
+import { getTwitchSubBonus } from "../../utils/twitchSubBonus";
+import { getServerBoostBonus } from "../../utils/serverBoostBonus";
+import { getActiveBuffMultiplier } from "../shop/activeBuff";
+import type { Badge } from "./badgeDefinitions";
+import type { UserLevelsDoc } from "../../types/db";
+import type { GrantXpOpts, GrantXpResult } from "./types";
+import syncLevelRoles = require("./levelRoles");
+import announceLevelUp = require("./levelUpAnnouncer");
+import checkBadges = require("./badgeChecker");
+import grantCoins = require("../economy/grantCoins");
 
-module.exports = async (client, opts) => {
+async function grantXp(
+  client: Client,
+  opts: GrantXpOpts,
+): Promise<GrantXpResult | null> {
   if (!client.userLevelsCollection) return null;
   if (!opts.amount || opts.amount <= 0) return null;
 
   const tz = levelSystem?.daily?.resetTimezone || "Asia/Taipei";
-  const today = DateTime.now().setZone(tz).toISODate();
+  const today = DateTime.now().setZone(tz).toISODate() as string;
 
   // XP 倍率事件（admin/boost 一次性 grant 不套用倍率）
   const skipMultipliers = ["admin", "boost"].includes(opts.source);
   const eventInfo = skipMultipliers
-    ? { multiplier: 1, names: [] }
-    : getCurrentMultiplier(opts.source, DateTime.now().setZone(tz));
+    ? { multiplier: 1, names: [] as string[] }
+    : getCurrentMultiplier(opts.source as XpSource, DateTime.now().setZone(tz));
   const twitchInfo = skipMultipliers
     ? { multiplier: 1, name: null }
     : getTwitchSubBonus(opts.member, opts.source);
@@ -33,8 +41,13 @@ module.exports = async (client, opts) => {
   const baseAmount = opts.amount;
   const buffMultiplier = skipMultipliers
     ? 1
-    : await getActiveBuffMultiplier(client, opts.userId, opts.guildId, "xp_boost").catch(() => 1);
-  // 世界事件 XP 加成（xp_boost_pct）
+    : await getActiveBuffMultiplier(
+        client,
+        opts.userId,
+        opts.guildId,
+        "xp_boost",
+      ).catch(() => 1);
+  // 世界事件 XP 加成（xp_boost_pct）。worldEventBuffs 與這支互相引用，所以留在函式內 require。
   const worldEventXpMult = skipMultipliers
     ? 1
     : require("../world_event/worldEventBuffs").getXpMultiplier();
@@ -59,18 +72,18 @@ module.exports = async (client, opts) => {
         date: today,
         createdAt: new Date(),
       })
-      .catch((e) =>
-        console.log(`[ERROR] insert level transaction: ${e}`.red)
-      );
+      .catch((e) => console.log(`[ERROR] insert level transaction: ${e}`.red));
   }
 
   const counterField = opts.counterField || `xpFrom_${opts.source}`;
-  const inc = {
+  // $inc 的 key 是動態的（counterField 由呼叫端或 source 決定），所以先組可寫的物件再轉型。
+  const inc: Record<string, number> = {
     totalXp: opts.amount,
     [counterField]: opts.amount,
   };
   if (opts.incrementMessages) inc.totalMessages = 1;
-  if (opts.incrementVoiceMinutes) inc.totalVoiceMinutes = opts.incrementVoiceMinutes;
+  if (opts.incrementVoiceMinutes)
+    inc.totalVoiceMinutes = opts.incrementVoiceMinutes;
   if (opts.incrementReactionsReceived)
     inc.totalReactionsReceived = opts.incrementReactionsReceived;
 
@@ -80,25 +93,31 @@ module.exports = async (client, opts) => {
     streak: 0,
     longestStreak: 0,
     totalCheckins: 0,
-    badges: [],
+    badges: [] as string[],
     title: null,
     cardAccent: levelSystem?.card?.defaultAccent || "default",
     createdAt: new Date(),
   };
 
-  const set = {
+  const set: Record<string, unknown> = {
     username: opts.username,
     updatedAt: new Date(),
   };
   if (opts.avatarHash !== undefined) set.avatarHash = opts.avatarHash;
 
-  const result = await client.userLevelsCollection.findOneAndUpdate(
+  // mongodb v6 的 findOneAndUpdate 直接回文件，原本的 `result.value || result` 是 v5 殘留。
+  const after = await client.userLevelsCollection.findOneAndUpdate(
     { userId: opts.userId, guildId: opts.guildId },
-    { $inc: inc, $set: set, $setOnInsert: setOnInsert },
-    { upsert: true, returnDocument: "after" }
+    {
+      // counterField 是動態 key（呼叫端給，或 `xpFrom_<source>`），
+      // 驅動的 $inc 型別列不出這種欄位。
+      $inc: inc as UpdateFilter<UserLevelsDoc>["$inc"],
+      $set: set as MatchKeysAndValues<UserLevelsDoc>,
+      $setOnInsert: setOnInsert as MatchKeysAndValues<UserLevelsDoc>,
+    },
+    { upsert: true, returnDocument: "after" },
   );
 
-  const after = result.value || result;
   if (!after) return null;
 
   // 用 findOneAndUpdate 之後反推 beforeXp，避免 findOne→update 之間的 race
@@ -111,20 +130,17 @@ module.exports = async (client, opts) => {
   if (after.level !== afterLevel) {
     await client.userLevelsCollection.updateOne(
       { _id: after._id },
-      { $set: { level: afterLevel } }
+      { $set: { level: afterLevel } },
     );
     after.level = afterLevel;
   }
 
   // 徽章檢查（先寫 DB，拿到本次新解鎖的徽章，由呼叫端決定要不要顯示）
-  let newlyUnlocked = [];
+  let newlyUnlocked: Badge[] = [];
   try {
     newlyUnlocked = await checkBadges(client, after);
     if (newlyUnlocked.length > 0) {
-      after.badges = [
-        ...(after.badges || []),
-        ...newlyUnlocked.map((b) => b.id),
-      ];
+      after.badges = [...(after.badges || []), ...newlyUnlocked.map((b) => b.id)];
     }
   } catch (e) {
     console.log(`[ERROR] checkBadges: ${e}`.red);
@@ -132,7 +148,8 @@ module.exports = async (client, opts) => {
 
   if (afterLevel > beforeLevel) {
     console.log(
-      `[LEVEL] ${opts.username} ${beforeLevel} → ${afterLevel} (+${opts.amount} from ${opts.source})`.cyan
+      `[LEVEL] ${opts.username} ${beforeLevel} → ${afterLevel} (+${opts.amount} from ${opts.source})`
+        .cyan,
     );
 
     // 升級金幣獎勵（每升一級 → level × coinsPerLevel；觸到 milestone → 額外發放）
@@ -140,7 +157,8 @@ module.exports = async (client, opts) => {
       const coinsPerLevel = coinSystem.levelUp?.coinsPerLevel ?? 0;
       const softCapLevel = coinSystem.levelUp?.softCapLevel ?? 0;
       const softCapDivisor = coinSystem.levelUp?.softCapDivisor ?? 1;
-      const milestones = coinSystem.levelUp?.milestones || {};
+      const milestones: Record<string, number> =
+        coinSystem.levelUp?.milestones || {};
       for (let lv = beforeLevel + 1; lv <= afterLevel; lv += 1) {
         if (coinsPerLevel > 0) {
           let coinReward = lv * coinsPerLevel;
@@ -158,9 +176,7 @@ module.exports = async (client, opts) => {
             source: "levelup",
             meta: { level: lv },
             member: opts.member,
-          }).catch((e) =>
-            console.log(`[ERROR] grantCoins levelup: ${e}`.red)
-          );
+          }).catch((e) => console.log(`[ERROR] grantCoins levelup: ${e}`.red));
         }
         const msReward = milestones[String(lv)];
         if (msReward && msReward > 0) {
@@ -173,9 +189,7 @@ module.exports = async (client, opts) => {
             source: "milestone",
             meta: { level: lv },
             member: opts.member,
-          }).catch((e) =>
-            console.log(`[ERROR] grantCoins milestone: ${e}`.red)
-          );
+          }).catch((e) => console.log(`[ERROR] grantCoins milestone: ${e}`.red));
         }
       }
     }
@@ -183,7 +197,7 @@ module.exports = async (client, opts) => {
     // 等級身分組同步（fire-and-forget，失敗不影響回傳）
     if (opts.member) {
       syncLevelRoles(client, opts.member, afterLevel).catch((e) =>
-        console.log(`[ERROR] syncLevelRoles: ${e}`.red)
+        console.log(`[ERROR] syncLevelRoles: ${e}`.red),
       );
     }
 
@@ -214,4 +228,6 @@ module.exports = async (client, opts) => {
     boostBonusName: boostInfo.name,
     boostBonusMultiplier: boostInfo.multiplier,
   };
-};
+}
+
+export = grantXp;

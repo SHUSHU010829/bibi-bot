@@ -1,10 +1,13 @@
-// @ts-check
-require("colors");
-const { MessageFlags } = require("discord.js");
+import "colors";
+import { MessageFlags } from "discord.js";
+import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
 
-const grantXp = require("../../leveling/grantXp");
+import grantXp = require("../../leveling/grantXp");
 
-async function run(client, interaction) {
+export async function run(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+): Promise<unknown> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -12,12 +15,13 @@ async function run(client, interaction) {
       return interaction.editReply("🔧 等級系統尚未啟動！");
     }
 
-    const role = interaction.options.getRole("role");
-    const amount = interaction.options.getInteger("amount");
+    // 指令定義裡 role / amount 都是必填，Discord 不會把它們漏掉。
+    const role = interaction.options.getRole("role", true) as Role;
+    const amount = interaction.options.getInteger("amount", true);
     const includeBots =
       interaction.options.getBoolean("include_bots") ?? false;
 
-    await interaction.guild.members.fetch().catch(() => null);
+    await interaction.guild?.members.fetch().catch(() => null);
 
     const members = role.members.filter(
       (m) => includeBots || !m.user.bot,
@@ -39,7 +43,7 @@ async function run(client, interaction) {
       try {
         const result = await grantXp(client, {
           userId: member.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           username: member.user.username,
           avatarHash: member.user.avatar,
           amount,
@@ -70,11 +74,13 @@ async function run(client, interaction) {
         `・成功：**${success}** ・失敗：**${failed}**`,
     );
   } catch (error) {
-    console.log(`[ERROR] /level-admin give-xp:\n${error}\n${error.stack}`.red);
+    console.log(
+      `[ERROR] /level-admin give-xp:\n${error}\n${(error as Error).stack}`.red,
+    );
     await interaction
       .editReply("🔧 加分失敗，看 console")
       .catch(() => {});
   }
 }
 
-module.exports = { run };
+

@@ -1,29 +1,31 @@
-// @ts-check
-require("colors");
-const { MessageFlags } = require("discord.js");
-const pLimit = require("p-limit");
+import "colors";
+import { MessageFlags } from "discord.js";
+import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
+import pLimit from "p-limit";
 
-const syncLevelRoles = require("../../leveling/levelRoles");
-const { getLevelProgress } = require("../../../utils/levelMath");
+import syncLevelRoles = require("../../leveling/levelRoles");
+import { getLevelProgress } from "../../../utils/levelMath";
 
-async function runSet(client, interaction) {
+type Ctx = ChatInputCommandInteraction;
+
+async function runSet(client: Client, interaction: Ctx): Promise<unknown> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const level = interaction.options.getInteger("level");
-    const role = interaction.options.getRole("role");
+    const level = interaction.options.getInteger("level", true);
+    const role = interaction.options.getRole("role", true) as Role;
 
-    const me = interaction.guild.members.me;
-    if (me.roles.highest.comparePositionTo(role) <= 0) {
+    const me = interaction.guild?.members.me;
+    if (!me || me.roles.highest.comparePositionTo(role) <= 0) {
       return interaction.editReply(
         `⚠️ Bot 的最高身分組必須在 ${role} 之上才能管理這個 role，請到伺服器設定調整 role 順序。`
       );
     }
 
     await client.levelRolesCollection.updateOne(
-      { guildId: interaction.guildId, level },
+      { guildId: interaction.guildId as string, level },
       {
         $set: {
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           level,
           roleId: role.id,
           updatedAt: new Date(),
@@ -38,17 +40,19 @@ async function runSet(client, interaction) {
         `-# 既有成員的身分組不會自動套用，要全部同步請用 \`/level-admin roles apply\``
     );
   } catch (error) {
-    console.log(`[ERROR] /level-admin roles set:\n${error}\n${error.stack}`.red);
+    console.log(
+      `[ERROR] /level-admin roles set:\n${error}\n${(error as Error).stack}`.red,
+    );
     await interaction.editReply("🔧 設定失敗，看 console").catch(() => {});
   }
 }
 
-async function runRemove(client, interaction) {
+async function runRemove(client: Client, interaction: Ctx): Promise<unknown> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const level = interaction.options.getInteger("level");
+    const level = interaction.options.getInteger("level", true);
     const result = await client.levelRolesCollection.deleteOne({
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       level,
     });
 
@@ -61,16 +65,18 @@ async function runRemove(client, interaction) {
         `-# 既有持有該 role 的成員身分組沒有被動掉，要清掉請手動或下次升級時 sync`
     );
   } catch (error) {
-    console.log(`[ERROR] /level-admin roles remove:\n${error}\n${error.stack}`.red);
+    console.log(
+      `[ERROR] /level-admin roles remove:\n${error}\n${(error as Error).stack}`.red,
+    );
     await interaction.editReply("🔧 移除失敗，看 console").catch(() => {});
   }
 }
 
-async function runList(client, interaction) {
+async function runList(client: Client, interaction: Ctx): Promise<unknown> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const docs = await client.levelRolesCollection
-      .find({ guildId: interaction.guildId })
+      .find({ guildId: interaction.guildId as string })
       .sort({ level: 1 })
       .toArray();
 
@@ -82,7 +88,7 @@ async function runList(client, interaction) {
     }
 
     const lines = docs.map((d) => {
-      const role = interaction.guild.roles.cache.get(d.roleId);
+      const role = interaction.guild?.roles.cache.get(d.roleId);
       const roleStr = role ? `${role}` : `\`<未知 role: ${d.roleId}>\``;
       return `**Lv.${d.level}** → ${roleStr}`;
     });
@@ -92,12 +98,14 @@ async function runList(client, interaction) {
         `-# 共 ${docs.length} 筆 ・ 升級到對應等級時自動套用，舊成員可用 \`/level-admin roles apply\` 補上`
     );
   } catch (error) {
-    console.log(`[ERROR] /level-admin roles list:\n${error}\n${error.stack}`.red);
+    console.log(
+      `[ERROR] /level-admin roles list:\n${error}\n${(error as Error).stack}`.red,
+    );
     await interaction.editReply("🔧 載入失敗，看 console").catch(() => {});
   }
 }
 
-async function runApply(client, interaction) {
+async function runApply(client: Client, interaction: Ctx): Promise<unknown> {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     if (!client.userLevelsCollection) {
@@ -105,15 +113,15 @@ async function runApply(client, interaction) {
     }
 
     const mappingDocs = await client.levelRolesCollection
-      .find({ guildId: interaction.guildId })
+      .find({ guildId: interaction.guildId as string })
       .sort({ level: 1 })
       .toArray();
-    const me = interaction.guild.members.me;
-    const tooHigh = [];
+    const me = interaction.guild?.members.me;
+    const tooHigh: string[] = [];
     for (const m of mappingDocs) {
-      const role = interaction.guild.roles.cache.get(m.roleId);
+      const role = interaction.guild?.roles.cache.get(m.roleId);
       if (!role) continue;
-      if (me.roles.highest.comparePositionTo(role) <= 0) {
+      if (me && me.roles.highest.comparePositionTo(role) <= 0) {
         tooHigh.push(`${role} (Lv.${m.level})`);
       }
     }
@@ -124,7 +132,7 @@ async function runApply(client, interaction) {
     }
 
     const docs = await client.userLevelsCollection
-      .find({ guildId: interaction.guildId })
+      .find({ guildId: interaction.guildId as string })
       .toArray();
 
     if (docs.length === 0) {
@@ -143,7 +151,7 @@ async function runApply(client, interaction) {
     await Promise.all(
       docs.map((doc) =>
         limit(async () => {
-          const member = await interaction.guild.members
+          const member = await interaction.guild?.members
             .fetch(doc.userId)
             .catch(() => null);
           if (!member) {
@@ -153,7 +161,7 @@ async function runApply(client, interaction) {
             try {
               await syncLevelRoles(client, member, level);
               synced += 1;
-            } catch (_e) {
+            } catch {
               skipped += 1;
             }
           }
@@ -180,12 +188,14 @@ async function runApply(client, interaction) {
         `跳過（已離開伺服器或失敗）：${skipped} 位`
     );
   } catch (error) {
-    console.log(`[ERROR] /level-admin roles apply:\n${error}\n${error.stack}`.red);
+    console.log(
+      `[ERROR] /level-admin roles apply:\n${error}\n${(error as Error).stack}`.red,
+    );
     await interaction.editReply("🔧 同步失敗，看 console").catch(() => {});
   }
 }
 
-async function run(client, interaction) {
+export async function run(client: Client, interaction: Ctx): Promise<unknown> {
   if (!client.levelRolesCollection) {
     return interaction.reply({
       content: "🔧 等級系統尚未啟動",
@@ -199,5 +209,3 @@ async function run(client, interaction) {
   if (sub === "list") return runList(client, interaction);
   if (sub === "apply") return runApply(client, interaction);
 }
-
-module.exports = { run };

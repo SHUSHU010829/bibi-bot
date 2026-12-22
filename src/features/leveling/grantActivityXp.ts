@@ -1,13 +1,14 @@
-// @ts-check
-require("colors");
-const { levelSystem } = require("../../config");
-const { randomInt } = require("../../utils/levelMath");
-const grantXp = require("./grantXp");
+import "colors";
+import type { Client } from "discord.js";
+import { levelSystem } from "../../config";
+import { randomInt } from "../../utils/levelMath";
+import type { ActivityXpCtx } from "./types";
+import grantXp = require("./grantXp");
 
 // 日常活動（打工 / 挖礦 / 釣魚 / 地下城 / 種田）共用的經驗發放。
 // XP 區間走 config（levelSystem.activityXp.<activity>），數值調整不動程式。
 // 回傳本次實際獲得的 XP（含倍率），失敗或未啟用一律回 0，絕不 throw、不擋主流程。
-const META = {
+const META: Record<string, { source: string; counterField: string }> = {
   work: { source: "work", counterField: "xpFromWork" },
   mine: { source: "mine", counterField: "xpFromMining" },
   fish: { source: "fish", counterField: "xpFromFishing" },
@@ -18,7 +19,7 @@ const META = {
 
 // 只 roll 出本次活動的基礎 XP（不套倍率、不寫 DB）。連續挖礦 / 釣魚 / 一鍵收成用來逐次累計，
 // 最後一次性授予，避免每次迭代都打一次 UserLevels 熱點文件。
-function rollActivityXp(activity) {
+function rollActivityXp(activity: string): number {
   const cfg = levelSystem?.activityXp;
   if (!cfg?.enabled) return 0;
   const range = cfg[activity];
@@ -27,7 +28,11 @@ function rollActivityXp(activity) {
   return amount > 0 ? amount : 0;
 }
 
-async function grantActivityXp(client, activity, ctx) {
+async function grantActivityXp(
+  client: Client,
+  activity: string,
+  ctx: ActivityXpCtx,
+): Promise<number> {
   try {
     const meta = META[activity];
     if (!meta) return 0;
@@ -56,5 +61,5 @@ async function grantActivityXp(client, activity, ctx) {
   }
 }
 
-module.exports = grantActivityXp;
-module.exports.roll = rollActivityXp;
+// 保留既有的 export 形狀：主體是 grantActivityXp，roll 掛在它上面。
+export = Object.assign(grantActivityXp, { roll: rollActivityXp });

@@ -1,20 +1,30 @@
-// @ts-check
-require("colors");
-const { BADGES } = require("./badgeDefinitions");
+import "colors";
+import type { Client, SendableChannels } from "discord.js";
+import type { WithId } from "mongodb";
+import { BADGES } from "./badgeDefinitions";
+import type { Badge } from "./badgeDefinitions";
+import type { UserLevelsDoc } from "../../types/db";
+
+interface BadgeCheckOpts {
+  /** 為 true 且有 channel 時直接送公告（向後相容的舊用法）。 */
+  announce?: boolean;
+  channel?: SendableChannels | null;
+}
 
 /**
  * 檢查 user doc 是否符合某些徽章解鎖條件，atomic 加入 doc.badges。
  * 回傳 newlyUnlocked 陣列（badge 物件），由呼叫端決定是否要公告。
- *
- * opts.announce  — 若為 true 且 opts.channel 存在，會直接送公告（向後相容）
- * opts.channel   — 公告目標頻道（僅 announce=true 時使用）
  */
-module.exports = async (client, userDoc, opts = {}) => {
+async function checkBadges(
+  client: Client,
+  userDoc: WithId<UserLevelsDoc> | null | undefined,
+  opts: BadgeCheckOpts = {},
+): Promise<Badge[]> {
   if (!userDoc) return [];
   if (!client.userLevelsCollection) return [];
 
   const owned = new Set(userDoc.badges || []);
-  const newlyUnlocked = [];
+  const newlyUnlocked: Badge[] = [];
 
   for (const badge of BADGES) {
     if (owned.has(badge.id)) continue;
@@ -22,7 +32,7 @@ module.exports = async (client, userDoc, opts = {}) => {
       if (badge.check(userDoc)) {
         newlyUnlocked.push(badge);
       }
-    } catch (_e) {
+    } catch {
       // 單個徽章 check 出錯不影響其他
     }
   }
@@ -50,4 +60,6 @@ module.exports = async (client, userDoc, opts = {}) => {
   }
 
   return newlyUnlocked;
-};
+}
+
+export = checkBadges;

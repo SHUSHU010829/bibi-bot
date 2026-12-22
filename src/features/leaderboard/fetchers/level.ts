@@ -1,4 +1,4 @@
-import type { Client, Guild, GuildMember, APIInteractionGuildMember } from "discord.js";
+import type { Client, Guild, GuildMember } from "discord.js";
 import type { WithId } from "mongodb";
 import { getLevelProgress } from "../../../utils/levelMath";
 import { getTier } from "../../../utils/levelTier";
@@ -6,16 +6,12 @@ import { getTwitchSubBonus } from "../../../utils/twitchSubBonus";
 import { getServerBoostBonus } from "../../../utils/serverBoostBonus";
 import type { LeaderboardCtx, LeaderboardResult } from "../types";
 import type { UserLevelsDoc } from "../../../types/db";
+import type { MemberLike } from "../../../utils/memberRoles";
 
-type MaybeMember = GuildMember | APIInteractionGuildMember | null | undefined;
-
-function getPersonalMultiplier(member: MaybeMember): number {
+function getPersonalMultiplier(member: MemberLike): number {
   if (!member) return 1;
-  // 互動帶來的 APIInteractionGuildMember 的 roles 是字串陣列、沒有 cache，
-  // 兩個 bonus 函式自己會擋掉（回倍率 1），這裡不必先分辨是哪一種。
-  const gm = member as GuildMember;
-  const sub = getTwitchSubBonus(gm);
-  const boost = getServerBoostBonus(gm);
+  const sub = getTwitchSubBonus(member);
+  const boost = getServerBoostBonus(member);
   return sub.multiplier * boost.multiplier;
 }
 

@@ -1,12 +1,16 @@
-require("colors");
-const { AttachmentBuilder } = require("discord.js");
-const { levelSystem } = require("../../config");
-const generateLevelUpCard = require("../../utils/generateLevelUpCard");
+import "colors";
+import { AttachmentBuilder } from "discord.js";
+import type { Client, GuildMember, SendableChannels } from "discord.js";
+import { levelSystem } from "../../config";
+import type { LevelUpAnnounceOpts } from "./types";
+import generateLevelUpCard = require("../../utils/generateLevelUpCard");
 
 let cardErrorCount = 0;
 
-function classifyCardError(err) {
-  const msg = err?.message || String(err);
+type CardErrorKind = "abort" | "font" | "render" | "other";
+
+function classifyCardError(err: unknown): CardErrorKind {
+  const msg = (err as Error)?.message || String(err);
   if (/abort|timeout|ECONNABORTED|ETIMEDOUT/i.test(msg)) return "abort";
   if (/font|woff|ENOENT.*\.woff/i.test(msg)) return "font";
   if (/satori|resvg|render|svg/i.test(msg)) return "render";
@@ -15,11 +19,13 @@ function classifyCardError(err) {
 
 const CARD_RENDER_TIMEOUT_MS = 4000;
 
-function withTimeout(promise, ms) {
-  let timer;
-  const timeout = new Promise((_, reject) => {
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      const err = new Error("level up card render timeout");
+      const err = new Error("level up card render timeout") as Error & {
+        code?: string;
+      };
       err.code = "RENDER_TIMEOUT";
       reject(err);
     }, ms);
@@ -34,7 +40,10 @@ function withTimeout(promise, ms) {
  *      - 有設 levelUpAnnouncement.channelId → 一律送該頻道
  *      - 沒設 → 送觸發升級的當下頻道（messageXp 才有 channel；voice tick 沒有就不公告）
  */
-module.exports = async (client, opts) => {
+async function announceLevelUp(
+  client: Client,
+  opts: LevelUpAnnounceOpts,
+): Promise<void> {
   const cfg = levelSystem?.levelUpAnnouncement;
   if (!cfg?.enabled) return;
 
@@ -45,15 +54,17 @@ module.exports = async (client, opts) => {
   );
   if (!crossedMilestone) return;
 
-  let targetChannel = null;
+  let targetChannel: SendableChannels | null = null;
   if (cfg.channelId) {
-    targetChannel = client.channels.cache.get(cfg.channelId);
+    targetChannel = (client.channels.cache.get(cfg.channelId) ??
+      null) as SendableChannels | null;
   }
   if (!targetChannel && channel) {
     targetChannel = channel;
   }
   if (!targetChannel && cfg.fallbackChannelId) {
-    targetChannel = client.channels.cache.get(cfg.fallbackChannelId);
+    targetChannel = (client.channels.cache.get(cfg.fallbackChannelId) ??
+      null) as SendableChannels | null;
   }
   if (!targetChannel) return;
 
@@ -63,15 +74,18 @@ module.exports = async (client, opts) => {
       : "";
 
   try {
-    const username = member?.displayName || after.username || "Someone";
-    const mention = member ? `<@${member.id}>` : username;
+    const username =
+      (member as GuildMember)?.displayName || after.username || "Someone";
+    // 用 member.user.id 而不是 member.id：快取沒命中時 interaction.member 是
+    // APIInteractionGuildMember，它沒有頂層 id，舊寫法會公告成 `<@undefined>`。
+    const mention = member?.user?.id ? `<@${member.user.id}>` : username;
 
     if (cfg.useCard !== false) {
       try {
         const buf = await withTimeout(
           generateLevelUpCard({
             username,
-            avatarUrl: member?.user?.displayAvatarURL?.({
+            avatarUrl: (member as GuildMember)?.user?.displayAvatarURL?.({
               extension: "png",
               size: 256,
             }),
@@ -89,7 +103,8 @@ module.exports = async (client, opts) => {
           files: [attachment],
         });
         return;
-      } catch (cardError) {
+      } catch (e) {
+        const cardError = e as Error;
         cardErrorCount += 1;
         const kind = classifyCardError(cardError);
         if (kind === "font") {
@@ -118,4 +133,6 @@ module.exports = async (client, opts) => {
   } catch (e) {
     console.log(`[ERROR] levelUpAnnouncer send: ${e}`.red);
   }
-};
+}
+
+export = announceLevelUp;

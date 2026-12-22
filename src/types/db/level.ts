@@ -49,3 +49,25 @@ export interface UserLevels {
 export type UserLevelsDoc = UserLevels & {
   [K in `xpFrom_${string}`]?: number;
 };
+
+/** LevelRoles：等級 → 身分組對應。唯一鍵是 (guildId, level)。
+ *  沒有任何資料時，levelRoles.getMappingForGuild() 會退回 config 的 levelSystem.levelRoles。 */
+export interface LevelRole {
+  guildId: string;
+  level: number;
+  roleId: string;
+  createdAt?: Date;
+  updatedAt?: Date;
+}
+
+/** LevelTransactions：每次發 XP 的流水帳（純紀錄，有 TTL）。
+ *  amount 是套完倍率後的實發值。date 是重置時區的 ISO 日期字串。 */
+export interface LevelTransaction {
+  userId: string;
+  guildId: string;
+  amount: number;
+  source: string;
+  meta?: Record<string, unknown>;
+  date: string;
+  createdAt?: Date;
+}
