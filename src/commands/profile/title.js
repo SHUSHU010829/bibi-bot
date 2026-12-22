@@ -331,6 +331,7 @@ async function runSetDisplayBadges(client, interaction) {
   });
   const owned = new Set(doc?.badges || []);
 
+  const chosen = [];
   for (const id of picks) {
     const b = BADGE_BY_ID.get(id);
     if (!b) {
@@ -345,6 +346,7 @@ async function runSetDisplayBadges(client, interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
+    chosen.push(b);
   }
 
   await client.userLevelsCollection.updateOne(
@@ -353,12 +355,7 @@ async function runSetDisplayBadges(client, interaction) {
     { upsert: true }
   );
 
-  const summary = picks
-    .map((id) => {
-      const b = BADGE_BY_ID.get(id);
-      return `${b.emoji} ${b.name}`;
-    })
-    .join(" ・ ");
+  const summary = chosen.map((b) => `${b.emoji} ${b.name}`).join(" ・ ");
 
   await interaction.reply({
     content: `✅ 已更新展示徽章：${summary}`,

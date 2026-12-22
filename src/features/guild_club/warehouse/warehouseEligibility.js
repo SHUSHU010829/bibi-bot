@@ -49,6 +49,13 @@ const getDailyDoc = (client, userId, guildId) =>
     day_key: dayKeyOf(),
   });
 
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "daily_limit_reached"; used: number; max: number }
+ *   | { ok: false; reason: "item_already_taken_today"; item_id: string }
+ *   | { ok: true; used: number; max: number }
+ * >}
+ */
 const checkDailyLimit = async (client, { userId, guildId }, club, itemId) => {
   const { dailyMaxTimes } = resolveSettings(club);
   const doc = await getDailyDoc(client, userId, guildId);

@@ -30,6 +30,13 @@ const effectivePickaxeMax = (client, userId, guildId, profile) =>
 
 // 啟用一張連續通行證：扣一張、寫入 expires_at（同時解鎖連續挖礦與連續釣魚）。
 // 已在生效中則不重複啟用（避免浪費）。isBatchPassActive 定義於 miningProfile（挖礦／釣魚共用）。
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "no_pass" | "retry" }
+ *   | { ok: false; reason: "already_active"; expiresAt: number }
+ *   | { ok: true; expiresAt: number; passesLeft: number }
+ * >}
+ */
 async function activateBatchPass(client, { userId, guildId }) {
   if (!client.miningProfilesCollection) return { ok: false, reason: "disabled" };
   const profile = await getOrCreate(client, userId, guildId);

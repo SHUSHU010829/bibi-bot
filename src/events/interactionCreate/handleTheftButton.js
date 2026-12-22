@@ -206,6 +206,7 @@ module.exports = async (client, interaction) => {
         culpritName,
       });
       if (!result.ok) {
+        const shortfall = result.reason === "insufficient" ? result : null;
         const map = {
           self: ["🪞 不能懸賞自己", "選錯對象了。", null],
           already_done: ["🎯 這筆帳已經處理過", "你已經對他決鬥 / 放過 / 懸賞了。", "去 /通緝榜 或找別人吧。"],
@@ -217,7 +218,7 @@ module.exports = async (client, interaction) => {
           ],
           insufficient: [
             "💸 懸賞金不足",
-            `掛懸賞需要 **${(result.need ?? 0).toLocaleString()}** ${COIN_EMOJI}，你只有 **${(result.have ?? 0).toLocaleString()}**。`,
+            `掛懸賞需要 **${(shortfall?.need ?? 0).toLocaleString()}** ${COIN_EMOJI}，你只有 **${(shortfall?.have ?? 0).toLocaleString()}**。`,
             "先賺點錢，或改用強制決鬥。",
           ],
         };

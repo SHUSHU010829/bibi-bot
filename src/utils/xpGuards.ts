@@ -43,10 +43,8 @@ export const isMessageXpEligible = (
 
   if (config.blacklistChannelIds?.includes(message.channelId)) return false;
 
-  if (
-    config.whitelistChannelIds?.length > 0 &&
-    !config.whitelistChannelIds.includes(message.channelId)
-  ) {
+  const whitelist = config.whitelistChannelIds;
+  if (whitelist && whitelist.length > 0 && !whitelist.includes(message.channelId)) {
     return false;
   }
 
@@ -92,9 +90,10 @@ const similarity = (a: string, b: string): number => {
   bb.forEach((g) => setB.set(g, (setB.get(g) || 0) + 1));
   let inter = 0;
   for (const g of ba) {
-    if (setB.get(g) > 0) {
+    const left = setB.get(g) ?? 0;
+    if (left > 0) {
       inter += 1;
-      setB.set(g, setB.get(g) - 1);
+      setB.set(g, left - 1);
     }
   }
   return (2 * inter) / (ba.length + bb.length);

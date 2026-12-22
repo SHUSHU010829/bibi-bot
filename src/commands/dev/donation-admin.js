@@ -562,7 +562,7 @@ async function runInfo(client, interaction) {
       { key: "coins",     field: "coinsGranted",  applies: () => !sku && !!tier?.coins },
       { key: "role",      field: "roleGranted",   applies: () => !sku && !!tier?.role },
       { key: "items",     field: "itemsGranted",  applies: () => (sku ? sku.qty > 0 : tier?.items && Object.values(tier.items).some(Boolean)) },
-      { key: "buff",      field: "buffGranted",   applies: () => !sku && tier?.luckBonus > 0 },
+      { key: "buff",      field: "buffGranted",   applies: () => !sku && (tier?.luckBonus ?? 0) > 0 },
       { key: "theme",     field: "themeGranted",  applies: () => !sku && !!tier?.themeId },
       { key: "title",     field: "titleGranted",  applies: () => !sku && !!tier?.titleId },
       { key: "dm",        field: "dmSent",        applies: () => true },

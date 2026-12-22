@@ -83,6 +83,17 @@ async function getMail(client, mailId, guildId) {
 
 // 嘗試領取一筆信箱物品。背包放不下時退一個明確的 reason。
 // 部分領取：可以放多少就放多少，剩下的更新 qty 留在信箱。
+/**
+ * @typedef {import("mongodb").Document} MailDoc
+ */
+
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "not_found" | "not_owner" }
+ *   | { ok: false; reason: "backpack_full"; cap: number; used: number; mail: MailDoc }
+ *   | { ok: true; claimed: number; remaining: number; mail: MailDoc; cap?: number; used?: number }
+ * >}
+ */
 async function claimMail(client, { mailId, userId, guildId }) {
   if (!client.marketplaceMailboxCollection) return { ok: false, reason: "disabled" };
 

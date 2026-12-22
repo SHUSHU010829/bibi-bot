@@ -18,6 +18,11 @@ async function byCount(client, guildId, period = "week", limit = 10) {
 
 // 依挖礦「市值」排名（qty × 礦石單價加總）。
 // 回傳 [{ userId, value, count }]
+/**
+ * @typedef {{ userId: string; value: number; count: number }} MiningValueRow
+ */
+
+/** @returns {Promise<MiningValueRow[]>} */
 async function byValue(client, guildId, period = "week", limit = 10) {
   if (!client?.mineLogsCollection) return [];
   const { start, end } = rankService.periodWindow(period);

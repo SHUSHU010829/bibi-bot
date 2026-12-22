@@ -197,6 +197,34 @@ async function createDuel(
 }
 
 // 對手接受：扣其賭注、判定勝負、發放彩池。
+/**
+ * @typedef {ReturnType<typeof combatStats> & { name: string; hpMax: number }} DuelChar
+ * @typedef {ReturnType<typeof simulateBattle>} DuelBattle
+ */
+
+/**
+ * @returns {Promise<
+ *   | {
+ *       ok: false;
+ *       reason: "disabled" | "not_found" | "expired" | "not_opponent" | "grant_failed" | "race";
+ *     }
+ *   | { ok: false; reason: "insufficient"; balance: number }
+ *   | {
+ *       ok: true;
+ *       duel: import("mongodb").Document;
+ *       winnerId: string;
+ *       loserId: string;
+ *       challengerWins: boolean;
+ *       mutualKO: boolean;
+ *       challenger: DuelChar;
+ *       opponent: DuelChar;
+ *       battle: DuelBattle;
+ *       pot: number;
+ *       rakeAmount: number;
+ *       winnerBalance: number | null;
+ *     }
+ * >}
+ */
 async function acceptDuel(client, { duelId, opponentId, opponentName, member }) {
   if (!client.duelGamesCollection) return { ok: false, reason: "disabled" };
   const c = cfg();

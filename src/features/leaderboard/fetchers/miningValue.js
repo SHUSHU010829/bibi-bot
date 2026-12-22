@@ -21,7 +21,7 @@ async function fetchMiningValue(client, { guildId, viewerId, period }) {
   if (viewerId && !rows.some((r) => r.id === viewerId)) {
     const all = await miningLeaderboard
       .byValue(client, guildId, period, 9999)
-      .catch(() => []);
+      .catch(() => /** @type {import("../miningLeaderboard").MiningValueRow[]} */ ([]));
     const idx = all.findIndex((r) => r.userId === viewerId);
     if (idx >= 0) {
       myRank = idx + 1;

@@ -144,7 +144,7 @@ function buildMarkup(data) {
   const downArrow = `<svg width="14" height="14" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M50 86 L86 44 L66 44 L66 12 L34 12 L34 44 L14 44 Z" fill="${PALETTE.red}"/></svg>`;
   const eqMark = `<svg width="14" height="14" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><rect x="14" y="34" width="72" height="12" fill="${PALETTE.gold}"/><rect x="14" y="56" width="72" height="12" fill="${PALETTE.gold}"/></svg>`;
 
-  const oddsBlock = isPlaying
+  const oddsBlock = odds
     ? `
       <div style="display:flex;flex-direction:row;align-items:center;justify-content:center;width:100%;margin-top:18px;">
         <div style="display:flex;flex-direction:column;align-items:center;margin:0 16px;padding:8px 22px;background:${PALETTE.cardWhite};border:2px solid ${PALETTE.ink};">

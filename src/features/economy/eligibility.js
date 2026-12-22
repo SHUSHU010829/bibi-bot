@@ -9,6 +9,27 @@ const getMinServerTenureDays = () =>
 const getMinAccountAgeDays = () =>
   welfareSystem?.minAccountAgeDays ?? 30;
 
+/**
+ * 入伺 / 帳號年資檢查結果。no_join_data、no_account_data 查不到時間，所以沒有 eligibleEpoch。
+ * @typedef {| { ok: true }
+ *   | {
+ *       ok: false;
+ *       reason: "no_join_data" | "no_account_data";
+ *       minDays: number;
+ *       remainingDays: number;
+ *       message: string;
+ *     }
+ *   | {
+ *       ok: false;
+ *       reason: "server_tenure" | "account_age";
+ *       minDays: number;
+ *       remainingDays: number;
+ *       eligibleEpoch: number;
+ *       message: string;
+ *     }} EligibilityResult
+ */
+
+/** @returns {EligibilityResult} */
 const checkServerTenure = (member) => {
   const minDays = getMinServerTenureDays();
   if (!minDays || minDays <= 0) return { ok: true };
@@ -37,6 +58,7 @@ const checkServerTenure = (member) => {
   };
 };
 
+/** @returns {EligibilityResult} */
 const checkAccountAge = (user) => {
   const minDays = getMinAccountAgeDays();
   if (!minDays || minDays <= 0) return { ok: true };

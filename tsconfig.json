@@ -22,6 +22,9 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "strict": false,
+    // Phase 3 前先單獨打開：關著的時候 discriminated union 只窄得掉「成功支」，
+    // 讀失敗支的 reason 永遠會 TS2339（見 docs/TYPESCRIPT_MIGRATION_PLAN.md §4.4）。
+    "strictNullChecks": true,
     "types": ["node"]
   },
   "include": ["src/**/*"],

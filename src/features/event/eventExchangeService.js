@@ -121,7 +121,38 @@ async function grantReward(client, { userId, guildId, username, member, exchange
   return { text: "獎勵" };
 }
 
+/**
+ * @typedef {NonNullable<ReturnType<typeof eventEngine.getEventExchangeById>>} EventExchange
+ * @typedef {ReturnType<typeof eventEngine.resolveFishDef>} EventFishDef
+ */
+
 // all=true：一鍵換完，依持有魚量與剩餘上限一次換到最多份。
+/**
+ * @returns {Promise<
+ *   | { ok: false; reason: "not_found" }
+ *   | { ok: false; reason: "limit"; limit: number; used: number; exchange: EventExchange; fishDef: EventFishDef }
+ *   | {
+ *       ok: false;
+ *       reason: "insufficient";
+ *       need: number;
+ *       have: number;
+ *       exchange: EventExchange;
+ *       fishDef: EventFishDef;
+ *     }
+ *   | { ok: false; reason: "retry"; exchange: EventExchange; fishDef: EventFishDef }
+ *   | {
+ *       ok: true;
+ *       exchange: EventExchange;
+ *       fishDef: EventFishDef;
+ *       times: number;
+ *       costQty: number;
+ *       rewardText: string;
+ *       titleAward: { titleId: string; newlyAdded: boolean } | null;
+ *       usedAfter: number;
+ *       ownedAfter: number;
+ *     }
+ * >}
+ */
 async function redeem(client, { userId, guildId, username, member, exchangeId, all = false }) {
   const x = eventEngine.getEventExchangeById(exchangeId);
   if (!x) return { ok: false, reason: "not_found" };

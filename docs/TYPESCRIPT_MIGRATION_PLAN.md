@@ -271,7 +271,7 @@ Node 的 CJS resolver **不會**把 `.ts` 加進 extensionless 的副檔名搜�
 
 ```
 Phase 1  strict: false + noImplicitThis + alwaysStrict          （基準線 1,994 錯）
-Phase 3  + strictNullChecks（實測全專案 172 錯，其中 .ts 只有 4 個）
+Phase 2.5 + strictNullChecks ✅ 已開（172 錯已全部清掉）
 Phase 5  + noImplicitAny
 Phase 7  strict: true + noUncheckedIndexedAccess（可選）
 ```
@@ -281,8 +281,20 @@ Phase 7  strict: true + noUncheckedIndexedAccess（可選）
 `xpGuards.ts`，都是 `config.whitelistChannelIds?.length` 這種防禦寫法造成的）；其餘
 168 個在已經掛 `// @ts-check` 的 `.js`（`checkJs: false` 不會豁免掛了 `@ts-check` 的檔案），
 最集中的是 `economyDailyReportScheduler.js`（28）、`handleDuelButton.js`（14）、
-`surrender.js`（10）。也就是說這個開關的成本是「清 168 個既有 `.js` 的 null 檢查」，
-不是型別系統本身的問題。
+`surrender.js`（10）。
+
+**實際清完後的分類（42 檔、172 錯 → 0）**：這 172 個錯誤幾乎都不是「少寫 null 檢查」，
+而是四類型別推論問題，修法各自不同：
+
+| 類別 | 佔比 | 症狀 | 修法 |
+| --- | --- | --- | --- |
+| service 回傳 union 沒宣告 | 最大宗 | `result.bail`、`res.rakeAmount`、`result.books` possibly undefined | 幫該 service 補 `@returns` discriminated union（見 §11 規則 5）。`{ ok: false }` 在 return 位置的物件字面值會被 widen 成 `boolean`，不宣告就沒有 discriminant 可窄 |
+| `[]` / `null` 當初始值 → 推成 `never[]` / `null` | 次多 | `Type 'string[]' is not assignable to type 'never[]'`、`Type 'string' is not assignable to type 'null'` | 在字面值上加 `/** @type {T[]} */`；參數預設值寫成 `x = /** @type {T \| null} */ (null)` |
+| 兩個三元運算子互相關聯但 TS 不知道 | 少 | `isPlaying ? calcOdds() : null` 後面在另一個 `isPlaying ?` 分支裡讀 `odds.x` | 把判斷倒過來推（`const win = ...; const lifetime = win === null;`），讓 TS 用 aliased discriminant 窄化 |
+| 真的可能是 undefined | 少 | luxon `toISODate()`、`String.match()`、`Map.get()`、`process.env.X` | 不可能發生的補一行註解 + cast；真的會發生的（`process.env`）補 fail fast |
+
+也就是說這個開關的成本主要是「幫既有 service 補回傳型別」，順帶把 config 驅動的
+資料結構（QuestDef、EligibilityResult、StockTotals…）寫清楚，不是型別系統本身的問題。
 
 #### ⚠️ `strictNullChecks` 關著的時候，discriminated union 只窄得掉「成功支」
 
@@ -303,7 +315,13 @@ if (r.ok !== true) throw ...;         // ✅
 原因是真假值窄化在 `strictNullChecks` 關著時無法把 `{ ok: true }` 從「falsy 分支」
 排除掉。**所以在這個開關打開之前，凡是要讀失敗支（`reason` / `candidates`）的地方，
 條件一律寫 `r.ok === false` 或 `r.ok !== true`，不要只寫 `!r.ok`。** 讀成功支維持
-`if (!r.ok) return` 即可。`strictNullChecks` 一打開這條限制就消失。
+`if (!r.ok) return` 即可。
+
+> ✅ **這個開關已在 Phase 2.5 打開**，所以上面這條限制已經解除：`!r.ok` 現在兩支都窄得掉。
+> 留著這段是因為它說明了為什麼 §11 規則 5 存在——**前提是該 service 真的有宣告回傳型別**。
+> 沒宣告的話 `ok` 會被 widen 成 `boolean`，union 根本沒有 discriminant，
+> 寫 `=== false` 也救不了（實測：`theftService.surrender`、`duelService.acceptDuel`、
+> `tradeService.sellMarket` 等 12 支 service 都是這樣，補上 `@returns` 後一次清掉 ~80 個錯誤）。
 
 ### 4.5 三個已驗證的地雷
 
@@ -766,13 +784,15 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-| 指標 | 現況（Phase 2 完成，2026-12-21） | Phase 3 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 2.5 完成，2026-12-22） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **28** / 785 | 60 / 785 | 500 / 785 | 785 / 785 |
+| `.ts` 檔案數 / 總數 | **31** / 788 | 60 / 788 | 500 / 788 | 788 / 788 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
+| strict 旗標 | `strictNullChecks` ✅ | 同左 | + `noImplicitAny` | `strict: true` |
 | 有 `// @ts-check` 的 `.js` | **431**（轉成 `.ts` 的不再需要） | 450 | — | — |
 | `\|\| {}` 防禦寫法 | 768 | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
+| 有宣告回傳 union 的 service | **12** | 25 | — | — |
 | 單元測試檔案數 | **3**（24 個 test case） | 6 | 10 | — |
 
 Phase 0 已完成的項目：tsconfig / typecheck script / CI 閘門 / `loadModule` 互通層 /
@@ -823,9 +843,35 @@ Phase 2 的單元測試已完成：`levelMath` / `parseBetAmount` / `choiceInput
 百分比上限 100→1000、`filterChoices` 拿掉「輸入含選項」那個方向 —— 各自都有對應的
 test case 轉紅，還原後全綠。
 
-下一步進 Phase 3（核心 feature service 轉換）。開始之前值得先評估把
-`strictNullChecks` 打開：實測只有 172 個錯誤（見 §4.4），而且在它打開之前
-discriminated union 的失敗支窄化是壞的，愈早打開愈省事。
+### Phase 2.5：打開 `strictNullChecks`（已完成）
+
+進 Phase 3 之前先把 `strictNullChecks` 打開，把 172 個錯誤清到 0（涉及 44 檔）。
+分類與修法見 §4.4 的表。重點產出：
+
+- **12 支 service 補上 `@returns` discriminated union**：`theftService.surrender` /
+  `revengeDuel` / `placeBounty`、`duelService.acceptDuel`、`tradeService.sellMarket` /
+  `getLimitState`、`treasureMapService.useMap`、`eventExchangeService.redeem`、
+  `marketplaceService.renewListing`、`marketplaceMailbox.claimMail`、
+  `mineService.activateBatchPass`、`warehouseEligibility.checkDailyLimit`、
+  `kobo99/fetcher.fetchCycleBooks`、`transferService.precheckTransfer`。
+  這一類一次清掉約 80 個錯誤，也是最有價值的那部分 —— 呼叫端從此拿得到正確的成功 / 失敗欄位。
+- **config 驅動的資料結構寫出型別**：`QuestDef`（quests.json 的 daily/weekly 條目，
+  `morningChannelId` 這種「只有某一筆有」的欄位寫成 optional）、`EligibilityResult`、
+  `RawEntry`（kobo99 解析中間態）、`SteamAppData`、`MiningValueRow`、`ClaimCtx`。
+- **兩處順手修掉的真缺陷**（行為變更，刻意為之）：
+  `tool/deploy-commands.js` 缺 `BOT_TOKEN` / `CLIENT_ID` / `GUILD_ID` 時改成
+  `[FATAL]` + `process.exit(1)`（原本會把 `undefined` 塞進 Discord API URL）；
+  `reminder/timeParser.js` 的 `cfg.defaultTime` 解析不出來時回
+  `{ ok: false, reason: "invalid" }`（原本會 throw TypeError）。
+- **一處型別鬆動的 dashboard 聚合**：`economyDashboard.aggregateStockMarket` 原本
+  `reduce` 完再 mutate 補 5 個欄位，型別上那 5 個欄位根本不存在（`checkJs: false`
+  讓 feature 檔自己不報，錯誤跑到指令層才爆）。改成一個 spread 字面值一次組好。
+
+其餘都是加型別註解、把 `?.` 鏈改寫成 TS 窄得掉的等價形式。每一處都在 `dist/` 上
+實測過行為不變（`displayWidth`、`similarity`、`qtyArg` 判定、`claimed` 判定、
+`luckBonus` 判定、stock `totals` 欄位都做過新舊逐組比對）。
+
+下一步進 Phase 3（核心 feature service 轉換）。
 
 一行指令量測：
 
@@ -843,7 +889,7 @@ echo "ts=$(find src -name '*.ts' | wc -l) js=$(find src -name '*.js' | wc -l) gu
 2. **`module.exports = fn` 形狀的檔案（event / command / handler）轉 TS 一律用 `export =`**，禁止 `export default`。
 3. **禁止 `as any` 與 `@ts-ignore`**；真的需要跳過檢查用 `// @ts-expect-error <原因>`。
 4. **禁止新增 `|| {}` / `?? {}` 防禦寫法**（既有規則「不做防禦性空轉」的具體化）。
-5. **service 的回傳值一律寫成 discriminated union**（`{ ok: false; reason: string } | { ok: true; ... }`），不要靠呼叫端自己猜形狀。要讀失敗支的 `reason` 時條件寫 `result.ok === false`，不能只寫 `!result.ok`（`strictNullChecks` 打開前窄不掉，原因見 §4.4）。
+5. **service 的回傳值一律用 `@returns` / 型別標註把 discriminated union 寫出來**（`{ ok: false; reason: "a" \| "b" } | { ok: true; ... }`），不要只靠一堆 `return { ok: false, ... }` 讓 TS 自己推 —— 物件字面值在 return 位置會把 `ok` widen 成 `boolean`，union 就沒有 discriminant，呼叫端讀 `result.xxx` 全部變 possibly undefined（Phase 2.5 的最大宗錯誤，實例見該節）。`reason` 寫成字面值聯集而不是 `string`，呼叫端才能按 `reason` 分支。
 6. **新增 collection 時，同步在 `src/types/client.d.ts` 宣告並寫 document interface**（和既有「新增 collection 要建索引」規則並列）。
 7. **新增 eventBus 事件時，同步更新 `BusEvents` 型別表**（取代目前寫在註解裡的 payload 契約）。
 8. **改 DB 欄位時，`defaultProfile()`（或等價的 schema 來源）與 `src/types/db/` 的 interface 要一起改**；tsc 會雙向擋，但別為了讓它過就把欄位改成 optional。

@@ -196,7 +196,9 @@ function normalize(doc) {
   doc.gift_count ??= 0;
   doc.fish_cooldown_at ??= 0;
   doc.fish_count_total ??= 0;
-  if (!fishing?.locations?.[doc.last_fish_location]) doc.last_fish_location = "stream";
+  if (!doc.last_fish_location || !fishing?.locations?.[doc.last_fish_location]) {
+    doc.last_fish_location = "stream";
+  }
   doc.fish_bag = { small_fish: 0, crucian: 0, shark: 0, octopus: 0, lava_fish: 0, ...(doc.fish_bag || {}) };
   doc.fishing_rod ??= "bamboo";
   if (doc.rod_durability === undefined) doc.rod_durability = null;
@@ -268,7 +270,7 @@ function normalize(doc) {
   // Phase H+ 自動藥水偏好：開關 + 用哪瓶優先
   if (typeof doc.dungeon_auto_potion !== "boolean") doc.dungeon_auto_potion = true;
   const VALID_TIERS = ["smallest", "largest", "small", "medium", "large"];
-  if (!VALID_TIERS.includes(doc.dungeon_auto_potion_tier)) {
+  if (!doc.dungeon_auto_potion_tier || !VALID_TIERS.includes(doc.dungeon_auto_potion_tier)) {
     doc.dungeon_auto_potion_tier = "smallest";
   }
 
@@ -292,7 +294,8 @@ async function getOrCreate(client, userId, guildId) {
     },
     { upsert: true, returnDocument: "after" }
   );
-  return normalize(res);
+  // upsert + returnDocument: "after" 保證拿得到文件
+  return normalize(/** @type {import("../../types/db").MiningProfileDoc} */ (res));
 }
 
 // 三袋共用的擴充上限。已超出上限的舊帳號不動 DB、也不沒收既有物品：

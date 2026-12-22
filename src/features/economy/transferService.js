@@ -47,6 +47,38 @@ async function todayOut(client, userId, guildId) {
 
 // 轉帳前的唯讀驗證：不動任何資料，回傳 { ok:true, ...ctx } 或 { ok:false, reason }。
 // 供 /轉帳 建立待收邀請時先驗證，以及 performTransfer 實際執行前重跑一次。
+/**
+ * @returns {Promise<
+ *   | {
+ *       ok: false;
+ *       reason:
+ *         | "disabled_system" | "disabled_feature" | "no_db" | "no_member" | "bot" | "self";
+ *     }
+ *   | { ok: false; reason: "tenure_sender"; message: string }
+ *   | { ok: false; reason: "range"; min: number; max: number; amount: number; limits: unknown }
+ *   | { ok: false; reason: "balance"; need: number; balance: number; amount: number; fee: number }
+ *   | { ok: false; reason: "count"; countToday: number; dailyCount: number; limits: unknown }
+ *   | { ok: false; reason: "cap"; usedToday: number; dailyCap: number; amount: number }
+ *   | { ok: false; reason: "tenure_recipient"; minDays: number; eligibleEpoch: number | undefined }
+ *   | {
+ *       ok: true;
+ *       senderId: string;
+ *       guildId: string;
+ *       senderName: string;
+ *       target: import("discord.js").User;
+ *       note2: string;
+ *       fee: number;
+ *       feeRate: number;
+ *       totalDeduct: number;
+ *       balance: number;
+ *       countToday: number;
+ *       usedToday: number;
+ *       dailyCap: number;
+ *       dailyCount: number;
+ *       creditEnabled: boolean | undefined;
+ *     }
+ * >}
+ */
 async function precheckTransfer(client, { senderMember, targetMember, amount, note }) {
   const cfg = coinSystem?.transfer;
   if (!coinSystem?.enabled) return { ok: false, reason: "disabled_system" };
@@ -92,7 +124,14 @@ async function precheckTransfer(client, { senderMember, targetMember, amount, no
 
   const recipientTenure = checkServerTenure(targetMember);
   if (!recipientTenure.ok) {
-    return { ok: false, reason: "tenure_recipient", minDays: recipientTenure.minDays, eligibleEpoch: recipientTenure.eligibleEpoch };
+    return {
+      ok: false,
+      reason: "tenure_recipient",
+      minDays: recipientTenure.minDays,
+      // 查不到入伺時間（no_join_data）時沒有 eligibleEpoch
+      eligibleEpoch:
+        "eligibleEpoch" in recipientTenure ? recipientTenure.eligibleEpoch : undefined,
+    };
   }
 
   return {

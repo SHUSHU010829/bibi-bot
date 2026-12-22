@@ -60,7 +60,20 @@ const formatRemaining = (endTime) => {
   return `剩餘 ${Math.ceil(days)} 天`;
 };
 
-const buildFreeGameContainer = ({ item, steamData = null }) => {
+/**
+ * Steam appdetails 回應裡這支 embed 會用到的欄位。
+ * @typedef {{
+ *   name?: string;
+ *   header_image?: string;
+ *   short_description?: string;
+ *   price_overview?: { initial_formatted?: string };
+ * }} SteamAppData
+ */
+
+const buildFreeGameContainer = ({
+  item,
+  steamData = /** @type {SteamAppData | null} */ (null),
+}) => {
   const meta = PLATFORM_META[item.platform] || PLATFORM_META.steam;
 
   const displayName =

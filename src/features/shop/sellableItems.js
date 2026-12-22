@@ -44,7 +44,7 @@ function getSellableItem(itemKey) {
 function sellableChoices() {
   return Object.keys(SELLABLE)
     .map(getSellableItem)
-    .filter(Boolean)
+    .filter((s) => s !== null)
     .map((s) => ({ name: `${s.name}（道具）`, value: `item:${s.key}` }));
 }
 

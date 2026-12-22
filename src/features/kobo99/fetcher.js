@@ -16,11 +16,21 @@ const HEADERS = {
 const BLOCKED_STATUS = new Set([401, 403, 429]);
 
 /**
+ * @typedef {ReturnType<typeof parseWeeklyPage>[number] & { date: string }} FetchedBook
+ */
+
+/**
  * 抓某一期的書單。還沒發布（404 / 解析不到書）回 { status: "not_ready" }，
  * 被網站擋（401 / 403 / 429）回 { status: "blocked" }。兩者都不丟錯，
  * 讓排程繼續重試而不會被 cronRegistry 連續錯誤停掉。
+ *
+ * @returns {Promise<
+ *   | { status: "ok"; url: string; books: FetchedBook[] }
+ *   | { status: "blocked" | "not_ready"; tried: string[] }
+ * >}
  */
 const fetchCycleBooks = async ({ cycle, template, timeoutMs = 15000 }) => {
+  /** @type {string[]} */
   const tried = [];
   let blocked = false;
   for (const url of blogUrls(template, cycle)) {

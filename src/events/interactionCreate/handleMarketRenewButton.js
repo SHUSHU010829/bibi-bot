@@ -38,10 +38,11 @@ module.exports = async (client, interaction) => {
     });
 
     if (!result.ok) {
+      const shortfall = result.reason === "insufficient_fee" ? result : null;
       const msgs = {
         not_found: "❌ 這張掛單已結算或不存在，無法續租。",
         not_owner: "❌ 這不是你的掛單。",
-        insufficient_fee: `💰 續租費不足！需要 **${(result.need || 0).toLocaleString()}** ${COIN_EMOJI}，你目前 **${(result.balance || 0).toLocaleString()}** ${COIN_EMOJI}。\n-# 補足金幣後再點續租。`,
+        insufficient_fee: `💰 續租費不足！需要 **${(shortfall?.need || 0).toLocaleString()}** ${COIN_EMOJI}，你目前 **${(shortfall?.balance || 0).toLocaleString()}** ${COIN_EMOJI}。\n-# 補足金幣後再點續租。`,
         bad_days: "❌ 續租天數無效。",
         grant_failed: "🔧 扣費失敗，請稍後再試。",
         race: "⚡ 掛單狀態剛好改變，請重試。",
