@@ -1,5 +1,12 @@
-// @ts-check
-const TIERS = [
+export interface LevelTier {
+  min: number;
+  key: string;
+  label: string;
+  color: string;
+  emoji: string;
+}
+
+export const TIERS: LevelTier[] = [
   { min: 0,   key: "bronze",   label: "青銅",   color: "#A77044", emoji: "🥉" },
   { min: 10,  key: "silver",   label: "白銀",   color: "#9BA4B4", emoji: "🥈" },
   { min: 25,  key: "gold",     label: "黃金",   color: "#D4A437", emoji: "🥇" },
@@ -8,11 +15,9 @@ const TIERS = [
   { min: 100, key: "legend",   label: "傳說",   color: "#C9302C", emoji: "👑" },
 ];
 
-const getTier = (level) => {
+export const getTier = (level: number): LevelTier => {
   for (let i = TIERS.length - 1; i >= 0; i--) {
     if (level >= TIERS[i].min) return TIERS[i];
   }
   return TIERS[0];
 };
-
-module.exports = { TIERS, getTier };

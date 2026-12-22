@@ -543,17 +543,19 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
 
 ### 7.1 `package.json`
 
-**Phase 2 實作結果**（與原本的草案有三處出入，見下）：
+**Phase 2 實作結果**（與原本的草案有數處出入，見下）：
 
 ```jsonc
 {
   "scripts": {
-    "build": "tsc && node scripts/copyAssets.js",
+    "clean": "node scripts/clean.js",
+    "build": "npm run clean && tsc && node scripts/copyAssets.js",
+    "build:dev": "tsc && node scripts/copyAssets.js",
     "start": "node --enable-source-maps dist/index.js",
     "typecheck": "tsc --noEmit",
-    "smoke": "node ./src/scripts/smoke.js",
+    "smoke": "npm run build && node ./dist/scripts/smoke.js",
     "smoke:dist": "node ./dist/scripts/smoke.js",
-    "start:dev": "nodemon ./src/index.js",
+    "start:dev": "nodemon --watch src --ext ts,js,json,cjs --exec \"npm run build:dev && node --enable-source-maps dist/index.js\"",
     "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
     "update-calendar": "node ./src/scripts/updateCalendar.js",
     "verify-calendar": "node ./src/scripts/verifyCalendar.js"
@@ -568,12 +570,21 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
    **全部** JSON（實測 56 個）並印出數量，build log 一眼看得出有沒有少。
 2. **`start` 加 `--enable-source-maps`**（搭配 `tsconfig` 的 `sourceMap: true`）。
    實測有效：假 token 啟動時的 stack trace 指向 `src/index.js:138`，而不是 `dist/`。
-3. **`start:dev` 暫時維持 `nodemon ./src/index.js`**，沒有換成 `tsx`。目前執行期的
-   require graph 裡還沒有任何 `.ts`（`src/types/` 全是型別檔，只有 `mongo.ts` 有
-   runtime 函式而還沒有人 import），所以從 src 跑仍然正常。要換 `tsx` 是第一批葉節點
-   轉 `.ts` 那個 PR 的事，到時候一起驗。
-4. `test` 維持原樣：單元測試是 Phase 2 的後半段，還沒做。
-5. **`update-calendar` / `verify-calendar` 刻意留在 `src/`**：它們寫的是
+3. **`start:dev` 改成「增量編譯 + 跑 `dist/`」，沒有換成 `tsx`**（Phase 2 後半）。
+   第一批葉節點轉 `.ts` 之後 `node src/index.js` 就死了，兩個選項是加 require hook
+   讓 dev 繼續跑 src、或 dev 也跑編譯產物；取後者，dev 與正式共用同一個 loader，不會
+   有只在其中一邊出現的 bug。代價是存檔後要等 `tsc` 增量編譯（首次 11 秒、之後約 3 秒）。
+4. **`build` 前面加 `npm run clean`，且 `tsBuildInfoFile` 指到 `dist/.tsbuildinfo`**。
+   `incremental: true` 的快取預設寫在專案根目錄，於是「手動刪掉 `dist/` 但快取還在」時
+   `tsc` 會判定沒有檔案變更、一個檔案都不產出、還是 exit 0（實測確實產出空的 `dist/`）。
+   快取放進 `dist/` 再由 `clean` 一起刪，就不會有「build 成功但 dist 是空的」。
+   需要增量的場合（`start:dev`）用 `build:dev`，不清空。
+5. **`smoke` 改成 `npm run build && node ./dist/scripts/smoke.js`**：src 版已經跑不起來
+   （同第 3 點）。CI 已經 build 過，跑的是不重複 build 的 `smoke:dist`。
+   **在已部署的容器裡也只能用 `smoke:dist`**：映像 build 完跑過 `npm prune --omit=dev`，
+   `typescript` 被清掉了，容器內沒有 `tsc`，`smoke` 的第一步 `npm run build` 會失敗。
+6. `test` 維持原樣：單元測試是 Phase 2 的後半段，還沒做。
+7. **`update-calendar` / `verify-calendar` 刻意留在 `src/`**：它們寫的是
    `__dirname/../data/calender.json`，也就是 repo 裡那份（要 commit 進版控、隨映像部署）。
    指向 `dist/` 會寫到容器內的暫存副本，等於什麼也沒做。只有 `reset-equip-wear`
    這種「會 require src 模組、在容器裡跑」的才改指 `dist/`。
@@ -726,12 +737,12 @@ jobs:
 
 建議在 README 或本文件維護一張表，每個 PR 更新：
 
-| 指標 | 現況（Phase 1 完成，2026-12-21） | Phase 2 目標 | Phase 5 目標 | 完成 |
+| 指標 | 現況（Phase 2 完成，2026-12-21） | Phase 3 目標 | Phase 5 目標 | 完成 |
 |---|---:|---:|---:|---:|
-| `.ts` 檔案數 / 總數 | **8** / 783 | 25 / 783 | 500 / 783 | 783 / 783 |
+| `.ts` 檔案數 / 總數 | **28** / 785 | 60 / 785 | 500 / 785 | 785 / 785 |
 | `tsc --noEmit` 錯誤數 | 0（checkJs 關閉 + 逐檔 @ts-check） | 0 | 0 | 0 |
-| 有 `// @ts-check` 的 `.js` | **447** | 460 | — | — |
-| `\|\| {}` 防禦寫法 | 770 | < 700 | < 200 | 0 |
+| 有 `// @ts-check` 的 `.js` | **431**（轉成 `.ts` 的不再需要） | 450 | — | — |
+| `\|\| {}` 防禦寫法 | 768 | < 700 | < 200 | 0 |
 | 有 document interface 的 collection | **4** / 126 | 10 / 126 | 60 / 126 | 126 / 126 |
 | 單元測試檔案數 | 0 | 3 | 10 | — |
 
@@ -749,9 +760,33 @@ Phase 2 前半（建置改造）已完成：`tsconfig` 改成輸出到 `dist/` +
 原本走 `getDataFile()`（DATA_DIR）會被 seed 一次就凍住，更新 repo 再部署不會生效，
 已改成直接讀隨映像帶進來的那份。
 
-下一步是 Phase 2 後半：葉節點 utils / constants 轉 `.ts`（第一批真正的 `.ts` 檔案，
-屆時要一併解決 `start:dev` 與 `getAllFiles` / `help.js` 寫死 `.js` 副檔名的問題），
-以及 `levelMath` / `choiceInput` / `parseBetAmount` 的單元測試。
+Phase 2 後半（葉節點轉換）已完成：`src/constants/*` 4 檔 + `src/utils/` 15 檔轉成
+`.ts`，全部寫上真正的參數 / 回傳型別（`strict: false` 下 TS7006 不會報，但轉了不寫
+等於沒轉）。連帶：
+
+- **`start:dev` 改成跑 `dist/`**。`src/` 一旦有 `.ts`，`node src/index.js` 就死了
+  （Node 不會把副檔名沒寫的 `require("./levelMath")` 對應到 `levelMath.ts`）。選項
+  是「加 `tsx` 之類的 require hook 讓 dev 繼續跑 src」或「dev 也跑編譯產物」，取後者：
+  dev 與正式用同一個 loader，就不會有「dev 過了、正式掛掉」這種只在其中一邊出現的
+  bug。代價是存檔後要等增量編譯，實測首次 11 秒、之後約 3 秒（`incremental: true`）。
+- **`tsBuildInfoFile` 一定要指到 `dist/.tsbuildinfo`**。預設會寫在專案根目錄
+  （`./tsconfig.tsbuildinfo`），於是「手動 `rm -rf dist` 但快取還在」時 `tsc` 會判定
+  沒有檔案變更、一個檔案都不產出、還是 exit 0 —— 實測過，確實會產出空的 `dist/`。
+  放進 `dist/` 再加一個 `npm run clean`，刪 dist 就一定連快取一起刪。
+- **寫死 `.js` 的目錄掃描規則收斂成一份**：`src/utils/moduleFiles.ts` 的
+  `isModuleFile()`，`getAllFiles` / `commandChannelGuard` / `help.js` 共用
+  （對應 CLAUDE.md「名稱表只能有一份」）。執行時一律跑 `dist/`，所以它仍然只收 `.js`。
+- `resolveChoice()` 寫成 discriminated union 後，抓到 `commands/profile/title.js`
+  一處在失敗分支上讀 `.value`（靠 `.filter(Boolean)` 兜著，行為其實正確），改成顯式
+  `resolved.ok ? resolved.value : null`。
+
+**刻意留著沒轉的**：`src/utils/logger.js`。它是 `module.exports = logger` 之後又
+`module.exports.child = ...`（`export =` 寫不出這個形狀），而且包了一層「pino 沒裝就
+退化成 console wrapper」的 fallback —— pino 在 `dependencies` 裡，那層 try/catch 是
+純防禦空轉。要轉它得先決定拆不拆 fallback，那是行為變更，依單軸原則另開 PR。
+
+下一步：`levelMath` / `choiceInput` / `parseBetAmount` 的 `node:test` 單元測試
+（把 `npm test` 從 `exit 1` 變成真的會跑），然後進 Phase 3。
 
 一行指令量測：
 

@@ -1,4 +1,10 @@
-// @ts-check
+import type {
+  RepliableInteraction,
+  InteractionDeferReplyOptions,
+  MessageComponentInteraction,
+  ModalSubmitInteraction,
+} from "discord.js";
+
 // 互動 ack 統一入口：務必「先 ack（defer）再做 DB／運算」，否則慢查詢吃掉 Discord
 // 的 3 秒回應視窗後，後續的 reply／update／editReply 會噴 DiscordAPIError[10062]
 // Unknown interaction。
@@ -16,15 +22,28 @@
 // 兩個函式都是 idempotent：若互動已 defer / reply 過會直接回 true；若互動已逾期
 // （10062）會回 false，呼叫端應 return、不要再嘗試回應一個死掉的互動。
 
-function deferReplySafe(interaction, opts = {}) {
+export function deferReplySafe(
+  interaction: RepliableInteraction,
+  opts: InteractionDeferReplyOptions = {}
+): Promise<boolean> {
   return ackSafe(interaction, () => interaction.deferReply(opts));
 }
 
-function deferUpdateSafe(interaction) {
+export function deferUpdateSafe(
+  interaction: MessageComponentInteraction | ModalSubmitInteraction
+): Promise<boolean> {
   return ackSafe(interaction, () => interaction.deferUpdate());
 }
 
-async function ackSafe(interaction, fn) {
+type AckableInteraction =
+  | RepliableInteraction
+  | MessageComponentInteraction
+  | ModalSubmitInteraction;
+
+async function ackSafe(
+  interaction: AckableInteraction,
+  fn: () => Promise<unknown>
+): Promise<boolean> {
   if (interaction.deferred || interaction.replied) return true;
   try {
     await fn();
@@ -35,8 +54,6 @@ async function ackSafe(interaction, fn) {
   }
 }
 
-function isUnknownInteraction(err) {
-  return err?.code === 10062;
+export function isUnknownInteraction(err: unknown): boolean {
+  return (err as { code?: number } | null)?.code === 10062;
 }
-
-module.exports = { deferReplySafe, deferUpdateSafe, isUnknownInteraction };

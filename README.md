@@ -170,12 +170,16 @@ node src/tool/delete-commands.js   # 清除指令
 ### 5. 啟動
 
 ```bash
-# 開發模式（nodemon 熱重載）
+# 開發模式（存檔 → 重新編譯 → 重啟，約 3 秒）
 npm run start:dev
 
 # 直接啟動
-node src/index.js
+npm run build && npm start
 ```
+
+`src/` 底下已經開始有 `.ts` 檔，Node 不認得副檔名沒寫的 `require("./levelMath")`
+要去對應 `levelMath.ts`，所以**不能**再直接 `node src/index.js`。開發與正式一律跑
+編譯後的 `dist/`（`start:dev` 會自己 `tsc` 增量編譯再重啟，首次約 11 秒、之後約 3 秒）。
 
 ### 6. Docker 部署
 
@@ -268,10 +272,25 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 
 ```bash
 npm run typecheck   # tsc --noEmit，型別退步會擋在這裡（CI 也會跑）
-npm run build       # tsc 編譯 src/ → dist/，再複製 JSON 資產
-npm run smoke       # 不連 Discord / MongoDB 的啟動煙霧測試（跑 src）
-npm run smoke:dist  # 同上，但跑 dist/（CI 跑的是這個）
+npm run build       # 清空 dist/ → tsc 編譯 src/ → 複製 JSON 資產
+npm run build:dev   # 同上但不清空（增量編譯，start:dev 用的就是這個）
+npm run smoke       # build 後跑不連 Discord / MongoDB 的啟動煙霧測試
+npm run smoke:dist  # 只跑煙霧測試，不重新 build（CI 已經 build 過，跑的是這個）
 ```
+
+在**已部署的容器裡**驗的時候要用 `smoke:dist`，不能用 `smoke`：
+
+```bash
+docker compose run --rm --no-deps bot npm run smoke:dist
+```
+
+映像在 build 完會跑 `npm prune --omit=dev` 把 `typescript` 清掉，所以容器內沒有 `tsc`，
+而 `npm run smoke` 的第一步就是 `npm run build`。容器裡的 `dist/` 本來就是建好的，直接跑
+`smoke:dist` 才對。
+
+`npm run build` 會先清空 `dist/`：`tsc` 的增量快取寫在 `dist/.tsbuildinfo`，
+如果只手動刪掉 `dist/` 而留著快取，`tsc` 會判定「沒有檔案變更」而一個檔案都不產出、
+卻仍以 exit 0 結束。兩者綁在一起刪就不會出現「build 成功但 `dist/` 是空的」。
 
 `npm run smoke` 驗的是「這份程式碼還起得來」：原生模組（canvas / resvg /
 gif-encoder-2 / satori）可用、`src/config` 底下的 JSON 全部解析得過、88 支

@@ -1,4 +1,3 @@
-// @ts-check
 // 把使用者輸入的下注字串轉成整數金額。
 //
 // 支援：
@@ -8,9 +7,14 @@
 //   - 百分比     "10%", "50%"  → 以目前餘額為基準
 //
 // 回傳 { ok: true, amount, mode } 或 { ok: false, reason }
-//   mode ∈ "exact" | "all" | "percent" | "suffix"
 
-const MULTIPLIERS = {
+type BetMode = "exact" | "all" | "percent" | "suffix";
+
+type BetResult =
+  | { ok: true; amount: number; mode: BetMode }
+  | { ok: false; reason: string };
+
+const MULTIPLIERS: Record<string, number> = {
   k: 1_000,
   K: 1_000,
   m: 1_000_000,
@@ -23,7 +27,7 @@ const ALL_KEYWORDS = new Set([
   "梭哈", "全押", "全部",
 ]);
 
-function parseBetAmount(raw, balance) {
+function parseBetAmount(raw: unknown, balance: number): BetResult {
   if (typeof raw === "number") {
     if (!Number.isFinite(raw) || raw <= 0) {
       return { ok: false, reason: "金額需為正數" };
@@ -88,4 +92,4 @@ function parseBetAmount(raw, balance) {
   };
 }
 
-module.exports = parseBetAmount;
+export = parseBetAmount;

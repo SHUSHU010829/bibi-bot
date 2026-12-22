@@ -1,3 +1,5 @@
+import type { Client } from "discord.js";
+
 require("colors");
 const cron = require("node-cron");
 
@@ -36,13 +38,48 @@ const cron = require("node-cron");
  *     };
  */
 
+export interface CronRunInfo {
+  startedAt: Date;
+  finishedAt: Date;
+  status: "success" | "failed";
+  durationMs: number;
+  trigger: string;
+  error: string | null;
+}
+
+export interface RegisterCronOptions {
+  name: string;
+  label?: string;
+  schedule?: string;
+  timezone?: string;
+  runner: (client: Client) => unknown;
+  maxConsecutiveErrors?: number;
+}
+
+interface CronJob {
+  name: string;
+  label: string;
+  schedule?: string;
+  timezone: string;
+  runner: (client: Client) => unknown;
+  errorLimit: number;
+  consecutiveErrors: number;
+  task: { stop: () => void } | null;
+  stopped: boolean;
+  lastRun: CronRunInfo | null;
+}
+
+type RunOutcome =
+  | { ok: true; result: unknown }
+  | { ok: false; error: unknown };
+
 const MAX_CONSECUTIVE_ERRORS = 3;
 // 成功 + 比這還快的 cron run 不寫 CronJobLog（純省 storage / write IO）。
 // 慢 / 失敗的還是會寫。dashboard 透過 in-memory lastRun 看「最後跑過沒」。
 const SLOW_RUN_MS = 3000;
-const jobs = new Map();
+const jobs = new Map<string, CronJob>();
 
-function registerCron(client, opts) {
+export function registerCron(client: Client, opts: RegisterCronOptions): void {
   const { name, label, schedule, timezone = "Asia/Taipei", runner, maxConsecutiveErrors } = opts;
   if (!name || !runner) {
     throw new Error("registerCron: name 與 runner 必填");
@@ -58,7 +95,7 @@ function registerCron(client, opts) {
   const errorLimit =
     maxConsecutiveErrors == null ? MAX_CONSECUTIVE_ERRORS : maxConsecutiveErrors;
 
-  const job = {
+  const job: CronJob = {
     name,
     label: label || name,
     schedule,
@@ -96,14 +133,18 @@ function registerCron(client, opts) {
   jobs.set(name, job);
 }
 
-async function runOnce(client, job, trigger) {
+async function runOnce(
+  client: Client,
+  job: CronJob,
+  trigger: string
+): Promise<RunOutcome> {
   const col = client.cronJobLogCollection;
   const startedAt = new Date();
 
   try {
     const result = await job.runner(client);
     const finishedAt = new Date();
-    const durationMs = finishedAt - startedAt;
+    const durationMs = finishedAt.getTime() - startedAt.getTime();
     job.consecutiveErrors = 0;
     job.lastRun = {
       startedAt,
@@ -130,9 +171,10 @@ async function runOnce(client, job, trigger) {
     return { ok: true, result };
   } catch (err) {
     const finishedAt = new Date();
-    const durationMs = finishedAt - startedAt;
+    const durationMs = finishedAt.getTime() - startedAt.getTime();
     job.consecutiveErrors += 1;
-    const errMsg = String(err.message || err);
+    const e = err as { message?: string; stack?: string };
+    const errMsg = String(e.message || err);
     job.lastRun = {
       startedAt,
       finishedAt,
@@ -142,7 +184,7 @@ async function runOnce(client, job, trigger) {
       error: errMsg,
     };
     console.log(
-      `[CRON] ${job.name} failed (${job.consecutiveErrors}):\n${err.stack || err}`.red,
+      `[CRON] ${job.name} failed (${job.consecutiveErrors}):\n${e.stack || err}`.red,
     );
     if (col) {
       await col
@@ -154,7 +196,7 @@ async function runOnce(client, job, trigger) {
           durationMs,
           trigger,
           error: errMsg,
-          stack: err.stack || null,
+          stack: e.stack || null,
         })
         .catch(() => null);
     }
@@ -162,7 +204,7 @@ async function runOnce(client, job, trigger) {
   }
 }
 
-function listJobs() {
+export function listJobs() {
   return Array.from(jobs.values()).map((j) => ({
     name: j.name,
     label: j.label,
@@ -174,17 +216,20 @@ function listJobs() {
   }));
 }
 
-function getJob(name) {
+export function getJob(name: string): CronJob | null {
   return jobs.get(name) || null;
 }
 
-async function runJobNow(client, name) {
+export async function runJobNow(
+  client: Client,
+  name: string
+): Promise<RunOutcome | { ok: false; error: string }> {
   const job = jobs.get(name);
   if (!job) return { ok: false, error: "job not registered" };
   return runOnce(client, job, "manual");
 }
 
-function serializableResult(v) {
+function serializableResult(v: unknown): unknown {
   if (v == null) return null;
   if (typeof v === "number" || typeof v === "string" || typeof v === "boolean") {
     return v;
@@ -196,4 +241,3 @@ function serializableResult(v) {
   }
 }
 
-module.exports = { registerCron, listJobs, getJob, runJobNow };

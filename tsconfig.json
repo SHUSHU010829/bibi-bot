@@ -12,6 +12,11 @@
     "checkJs": false,
     "outDir": "dist",
     "sourceMap": true,
+    // tsbuildinfo 一定要放在 dist 裡面：快取留著、dist 卻被刪掉時，tsc 會判定「沒有檔案
+    // 變更」而一個檔案都不產出並正常退出（exit 0）。放進 dist 才能保證 `npm run clean`
+    // 連快取一起砍，不會出現「build 成功但 dist 是空的」。
+    "incremental": true,
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

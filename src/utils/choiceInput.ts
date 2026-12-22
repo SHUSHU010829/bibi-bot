@@ -6,20 +6,43 @@
 //   filterChoices → autocomplete 用的雙向比對（貼整行時選單不會變空的）
 //   resolveChoice → 把玩家送出的原文還原成 value
 
+import type { AutocompleteInteraction } from "discord.js";
+
+export interface Choice {
+  name: string;
+  value: string;
+  search?: string;
+}
+
+export type ResolveResult<T extends Choice = Choice> =
+  | { ok: true; value: string; option: T }
+  | {
+      ok: false;
+      reason: "empty" | "not_found" | "ambiguous";
+      input: string;
+      candidates: T[];
+      options: T[];
+    };
+
+interface MatchOptions<T extends Choice = Choice> {
+  strip?: RegExp[];
+  preferred?: (option: T) => boolean;
+}
+
 const EMOJI_RE = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}️‍]/gu;
 const NOISE_RE = /[`*「」『』【】()[\]<>]/g;
 const SEP_RE = /[|｜・,、/\\]/g;
 
-const MAX_OPTIONS = 25;
+export const MAX_OPTIONS = 25;
 const MAX_LEN = 100;
 
-function cleanupChoiceInput(raw, strip = []) {
+export function cleanupChoiceInput(raw: unknown, strip: RegExp[] = []): string {
   let text = String(raw ?? "").normalize("NFKC").replace(EMOJI_RE, " ");
   for (const re of strip) text = text.replace(re, " ");
   return text.replace(NOISE_RE, " ").replace(SEP_RE, " ").replace(/\s+/g, " ").trim();
 }
 
-function normalized(option, strip) {
+function normalized(option: Choice, strip?: RegExp[]) {
   return {
     value: cleanupChoiceInput(option.value, strip).toLowerCase(),
     name: cleanupChoiceInput(option.name, strip).toLowerCase(),
@@ -27,7 +50,7 @@ function normalized(option, strip) {
   };
 }
 
-function scoreChoice(option, input, strip) {
+function scoreChoice(option: Choice, input: string, strip?: RegExp[]): number {
   const o = normalized(option, strip);
   const q = input.toLowerCase();
   if (!o.value) return 0;
@@ -45,7 +68,8 @@ function scoreChoice(option, input, strip) {
     // （＝解釋掉愈多輸入）分數愈高，「升級鑽石鎬到魔晶鎬」才不會被只命中「鑽石鎬」的配方搶走。
     const parts = o.name.split(" ").filter(Boolean);
     const covered = parts.reduce(
-      (sum, part) => (part.length >= 2 && q.includes(part) ? sum + part.length : sum),
+      (sum: number, part: string) =>
+        part.length >= 2 && q.includes(part) ? sum + part.length : sum,
       0,
     );
     if (covered > 0) return 70 + 8 * Math.min(1, covered / q.length);
@@ -57,7 +81,12 @@ function scoreChoice(option, input, strip) {
   return 0;
 }
 
-function buildChoices(items, toChoice) {
+// 回傳型別跟著 toChoice 走：呼叫端常常在 {name, value} 之外多塞 search 或自己的欄位
+// （resolveChoice 的 preferred 會用到），收斂成 Choice 會把那些欄位的型別吃掉。
+export function buildChoices<I, C extends Choice>(
+  items: I[],
+  toChoice: (item: I) => C
+): C[] {
   return items.map((item) => {
     const c = toChoice(item);
     return { ...c, name: String(c.name).slice(0, MAX_LEN), value: String(c.value).slice(0, MAX_LEN) };
@@ -65,7 +94,11 @@ function buildChoices(items, toChoice) {
 }
 
 // autocomplete 比對：除了「選項含輸入」，也要「輸入含選項」——玩家貼整行時才不會 0 筆
-function filterChoices(options, query, { strip = [] } = {}) {
+export function filterChoices<T extends Choice>(
+  options: T[],
+  query: unknown,
+  { strip = [] }: MatchOptions<T> = {}
+): T[] {
   const q = cleanupChoiceInput(query, strip).toLowerCase();
   if (!q) return options;
   return options.filter((option) => {
@@ -75,7 +108,12 @@ function filterChoices(options, query, { strip = [] } = {}) {
   });
 }
 
-async function respondChoices(interaction, options, query, opts = {}) {
+export async function respondChoices<T extends Choice>(
+  interaction: AutocompleteInteraction,
+  options: T[],
+  query: unknown,
+  opts: MatchOptions<T> = {}
+): Promise<void> {
   const list = filterChoices(options, query, opts)
     .slice(0, MAX_OPTIONS)
     .map(({ name, value }) => ({ name, value }));
@@ -84,7 +122,11 @@ async function respondChoices(interaction, options, query, opts = {}) {
 
 // 回傳 { ok: true, value, option } 或
 // { ok: false, reason: "empty" | "not_found" | "ambiguous", input, candidates, options }
-function resolveChoice(raw, options, { strip = [], preferred } = {}) {
+export function resolveChoice<T extends Choice>(
+  raw: unknown,
+  options: T[],
+  { strip = [], preferred }: MatchOptions<T> = {}
+): ResolveResult<T> {
   const input = cleanupChoiceInput(raw, strip);
   if (!input) return { ok: false, reason: "empty", input: "", candidates: [], options };
 
@@ -110,12 +152,3 @@ function resolveChoice(raw, options, { strip = [], preferred } = {}) {
   }
   return { ok: true, value: best[0].value, option: best[0] };
 }
-
-module.exports = {
-  buildChoices,
-  filterChoices,
-  respondChoices,
-  resolveChoice,
-  cleanupChoiceInput,
-  MAX_OPTIONS,
-};

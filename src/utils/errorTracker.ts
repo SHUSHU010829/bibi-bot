@@ -1,4 +1,3 @@
-// @ts-check
 // 簡易 in-memory 失敗計數器：用 source 標籤分群，方便 /diagnostics 端點觀察
 // 哪個服務在最近一段時間內噴了多少錯誤。
 //
@@ -10,9 +9,38 @@
 
 const WINDOW_MS = 5 * 60 * 1000; // 最近 5 分鐘
 
-const stats = new Map();
+interface ErrorEntry {
+  ts: number;
+  message: string;
+}
 
-function bucket(source) {
+interface LastError {
+  message: string;
+  stack?: string;
+  meta: unknown;
+}
+
+interface SourceStats {
+  total: number;
+  successTotal: number;
+  recent: ErrorEntry[];
+  successRecent: number[];
+  lastError: LastError | null;
+  lastErrorAt: number | null;
+}
+
+export interface SourceSnapshot {
+  errorsTotal: number;
+  errorsLastWindow: number;
+  successTotal: number;
+  successLastWindow: number;
+  lastErrorAt: number | null;
+  lastError: { message: string; meta: unknown } | null;
+}
+
+const stats = new Map<string, SourceStats>();
+
+function bucket(source: string): SourceStats {
   let s = stats.get(source);
   if (!s) {
     s = {
@@ -28,23 +56,33 @@ function bucket(source) {
   return s;
 }
 
-function prune(arr, now) {
-  while (arr.length && now - (arr[0].ts ?? arr[0]) > WINDOW_MS) arr.shift();
+function prune(arr: (ErrorEntry | number)[], now: number): void {
+  while (arr.length) {
+    const head = arr[0];
+    const ts = typeof head === "number" ? head : head.ts;
+    if (now - ts <= WINDOW_MS) break;
+    arr.shift();
+  }
 }
 
-function trackError(source, err, meta) {
+export function trackError(
+  source: string,
+  err: unknown,
+  meta?: unknown
+): void {
   if (!source) return;
   const now = Date.now();
   const s = bucket(source);
-  const message = err && err.message ? err.message : String(err);
+  const e = err as { message?: string; stack?: string } | null;
+  const message = e && e.message ? e.message : String(err);
   s.total += 1;
   s.recent.push({ ts: now, message });
   prune(s.recent, now);
-  s.lastError = { message, stack: err && err.stack, meta: meta || null };
+  s.lastError = { message, stack: e?.stack, meta: meta || null };
   s.lastErrorAt = now;
 }
 
-function trackSuccess(source) {
+export function trackSuccess(source: string): void {
   if (!source) return;
   const now = Date.now();
   const s = bucket(source);
@@ -53,9 +91,12 @@ function trackSuccess(source) {
   prune(s.successRecent, now);
 }
 
-function snapshot() {
+export function snapshot(): {
+  windowMs: number;
+  sources: Record<string, SourceSnapshot>;
+} {
   const now = Date.now();
-  const out = {};
+  const out: Record<string, SourceSnapshot> = {};
   for (const [source, s] of stats) {
     prune(s.recent, now);
     prune(s.successRecent, now);
@@ -73,8 +114,7 @@ function snapshot() {
   return { windowMs: WINDOW_MS, sources: out };
 }
 
-function reset() {
+export function reset(): void {
   stats.clear();
 }
 
-module.exports = { trackError, trackSuccess, snapshot, reset };

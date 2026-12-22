@@ -43,8 +43,9 @@ jobs:
       - name: 安裝相依套件（含原生 prebuild）
         run: npm install --no-audit --no-fund
 
-      # 跑 dist 版而不是 src 版：這樣同時驗了 build 本身，以及「真正會被部署的
-      # 那份產物」能不能載入。漏複製資產（JSON）之類的問題只有這樣才抓得到。
+      # 煙霧測試只跑 dist 版：src/ 底下已有 .ts，Node 認不得副檔名沒寫的 require，
+      # 從 src 直接跑一定失敗。跑 dist 同時也驗了 build 本身與「真正會被部署的那份
+      # 產物」能不能載入 —— 漏複製資產（JSON）之類的問題只有這樣才抓得到。
       - name: npm run build
         run: npm run build
 

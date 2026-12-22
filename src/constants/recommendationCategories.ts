@@ -1,10 +1,9 @@
-// @ts-check
 // 推薦頻道分類常數
 // type：頂層分類（餐廳 / 酒吧 / 咖啡廳 / 飲料 / 娛樂 / 其他）
 // cuisine：餐廳的子類別（日式 / 韓式 / 火鍋 / ...）
 // mealTime：早午晚餐宵夜（與 foodCategories.js 對齊）
 
-const TYPES = {
+export const TYPES = {
   restaurant: { label: "餐廳", emoji: "🍽️" },
   bar: { label: "酒吧", emoji: "🍸" },
   cafe: { label: "咖啡廳", emoji: "☕" },
@@ -13,21 +12,21 @@ const TYPES = {
   other: { label: "其他", emoji: "📌" },
 };
 
-const TYPE_LABEL = Object.fromEntries(
+export const TYPE_LABEL = Object.fromEntries(
   Object.entries(TYPES).map(([k, { label }]) => [k, label])
 );
 
-const TYPE_DISPLAY = Object.fromEntries(
+export const TYPE_DISPLAY = Object.fromEntries(
   Object.entries(TYPES).map(([k, { label, emoji }]) => [k, `${emoji} ${label}`])
 );
 
-const TYPE_CHOICES = Object.entries(TYPES).map(([value, { label, emoji }]) => ({
+export const TYPE_CHOICES = Object.entries(TYPES).map(([value, { label, emoji }]) => ({
   name: `${emoji} ${label}`,
   value,
 }));
 
 // 餐廳子類別（label 同時用作儲存值，避免再做 mapping）
-const CUISINES = [
+export const CUISINES = [
   "日式",
   "韓式",
   "中式",
@@ -60,7 +59,7 @@ const CUISINES = [
 ];
 
 // 餐廳關鍵字 → cuisine 標籤（順序代表優先級，先匹配先勝出）
-const CUISINE_KEYWORDS = [
+export const CUISINE_KEYWORDS = [
   ["早午餐", ["早午餐", "brunch", "輕食"]],
   ["拉麵", ["拉麵", "ラーメン", "ramen", "沾麵", "つけ麺"]],
   ["壽司", ["壽司", "鮨", "sushi", "握壽司"]],
@@ -93,7 +92,7 @@ const CUISINE_KEYWORDS = [
 ];
 
 // 酒吧關鍵字（命中 → type=bar）
-const BAR_KEYWORDS = [
+export const BAR_KEYWORDS = [
   "酒吧",
   "酒館",
   "居酒屋",
@@ -113,7 +112,7 @@ const BAR_KEYWORDS = [
 ];
 
 // 飲料店關鍵字
-const BEVERAGE_KEYWORDS = [
+export const BEVERAGE_KEYWORDS = [
   "手搖",
   "手搖飲",
   "飲料店",
@@ -130,7 +129,7 @@ const BEVERAGE_KEYWORDS = [
 ];
 
 // 咖啡廳關鍵字
-const CAFE_KEYWORDS = [
+export const CAFE_KEYWORDS = [
   "咖啡廳",
   "咖啡店",
   "咖啡館",
@@ -154,7 +153,7 @@ const CAFE_KEYWORDS = [
 ];
 
 // 娛樂關鍵字
-const ENTERTAINMENT_KEYWORDS = [
+export const ENTERTAINMENT_KEYWORDS = [
   "KTV",
   "ktv",
   "卡拉OK",
@@ -192,7 +191,7 @@ const ENTERTAINMENT_KEYWORDS = [
 ];
 
 // 用餐時段關鍵字
-const MEAL_TIME_KEYWORDS = [
+export const MEAL_TIME_KEYWORDS = [
   ["breakfast", ["早餐", "早午餐", "brunch"]],
   ["lunch", ["午餐", "午間", "中午"]],
   ["dinner", ["晚餐", "晚間", "晚上"]],
@@ -200,7 +199,7 @@ const MEAL_TIME_KEYWORDS = [
 ];
 
 // 台灣行政區關鍵字（縣市 + 常見區）
-const AREA_REGIONS = [
+export const AREA_REGIONS = [
   "台北市", "新北市", "桃園市", "台中市", "台南市", "高雄市",
   "基隆市", "新竹市", "新竹縣", "苗栗縣", "彰化縣", "南投縣",
   "雲林縣", "嘉義市", "嘉義縣", "屏東縣", "宜蘭縣", "花蓮縣",
@@ -210,7 +209,7 @@ const AREA_REGIONS = [
 
 // 常見區（不包含縣市，因為以「XX區」為正則匹配即可）
 // 不過保留一些非「區」結尾的地名（例如 信義安和、東門、永康街、師大、公館、西門、東區、信義區）
-const AREA_LANDMARKS = [
+export const AREA_LANDMARKS = [
   "西門町", "東區", "信義安和", "東門", "永康街", "師大", "公館",
   "中山", "南京復興", "忠孝敦化", "民生社區", "天母", "士林夜市",
   "饒河", "華山", "象山", "貓空", "北投", "淡水", "九份",
@@ -221,18 +220,3 @@ const AREA_LANDMARKS = [
   "墾丁", "東港",
 ];
 
-module.exports = {
-  TYPES,
-  TYPE_LABEL,
-  TYPE_DISPLAY,
-  TYPE_CHOICES,
-  CUISINES,
-  CUISINE_KEYWORDS,
-  BAR_KEYWORDS,
-  CAFE_KEYWORDS,
-  BEVERAGE_KEYWORDS,
-  ENTERTAINMENT_KEYWORDS,
-  MEAL_TIME_KEYWORDS,
-  AREA_REGIONS,
-  AREA_LANDMARKS,
-};

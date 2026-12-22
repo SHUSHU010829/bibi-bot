@@ -1,7 +1,14 @@
-// @ts-check
-const xpForLevel = (level) => 5 * level * level + 50 * level + 100;
+export const xpForLevel = (level: number): number =>
+  5 * level * level + 50 * level + 100;
 
-const getLevelProgress = (totalXp) => {
+export interface LevelProgress {
+  level: number;
+  currentLevelXp: number;
+  xpToNextLevel: number;
+  progress: number;
+}
+
+export const getLevelProgress = (totalXp: number): LevelProgress => {
   let level = 0;
   let xpAccum = 0;
   while (xpAccum + xpForLevel(level) <= totalXp) {
@@ -19,7 +26,5 @@ const getLevelProgress = (totalXp) => {
   };
 };
 
-const randomInt = (min, max) =>
+export const randomInt = (min: number, max: number): number =>
   Math.floor(Math.random() * (max - min + 1)) + min;
-
-module.exports = { xpForLevel, getLevelProgress, randomInt };
