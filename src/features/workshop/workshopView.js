@@ -37,6 +37,8 @@ const {
   repairToolTargetEquipped,
 } = require("../mining/mineService");
 const { toolEffectText } = require("../mining/repairTools");
+// 武器 / 盾的中文標籤只有一份：features/dungeon/equipDurabilityView（CLAUDE.md #9）
+const { weaponLabel, shieldLabel } = require("../dungeon/equipDurabilityView");
 const buildingService = require("../guild_club/buildingService");
 const trapTiers = require("../farm/trapTiers");
 const { effectiveMaxOf, bonusSuffix } = require("../mining/equipDurability");
@@ -82,10 +84,6 @@ function pickaxeCdText(def) {
   const pct = def.cdReductionPct || 0;
   return pct > 0 ? `CD -${min} 分後再 -${pct}%` : `CD -${min} 分`;
 }
-function weaponLabel(key) {
-  const def = (dungeon?.weapons || {})[key] || {};
-  return `${def.emoji || "👊"} ${def.name || key}`;
-}
 function rodLabel(key) {
   const def = (fishing?.rods || {})[key] || {};
   return `${def.emoji || "🎣"} ${def.name || key}`;
@@ -110,10 +108,6 @@ function repairToolSelect(userId, ownedTiers, tools) {
   );
 }
 
-function shieldLabel(key) {
-  const d = (dungeon?.shields || {})[key] || {};
-  return `${d.emoji || "🛡️"} ${d.name || key}`;
-}
 
 const equippedLabel = (profile, target) => {
   if (target === "pickaxe") return pickaxeLabel(profile.pickaxe);

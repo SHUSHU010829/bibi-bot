@@ -65,6 +65,13 @@ export interface FloorUnlock {
 
 export type DungeonKey = "mine" | "ruins" | "ice";
 
+/**
+ * 自動喝藥水的偏好。smallest / largest 是「挑哪一瓶」的策略，其餘三個是指定階級。
+ * 合法值的執行期清單在 features/dungeon/battleEngine 的 POTION_TIER_PREFS（只能有一份），
+ * normalize() 與 setAutoPotionPref() 都用那一份驗證，所以讀取端拿到的一定是這五個之一。
+ */
+export type AutoPotionTierPref = "smallest" | "largest" | "small" | "medium" | "large";
+
 /** 會佔用背包容量的礦石（= features/mining/miningProfile.js 的 ORE_KEYS） */
 export type OreKey = "stone" | "coal" | "iron" | "gold" | "diamond" | "magic_crystal";
 
@@ -195,17 +202,30 @@ export interface MiningProfile {
   stamina_updated_at: number;
   dungeon_count: number;
   dungeon_auto_potion: boolean;
-  dungeon_auto_potion_tier: string;
+  dungeon_auto_potion_tier: AutoPotionTierPref;
   /**
    * 自動喝「體力」藥水的偏好。只有 setAutoPotionPref 寫過的玩家才有這兩個欄位
    * （defaultProfile / normalize 都沒有建），所以是選填；讀取端一律當「沒開」處理。
    */
   dungeon_auto_stamina?: boolean;
-  dungeon_auto_stamina_tier?: string;
+  dungeon_auto_stamina_tier?: AutoPotionTierPref;
   floor_unlocks: Record<DungeonKey, FloorUnlock>;
   mini_boss_kills: Record<DungeonKey, number>;
   mini_boss_encounter_seq: Record<DungeonKey, number>;
   dragon_slayer_kills: number;
+  /**
+   * 斷劍榜（features/dungeon/swordBreakService）。兩個欄位 defaultProfile / normalize
+   * 都沒有建，只有真的斷過劍 / 當過斷劍王的人才有，所以是選填。
+   * active_undead_buff 一律 compute-on-read：只存 expires_at，加成值讀取時才換算。
+   */
+  legendary_sword_breaks?: number;
+  active_undead_buff?: {
+    /** ms timestamp；過了就自動失效，不靠排程清欄位 */
+    expires_at: number;
+    /** 奪冠的那個週視窗（顯示用，例「12/15–12/21」） */
+    cycle?: string;
+    granted_at?: number;
+  } | null;
 
   // 藏寶圖 / 鑑定 / 贈禮
   treasure_map_fragments: number;

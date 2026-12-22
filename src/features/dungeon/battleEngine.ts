@@ -6,18 +6,170 @@
 // - v1 開放：HP/DEF/暴擊、盾的「格擋」、狀態效果（中毒/暈眩/護甲/燃燒/麻痺）、寵物協戰。
 // - v2 預留 hook：盾反射（reflectRate）、異常抗性（statusImmunity）— 戰鬥引擎內已實作，
 //   只要 config 把對應數值打開就會生效。
-//
-// 戰鬥日誌格式（每回合一個物件，呈現層自行 format）：
-// { turn, type: 'player_attack' | 'monster_attack' | 'status_tick' | 'pet_assist' | 'note',
-//   actor, target, damage, crit, blocked, reflected, hp_after, shield_after, note }
 
-const { dungeon } = require("../../config");
+import { dungeon } from "../../config";
+import type { AutoPotionTierPref } from "../../types/db";
 
-function clamp(v, lo, hi) {
-  return Math.max(lo, Math.min(hi, v));
+/** 狀態效果的 key（config: dungeon.statusEffects） */
+export type StatusKey = "poison" | "stun" | "armor" | "burn" | "paralyze";
+
+/** 玩家身上的狀態效果。stun 用 skipTurns、其餘用 turns 倒數。 */
+export interface PlayerStatus {
+  poison?: { turns: number };
+  burn?: { turns: number };
+  armor?: { turns: number };
+  paralyze?: { turns: number };
+  stun?: { skipTurns: number };
 }
 
-function randInt(min, max) {
+/** 戰鬥日誌的一筆（呈現層自行 format，見 handleDungeonRaidButton.formatLogEntry） */
+export interface BattleLogEntry {
+  turn: number;
+  type:
+    | "player_attack"
+    | "monster_attack"
+    | "status_tick"
+    | "status_apply"
+    | "status_immunity"
+    | "shield_reflect"
+    | "pet_assist"
+    | "potion_auto"
+    | "player_stunned"
+    | "note";
+  damage?: number;
+  heal?: number;
+  crit?: boolean;
+  wounded?: boolean;
+  blocked?: boolean;
+  raw_damage?: number;
+  target?: "player" | "monster";
+  status?: StatusKey;
+  kind?: "combat" | "healer";
+  tier?: PotionTier;
+  hp_after?: number;
+  shield_after?: number | null;
+  note?: string;
+}
+
+export type PotionTier = "small" | "medium" | "large";
+export type PotionTierPref = AutoPotionTierPref;
+
+/** 合法的自動喝藥水偏好。normalize() 與 setAutoPotionPref() 共用這一份做驗證。 */
+export const POTION_TIER_PREFS: readonly AutoPotionTierPref[] = [
+  "smallest",
+  "largest",
+  "small",
+  "medium",
+  "large",
+];
+
+/** 盾的戰鬥數值（config: dungeon.shields[key]） */
+interface ShieldCombatDef {
+  def?: number;
+  blockRate: number;
+  reflectRate: number;
+  statusImmunity?: StatusKey[];
+}
+
+/** 呼叫端餵進來的玩家戰鬥數值 */
+export interface BattlePlayerInput {
+  atk: number;
+  def: number;
+  critRate: number;
+  hp_max: number;
+  hp_current: number;
+  weapon?: string | null;
+  shield?: string | null;
+  shield_durability: number;
+  potions?: Partial<Record<PotionTier, number>>;
+  petType?: string | null;
+  autoPotion?: boolean;
+  potionTier?: PotionTierPref | null;
+  combatDurabilitySavePct?: number;
+}
+
+/** 引擎內部的玩家狀態（在 input 之上補戰鬥期間的暫存欄位） */
+interface BattlePlayer extends Omit<BattlePlayerInput, "potions"> {
+  status: PlayerStatus;
+  potions: Record<PotionTier, number>;
+  shieldDef: ShieldCombatDef;
+  shield_capUsed: number;
+  shield_cap: number;
+  combatDurabilitySavePct: number;
+}
+
+/** 怪物（config: dungeon.monsterDefs / miniBosses，或 dungeonService 依樓層生成） */
+export interface BattleMonsterInput {
+  id?: string;
+  name: string;
+  emoji?: string;
+  hp: number;
+  atk: number;
+  def?: number;
+  skills?: StatusKey[];
+}
+
+interface BattleMonster extends BattleMonsterInput {
+  hp_max: number;
+}
+
+/** mini-BOSS 的額外機制（config: dungeon.miniBosses[theme]） */
+export interface MiniBossMechanics {
+  phase2HpRatio?: number;
+  phase2AtkMult?: number;
+  armorTurns?: number;
+  paralyzeChance?: number;
+}
+
+interface BattleCtx {
+  turn: number;
+  player: BattlePlayer;
+  monster: BattleMonster;
+}
+
+export interface BattleResult {
+  result: "win" | "lose" | "draw";
+  turns: number;
+  log: BattleLogEntry[];
+  playerEnd: {
+    hp_current: number;
+    shield_durability: number;
+    potions: Record<PotionTier, number>;
+    status: PlayerStatus;
+  };
+  monsterEnd: { hp: number; name: string; hp_max: number };
+  damageDealt: number;
+  damageTaken: number;
+  /** 戰鬥中觸發格擋 + 反射的總次數 */
+  shieldBreaks: number;
+  reflectHits: number;
+  critCount: number;
+  blockCount: number;
+}
+
+const statusEffects = (dungeon?.statusEffects || {}) as Record<
+  string,
+  { name?: string; turns?: number; skipTurns?: number; tickPct?: number; tickFlat?: number; damageReductionPct?: number }
+>;
+const shieldDefs = (dungeon?.shields || {}) as Record<string, ShieldCombatDef & { name?: string }>;
+const hpPotionDefs = (dungeon?.hpPotions || {}) as Record<string, { restore?: number }>;
+const petAssistDefs = (dungeon?.petAssist || {}) as Record<
+  string,
+  { triggerChance?: number; extraDamagePct?: number; healMin?: number; healMax?: number }
+>;
+const shieldDurabilityCfg = (dungeon?.shieldDurability || {}) as {
+  maxConsumePerBattle?: number;
+  maxConsumePerMiniBoss?: number;
+};
+const hpCfg = (dungeon?.hp || {}) as { criticalHpRatio?: number; autoPotionTriggerRatio?: number };
+
+/** stun 用 skipTurns、其餘用 turns —— 取「回合數」時要分開看 */
+function statusTurns(status: PlayerStatus, key: StatusKey): number | undefined {
+  const s = status[key];
+  return s && "turns" in s ? s.turns : undefined;
+}
+
+function randInt(min: number, max: number): number {
   const lo = Math.ceil(min);
   const hi = Math.floor(max);
   if (hi <= lo) return lo;
@@ -25,7 +177,11 @@ function randInt(min, max) {
 }
 
 // 受擊後實際扣血：套用 DEF、護甲狀態、格擋
-function resolveIncomingDamage(rawDamage, ctx, log) {
+export function resolveIncomingDamage(
+  rawDamage: number,
+  ctx: BattleCtx,
+  log: BattleLogEntry[],
+): { dmg: number; blocked: boolean; blockedShield: number; reflected: number } {
   const { player } = ctx;
   let dmg = rawDamage;
   let blocked = false;
@@ -33,8 +189,8 @@ function resolveIncomingDamage(rawDamage, ctx, log) {
   let reflected = 0;
 
   // 1) 護甲狀態：先削減 50%（v1 規格 statusEffects.armor.damageReductionPct = 0.5）
-  if (player.status.armor?.turns > 0) {
-    const reduction = dungeon?.statusEffects?.armor?.damageReductionPct ?? 0.5;
+  if ((player.status.armor?.turns ?? 0) > 0) {
+    const reduction = statusEffects.armor?.damageReductionPct ?? 0.5;
     dmg = Math.floor(dmg * (1 - reduction));
   }
 
@@ -86,11 +242,16 @@ function resolveIncomingDamage(rawDamage, ctx, log) {
 }
 
 // 嘗試在玩家身上施加狀態：v2 異常抗性（盾的 statusImmunity）會擋掉。
-function applyStatusToPlayer(player, statusKey, log, turn) {
+export function applyStatusToPlayer(
+  player: BattlePlayer,
+  statusKey: StatusKey,
+  log: BattleLogEntry[],
+  turn: number,
+): boolean {
   if (statusKey === "armor") {
     // 護甲是玩家方 buff（來自隱士庇護等），這裡保留 hook
-    const def = dungeon?.statusEffects?.armor || {};
-    player.status.armor = { turns: def.turns || 2 };
+    const armorDef = statusEffects.armor || {};
+    player.status.armor = { turns: armorDef.turns || 2 };
     return true;
   }
   const immunity = player.shieldDef?.statusImmunity || [];
@@ -99,11 +260,11 @@ function applyStatusToPlayer(player, statusKey, log, turn) {
       turn,
       type: "status_immunity",
       status: statusKey,
-      note: `${dungeon?.shields?.[player.shield]?.name || "盾"}光輝抵擋了${dungeon?.statusEffects?.[statusKey]?.name || statusKey}！`,
+      note: `${shieldDefs[player.shield as string]?.name || "盾"}光輝抵擋了${statusEffects[statusKey]?.name || statusKey}！`,
     });
     return false;
   }
-  const def = dungeon?.statusEffects?.[statusKey] || {};
+  const def = statusEffects[statusKey] || {};
   if (statusKey === "stun") {
     player.status.stun = { skipTurns: def.skipTurns || 1 };
   } else if (statusKey === "poison" || statusKey === "burn") {
@@ -117,19 +278,20 @@ function applyStatusToPlayer(player, statusKey, log, turn) {
     type: "status_apply",
     target: "player",
     status: statusKey,
-    note: `你陷入${def.name || statusKey}（${player.status[statusKey]?.turns || def.skipTurns || 1} 回合）`,
+    note: `你陷入${def.name || statusKey}（${statusTurns(player.status, statusKey) || def.skipTurns || 1} 回合）`,
   });
   return true;
 }
 
 // 玩家狀態 tick：扣中毒/燃燒、倒數
-function tickPlayerStatus(player, log, turn) {
+export function tickPlayerStatus(player: BattlePlayer, log: BattleLogEntry[], turn: number): void {
   // 中毒：扣 HP_max 的 5%
-  if (player.status.poison?.turns > 0) {
-    const def = dungeon?.statusEffects?.poison || {};
+  const poison = player.status.poison;
+  if (poison && poison.turns > 0) {
+    const def = statusEffects.poison || {};
     const tick = Math.max(1, Math.floor(player.hp_max * (def.tickPct ?? 0.05)));
     player.hp_current = Math.max(0, player.hp_current - tick);
-    player.status.poison.turns -= 1;
+    poison.turns -= 1;
     log.push({
       turn,
       type: "status_tick",
@@ -137,14 +299,15 @@ function tickPlayerStatus(player, log, turn) {
       damage: tick,
       hp_after: player.hp_current,
     });
-    if (player.status.poison.turns <= 0) delete player.status.poison;
+    if (poison.turns <= 0) delete player.status.poison;
   }
   // 燃燒：扣固定 8
-  if (player.status.burn?.turns > 0) {
-    const def = dungeon?.statusEffects?.burn || {};
+  const burn = player.status.burn;
+  if (burn && burn.turns > 0) {
+    const def = statusEffects.burn || {};
     const tick = def.tickFlat ?? 8;
     player.hp_current = Math.max(0, player.hp_current - tick);
-    player.status.burn.turns -= 1;
+    burn.turns -= 1;
     log.push({
       turn,
       type: "status_tick",
@@ -152,24 +315,26 @@ function tickPlayerStatus(player, log, turn) {
       damage: tick,
       hp_after: player.hp_current,
     });
-    if (player.status.burn.turns <= 0) delete player.status.burn;
+    if (burn.turns <= 0) delete player.status.burn;
   }
   // 護甲倒數
-  if (player.status.armor?.turns > 0) {
-    player.status.armor.turns -= 1;
-    if (player.status.armor.turns <= 0) delete player.status.armor;
+  const armor = player.status.armor;
+  if (armor && armor.turns > 0) {
+    armor.turns -= 1;
+    if (armor.turns <= 0) delete player.status.armor;
   }
   // 麻痺倒數
-  if (player.status.paralyze?.turns > 0) {
-    player.status.paralyze.turns -= 1;
-    if (player.status.paralyze.turns <= 0) delete player.status.paralyze;
+  const paralyze = player.status.paralyze;
+  if (paralyze && paralyze.turns > 0) {
+    paralyze.turns -= 1;
+    if (paralyze.turns <= 0) delete player.status.paralyze;
   }
   // 暈眩 1 回合即消（resolveAction 用過就清）
   delete player.status.stun;
 }
 
 // 怪物技能判定：每回合攻擊後依 skills[] 決定是否施加狀態
-function rollMonsterSkill(monster) {
+export function rollMonsterSkill(monster: BattleMonsterInput): StatusKey | null {
   const skills = monster.skills || [];
   if (!skills.length) return null;
   // 30% 機率觸發其中一個（簡化）
@@ -178,9 +343,14 @@ function rollMonsterSkill(monster) {
 }
 
 // 寵物協戰：依類型決定行為
-function rollPetAssist(petType, ctx, log, turn) {
+export function rollPetAssist(
+  petType: string | null | undefined,
+  ctx: BattleCtx,
+  log: BattleLogEntry[],
+  turn: number,
+): { kind: "combat"; damage: number } | { kind: "healer"; heal: number } | null {
   if (!petType || petType === "none") return null;
-  const cfg = dungeon?.petAssist?.[petType];
+  const cfg = petAssistDefs[petType];
   if (!cfg?.triggerChance) return null;
   if (Math.random() >= cfg.triggerChance) return null;
 
@@ -213,9 +383,11 @@ function rollPetAssist(petType, ctx, log, turn) {
 }
 
 // 重傷 debuff：HP < 20% 時 ATK ×0.8、暴擊率 ×0.5
-function woundedMultipliers(player) {
+export function woundedMultipliers(
+  player: Pick<BattlePlayer, "hp_current" | "hp_max">,
+): { atkMult: number; critMult: number; wounded: boolean } {
   const ratio = player.hp_current / player.hp_max;
-  const criticalRatio = dungeon?.hp?.criticalHpRatio ?? 0.2;
+  const criticalRatio = hpCfg.criticalHpRatio ?? 0.2;
   if (ratio < criticalRatio) {
     return { atkMult: 0.8, critMult: 0.5, wounded: true };
   }
@@ -228,18 +400,18 @@ function woundedMultipliers(player) {
 //   - "smallest"（預設）：依小→中→大，先用最小可用瓶（最省）
 //   - "largest"          ：依大→中→小，優先大瓶救急
 //   - "small"/"medium"/"large"：只吃指定瓶
-function tryAutoPotion(player, log, turn) {
+export function tryAutoPotion(player: BattlePlayer, log: BattleLogEntry[], turn: number): boolean {
   if (player.autoPotion === false) return false;
-  const trigger = dungeon?.hp?.autoPotionTriggerRatio ?? 0.3;
+  const trigger = hpCfg.autoPotionTriggerRatio ?? 0.3;
   if (player.hp_current / player.hp_max > trigger) return false;
   const pref = player.potionTier || "smallest";
-  let order;
+  let order: PotionTier[];
   if (pref === "largest") order = ["large", "medium", "small"];
   else if (pref === "small" || pref === "medium" || pref === "large") order = [pref];
   else order = ["small", "medium", "large"]; // smallest（預設）
   for (const tier of order) {
     if ((player.potions[tier] || 0) > 0) {
-      const def = dungeon?.hpPotions?.[tier];
+      const def = hpPotionDefs[tier];
       const restore = def?.restore || 20;
       const before = player.hp_current;
       player.hp_current = Math.min(player.hp_max, player.hp_current + restore);
@@ -257,45 +429,32 @@ function tryAutoPotion(player, log, turn) {
   return false;
 }
 
-/**
- * 模擬一場戰鬥（後端跑完整場）。
- *
- * @param {Object} opts
- * @param {Object} opts.player     — { atk, def, critRate, hp_max, hp_current, weapon, shield, shield_durability,
- *                                      potions: { small, medium, large }, petType }
- * @param {Object} opts.monster    — { id, name, emoji, hp, atk, skills?, def? }
- * @param {Object} [opts.miniBoss] — { phase2HpRatio, phase2AtkMult, armorTurns, paralyzeChance }
- * @returns {{
- *   result: 'win' | 'lose' | 'draw',
- *   turns: number,
- *   log: Array,
- *   playerEnd: { hp_current, shield_durability, potions, status },
- *   monsterEnd: { hp, name },
- *   damageDealt: number,
- *   damageTaken: number,
- *   shieldBreaks: number,    // 戰鬥中觸發格擋次數
- *   reflectHits: number,
- *   critCount: number,
- *   blockCount: number,
- * }}
- */
-function simulate({ player, monster, miniBoss = null }) {
+/** 模擬一場戰鬥（後端跑完整場）。 */
+export function simulate({
+  player,
+  monster,
+  miniBoss = null,
+}: {
+  player: BattlePlayerInput;
+  monster: BattleMonsterInput;
+  miniBoss?: MiniBossMechanics | null;
+}): BattleResult {
   // 防呆：deep clone 輸入以免污染呼叫端
-  const p = {
+  const p: BattlePlayer = {
     ...player,
     status: {},
-    potions: { ...(player.potions || { small: 0, medium: 0, large: 0 }) },
-    shieldDef: dungeon?.shields?.[player.shield] || { def: 0, blockRate: 0, reflectRate: 0, statusImmunity: [] },
+    potions: { ...(player.potions || { small: 0, medium: 0, large: 0 }) } as Record<PotionTier, number>,
+    shieldDef: shieldDefs[player.shield as string] || { def: 0, blockRate: 0, reflectRate: 0, statusImmunity: [] },
     shield_capUsed: 0,
     shield_cap: miniBoss
-      ? (dungeon?.shieldDurability?.maxConsumePerMiniBoss ?? 8)
-      : (dungeon?.shieldDurability?.maxConsumePerBattle ?? 5),
+      ? (shieldDurabilityCfg.maxConsumePerMiniBoss ?? 8)
+      : (shieldDurabilityCfg.maxConsumePerBattle ?? 5),
     combatDurabilitySavePct: player.combatDurabilitySavePct || 0,
   };
-  const m = { ...monster, hp_max: monster.hp };
-  const log = [];
+  const m: BattleMonster = { ...monster, hp_max: monster.hp };
+  const log: BattleLogEntry[] = [];
 
-  const maxTurns = dungeon?.maxBattleTurns ?? 20;
+  const maxTurns = (dungeon?.maxBattleTurns as number | undefined) ?? 20;
   let damageDealt = 0;
   let damageTaken = 0;
   let critCount = 0;
@@ -312,12 +471,13 @@ function simulate({ player, monster, miniBoss = null }) {
   let turn = 0;
   for (turn = 1; turn <= maxTurns; turn += 1) {
     if (p.hp_current <= 0 || m.hp <= 0) break;
-    const ctx = { turn, player: p, monster: m };
+    const ctx: BattleCtx = { turn, player: p, monster: m };
 
     // -- 1) 玩家攻擊（除非暈眩跳過）
-    if (p.status.stun?.skipTurns > 0) {
+    const stun = p.status.stun;
+    if (stun && stun.skipTurns > 0) {
       log.push({ turn, type: "player_stunned" });
-      p.status.stun.skipTurns -= 1;
+      stun.skipTurns -= 1;
     } else {
       const wounded = woundedMultipliers(p);
       const critRate = p.critRate * wounded.critMult;
@@ -406,7 +566,7 @@ function simulate({ player, monster, miniBoss = null }) {
     if (p.hp_current <= 0) break;
   }
 
-  let result;
+  let result: BattleResult["result"];
   if (m.hp <= 0 && p.hp_current > 0) result = "win";
   else if (p.hp_current <= 0) result = "lose";
   else result = "draw"; // 20 回合上限 → draw 視同失敗
@@ -430,15 +590,3 @@ function simulate({ player, monster, miniBoss = null }) {
     blockCount,
   };
 }
-
-module.exports = {
-  simulate,
-  // exposed for unit tests / future hooks
-  resolveIncomingDamage,
-  applyStatusToPlayer,
-  tickPlayerStatus,
-  rollMonsterSkill,
-  rollPetAssist,
-  woundedMultipliers,
-  tryAutoPotion,
-};

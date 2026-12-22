@@ -31,6 +31,7 @@ const {
   shieldLabel,
   shieldDurabilityWarnLine,
   warnThresholds,
+  potionTierLabel,
 } = require("../../features/dungeon/equipDurabilityView");
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
@@ -624,8 +625,7 @@ function buildBattleResultPanel(ownerId, result, { bossPending = false, bossName
   }
   stateLines.push(`🔋 體力：${result.staminaBefore} → ${result.staminaAfter}/${result.staminaMax}`);
   if (result.autoStamina?.drank > 0) {
-    const TIER_NAME = { small: "小", medium: "中", large: "大" };
-    const summary = result.autoStamina.tiers.map((t) => `${TIER_NAME[t] || t}`).join("、");
+    const summary = result.autoStamina.tiers.map((t) => potionTierLabel(t)).join("、");
     stateLines.push(`-# 🥤 自動喝了體力藥水（${summary}）補足體力進場`);
   }
   if (result.weaponDurabilityAfter != null) {

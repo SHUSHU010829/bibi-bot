@@ -1,26 +1,47 @@
 // 武器 / 盾牌名稱與耐久警告文案的單一來源：地下城結算面板、深層樓層面板、
 // 出戰面板、農地防禦戰結果都共用這裡，避免某條路徑忘了提示玩家裝備快壞。
-const { dungeon } = require("../../config");
+import { dungeon } from "../../config";
 
-function weaponLabel(key) {
-  const def = (dungeon?.weapons || {})[key] || {};
+/** 裝備的顯示欄位（dungeon.weapons / dungeon.shields 共用的那幾個 key） */
+interface GearLabelDef {
+  name?: string;
+  emoji?: string;
+}
+
+const weapons = (dungeon?.weapons || {}) as Record<string, GearLabelDef>;
+const shields = (dungeon?.shields || {}) as Record<string, GearLabelDef>;
+const durabilityWarn = (dungeon?.durabilityWarn || {}) as {
+  critical?: number;
+  low?: number;
+  lowBattles?: number;
+};
+const shieldDurability = (dungeon?.shieldDurability || {}) as {
+  maxConsumePerBattle?: number;
+  maxConsumePerMiniBoss?: number;
+};
+
+export function weaponLabel(key: string | null | undefined): string {
+  const def = weapons[key as string] || {};
   return `${def.emoji || "👊"} ${def.name || key}`;
 }
 
 // 警告門檻要跟著「這場扣多少耐久」放大：深層樓層 / mini-BOSS 一場扣 4–5，
 // 固定門檻（剩 5 才提醒）會讓高階武器一場就從安全值直接斷掉、玩家完全沒被提醒過。
-function warnThresholds(cost) {
-  const warn = dungeon?.durabilityWarn || {};
+export function warnThresholds(cost?: number): { critical: number; low: number } {
   const per = Math.max(1, cost || 1);
   return {
-    critical: Math.max(warn.critical ?? 0, per),
-    low: Math.max(warn.low ?? 0, per * (warn.lowBattles ?? 3)),
+    critical: Math.max(durabilityWarn.critical ?? 0, per),
+    low: Math.max(durabilityWarn.low ?? 0, per * (durabilityWarn.lowBattles ?? 3)),
   };
 }
 
 // 低於門檻時回警告文案，還很健康則回 null（由呼叫端印自己的中性行）。
 // cost：這場戰鬥會扣掉的耐久（不給就用一般地下城的 1）。
-function weaponDurabilityWarnLine(weaponKey, after, cost = 1) {
+export function weaponDurabilityWarnLine(
+  weaponKey: string | null | undefined,
+  after: number,
+  cost = 1,
+): string | null {
   const th = warnThresholds(cost);
   const label = weaponLabel(weaponKey);
   const per = Math.max(1, cost || 1);
@@ -34,19 +55,22 @@ function weaponDurabilityWarnLine(weaponKey, after, cost = 1) {
   return null;
 }
 
-function shieldLabel(key) {
+export function shieldLabel(key: string | null | undefined): string {
   if (!key) return "—";
-  const def = (dungeon?.shields || {})[key] || {};
+  const def = shields[key] || {};
   return `${def.emoji || "🛡️"} ${def.name || key}`;
 }
 
 // 盾牌不像武器會斷掉退回赤手，耐久歸零是「靜靜地不再格擋」——不提示玩家根本不會發現，
 // 所以 0 要獨立講清楚。門檻同樣吃「一場最多扣幾次」（一般樓層 5、mini-BOSS 8）。
-function shieldDurabilityWarnLine(shieldKey, after, isMiniBoss = false) {
-  const cfg = dungeon?.shieldDurability || {};
+export function shieldDurabilityWarnLine(
+  shieldKey: string | null | undefined,
+  after: number,
+  isMiniBoss = false,
+): string | null {
   const per = isMiniBoss
-    ? cfg.maxConsumePerMiniBoss ?? cfg.maxConsumePerBattle ?? 1
-    : cfg.maxConsumePerBattle ?? 1;
+    ? shieldDurability.maxConsumePerMiniBoss ?? shieldDurability.maxConsumePerBattle ?? 1
+    : shieldDurability.maxConsumePerBattle ?? 1;
   const th = warnThresholds(per);
   const label = shieldLabel(shieldKey);
   if (after <= 0) {
@@ -61,10 +85,12 @@ function shieldDurabilityWarnLine(shieldKey, after, isMiniBoss = false) {
   return null;
 }
 
-module.exports = {
-  weaponLabel,
-  weaponDurabilityWarnLine,
-  shieldLabel,
-  shieldDurabilityWarnLine,
-  warnThresholds,
-};
+/**
+ * 藥水階級的中文字（小 / 中 / 大）。體力藥水沒有 config 定義（只有 dungeon.staminaMax），
+ * 所以表在這裡；原本 choiceEventService 與 commands/mining/dungeon 各抄了一份。
+ */
+const POTION_TIER_LABEL: Record<string, string> = { small: "小", medium: "中", large: "大" };
+
+export function potionTierLabel(tier: string): string {
+  return POTION_TIER_LABEL[tier] || tier;
+}
