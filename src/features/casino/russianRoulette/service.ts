@@ -1,21 +1,30 @@
 // 俄羅斯輪盤共用收尾：開轉結算 / 取消退款。
 // 由按鈕處理器與到期排程共用，靠 status 的 atomic 轉移防重複。
 
-require("colors");
-const { casino } = require("../../../config");
-const grantCoins = require("../../economy/grantCoins");
-const { notifyEmbed } = require("../notifyAbandon");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const { resolve, modeBullets } = require("./engine");
-const {
-  buildFinishedPayload,
-  buildCancelledPayload,
-} = require("./render");
+import "colors";
+import type { Client, Message, SendableChannels } from "discord.js";
+import type { WithId } from "mongodb";
 
-async function editTableMessage(client, state, payload) {
+import { casino } from "../../../config";
+import { notifyEmbed } from "../notifyAbandon";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import { resolve, modeBullets } from "./engine";
+import type { RussianRouletteGameDoc } from "../../../types/db/casino";
+import { buildFinishedPayload, buildCancelledPayload } from "./render";
+import grantCoins = require("../../economy/grantCoins");
+
+type RrDoc = WithId<RussianRouletteGameDoc>;
+
+async function editTableMessage(
+  client: Client,
+  state: RrDoc,
+  payload: Parameters<Message["edit"]>[0]
+): Promise<void> {
   try {
-    const channel = await client.channels.fetch(state.channelId).catch(() => null);
-    if (channel?.isTextBased?.() && state.messageId) {
+    const fetched = await client.channels.fetch(state.channelId).catch(() => null);
+    // isTextBased() 窄化後仍含沒有 send / edit 的 PartialGroupDMChannel，另存一個型別
+    const channel = fetched?.isTextBased() ? (fetched as SendableChannels) : null;
+    if (channel && state.messageId) {
       const msg = await channel.messages.fetch(state.messageId).catch(() => null);
       if (msg) await msg.edit(payload);
     }
@@ -24,14 +33,18 @@ async function editTableMessage(client, state, payload) {
   }
 }
 
-async function cancelAndRefund(client, gameId, { reason = "cancelled" } = {}) {
+export async function cancelAndRefund(
+  client: Client,
+  gameId: string,
+  { reason = "cancelled" }: { reason?: string } = {}
+): Promise<{ ok: boolean }> {
   const claimed = await client.russianRouletteGamesCollection.findOneAndUpdate(
     { gameId, status: "waiting" },
     { $set: { status: "settling", updatedAt: new Date() } },
     { returnDocument: "after" }
   );
-  const state = claimed?.value || claimed;
-  if (!state) return { ok: false };
+  if (!claimed) return { ok: false };
+  const state = claimed;
 
   const reasonText =
     reason === "not_enough" ? "因人數不足 2 人取消" : "取消了";
@@ -43,7 +56,9 @@ async function cancelAndRefund(client, gameId, { reason = "cancelled" } = {}) {
       amount: p.ante,
       source: "payout",
       meta: { game: "russianRoulette", gameId, kind: "refund", reason },
-    }).catch((e) => console.log(`[ROULETTE] refund fail ${gameId}: ${e}`.yellow));
+    }).catch((e: unknown) =>
+      console.log(`[ROULETTE] refund fail ${gameId}: ${e}`.yellow)
+    );
     await notifyEmbed(client, p.userId, {
       title: "🔫 俄羅斯輪盤退款",
       description: `你加入的這桌${reasonText}，賭注 **${(p.ante || 0).toLocaleString()}** ${MONEY_EMOJI} 已退回。`,
@@ -58,7 +73,10 @@ async function cancelAndRefund(client, gameId, { reason = "cancelled" } = {}) {
   return { ok: true };
 }
 
-async function startGame(client, gameId) {
+export async function startGame(
+  client: Client,
+  gameId: string
+): Promise<{ ok: boolean }> {
   const cfg = casino?.russianRoulette || {};
   const rakePct = cfg.rakePct ?? 0.05;
 
@@ -74,8 +92,8 @@ async function startGame(client, gameId) {
     { $set: { status: "settling", updatedAt: new Date() } },
     { returnDocument: "after" }
   );
-  const state = claimed?.value || claimed;
-  if (!state) return { ok: false };
+  if (!claimed) return { ok: false };
+  const state = claimed;
 
   const bullets = modeBullets(state.mode, state.players.length);
   const outcome = resolve(state.players, { bullets, rakePct });
@@ -90,10 +108,12 @@ async function startGame(client, gameId) {
       amount: w.amount,
       source: "payout",
       meta: { game: "russianRoulette", gameId, kind: "win" },
-    }).catch((e) => console.log(`[ROULETTE] payout fail ${gameId}: ${e}`.yellow));
+    }).catch((e: unknown) =>
+      console.log(`[ROULETTE] payout fail ${gameId}: ${e}`.yellow)
+    );
   }
 
-  const finished = {
+  const finished: RrDoc = {
     ...state,
     status: "finished",
     loserIndices: outcome.loserIndices,
@@ -124,5 +144,3 @@ async function startGame(client, gameId) {
   await editTableMessage(client, finished, buildFinishedPayload(finished));
   return { ok: true };
 }
-
-module.exports = { startGame, cancelAndRefund };

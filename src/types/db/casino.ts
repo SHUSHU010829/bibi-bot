@@ -19,6 +19,7 @@ import type { HiloState } from "../../features/casino/hilo/engine";
 import type { ScratchState } from "../../features/casino/scratch/engine";
 import type { KenoState } from "../../features/casino/keno/engine";
 import type { CrashDocState } from "../../features/casino/crash/engine";
+import type { RouletteModeKey } from "../../features/casino/russianRoulette/engine";
 
 /** 牌局 doc 共有的 Discord / 生命週期綁定欄位 */
 export interface CasinoGameBase {
@@ -266,3 +267,198 @@ export type CrashGameDoc = CasinoGameBase &
     messageId?: string;
     recovered?: boolean;
   };
+
+
+/** 紅包裡一位搶到的人 */
+export interface RedPacketGrabber {
+  userId: string;
+  username: string;
+  amount: number;
+  at: Date;
+}
+
+/**
+ * RedPacketGames（搶紅包）。
+ *
+ * 不吃 CasinoGameBase：紅包是「一人發、多人搶」，沒有單一 userId，
+ * 發包人存在 hostUserId / hostUsername。
+ *
+ * `kind: "prank"` 是傻瓜紅包：shares 全是 0，顯示用的
+ * displayAmount / displayCount 跟真正的 totalAmount 不一樣，
+ * 要等到結算訊息才揭曉。
+ */
+export interface RedPacketGameDoc {
+  gameId: string;
+  guildId: string;
+  channelId: string;
+  /** 開包訊息送出後才回填 */
+  messageId: string | null;
+  hostUserId: string;
+  hostUsername: string;
+  kind: "normal" | "prank";
+  mode: "lucky" | "even";
+  title: string | null;
+  /** 發包人實際付出的金額（傻瓜紅包 = 整人費） */
+  totalAmount: number;
+  totalCount: number;
+  /** 顯示在訊息上的金額 / 包數（傻瓜紅包會跟實際不同） */
+  displayAmount: number;
+  displayCount: number;
+  prankFee: number;
+  /** 開包時就先算好的每包金額，搶的時候依序發，併發下不重算 */
+  shares: number[];
+  grabbers: RedPacketGrabber[];
+  /** closing 是關閉流程搶到的中間狀態，確保退款只跑一次 */
+  status: "open" | "closing" | "closed";
+  refunded: number;
+  closedReason?: string;
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date;
+}
+
+
+/** 俄羅斯輪盤牌桌上的一位玩家 */
+export interface RussianRoulettePlayer {
+  userId: string;
+  username: string;
+  ante: number;
+}
+
+/**
+ * RussianRouletteGames（俄羅斯輪盤）。
+ *
+ * 不吃 CasinoGameBase：多人同桌，沒有單一 userId，開桌者在 hostUserId。
+ * settling 是結算 / 退款流程搶到的中間狀態，確保只跑一次。
+ * 結算欄位（loser* / pot / perWinner / payouts / rake）要等 finished 才寫進來。
+ */
+export interface RussianRouletteGameDoc {
+  gameId: string;
+  guildId: string;
+  channelId: string;
+  /** 牌桌訊息送出後才回填 */
+  messageId: string | null;
+  hostUserId: string;
+  ante: number;
+  mode: RouletteModeKey;
+  maxPlayers: number;
+  players: RussianRoulettePlayer[];
+  status: "waiting" | "settling" | "finished" | "cancelled";
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date;
+  cancelReason?: string;
+  loserIndices?: number[];
+  loserIds?: string[];
+  bullets?: number;
+  pot?: number;
+  perWinner?: number;
+  payouts?: { userId: string; amount: number }[];
+  rake?: number;
+}
+
+
+/** 賓果大廳的獎項；null = 這張沒中 */
+export type BingoHallPrize = "lines" | "jackpot" | null;
+
+/**
+ * BingoHallRounds（賓果大廳場次）。
+ *
+ * drawing 是排程搶到開球權的中間狀態，確保同一場只開一次。
+ * 開球後才有的欄位（drawnBalls / settledAt / jackpotPoolOut / settleSummary）是選填。
+ */
+export interface BingoHallRoundDoc {
+  roundId: string;
+  roundNumber: number;
+  status: "open" | "drawing" | "settled";
+  /** 從上一場滾存進來的頭彩 */
+  jackpotPoolIn: number;
+  /** 本場賣卡收入 */
+  pool: number;
+  totalCards: number;
+  scheduledAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+  /** 購買訊息貼出後才回填 */
+  messageId?: string;
+  channelId?: string;
+  drawnBalls?: number[];
+  settledAt?: Date;
+  /** 結算後滾到下一場的頭彩 */
+  jackpotPoolOut?: number;
+  settleSummary?: {
+    rake: number;
+    jackpotPaid: number;
+    linesPaid: number;
+    jackpotWinners: number;
+    lineWinners: number;
+  };
+}
+
+/** BingoHallCards（賓果大廳的每一張卡）。lines / prize / payout 開球後才寫入。 */
+export interface BingoHallCardDoc {
+  cardId: string;
+  roundId: string;
+  userId: string;
+  guildId: string;
+  username: string;
+  /** card[row][col]，正中央是 0（FREE） */
+  card: number[][];
+  pricePaid: number;
+  lines: number;
+  prize: BingoHallPrize;
+  payout: number;
+  isFullHouse: boolean;
+  createdAt: Date;
+}
+
+
+/** 賽馬的一筆下注（同一人可押多匹，多筆並存） */
+export interface HorseRaceBet {
+  userId: string;
+  username: string;
+  horseId: number;
+  amount: number;
+  at?: Date;
+}
+
+/** 賽馬結算後每一筆下注的結果 */
+export interface HorseRaceSettle {
+  userId: string;
+  username: string;
+  horseId: number;
+  amount: number;
+  payout: number;
+  won: boolean;
+}
+
+/**
+ * HorseRaceGames（賽馬大賽）。
+ *
+ * 不吃 CasinoGameBase：一人開盤、多人下注，開盤者在 hostUserId。
+ * running 是 atomic 搶到開賽權的狀態（setTimeout 與 cron 可能同時觸發）；
+ * abandoned 是動畫中途崩潰後由 cron 退款的局。
+ * 開賽後才算出來的欄位（winnerId / rankings / finalPositions / settles）
+ * 在售票期是 null。
+ */
+export interface HorseRaceGameDoc {
+  gameId: string;
+  guildId: string;
+  channelId: string;
+  /** 開盤訊息送出後才回填 */
+  messageId: string | null;
+  hostUserId: string;
+  hostUsername: string;
+  hostAvatarURL?: string;
+  status: "betting" | "running" | "settled" | "cancelled" | "abandoned";
+  bets: HorseRaceBet[];
+  winnerId: number | null;
+  /** 抵達終點的先後（贏家在 [0]） */
+  rankings: number[] | null;
+  finalPositions: number[] | null;
+  settles: HorseRaceSettle[] | null;
+  createdAt: Date;
+  updatedAt: Date;
+  expiresAt: Date;
+  cancelReason?: string;
+}

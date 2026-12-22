@@ -1,15 +1,21 @@
 // 搶紅包共用收尾邏輯：把一包紅包關閉、退回未搶金額給發包人、更新訊息。
 // 由按鈕處理器（搶光時）與到期排程共用，靠 atomic update 防重複關閉。
 
-require("colors");
-const grantCoins = require("../../economy/grantCoins");
-const { notifyEmbed } = require("../notifyAbandon");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const { buildClosedPayload } = require("./render");
+import "colors";
+import type { Client, SendableChannels } from "discord.js";
+
+import { notifyEmbed } from "../notifyAbandon";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import { buildClosedPayload } from "./render";
+import grantCoins = require("../../economy/grantCoins");
 
 // 嘗試把一包 open 的紅包關閉。回傳 { closed, refunded }。
 // atomic：findOneAndUpdate 只在 status 仍為 "open" 時搶到關閉權，確保退款只跑一次。
-async function closeRedPacket(client, gameId, { reason = "expired" } = {}) {
+export async function closeRedPacket(
+  client: Client,
+  gameId: string,
+  { reason = "expired" }: { reason?: string } = {}
+): Promise<{ closed: boolean; refunded: number }> {
   if (!client.redPacketGamesCollection) return { closed: false, refunded: 0 };
 
   const claimed = await client.redPacketGamesCollection.findOneAndUpdate(
@@ -17,8 +23,8 @@ async function closeRedPacket(client, gameId, { reason = "expired" } = {}) {
     { $set: { status: "closing", updatedAt: new Date() } },
     { returnDocument: "after" }
   );
-  const state = claimed?.value || claimed;
-  if (!state) return { closed: false, refunded: 0 };
+  if (!claimed) return { closed: false, refunded: 0 };
+  const state = claimed;
 
   const grabbedAmount = (state.grabbers || []).reduce((s, g) => s + g.amount, 0);
   // 傻瓜紅包：發包人付的整人費不退；其餘照「總額 - 已搶」退回。
@@ -33,7 +39,7 @@ async function closeRedPacket(client, gameId, { reason = "expired" } = {}) {
       amount: refunded,
       source: "payout",
       meta: { game: "redPacket", gameId, kind: "refund", reason },
-    }).catch((e) =>
+    }).catch((e: unknown) =>
       console.log(`[REDPACKET] refund failed ${gameId}: ${e}`.yellow)
     );
     await notifyEmbed(client, state.hostUserId, {
@@ -57,8 +63,10 @@ async function closeRedPacket(client, gameId, { reason = "expired" } = {}) {
 
   // 更新原訊息為結算畫面
   try {
-    const channel = await client.channels.fetch(state.channelId).catch(() => null);
-    if (channel?.isTextBased?.() && state.messageId) {
+    const fetched = await client.channels.fetch(state.channelId).catch(() => null);
+    // isTextBased() 窄化後仍含沒有 send / edit 的 PartialGroupDMChannel，另存一個型別
+    const channel = fetched?.isTextBased() ? (fetched as SendableChannels) : null;
+    if (channel && state.messageId) {
       const msg = await channel.messages.fetch(state.messageId).catch(() => null);
       if (msg) await msg.edit(buildClosedPayload(state, { refunded }));
     }
@@ -68,5 +76,3 @@ async function closeRedPacket(client, gameId, { reason = "expired" } = {}) {
 
   return { closed: true, refunded };
 }
-
-module.exports = { closeRedPacket };

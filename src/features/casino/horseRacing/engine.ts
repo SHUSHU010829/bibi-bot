@@ -1,4 +1,3 @@
-// @ts-check
 // 賽馬遊戲核心引擎：純函數，不接觸 DB / Discord。
 //
 // 規則：
@@ -12,7 +11,17 @@
 //   閃電 30%×3.0=0.90 ・ 黑風 22%×4.0=0.88 ・ 金箭 17%×5.5=0.935
 //   銀月 13%×7.0=0.91 ・ 紅炎 10%×9.0=0.90 ・ 夜影  8%×11.0=0.88
 
-const HORSES = [
+export interface Horse {
+  id: number;
+  name: string;
+  emoji: string;
+  /** 勝率；六匹加總為 1 */
+  prob: number;
+  /** 總倍率（含本金） */
+  payout: number;
+}
+
+export const HORSES: Horse[] = [
   { id: 1, name: "閃電", emoji: "🐎", prob: 0.30, payout: 3.0 },
   { id: 2, name: "黑風", emoji: "🐴", prob: 0.22, payout: 4.0 },
   { id: 3, name: "金箭", emoji: "🦄", prob: 0.17, payout: 5.5 },
@@ -21,14 +30,14 @@ const HORSES = [
   { id: 6, name: "夜影", emoji: "🦓", prob: 0.08, payout: 11.0 },
 ];
 
-const TRACK_LENGTH = 18;
-const MAX_FRAMES = 12;
+export const TRACK_LENGTH = 18;
+export const MAX_FRAMES = 12;
 
-function getHorse(id) {
+export function getHorse(id: number): Horse | null {
   return HORSES.find((h) => h.id === id) || null;
 }
 
-function pickWinnerWeighted() {
+export function pickWinnerWeighted(): number {
   const total = HORSES.reduce((s, h) => s + h.prob, 0);
   const r = Math.random() * total;
   let acc = 0;
@@ -42,9 +51,12 @@ function pickWinnerWeighted() {
 // 模擬整場比賽，回傳 frames 與最終排名。
 // frames: number[][]，每個 frame 是 6 個位置
 // rankings: horseId[]，依抵達終點先後排序（贏家在 [0]）
-function simulateRace(winnerId) {
+export function simulateRace(winnerId: number): {
+  frames: number[][];
+  rankings: number[];
+} {
   const positions = HORSES.map(() => 0);
-  const finishOrder = [];
+  const finishOrder: number[] = [];
   const winnerIdx = HORSES.findIndex((h) => h.id === winnerId);
   if (winnerIdx < 0) {
     throw new Error(`unknown horse id: ${winnerId}`);
@@ -111,7 +123,7 @@ function simulateRace(winnerId) {
   return { frames: sampled, rankings: finishOrder };
 }
 
-function sampleFrames(frames, maxFrames) {
+function sampleFrames(frames: number[][], maxFrames: number): number[][] {
   if (frames.length <= maxFrames) return frames;
   const out = [frames[0]];
   // 中段均勻取樣
@@ -125,16 +137,6 @@ function sampleFrames(frames, maxFrames) {
 }
 
 // bet × multiplier 易踩浮點誤差，加 epsilon 後 floor
-function calcPayout(bet, payout) {
+export function calcPayout(bet: number, payout: number): number {
   return Math.floor(bet * payout + 1e-9);
 }
-
-module.exports = {
-  HORSES,
-  TRACK_LENGTH,
-  MAX_FRAMES,
-  getHorse,
-  pickWinnerWeighted,
-  simulateRace,
-  calcPayout,
-};

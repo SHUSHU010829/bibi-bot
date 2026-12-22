@@ -4,46 +4,60 @@
 // 同一場若 setTimeout 跟 cron 同時觸發、或主機剛重啟 cron 又抓到一次，
 // 只有第一個拿到 "betting" 狀態的呼叫者會繼續跑動畫，其它直接 no-op。
 
-require("colors");
+import "colors";
 
-const { AttachmentBuilder } = require("discord.js");
+import {
+  AttachmentBuilder,
+  type Client,
+  type Message,
+  type SendableChannels,
+} from "discord.js";
+import type { WithId } from "mongodb";
 
-const grantCoins = require("../../economy/grantCoins");
-const { notifyEmbed } = require("../notifyAbandon");
-const { MONEY_EMOJI } = require("../../../constants/coin");
-const {
+import { notifyEmbed } from "../notifyAbandon";
+import { MONEY_EMOJI } from "../../../constants/coin";
+import {
   HORSES,
   TRACK_LENGTH,
   pickWinnerWeighted,
   simulateRace,
   calcPayout,
-} = require("./engine");
-const {
+  type Horse,
+} from "./engine";
+import type {
+  HorseRaceGameDoc,
+  HorseRaceSettle,
+} from "../../../types/db/casino";
+import {
   renderRunningPhase,
   renderSettledPhase,
   renderCancelled,
-} = require("./renderer");
-const generateHorseRaceResultCard = require("../../../utils/generateHorseRaceResultCard");
-const generateHorseRaceGif = require("../../../utils/generateHorseRaceGif");
+} from "./renderer";
+import grantCoins = require("../../economy/grantCoins");
+import generateHorseRaceResultCard = require("../../../utils/generateHorseRaceResultCard");
+import generateHorseRaceGif = require("../../../utils/generateHorseRaceGif");
 
-function sleep(ms) {
+type HrDoc = WithId<HorseRaceGameDoc>;
+
+function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function fetchMessage(client, state) {
+async function fetchMessage(client: Client, state: HrDoc): Promise<Message | null> {
   if (!state?.channelId || !state?.messageId) return null;
   try {
-    const channel = await client.channels.fetch(state.channelId);
-    if (!channel?.isTextBased?.()) return null;
-    return await channel.messages.fetch(state.messageId);
-  } catch (_) {
+    const fetched = await client.channels.fetch(state.channelId);
+    // isTextBased() 窄化後仍含沒有 messages 的頻道型別，另存一個型別
+    if (!fetched?.isTextBased()) return null;
+    return await (fetched as SendableChannels).messages.fetch(state.messageId);
+  } catch {
     return null;
   }
 }
 
 // 把 betting 狀態的局推進到結束（開賽 / 取消）
 // 0 人下注 → 取消；有下注 → 跑賽 + 結算
-async function startRaceIfDue(client, gameId) {
+export async function startRaceIfDue(client: Client, gameId: string): Promise<void> {
   const coll = client.horseRaceGamesCollection;
   if (!coll) return;
 
@@ -64,7 +78,7 @@ async function startRaceIfDue(client, gameId) {
       },
       { returnDocument: "after" },
     );
-    const doc = cancelled?.value || cancelled;
+    const doc = cancelled;
     if (doc) {
       const message = await fetchMessage(client, doc);
       if (message) {
@@ -83,13 +97,13 @@ async function startRaceIfDue(client, gameId) {
     { $set: { status: "running", updatedAt: new Date() } },
     { returnDocument: "after" },
   );
-  const state = running?.value || running;
+  const state = running;
   if (!state) return;
 
   await runRaceAnimation(client, state);
 }
 
-async function runRaceAnimation(client, state) {
+async function runRaceAnimation(client: Client, state: HrDoc): Promise<void> {
   const coll = client.horseRaceGamesCollection;
 
   const winnerId = pickWinnerWeighted();
@@ -134,7 +148,7 @@ async function runRaceAnimation(client, state) {
       // 帶 GIF 的 edit：renderRunningPhase withImage:true 才會 setImage。
       await message
         .edit({ ...renderRunningPhase(state, { withImage: true }), files: [attachment] })
-        .catch((e) =>
+        .catch((e: unknown) =>
           console.log(
             `[HORSE] race gif edit failed (size=${buffer.length}B): ${e}`.yellow,
           ),
@@ -147,8 +161,9 @@ async function runRaceAnimation(client, state) {
   }
 
   // 結算：派彩給押中贏家的玩家
-  const winnerHorse = HORSES.find((h) => h.id === winnerId);
-  const settles = [];
+  // winnerId 來自 pickWinnerWeighted()，一定是 HORSES 裡的某一匹
+  const winnerHorse = HORSES.find((h) => h.id === winnerId) as Horse;
+  const settles: HorseRaceSettle[] = [];
   for (const bet of state.bets) {
     const won = bet.horseId === winnerId;
     const payout = won ? calcPayout(bet.amount, winnerHorse.payout) : 0;
@@ -168,7 +183,7 @@ async function runRaceAnimation(client, state) {
           multiplier: winnerHorse.payout,
           bet: bet.amount,
         },
-      }).catch((e) =>
+      }).catch((e: unknown) =>
         console.log(`[HORSE] payout failed for ${bet.userId}: ${e}`.red),
       );
     }
@@ -194,7 +209,7 @@ async function runRaceAnimation(client, state) {
     },
   );
 
-  const finalState = {
+  const finalState: HrDoc = {
     ...state,
     winnerId,
     rankings,
@@ -208,7 +223,7 @@ async function runRaceAnimation(client, state) {
   const totalPool = (state.bets || []).reduce((s, b) => s + b.amount, 0);
   const totalPaid = settles.reduce((s, x) => s + (x.payout || 0), 0);
 
-  let attachments = [];
+  let attachments: AttachmentBuilder[] = [];
   try {
     const buf = await generateHorseRaceResultCard({
       gameId: state.gameId,
@@ -239,16 +254,20 @@ async function runRaceAnimation(client, state) {
   } else {
     // 沒辦法 edit 原訊息：丟一筆訊息到頻道（若可達）
     try {
-      const channel = await client.channels.fetch(state.channelId);
-      if (channel?.isTextBased?.()) {
-        await channel.send(finalPayload).catch(() => {});
+      const fetched = await client.channels.fetch(state.channelId);
+      if (fetched?.isTextBased()) {
+        await (fetched as SendableChannels).send(finalPayload).catch(() => {});
       }
-    } catch (_) { /* noop */ }
+    } catch { /* noop */ }
   }
 }
 
 // 把 betting 局原子取消（開盤者按取消鍵）
-async function cancelRace(client, gameId, reason = "host_cancelled") {
+export async function cancelRace(
+  client: Client,
+  gameId: string,
+  reason = "host_cancelled"
+): Promise<HrDoc | null> {
   const coll = client.horseRaceGamesCollection;
   if (!coll) return null;
 
@@ -263,7 +282,7 @@ async function cancelRace(client, gameId, reason = "host_cancelled") {
     },
     { returnDocument: "after" },
   );
-  const doc = cancelled?.value || cancelled;
+  const doc = cancelled;
   if (!doc) return null;
 
   // 退款
@@ -281,7 +300,7 @@ async function cancelRace(client, gameId, reason = "host_cancelled") {
         reason,
         horseId: bet.horseId,
       },
-    }).catch((e) =>
+    }).catch((e: unknown) =>
       console.log(`[HORSE] refund failed for ${bet.userId}: ${e}`.red),
     );
   }
@@ -298,8 +317,12 @@ async function cancelRace(client, gameId, reason = "host_cancelled") {
 }
 
 // 把同一位玩家的多筆下注合併，逐人 DM 退款金額（避免多注多訊息洗版）
-async function dmHorseRefunds(client, doc, reasonText) {
-  const byUser = new Map();
+async function dmHorseRefunds(
+  client: Client,
+  doc: HrDoc,
+  reasonText: string
+): Promise<void> {
+  const byUser = new Map<string, number>();
   for (const bet of doc.bets || []) {
     byUser.set(bet.userId, (byUser.get(bet.userId) || 0) + (bet.amount || 0));
   }
@@ -313,7 +336,10 @@ async function dmHorseRefunds(client, doc, reasonText) {
 }
 
 // 卡住的 running 局退款（例如 bot 在動畫中段崩潰）
-async function abandonStaleRace(client, gameId) {
+export async function abandonStaleRace(
+  client: Client,
+  gameId: string
+): Promise<HrDoc | null> {
   const coll = client.horseRaceGamesCollection;
   if (!coll) return null;
 
@@ -327,7 +353,7 @@ async function abandonStaleRace(client, gameId) {
     },
     { returnDocument: "after" },
   );
-  const doc = abandoned?.value || abandoned;
+  const doc = abandoned;
   if (!doc) return null;
 
   for (const bet of doc.bets || []) {
@@ -357,9 +383,3 @@ async function abandonStaleRace(client, gameId) {
   }
   return doc;
 }
-
-module.exports = {
-  startRaceIfDue,
-  cancelRace,
-  abandonStaleRace,
-};
