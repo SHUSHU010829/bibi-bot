@@ -43,8 +43,29 @@ function offerLabel(item) {
   return itemRegistry.labelOf(offerValue(item)) || "❔ 已下架物品";
 }
 
-// 贈送前的唯讀驗證：不動任何資料。
-// 回傳 { ok, item, label, have, usedToday, dailyMax } 或 { ok:false, reason }。
+/**
+ * 贈送前的唯讀驗證：不動任何資料。
+ * @returns {Promise<
+ *   | { ok: false; reason: "disabled" | "no_item" | "bad_qty" }
+ *   | { ok: false; reason: "not_giftable"; item: import("../economy/itemRegistry").ResolvedItem; label: string }
+ *   | { ok: false; reason: "daily_limit"; usedToday: number; dailyMax: number; resetEpoch: number }
+ *   | {
+ *       ok: false;
+ *       reason: "insufficient";
+ *       have: number;
+ *       item: import("../economy/itemRegistry").ResolvedItem;
+ *       label: string;
+ *     }
+ *   | {
+ *       ok: true;
+ *       item: import("../economy/itemRegistry").ResolvedItem;
+ *       label: string;
+ *       have: number;
+ *       usedToday: number;
+ *       dailyMax: number;
+ *     }
+ * >}
+ */
 async function precheckGift(client, { giverId, guildId, value, qty }) {
   const c = giveCfg();
   if (!mining?.enabled || !c.enabled) return { ok: false, reason: "disabled" };
@@ -76,8 +97,20 @@ async function precheckGift(client, { giverId, guildId, value, qty }) {
   return { ok: true, item, label: item.label, have, usedToday, dailyMax };
 }
 
-// 託管：扣送禮方的物品 + 消耗當日贈送次數（尚未交付給收禮方）。
-// 收禮方按「收下」才 deliverGift；拒收 / 逾時則 refundGift 退回物品與次數。
+/**
+ * 託管：扣送禮方的物品 + 消耗當日贈送次數（尚未交付給收禮方）。
+ * 收禮方按「收下」才 deliverGift；拒收 / 逾時則 refundGift 退回物品與次數。
+ * @returns {Promise<
+ *   | Extract<Awaited<ReturnType<typeof precheckGift>>, { ok: false }>
+ *   | {
+ *       ok: true;
+ *       item: import("../economy/itemRegistry").ResolvedItem;
+ *       label: string;
+ *       usedToday: number;
+ *       dailyMax: number;
+ *     }
+ * >}
+ */
 async function holdGift(client, { giverId, guildId, value, qty }) {
   const pre = await precheckGift(client, { giverId, guildId, value, qty });
   if (!pre.ok) return pre;

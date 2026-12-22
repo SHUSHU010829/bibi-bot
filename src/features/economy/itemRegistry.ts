@@ -5,9 +5,38 @@
 // 避免各處各自複製一份名稱表而印出英文 id。
 //
 // category 供呼叫端篩選用途（例：/贈送 只開放材料類，見 gift.json 的 itemCategories）。
-const { craft, mining, farming, boss } = require("../../config");
-const itemCatalog = require("../barter/itemCatalog");
-const inventory = require("../barter/inventoryAdapter");
+import type { Client } from "discord.js";
+import { craft, mining, farming, boss } from "../../config";
+import * as itemCatalog from "../barter/itemCatalog";
+import * as inventory from "../barter/inventoryAdapter";
+import type { MiningProfile } from "../../types/db";
+
+/** 送到 UI 的清單項目：name 一律是中文標籤，value 才是內部 id */
+export interface RegistryEntry {
+  value: string;
+  name: string;
+  category: string;
+}
+
+export type OwnedEntry = RegistryEntry & { qty: number };
+
+/** bag：存在 miningProfile 的三個 map；inc：profile 上的整數欄位（支援巢狀路徑） */
+export type ResolvedItem =
+  | {
+      value: string;
+      kind: "bag";
+      type: string;
+      key: string;
+      label: string;
+      category: string;
+    }
+  | {
+      value: string;
+      kind: "inc";
+      field: string;
+      label: string;
+      category: string;
+    };
 
 const CONSUMABLES = [
   { field: "cd_ticket_count", name: "🎫 CD 縮短券" },
@@ -29,7 +58,7 @@ const CONSUMABLES = [
 
 // 合成素材：名稱取自 craft.materials（單數 key），持有量存在 profile 的另一個欄位／路徑。
 // emoji 用來覆寫 config 裡的自訂 emoji（<:x:id> 在 autocomplete 選單只會顯示成原始字串）。
-const MATERIALS = [
+const MATERIALS: { field: string; mat: string; emoji?: string }[] = [
   { field: "legendary_fragments", mat: "legendary_fragment" },
   { field: "broken_net_fragments", mat: "broken_net_fragment" },
   { field: "broken_trap_fragments", mat: "broken_trap_fragment" },
@@ -40,12 +69,12 @@ const MATERIALS = [
 
 // 討伐道具：種類由 boss.combatItems 決定，中文名一律查 craft.materials，
 // 不在這裡再抄一份清單（抄了就一定有一份會漏更新而印出英文 key）。
-function bossItemMaterials() {
+function bossItemMaterials(): { field: string; mat: string }[] {
   return (boss?.combatItems?.items || []).map((i) => ({ field: `boss_items.${i.key}`, mat: i.key }));
 }
 
 // 種子：每種作物一款，欄位固定在 seed_bag（與 miningProfile 的 schema 對齊）。
-function seedEntries() {
+function seedEntries(): { field: string; name: string }[] {
   return Object.entries(farming?.crops || {}).map(([cropKey, def]) => ({
     field: `seed_bag.seed_${cropKey}`,
     name: `🌱 ${def.name}種子`,
@@ -53,9 +82,9 @@ function seedEntries() {
 }
 
 // 肥料：只收 source=backpack 的，且排除本身就是礦石的（煤炭灰用的是煤炭，已列在礦石）。
-function fertilizerEntries() {
+function fertilizerEntries(): { field: string; name: string }[] {
   return Object.values(farming?.fertilizers || {})
-    .filter((f) => f.source === "backpack" && f.key && !mining?.ores?.[f.key])
+    .filter((f) => f.source === "backpack" && f.key && !(mining?.ores as Record<string, unknown>)?.[f.key])
     .map((f) => ({
       field: `backpack.${f.key}`,
       name: `${f.emoji || "💧"} ${f.name}`,
@@ -63,12 +92,12 @@ function fertilizerEntries() {
 }
 
 // itemCatalog 的 value 是 <type>:<key>，type 同時就是分類（ore / crop / fish）。
-function bagCategory(value) {
+function bagCategory(value: string): string {
   return value.split(":")[0];
 }
 
-function listAll() {
-  const items = [];
+export function listAll(): RegistryEntry[] {
+  const items: RegistryEntry[] = [];
   for (const c of itemCatalog.listAll()) {
     items.push({ value: `bag:${c.value}`, name: c.name, category: bagCategory(c.value) });
   }
@@ -90,11 +119,11 @@ function listAll() {
     });
   }
   for (const m of [...MATERIALS, ...bossItemMaterials()]) {
-    const def = (craft?.materials || {})[m.mat];
+    const def = (craft?.materials as Record<string, { name?: string; emoji?: string }>)?.[m.mat];
     if (!def?.name) continue;
     items.push({
       value: `inc:${m.field}`,
-      name: `${m.emoji || def.emoji || "🧩"} ${def.name}`,
+      name: `${("emoji" in m && m.emoji) || def.emoji || "🧩"} ${def.name}`,
       category: "material",
     });
   }
@@ -102,11 +131,11 @@ function listAll() {
 }
 
 // 舊資料（贈送 offer 早期只存 type/key）→ 現行 registry value。
-function bagValue(type, key) {
+export function bagValue(type: string, key: string): string {
   return `bag:${type}:${key}`;
 }
 
-function resolve(value) {
+export function resolve(value: string): ResolvedItem | null {
   const entry = listAll().find((r) => r.value === value);
   if (!entry) return null;
   if (value.startsWith("bag:")) {
@@ -131,15 +160,23 @@ function resolve(value) {
 }
 
 // 找不到定義時回 null，呼叫端要顯示「（已下架物品）」而不是把 id 印出來。
-function labelOf(value) {
+export function labelOf(value: string): string | null {
   return resolve(value)?.label || null;
 }
 
-function readField(profile, field) {
-  return field.split(".").reduce((acc, part) => (acc == null ? acc : acc[part]), profile) || 0;
+// 巢狀路徑讀取（例："backpack.stone_shard"）。這些欄位一律是計數器，
+// 所以非 number 一律視為 0（原本的 `|| 0` 只擋得掉 undefined / 0）。
+function readField(profile: MiningProfile, field: string): number {
+  const raw = field
+    .split(".")
+    .reduce<unknown>(
+      (acc, part) => (acc == null ? acc : (acc as Record<string, unknown>)[part]),
+      profile,
+    );
+  return typeof raw === "number" ? raw : 0;
 }
 
-function ownedQty(profile, value) {
+export function ownedQty(profile: MiningProfile | null | undefined, value: string): number {
   const item = resolve(value);
   if (!item || !profile) return 0;
   if (item.kind === "bag") return inventory.readQty(profile, item.type, item.key);
@@ -147,13 +184,19 @@ function ownedQty(profile, value) {
 }
 
 // 玩家目前持有數 > 0 的所有物品，依 listAll 的順序（礦石→作物→魚→種子→肥料→道具→素材）。
-function listOwned(profile) {
+export function listOwned(profile: MiningProfile | null | undefined): OwnedEntry[] {
   return listAll()
     .map((entry) => ({ ...entry, qty: ownedQty(profile, entry.value) }))
     .filter((entry) => entry.qty > 0);
 }
 
-async function grant(client, userId, guildId, value, qty) {
+export async function grant(
+  client: Client,
+  userId: string,
+  guildId: string,
+  value: string,
+  qty: number,
+): Promise<boolean> {
   const item = resolve(value);
   if (!item || qty <= 0) return false;
   if (item.kind === "bag") {
@@ -172,7 +215,13 @@ async function grant(client, userId, guildId, value, qty) {
 }
 
 // 條件式扣除：持有量不足時不寫入並回 false（避免併發點兩次扣成負數）。
-async function take(client, userId, guildId, value, qty) {
+export async function take(
+  client: Client,
+  userId: string,
+  guildId: string,
+  value: string,
+  qty: number,
+): Promise<boolean> {
   const item = resolve(value);
   if (!item || qty <= 0) return false;
   const path = item.kind === "bag" ? bagPath(item) : item.field;
@@ -183,10 +232,8 @@ async function take(client, userId, guildId, value, qty) {
   return res.matchedCount > 0;
 }
 
-function bagPath(item) {
+function bagPath(item: Extract<ResolvedItem, { kind: "bag" }>): string {
   if (item.type === "ore") return `backpack.${item.key}`;
   if (item.type === "crop") return `veggie_bag.${item.key}`;
   return `fish_bag.${item.key}`;
 }
-
-module.exports = { listAll, bagValue, resolve, labelOf, ownedQty, listOwned, grant, take };

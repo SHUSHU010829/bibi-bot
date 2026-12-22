@@ -3,6 +3,7 @@ require("colors");
 
 const { registerCron } = require("../../utils/cronRegistry");
 const { DateTime } = require("luxon");
+const { requireIsoDate } = require("../../utils/isoDate");
 const { aggregateFlow, getTopHolders } = require("../../features/economy/economyDashboard");
 
 // 每天 00:05 Asia/Taipei 對每個 guild 計算金幣總量、active 存款本金、active 玩家數、
@@ -15,7 +16,7 @@ const SCHEDULE = "5 0 * * *";
 
 async function snapshotGuild(client, guildId) {
   const date = DateTime.now().setZone(TZ).toISODate();
-  const yesterdayIso = DateTime.now().setZone(TZ).minus({ days: 1 }).toISODate();
+  const yesterdayIso = requireIsoDate(DateTime.now().setZone(TZ).minus({ days: 1 }));
   const takenAt = new Date();
 
   const walletAggResult = await client.userCoinsCollection

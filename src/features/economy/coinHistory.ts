@@ -1,63 +1,98 @@
-const {
-  ContainerBuilder,
-  TextDisplayBuilder,
-  SeparatorBuilder,
-  SeparatorSpacingSize,
+import {
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
-} = require("discord.js");
-const { DateTime } = require("luxon");
-const { coinHistory } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
+  ContainerBuilder,
+  SeparatorBuilder,
+  SeparatorSpacingSize,
+  TextDisplayBuilder,
+} from "discord.js";
+import type { Client } from "discord.js";
+import type { Filter, WithId } from "mongodb";
+import { DateTime } from "luxon";
+import { coinHistory } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { requireIsoDate } from "../../utils/isoDate";
+import type { CoinTransaction } from "../../types/db";
 
-const BUTTON_PREFIX = "coinhist";
+export const BUTTON_PREFIX = "coinhist";
 const TZ = "Asia/Taipei";
 
-const PERIOD_LABELS = {
+export type HistoryPeriod = "today" | "week" | "month" | "all";
+export type HistoryDirection = "all" | "in" | "out";
+
+/** /我的金流紀錄 的三個篩選條件，按鈕翻頁時原樣塞進 customId */
+export interface HistoryFilters {
+  direction: HistoryDirection;
+  category: string;
+  period: HistoryPeriod;
+}
+
+export interface HistoryQueryOpts extends HistoryFilters {
+  userId: string;
+  guildId: string;
+  page?: number;
+}
+
+export interface HistoryResult {
+  rows: WithId<CoinTransaction>[];
+  total: number;
+  pageSize: number;
+  page: number;
+  inflow: number;
+  outflow: number;
+}
+
+export const PERIOD_LABELS: Record<HistoryPeriod, string> = {
   today: "今日",
   week: "本週",
   month: "本月",
   all: "近 30 天",
 };
 
-const DIRECTION_LABELS = {
+export const DIRECTION_LABELS: Record<HistoryDirection, string> = {
   all: "全部進出",
   in: "📥 入帳",
   out: "📤 出帳",
 };
 
-function getDateFilter(period) {
+function getDateFilter(period: HistoryPeriod): Filter<CoinTransaction> {
   const now = DateTime.now().setZone(TZ);
   switch (period) {
     case "today":
-      return { date: now.toISODate() };
+      return { date: requireIsoDate(now) };
     case "week":
-      return { date: { $gte: now.startOf("week").toISODate() } };
+      return { date: { $gte: requireIsoDate(now.startOf("week")) } };
     case "month":
-      return { date: { $gte: now.startOf("month").toISODate() } };
+      return { date: { $gte: requireIsoDate(now.startOf("month")) } };
     case "all":
     default:
       return {};
   }
 }
 
-function getCategorySources(category) {
+type CategoryDef = { label?: string; sources?: string[] };
+
+function categoryDef(category: string): CategoryDef | undefined {
+  return (coinHistory?.categories as Record<string, CategoryDef> | undefined)?.[category];
+}
+
+function getCategorySources(category: string): string[] | null {
   if (category === "all") return null;
-  return coinHistory?.categories?.[category]?.sources || null;
+  return categoryDef(category)?.sources || null;
 }
 
-function getCategoryLabel(category) {
+export function getCategoryLabel(category: string): string {
   if (category === "all") return "全部來源";
-  return coinHistory?.categories?.[category]?.label || category;
+  return categoryDef(category)?.label || category;
 }
 
-function getSourceLabel(source) {
-  return coinHistory?.sourceLabels?.[source] || `❓ ${source}`;
+function getSourceLabel(source: string): string {
+  return (coinHistory?.sourceLabels as Record<string, string> | undefined)?.[source] || `❓ ${source}`;
 }
 
-function buildMatch({ userId, guildId, direction, category, period }) {
-  const match = { userId, guildId, ...getDateFilter(period) };
+function buildMatch({ userId, guildId, direction, category, period }: HistoryQueryOpts): Filter<CoinTransaction> {
+  const match: Filter<CoinTransaction> = { userId, guildId, ...getDateFilter(period) };
   const categorySources = getCategorySources(category);
   if (categorySources) match.source = { $in: categorySources };
   if (direction === "in") match.amount = { $gt: 0 };
@@ -65,7 +100,7 @@ function buildMatch({ userId, guildId, direction, category, period }) {
   return match;
 }
 
-async function queryHistory(client, opts) {
+export async function queryHistory(client: Client, opts: HistoryQueryOpts): Promise<HistoryResult> {
   const pageSize = coinHistory?.pageSize || 10;
   const page = Math.max(0, opts.page || 0);
   const match = buildMatch(opts);
@@ -79,7 +114,7 @@ async function queryHistory(client, opts) {
       .limit(pageSize)
       .toArray(),
     col
-      .aggregate([
+      .aggregate<{ inflow: number; outflow: number }>([
         { $match: match },
         {
           $group: {
@@ -108,7 +143,7 @@ async function queryHistory(client, opts) {
   };
 }
 
-function formatTimestamp(row) {
+function formatTimestamp(row: CoinTransaction): string {
   if (row.createdAt) {
     const ts = Math.floor(new Date(row.createdAt).getTime() / 1000);
     return `<t:${ts}:R>`;
@@ -116,7 +151,7 @@ function formatTimestamp(row) {
   return row.date || "—";
 }
 
-function formatRow(row) {
+function formatRow(row: CoinTransaction): string {
   const amount = row.amount || 0;
   const isIn = amount > 0;
   const sign = isIn ? "+" : "-";
@@ -126,21 +161,47 @@ function formatRow(row) {
   return `${arrow} \`${formatted}\` ・ ${label} ・ ${formatTimestamp(row)}`;
 }
 
-function buildPagerCustomId({ ownerId, direction, category, period, page }) {
+function buildPagerCustomId({
+  ownerId,
+  direction,
+  category,
+  period,
+  page,
+}: HistoryFilters & { ownerId: string; page: number }): string {
   return `${BUTTON_PREFIX}_${ownerId}_${direction}_${category}_${period}_${page}`;
 }
 
-function parsePagerCustomId(customId) {
+export function parsePagerCustomId(
+  customId: string | null | undefined,
+): (HistoryFilters & { ownerId: string; page: number }) | null {
   if (!customId?.startsWith(`${BUTTON_PREFIX}_`)) return null;
   const parts = customId.split("_");
   if (parts.length !== 6) return null;
   const [, ownerId, direction, category, period, pageStr] = parts;
   const page = parseInt(pageStr, 10);
   if (!Number.isFinite(page)) return null;
-  return { ownerId, direction, category, period, page };
+  // customId 由 buildPagerCustomId 自己組出來，direction / period 一定是這兩個聯集的成員；
+  // 真的被竄改時行為與轉換前相同（走 buildMatch 的 default 分支）。
+  return {
+    ownerId,
+    direction: direction as HistoryDirection,
+    category,
+    period: period as HistoryPeriod,
+    page,
+  };
 }
 
-function buildContainer({ result, filters, displayName, ownerId }) {
+export function buildContainer({
+  result,
+  filters,
+  displayName,
+  ownerId,
+}: {
+  result: HistoryResult;
+  filters: HistoryFilters;
+  displayName: string;
+  ownerId: string;
+}): ContainerBuilder {
   const { rows, total, page, pageSize, inflow, outflow } = result;
   const net = inflow + outflow;
   const accent = net >= 0 ? 0x2ecc71 : 0xe74c3c;
@@ -193,7 +254,7 @@ function buildContainer({ result, filters, displayName, ownerId }) {
 
   if (hasPrev || hasNext) {
     const maxPage = (coinHistory?.maxPage ?? 20) - 1;
-    const row = new ActionRowBuilder().addComponents(
+    const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder()
         .setCustomId(
           buildPagerCustomId({
@@ -244,12 +305,3 @@ function buildContainer({ result, filters, displayName, ownerId }) {
   return container;
 }
 
-module.exports = {
-  BUTTON_PREFIX,
-  PERIOD_LABELS,
-  DIRECTION_LABELS,
-  queryHistory,
-  buildContainer,
-  parsePagerCustomId,
-  getCategoryLabel,
-};

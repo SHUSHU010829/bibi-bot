@@ -1,14 +1,19 @@
-// @ts-check
-const { DateTime } = require("luxon");
-const { coinSystem } = require("../../config");
+import type { Client } from "discord.js";
+import { DateTime } from "luxon";
+import { coinSystem } from "../../config";
 
-const getTodayCoinsBySources = async (client, userId, guildId, sources) => {
+export const getTodayCoinsBySources = async (
+  client: Client,
+  userId: string,
+  guildId: string,
+  sources: string[],
+): Promise<number> => {
   if (!client.coinTransactionsCollection) return 0;
   const tz = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
   const today = DateTime.now().setZone(tz).toISODate();
 
   const agg = await client.coinTransactionsCollection
-    .aggregate([
+    .aggregate<{ total: number }>([
       {
         $match: {
           userId,
@@ -23,5 +28,3 @@ const getTodayCoinsBySources = async (client, userId, guildId, sources) => {
 
   return agg[0]?.total || 0;
 };
-
-module.exports = { getTodayCoinsBySources };

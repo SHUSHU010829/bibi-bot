@@ -1,8 +1,32 @@
-require("colors");
-const { DateTime } = require("luxon");
-const { casino, mining, fishing, farming, stockSystem } = require("../../config");
+import "colors";
+import type { Client } from "discord.js";
+import type { Filter } from "mongodb";
+import { DateTime } from "luxon";
+import { casino, mining, fishing, farming, stockSystem } from "../../config";
+import { requireIsoDate } from "../../utils/isoDate";
+import type { CoinTransaction } from "../../types/db";
 
-const TZ = "Asia/Taipei";
+export const TZ = "Asia/Taipei";
+
+/** source → 金額。grantCoins 的 source 是開放集合，所以不寫字面值聯集。 */
+export type BySource = Record<string, number>;
+
+export interface FlowDay {
+  date: string;
+  mintedTotal: number;
+  burnedTotal: number;
+  netFlow: number;
+  mintedBySource: BySource;
+  burnedBySource: BySource;
+}
+
+export interface FlowTotals {
+  mintedTotal: number;
+  burnedTotal: number;
+  netFlow: number;
+  mintedBySource: BySource;
+  burnedBySource: BySource;
+}
 
 // 各賭場遊戲的「設計 House Edge」。
 // - 從 casino.json 讀到的 houseEdge 優先（hilo / crash / dragonGate）。
@@ -10,7 +34,7 @@ const TZ = "Asia/Taipei";
 //   keno paytable + 抽 5/40 機率、blackjack 休閒玩法估計、sicbo 平均押注組合）。
 // - 純 PvP / 池抽（poker / horseRacing / lottery）以 null 標記，
 //   實際莊家邊際靠 CoinTransactions(bet - payout) 倒推。
-const THEORETICAL_HOUSE_EDGE = {
+export const THEORETICAL_HOUSE_EDGE: Record<string, number | null> = {
   roulette: 1 / 37,
   slot: 0.16,
   sicbo: 0.10,
@@ -25,7 +49,7 @@ const THEORETICAL_HOUSE_EDGE = {
 };
 
 // source 分類（與 grantCoins.js 同步維護）
-const PURE_MINT_SOURCES = new Set([
+export const PURE_MINT_SOURCES = new Set<string>([
   "mining_sell", "work", "dungeon", "welfare",
   "message", "voice", "reaction",
   "quest_daily", "quest_weekly", "quest_event",
@@ -40,7 +64,7 @@ const PURE_MINT_SOURCES = new Set([
   "treasure_map", "levelup", "milestone", "survey",
   "daily", "item_sell",
 ]);
-const PURE_SINK_SOURCES = new Set([
+export const PURE_SINK_SOURCES = new Set<string>([
   "shop_buy", "wealth_tax", "stock_fee", "stock_tax", "stock_daytrade_tax", "stock_div_tax", "stock_insider_fee", "stone_appraisal",
   "farm_plant", "farm_expand", "barter_fee", "swap_fee", "listing_fee", "renew_fee",
   "guild_create", "guild_donate",
@@ -50,28 +74,59 @@ const PURE_SINK_SOURCES = new Set([
   "quest_reroll", "quest_skip",
 ]);
 
-function todayIso() {
-  return DateTime.now().setZone(TZ).toISODate();
+/**
+ * config 的礦石 / 作物 / 魚是 JSON 字面值，key 是固定聯集；這裡的 key 來自 DB 聚合結果
+ * （可能是已下架的舊 key），所以統一走這三個查表函式，查不到回空物件（與轉換前的 `|| {}` 同義）。
+ */
+interface CatalogDef {
+  name?: string;
+  emoji?: string;
+  price?: number;
 }
 
-function isoDaysAgo(n) {
-  return DateTime.now().setZone(TZ).minus({ days: n }).toISODate();
+function oreDef(key: string): CatalogDef {
+  return (mining?.ores as Record<string, CatalogDef> | undefined)?.[key] || {};
 }
 
-function dateRangeIso(daysBack) {
-  const out = [];
+function cropDef(key: string): CatalogDef {
+  return (farming?.crops as Record<string, CatalogDef> | undefined)?.[key] || {};
+}
+
+function fishDef(key: string): CatalogDef {
+  return (fishing?.fish as Record<string, CatalogDef> | undefined)?.[key] || {};
+}
+
+export function todayIso(): string {
+  return requireIsoDate(DateTime.now().setZone(TZ));
+}
+
+export function isoDaysAgo(n: number): string {
+  return requireIsoDate(DateTime.now().setZone(TZ).minus({ days: n }));
+}
+
+export function dateRangeIso(daysBack: number): string[] {
+  const out: string[] = [];
   for (let i = daysBack - 1; i >= 0; i -= 1) out.push(isoDaysAgo(i));
   return out;
 }
 
 // 從 CoinTransactions 即時聚合指定 guild、指定日期區間的每日 flow。
 // 回傳：{ days: [{date, mintedTotal, burnedTotal, netFlow, mintedBySource, burnedBySource}], totals: {...} }
-async function aggregateFlow(client, guildId, fromIso, toIso) {
+export async function aggregateFlow(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+): Promise<{ days: FlowDay[]; totals: FlowTotals }> {
   if (!client.coinTransactionsCollection) {
-    return { days: [], totals: { mintedTotal: 0, burnedTotal: 0, netFlow: 0 } };
+    // bySource 兩個欄位在無 DB 的早退路徑也要給（呼叫端直接 Object.entries 它們）。
+    return {
+      days: [],
+      totals: { mintedTotal: 0, burnedTotal: 0, netFlow: 0, mintedBySource: {}, burnedBySource: {} },
+    };
   }
   const rows = await client.coinTransactionsCollection
-    .aggregate([
+    .aggregate<{ _id: { date: string; source: string }; positive: number; negative: number }>([
       { $match: { guildId, date: { $gte: fromIso, $lte: toIso } } },
       {
         $group: {
@@ -83,7 +138,7 @@ async function aggregateFlow(client, guildId, fromIso, toIso) {
     ])
     .toArray();
 
-  const byDate = new Map();
+  const byDate = new Map<string, FlowDay>();
   for (const r of rows) {
     const { date, source } = r._id;
     if (!byDate.has(date)) {
@@ -96,7 +151,7 @@ async function aggregateFlow(client, guildId, fromIso, toIso) {
         burnedBySource: {},
       });
     }
-    const day = byDate.get(date);
+    const day = byDate.get(date)!;
     if (r.positive > 0) {
       day.mintedBySource[source] = (day.mintedBySource[source] || 0) + r.positive;
       day.mintedTotal += r.positive;
@@ -111,11 +166,11 @@ async function aggregateFlow(client, guildId, fromIso, toIso) {
     day.netFlow = day.mintedTotal - day.burnedTotal;
   }
 
-  const days = [];
+  const days: FlowDay[] = [];
   let cursor = DateTime.fromISO(fromIso, { zone: TZ });
   const end = DateTime.fromISO(toIso, { zone: TZ });
   while (cursor <= end) {
-    const d = cursor.toISODate();
+    const d = requireIsoDate(cursor);
     days.push(
       byDate.get(d) || {
         date: d,
@@ -129,7 +184,7 @@ async function aggregateFlow(client, guildId, fromIso, toIso) {
     cursor = cursor.plus({ days: 1 });
   }
 
-  const totals = days.reduce(
+  const summed = days.reduce<Required<Omit<FlowTotals, "netFlow">>>(
     (acc, d) => {
       acc.mintedTotal += d.mintedTotal;
       acc.burnedTotal += d.burnedTotal;
@@ -143,17 +198,17 @@ async function aggregateFlow(client, guildId, fromIso, toIso) {
     },
     { mintedTotal: 0, burnedTotal: 0, mintedBySource: {}, burnedBySource: {} },
   );
-  totals.netFlow = totals.mintedTotal - totals.burnedTotal;
+  const totals: FlowTotals = { ...summed, netFlow: summed.mintedTotal - summed.burnedTotal };
 
   return { days, totals };
 }
 
 // Top N holders（依 totalCoins），含占總量百分比
-async function getTopHolders(client, guildId, limit = 10) {
+export async function getTopHolders(client: Client, guildId: string, limit = 10) {
   if (!client.userCoinsCollection) return { rows: [], totalWalletCoins: 0 };
   const [aggTotal, top] = await Promise.all([
     client.userCoinsCollection
-      .aggregate([
+      .aggregate<{ total: number }>([
         { $match: { guildId } },
         {
           $group: {
@@ -165,7 +220,7 @@ async function getTopHolders(client, guildId, limit = 10) {
       .toArray(),
     client.userCoinsCollection
       .find({ guildId, totalCoins: { $gt: 0 } })
-      .project({ userId: 1, totalCoins: 1, username: 1 })
+      .project<{ userId: string; totalCoins: number; username?: string }>({ userId: 1, totalCoins: 1, username: 1 })
       .sort({ totalCoins: -1 })
       .limit(limit)
       .toArray(),
@@ -187,10 +242,10 @@ async function getTopHolders(client, guildId, limit = 10) {
 }
 
 // 當下流通量快照：錢包 + 啟用中存款
-async function getCirculationNow(client, guildId) {
+export async function getCirculationNow(client: Client, guildId: string) {
   const [walletAgg, depositAgg] = await Promise.all([
     client.userCoinsCollection
-      .aggregate([
+      .aggregate<{ totalWalletCoins: number; activeUsers: number; userCount: number }>([
         { $match: { guildId } },
         {
           $group: {
@@ -208,7 +263,7 @@ async function getCirculationNow(client, guildId) {
       .toArray(),
     client.coinDepositsCollection
       ? client.coinDepositsCollection
-          .aggregate([
+          .aggregate<{ totalDepositPrincipal: number; activeDepositCount: number }>([
             { $match: { guildId, status: "active" } },
             {
               $group: {
@@ -241,7 +296,7 @@ async function getCirculationNow(client, guildId) {
 }
 
 // 近 N 天的 EconomySnapshots（流通量歷史）
-async function getRecentSnapshots(client, guildId, days = 30) {
+export async function getRecentSnapshots(client: Client, guildId: string, days = 30) {
   if (!client.economySnapshotsCollection) return [];
   const fromIso = isoDaysAgo(days - 1);
   return client.economySnapshotsCollection
@@ -251,13 +306,13 @@ async function getRecentSnapshots(client, guildId, days = 30) {
 }
 
 // 將 source 分類為「純印 / 純銷 / 對沖」
-function classifySource(source) {
+export function classifySource(source: string): "mint" | "sink" | "peer" {
   if (PURE_MINT_SOURCES.has(source)) return "mint";
   if (PURE_SINK_SOURCES.has(source)) return "sink";
   return "peer";
 }
 
-function dateRangeAsTs(fromIso, toIso) {
+function dateRangeAsTs(fromIso: string, toIso: string): { from: Date; to: Date } {
   const from = DateTime.fromISO(fromIso, { zone: TZ }).startOf("day").toJSDate();
   const to = DateTime.fromISO(toIso, { zone: TZ }).endOf("day").toJSDate();
   return { from, to };
@@ -265,18 +320,28 @@ function dateRangeAsTs(fromIso, toIso) {
 
 // 各賭場遊戲的下注 / 派彩聚合，回傳每款遊戲的 wagered / payout / netHouse / empiricalEdge。
 // 同時附 theoreticalEdge（設計值）給比對用。
-async function aggregateCasinoEdge(client, guildId, fromIso, toIso) {
+export async function aggregateCasinoEdge(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.coinTransactionsCollection) {
     return { games: [], totals: { wagered: 0, payout: 0, netHouse: 0, betCount: 0 } };
   }
-  const match = {
+  const match: Filter<CoinTransaction> = {
     guildId,
     source: { $in: ["bet", "payout"] },
     "meta.game": { $ne: "redPacket" },
     date: { $gte: fromIso, $lte: toIso },
   };
   const rows = await client.coinTransactionsCollection
-    .aggregate([
+    .aggregate<{
+      _id: { game: string | null; source: string };
+      total: number;
+      count: number;
+      users: string[];
+    }>([
       { $match: match },
       {
         $group: {
@@ -289,7 +354,16 @@ async function aggregateCasinoEdge(client, guildId, fromIso, toIso) {
     ])
     .toArray();
 
-  const perGame = {};
+  interface GameAccum {
+    game: string;
+    wagered: number;
+    payout: number;
+    betCount: number;
+    payoutCount: number;
+    bettors: Set<string>;
+    winners: Set<string>;
+  }
+  const perGame: Record<string, GameAccum> = {};
   for (const r of rows) {
     const g = r._id.game || "unknown";
     if (!perGame[g]) {
@@ -348,7 +422,12 @@ async function aggregateCasinoEdge(client, guildId, fromIso, toIso) {
 }
 
 // 礦石每日流通量：依 MineLogs 聚合 qty / 場次 / 不重複礦工，附當日市價估值
-async function aggregateOreCirculation(client, guildId, fromIso, toIso) {
+export async function aggregateOreCirculation(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.mineLogsCollection) {
     return { ores: [], totalQty: 0, totalSessions: 0, days: 1 };
   }
@@ -372,7 +451,7 @@ async function aggregateOreCirculation(client, guildId, fromIso, toIso) {
     Math.round((to.getTime() - from.getTime()) / 86400000),
   );
   const ores = rows.map((r) => {
-    const def = mining?.ores?.[r._id] || {};
+    const def = oreDef(r._id);
     return {
       ore: r._id,
       name: def.name || r._id,
@@ -404,7 +483,12 @@ async function aggregateOreCirculation(client, guildId, fromIso, toIso) {
 
 // 賭石鑑定流通量：以 stone_appraisal 為主，meta.count / meta.winnings 為據聚合每礦勝率與 RTP。
 // 同時併入 stone_appraisal_overflow（背包滿溢時的折金幣補償）。
-async function aggregateStoneAppraisal(client, guildId, fromIso, toIso) {
+export async function aggregateStoneAppraisal(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.coinTransactionsCollection) {
     return {
       sessions: 0,
@@ -432,19 +516,19 @@ async function aggregateStoneAppraisal(client, guildId, fromIso, toIso) {
   let stones = 0;
   let fee = 0;
   let overflowCoins = 0;
-  const winningsByOre = {};
-  const successByOre = {};
-  const appraisers = new Set();
+  const winningsByOre: Record<string, number> = {};
+  const successByOre: Record<string, number> = {};
+  const appraisers = new Set<string>();
 
   for (const d of docs) {
     if (d.source === "stone_appraisal") {
       sessions += 1;
-      stones += Math.max(0, Math.floor(d.meta?.count || 0));
+      stones += Math.max(0, Math.floor(Number(d.meta?.count) || 0));
       fee += Math.max(0, -Number(d.amount || 0));
       appraisers.add(d.userId);
-      const w = d.meta?.winnings || {};
+      const w = (d.meta?.winnings || {}) as Record<string, unknown>;
       for (const [ore, qty] of Object.entries(w)) {
-        const q = Math.max(0, Math.floor(qty || 0));
+        const q = Math.max(0, Math.floor(Number(qty) || 0));
         if (q <= 0) continue;
         winningsByOre[ore] = (winningsByOre[ore] || 0) + q;
         successByOre[ore] = (successByOre[ore] || 0) + 1;
@@ -454,13 +538,13 @@ async function aggregateStoneAppraisal(client, guildId, fromIso, toIso) {
     }
   }
 
-  const totalGainedQty = Object.values(winningsByOre).reduce((s, n) => s + n, 0);
+  const totalGainedQty = Object.values(winningsByOre).reduce<number>((s, n) => s + n, 0);
   const brokenCount = Math.max(0, stones - totalGainedQty);
   const brokenRate = stones > 0 ? brokenCount / stones : 0;
 
   const perOre = Object.entries(winningsByOre)
     .map(([ore, qty]) => {
-      const def = mining?.ores?.[ore] || {};
+      const def = oreDef(ore);
       const value = qty * (def.price || 0);
       return {
         ore,
@@ -493,7 +577,12 @@ async function aggregateStoneAppraisal(client, guildId, fromIso, toIso) {
 }
 
 // 漁獲每日流通量：依 FishLogs 聚合，含釣點分布
-async function aggregateFishCirculation(client, guildId, fromIso, toIso) {
+export async function aggregateFishCirculation(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.fishLogsCollection) {
     return { fish: [], locations: [], totalCatches: 0, uniqueAnglers: 0, days: 1 };
   }
@@ -529,7 +618,7 @@ async function aggregateFishCirculation(client, guildId, fromIso, toIso) {
     Math.round((to.getTime() - from.getTime()) / 86400000),
   );
   const fish = byFish.map((r) => {
-    const def = fishing?.fish?.[r._id] || {};
+    const def = fishDef(r._id);
     return {
       fish: r._id,
       name: def.name || r._id,
@@ -569,7 +658,12 @@ async function aggregateFishCirculation(client, guildId, fromIso, toIso) {
 }
 
 // 作物每日流通量：依 CoinTransactions 聚合 farm_plant / farm_harvest / farm_sell / farm_raid
-async function aggregateCropFlow(client, guildId, fromIso, toIso) {
+export async function aggregateCropFlow(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.coinTransactionsCollection) {
     return { crops: [], totals: {}, days: 1 };
   }
@@ -596,14 +690,23 @@ async function aggregateCropFlow(client, guildId, fromIso, toIso) {
     ])
     .toArray();
 
-  const cropMap = {};
+  interface CropAccum {
+    crop: string;
+    plantCount: number;
+    plantCost: number;
+    harvestCount: number;
+    harvestPayout: number;
+    sellCount: number;
+    sellValue: number;
+  }
+  const cropMap: Record<string, CropAccum> = {};
   let plantCost = 0;
   let harvestPayout = 0;
   let sellValue = 0;
   let raidLoss = 0;
   let raidPayout = 0;
   let expandCost = 0;
-  const farmerSet = new Set();
+  const farmerSet = new Set<string>();
 
   for (const r of rows) {
     const { source, crop } = r._id;
@@ -649,7 +752,7 @@ async function aggregateCropFlow(client, guildId, fromIso, toIso) {
   }
 
   const crops = Object.values(cropMap).map((c) => {
-    const def = farming?.crops?.[c.crop] || {};
+    const def = cropDef(c.crop);
     return {
       ...c,
       name: def.name || c.crop,
@@ -685,7 +788,12 @@ async function aggregateCropFlow(client, guildId, fromIso, toIso) {
 
 // 股票市場：即時持股分布（UserPortfolio）+ 即時行情（StockMarket）+ 期間交易量（StockTransactions）。
 // 回傳每檔股票的持股人 / 持股市值 / 未實現損益，與期間買賣量、手續費、已實現損益、股息。
-async function aggregateStockMarket(client, guildId, fromIso, toIso) {
+export async function aggregateStockMarket(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   const empty = { stocks: [], totals: null, days: 1 };
   if (!client.stockMarketCollection || !client.stockTransactionsCollection) {
     return empty;
@@ -773,19 +881,20 @@ async function aggregateStockMarket(client, guildId, fromIso, toIso) {
   ]);
 
   const stocks = [...symbols].map((sym) => {
-    const m = markets.find((x) => x.symbol === sym) || {};
+    // find() 找不到時回 undefined，直接用 ?. 取代原本的 `|| {}` 防禦寫法。
+    const m = markets.find((x) => x.symbol === sym);
     const def = poolBySymbol[sym] || {};
     const hold = holdMap[sym] || {};
     const tx = txMap[sym] || {};
-    const currentPrice = m.currentPrice ?? def.initialPrice ?? 0;
+    const currentPrice = m?.currentPrice ?? def.initialPrice ?? 0;
     const heldShares = hold.heldShares || 0;
     const investedCost = hold.investedCost || 0;
     const heldValue = heldShares * currentPrice;
     return {
       symbol: sym,
-      name: m.name || def.name || sym,
+      name: m?.name || def.name || sym,
       type: def.type || null,
-      enabled: m.enabled !== false,
+      enabled: m?.enabled !== false,
       currentPrice,
       holders: hold.holders || 0,
       heldShares,
@@ -842,7 +951,15 @@ async function aggregateStockMarket(client, guildId, fromIso, toIso) {
 
 // 市場活動量分組（source → 活動類別）。
 // 同時作為「已知金流 source」的權威清單來源，供 getUnclassifiedFlow 偵測漏接的新 source。
-const MARKET_GROUPS = {
+/** 市場活動量的分組：組名 → 納入計算的 source 清單 */
+export interface MarketGroupStat {
+  inflow: number;
+  outflow: number;
+  count: number;
+  volume: number;
+}
+
+export const MARKET_GROUPS = {
   shop: ["shop_buy"],
   itemSell: ["item_sell"],
   stock: ["stock_buy", "stock_sell", "stock_fee", "stock_tax", "stock_daytrade_tax", "stock_div_tax", "stock_insider_fee", "stock_dividend", "stock_raffle_prize", "stock_rebate"],
@@ -880,7 +997,7 @@ const MARKET_GROUPS = {
 
 // 所有「儀表板已知」的金流 source（市場分組 + 賭場下注 / 派彩）。
 // 新增 source 卻忘了納入分組時，getUnclassifiedFlow 會把它撈出來顯示，避免資料靜默消失。
-const KNOWN_SOURCES = new Set([
+export const KNOWN_SOURCES = new Set([
   ...Object.values(MARKET_GROUPS).flat(),
   "bet",
   "payout",
@@ -889,13 +1006,15 @@ const KNOWN_SOURCES = new Set([
 
 // 比對期間 flow 的 mintedBySource / burnedBySource，找出不在 KNOWN_SOURCES 的 source。
 // 回傳依淨額絕對值排序的清單，作為「新 source 漏接」的安全網。
-function getUnclassifiedFlow(totals) {
+export function getUnclassifiedFlow(
+  totals: Pick<FlowTotals, "mintedBySource" | "burnedBySource"> | null | undefined,
+): { source: string; minted: number; burned: number; net: number }[] {
   if (!totals) return [];
   const seen = new Set([
     ...Object.keys(totals.mintedBySource || {}),
     ...Object.keys(totals.burnedBySource || {}),
   ]);
-  const out = [];
+  const out: { source: string; minted: number; burned: number; net: number }[] = [];
   for (const s of seen) {
     if (KNOWN_SOURCES.has(s)) continue;
     const minted = totals.mintedBySource?.[s] || 0;
@@ -907,13 +1026,24 @@ function getUnclassifiedFlow(totals) {
 }
 
 // 市場活動量：商店、股票、市集 / 拍賣 / 交易所、玩家轉帳
-async function aggregateMarketActivity(client, guildId, fromIso, toIso) {
+export async function aggregateMarketActivity(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+): Promise<Partial<Record<keyof typeof MARKET_GROUPS, MarketGroupStat>>> {
   if (!client.coinTransactionsCollection) return {};
   const groups = MARKET_GROUPS;
-  const allSources = Object.values(groups).flat();
+  const allSources: string[] = Object.values(groups).flat();
 
   const rows = await client.coinTransactionsCollection
-    .aggregate([
+    .aggregate<{
+      _id: string;
+      positive: number;
+      negative: number;
+      count: number;
+      users: string[];
+    }>([
       {
         $match: {
           guildId,
@@ -933,7 +1063,10 @@ async function aggregateMarketActivity(client, guildId, fromIso, toIso) {
     ])
     .toArray();
 
-  const bySource = {};
+  const bySource: Record<
+    string,
+    { inflow: number; outflow: number; count: number; uniqueUsers: number }
+  > = {};
   for (const r of rows) {
     bySource[r._id] = {
       inflow: r.positive,
@@ -942,8 +1075,11 @@ async function aggregateMarketActivity(client, guildId, fromIso, toIso) {
       uniqueUsers: r.users?.length || 0,
     };
   }
-  const result = {};
-  for (const [name, sources] of Object.entries(groups)) {
+  const result: Partial<Record<keyof typeof MARKET_GROUPS, MarketGroupStat>> = {};
+  for (const [name, sources] of Object.entries(groups) as [
+    keyof typeof MARKET_GROUPS,
+    string[],
+  ][]) {
     let inflow = 0;
     let outflow = 0;
     let count = 0;
@@ -960,7 +1096,7 @@ async function aggregateMarketActivity(client, guildId, fromIso, toIso) {
 }
 
 // 進行中的定存統計：依存期分組，含未到期利息
-async function aggregateDeposits(client, guildId) {
+export async function aggregateDeposits(client: Client, guildId: string) {
   if (!client.coinDepositsCollection) {
     return { active: 0, principal: 0, avgPrincipal: 0, totalInterest: 0, plans: [] };
   }
@@ -999,7 +1135,7 @@ async function aggregateDeposits(client, guildId) {
 }
 
 // 財富分布指標：Gini、Top% 持有占比、活躍持幣人數
-async function aggregateWealthMetrics(client, guildId) {
+export async function aggregateWealthMetrics(client: Client, guildId: string) {
   if (!client.userCoinsCollection) return null;
   const docs = await client.userCoinsCollection
     .find({ guildId, totalCoins: { $gt: 0 } })
@@ -1035,7 +1171,12 @@ async function aggregateWealthMetrics(client, guildId) {
 }
 
 // 在期間內有過任一筆 CoinTransactions 的玩家數（活躍經濟人口）
-async function countActivePlayers(client, guildId, fromIso, toIso) {
+export async function countActivePlayers(
+  client: Client,
+  guildId: string,
+  fromIso: string,
+  toIso: string,
+) {
   if (!client.coinTransactionsCollection) return 0;
   const r = await client.coinTransactionsCollection
     .aggregate([
@@ -1048,7 +1189,7 @@ async function countActivePlayers(client, guildId, fromIso, toIso) {
 }
 
 // 取得當日 / 前日礦石、漁獲市價（從 OreMarketPrices 取 freeze 過的，未 freeze 用 config 基準）
-async function getMarketPricesForDate(client, dateIso) {
+export async function getMarketPricesForDate(client: Client, dateIso: string) {
   if (!client.oreMarketPricesCollection) return { ore: {}, fish: {} };
   const dateStr = dateIso.replace(/-/g, "");
   const doc = await client.oreMarketPricesCollection.findOne({ date: dateStr }).catch(() => null);
@@ -1057,32 +1198,3 @@ async function getMarketPricesForDate(client, dateIso) {
     fish: doc?.fishPrices || {},
   };
 }
-
-module.exports = {
-  TZ,
-  THEORETICAL_HOUSE_EDGE,
-  todayIso,
-  isoDaysAgo,
-  dateRangeIso,
-  aggregateFlow,
-  getTopHolders,
-  getCirculationNow,
-  getRecentSnapshots,
-  classifySource,
-  PURE_MINT_SOURCES,
-  PURE_SINK_SOURCES,
-  MARKET_GROUPS,
-  KNOWN_SOURCES,
-  getUnclassifiedFlow,
-  aggregateCasinoEdge,
-  aggregateOreCirculation,
-  aggregateStoneAppraisal,
-  aggregateFishCirculation,
-  aggregateCropFlow,
-  aggregateStockMarket,
-  aggregateMarketActivity,
-  aggregateDeposits,
-  aggregateWealthMetrics,
-  countActivePlayers,
-  getMarketPricesForDate,
-};
