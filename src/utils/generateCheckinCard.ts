@@ -1,28 +1,55 @@
-// @ts-check
-const { DateTime } = require("luxon");
+import { DateTime } from "luxon";
 
-const LruCache = require("./lruCache");
-const { renderCard, fetchAvatarDataUri } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { renderCard, fetchAvatarDataUri } from "./cardRenderer";
 
-const checkinCardCache = new LruCache(256);
+const checkinCardCache = new LruCache<string, Buffer>(256);
 
-function buildCalendar(today, timezone, checkinDates, makeupDates) {
-  const cells = [];
+interface CheckinCardData {
+  username?: string;
+  userId?: string;
+  avatarUrl?: string;
+  avatarDataUri?: string | null;
+  streak?: number;
+  totalCheckins?: number;
+  xpEarned?: number;
+  multiplier?: number;
+  afterLevel?: number | null;
+  today: string;
+  timezone: string;
+  checkinDates: Set<string>;
+  makeupDates?: Set<string>;
+}
+
+interface CalendarCell {
+  date: string | null;
+  checked: boolean;
+  makeup: boolean;
+  isToday: boolean;
+}
+
+function buildCalendar(
+  today: string,
+  timezone: string,
+  checkinDates: Set<string>,
+  makeupDates: Set<string> | undefined,
+) {
+  const cells: CalendarCell[] = [];
   for (let i = 29; i >= 0; i--) {
     const d = DateTime.fromISO(today, { zone: timezone })
       .minus({ days: i })
       .toISODate();
     cells.push({
       date: d,
-      checked: checkinDates.has(d),
-      makeup: makeupDates?.has(d) || false,
+      checked: d !== null && checkinDates.has(d),
+      makeup: (d !== null && makeupDates?.has(d)) || false,
       isToday: i === 0,
     });
   }
   return cells;
 }
 
-function buildMarkup(data) {
+function buildMarkup(data: CheckinCardData) {
   const {
     username,
     avatarDataUri,
@@ -48,13 +75,13 @@ function buildMarkup(data) {
   const cells = buildCalendar(today, timezone, checkinDates, makeupDates);
 
   // 5 列 × 6 欄 = 30 格（橫向排版避免吃高度）
-  const calendarRows = [];
+  const calendarRows: CalendarCell[][] = [];
   for (let r = 0; r < 5; r++) {
     calendarRows.push(cells.slice(r * 6, r * 6 + 6));
   }
 
   const CELL = 64;
-  const renderCell = (cell) => {
+  const renderCell = (cell: CalendarCell) => {
     if (cell.isToday) {
       // 今天：紅色填滿 + 內外雙框，視覺最強
       return `<div style="display:flex;width:${CELL}px;height:${CELL}px;background:${accent};border:4px solid ${ink};box-sizing:border-box;"></div>`;
@@ -82,7 +109,7 @@ function buildMarkup(data) {
     : `<div style="display:flex;width:88px;height:88px;background:${ink};color:${card};font-family:'NotoSansTC';font-weight:900;font-size:40px;justify-content:center;align-items:center;border:3px solid ${ink};">${(username || "?").charAt(0).toUpperCase()}</div>`;
 
   const bonusHtml =
-    multiplier > 1
+    (multiplier ?? 0) > 1
       ? `<div style="display:flex;margin-top:10px;padding:6px 18px;background:${accent};color:${card};font-family:'NotoSansTC';font-weight:900;font-size:18px;letter-spacing:6px;">CHAIN BONUS x${multiplier}</div>`
       : `<div style="display:flex;margin-top:10px;font-family:'SpaceMono';font-size:14px;letter-spacing:4px;color:${muted};">CONNECT 7 DAYS · UNLOCK x1.5</div>`;
 
@@ -150,7 +177,7 @@ function buildMarkup(data) {
   `;
 }
 
-function buildCacheKey(data) {
+function buildCacheKey(data: CheckinCardData) {
   const dates = data.checkinDates
     ? [...data.checkinDates].sort().join(",")
     : "";
@@ -170,7 +197,7 @@ function buildCacheKey(data) {
   ].join("|");
 }
 
-async function generateCheckinCard(data) {
+async function generateCheckinCard(data: CheckinCardData) {
   const cacheKey = buildCacheKey(data);
   const cached = checkinCardCache.get(cacheKey);
   if (cached) return cached;
@@ -183,4 +210,4 @@ async function generateCheckinCard(data) {
   return buf;
 }
 
-module.exports = generateCheckinCard;
+export = generateCheckinCard;

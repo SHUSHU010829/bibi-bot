@@ -1,4 +1,4 @@
-const axios = require("axios");
+import axios from "axios";
 
 /**
  * Satori 不會 render emoji glyph（NotoSansTC / SpaceMono 都沒有），
@@ -7,7 +7,7 @@ const axios = require("axios");
  * 結果在記憶體 LRU 風格快取，同一個 emoji 不會重複下載。
  */
 
-const CACHE = new Map();
+const CACHE = new Map<string, string>();
 const MAX_CACHE = 256;
 
 // 這個抓取是算圖的 critical path：cardRenderer 整張卡只有 RENDER_TIMEOUT_MS
@@ -18,20 +18,20 @@ const FETCH_TIMEOUT_MS = 1200;
 // 失敗也要記下來：沒有負快取的話，CDN 不健康期間每一次算圖都會重打一輪，
 // 每張卡都固定付一次 timeout。短 TTL 讓 CDN 恢復後能自己回到有圖狀態。
 const FAILURE_TTL_MS = 60 * 1000;
-const FAILURES = new Map();
+const FAILURES = new Map<string, number>();
 
-function toCodePoint(emoji) {
+function toCodePoint(emoji: string) {
   // 規範化：去掉 VS-16 (FE0F) 與 ZWJ 序列裡的 FE0F，避免找不到檔
-  const codes = [];
+  const codes: string[] = [];
   for (const ch of emoji) {
     const cp = ch.codePointAt(0);
-    if (cp === 0xfe0f) continue;
+    if (cp === undefined || cp === 0xfe0f) continue;
     codes.push(cp.toString(16));
   }
   return codes.join("-");
 }
 
-async function fetchTwemojiSvg(emoji) {
+async function fetchTwemojiSvg(emoji: string) {
   if (CACHE.has(emoji)) return CACHE.get(emoji);
 
   const failedAt = FAILURES.get(emoji);
@@ -54,14 +54,15 @@ async function fetchTwemojiSvg(emoji) {
 
     if (CACHE.size >= MAX_CACHE) {
       const firstKey = CACHE.keys().next().value;
-      CACHE.delete(firstKey);
+      if (firstKey !== undefined) CACHE.delete(firstKey);
     }
     CACHE.set(emoji, dataUri);
     FAILURES.delete(emoji);
     return dataUri;
   } catch (e) {
     if (FAILURES.size >= MAX_CACHE) {
-      FAILURES.delete(FAILURES.keys().next().value);
+      const firstFailed = FAILURES.keys().next().value;
+      if (firstFailed !== undefined) FAILURES.delete(firstFailed);
     }
     FAILURES.set(emoji, Date.now());
     return null;
@@ -72,11 +73,11 @@ async function fetchTwemojiSvg(emoji) {
  * 直接傳給 satori options.loadAdditionalAsset。
  * Satori 把 emoji segment 抓出來餵給這個 callback，回傳 data URI 它就會 render。
  */
-async function loadAdditionalAsset(code, segment) {
+async function loadAdditionalAsset(code: string, segment: string) {
   if (code === "emoji") {
     return (await fetchTwemojiSvg(segment)) || segment;
   }
   return segment;
 }
 
-module.exports = { loadAdditionalAsset, fetchTwemojiSvg };
+export { loadAdditionalAsset, fetchTwemojiSvg };

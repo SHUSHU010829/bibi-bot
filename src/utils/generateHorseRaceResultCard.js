@@ -4,6 +4,7 @@
 const LruCache = require("./lruCache");
 const { renderCard } = require("./cardRenderer");
 
+/** @type {LruCache<string, Buffer>} */
 const cardCache = new LruCache(32);
 
 const PALETTE = {

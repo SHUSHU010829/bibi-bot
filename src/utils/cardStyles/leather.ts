@@ -1,16 +1,9 @@
-// @ts-check
 // 皮革撲克風格：深咖啡 + 燙金邊框 + 撲克牌四角佈局 + 中央大圖騰
 // Satori 限制：右下角元素需要用 transform: rotate(180deg) 反轉。
 //   橢圓頭像框：borderRadius: 50% + 寬高比 100:120。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-  numberToWords,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, numberToWords, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#5C2317",
@@ -21,7 +14,7 @@ const COLORS = {
   ink: "#1A0A05",
 };
 
-function pokerCorner({ suit, position }) {
+function pokerCorner({ suit, position }: { suit: string; position: string }) {
   const wrapStyle = position === "bottom-right"
     ? "position:absolute;right:28px;bottom:28px;transform:rotate(180deg);"
     : "position:absolute;left:28px;top:28px;";
@@ -32,7 +25,7 @@ function pokerCorner({ suit, position }) {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;width:1080px;height:600px;background:${COLORS.bg};padding:14px;box-sizing:border-box;font-family:'NotoSansTC';">
       <div style="display:flex;flex:1;border:2px solid ${COLORS.gold};box-sizing:border-box;padding:6px;">
@@ -44,7 +37,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14);
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -76,7 +69,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -168,4 +161,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

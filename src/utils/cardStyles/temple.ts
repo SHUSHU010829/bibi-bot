@@ -1,16 +1,8 @@
-// @ts-check
 // 廟宇籤詩風格：米黃紙底 + 朱紅外框 + 大寫漢字數字 + 紅色印章
 // Satori 限制：印章用 transform: rotate 模擬，紙質紋理用 radial-gradient 一個 spot。
 
-const {
-  fmtNumber,
-  toHanNumber,
-  toSimpleHan,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, toHanNumber, toSimpleHan, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   paper: "#F4E4C1",
@@ -26,7 +18,7 @@ function paperBg() {
   return `background:${COLORS.paper};background-image:radial-gradient(circle at 30% 20%, ${COLORS.paperShade} 0%, ${COLORS.paper} 55%);`;
 }
 
-function stamp(text) {
+function stamp(text: string) {
   return `
     <div style="display:flex;width:108px;height:108px;background:${COLORS.stamp};border:4px solid ${COLORS.vermilion};color:${COLORS.paper};font-family:'NotoSansTC';font-weight:900;font-size:38px;letter-spacing:2px;line-height:1;align-items:center;justify-content:center;transform:rotate(-4deg);box-sizing:border-box;">
       <div style="display:flex;flex-direction:column;align-items:center;">
@@ -37,7 +29,7 @@ function stamp(text) {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;width:1080px;height:600px;${paperBg()}padding:18px;box-sizing:border-box;font-family:'NotoSansTC';">
       <div style="display:flex;flex:1;border:8px solid ${COLORS.vermilion};box-sizing:border-box;padding:6px;">
@@ -49,7 +41,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 12);
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balanceHan = toHanNumber(data.totalCoins || 0);
@@ -92,7 +84,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const levelHan = toHanNumber(data.level || 0);
   const rankHan = toSimpleHan(data.rank || 0);
@@ -191,4 +183,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

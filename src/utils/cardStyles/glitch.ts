@@ -1,15 +1,9 @@
-// @ts-check
 // 故障藝術風格：黑底 + RGB 三層分離疊字 + 橫向錯位色帶 + 等寬字體
 // Satori 限制：mix-blend-mode 不支援 → 用 position:absolute + opacity 直接疊。
 // 三層疊字必須父層 position:relative + 明確寬高。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#0F0F0F",
@@ -21,7 +15,23 @@ const COLORS = {
 };
 
 // 三層疊字：粉紅 left:-2 / 青藍 left:+2 / 白 0
-function glitchText({ text, size = 64, weight = 900, family = "NotoSansTC", letter = 0, height = "auto", width = "auto" }) {
+function glitchText({
+  text,
+  size = 64,
+  weight = 900,
+  family = "NotoSansTC",
+  letter = 0,
+  height = "auto",
+  width = "auto",
+}: {
+  text: string;
+  size?: number;
+  weight?: number;
+  family?: string;
+  letter?: number;
+  height?: string;
+  width?: string;
+}) {
   const baseStyle = `font-family:'${family}';font-weight:${weight};font-size:${size}px;line-height:1;letter-spacing:${letter}px;`;
   const wrapW = width === "auto" ? "" : `width:${width};`;
   const wrapH = height === "auto" ? `height:${size + 8}px;` : `height:${height};`;
@@ -34,7 +44,9 @@ function glitchText({ text, size = 64, weight = 900, family = "NotoSansTC", lett
   `;
 }
 
-function glitchBars(bars) {
+function glitchBars(
+  bars: { y: number; h: number; color: string; opacity?: number; w?: number }[],
+) {
   // bars: [{ y, h, color, opacity, w }]
   return bars
     .map(
@@ -45,7 +57,7 @@ function glitchBars(bars) {
     .join("");
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;position:relative;width:1080px;height:600px;background:${COLORS.bg};font-family:'SpaceMono';">
       ${glitchBars([
@@ -62,7 +74,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14).toUpperCase();
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -107,7 +119,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12).toUpperCase();
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
   const rank = `#${data.rank || 0}/${data.totalUsers || 0}`;
@@ -196,4 +208,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

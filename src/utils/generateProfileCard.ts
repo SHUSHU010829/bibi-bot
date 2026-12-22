@@ -1,14 +1,14 @@
-// @ts-check
 // 等級卡入口：跟錢包卡共用同一套風格系統，依 styleId 分派到 cardStyles 模組。
 // avatarUrl 會自動 fetch 後轉 base64 data URI 注入給風格元件使用。
 
-const LruCache = require("./lruCache");
-const { getStyle, resolveStyleId } = require("./cardStyles");
-const { renderCard, fetchAvatarDataUri } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { getStyle, resolveStyleId } from "./cardStyles";
+import { renderCard, fetchAvatarDataUri } from "./cardRenderer";
+import type { LevelCardData } from "./cardStyles/types";
 
-const profileCardCache = new LruCache(256);
+const profileCardCache = new LruCache<string, Buffer>(256);
 
-function buildCacheKey(data, styleId) {
+function buildCacheKey(data: LevelCardData, styleId: string) {
   const badges = Array.isArray(data.badges)
     ? data.badges
         .map((b) => (b && typeof b === "object" ? b.id || b.key || JSON.stringify(b) : b))
@@ -33,7 +33,7 @@ function buildCacheKey(data, styleId) {
   ].join("|");
 }
 
-async function generateProfileCard(data) {
+async function generateProfileCard(data: LevelCardData) {
   const requested = data.styleId || data.theme?.styleId || data.theme?.themeId;
   const styleId = resolveStyleId(requested);
 
@@ -50,4 +50,4 @@ async function generateProfileCard(data) {
   return buf;
 }
 
-module.exports = generateProfileCard;
+export = generateProfileCard;

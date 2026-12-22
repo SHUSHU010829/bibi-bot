@@ -1,14 +1,14 @@
-// @ts-check
 // 錢包卡入口：根據使用者裝備的風格 dispatch 到對應 cardStyles 模組。
 // Satori 限制請見各 cardStyles/*.js 檔案。
 
-const LruCache = require("./lruCache");
-const { getStyle, resolveStyleId } = require("./cardStyles");
-const { renderCard } = require("./cardRenderer");
+import LruCache = require("./lruCache");
+import { getStyle, resolveStyleId } from "./cardStyles";
+import { renderCard } from "./cardRenderer";
+import type { WalletCardData } from "./cardStyles/types";
 
-const walletCardCache = new LruCache(256);
+const walletCardCache = new LruCache<string, Buffer>(256);
 
-function buildCacheKey(data, styleId) {
+function buildCacheKey(data: WalletCardData, styleId: string) {
   return [
     styleId,
     data.userId || "",
@@ -22,7 +22,7 @@ function buildCacheKey(data, styleId) {
   ].join("|");
 }
 
-async function generateWalletCard(data) {
+async function generateWalletCard(data: WalletCardData) {
   // 風格 ID 來源：data.styleId 優先；其次相容舊 data.theme.styleId
   const requested = data.styleId || data.theme?.styleId || data.theme?.themeId;
   const styleId = resolveStyleId(requested);
@@ -39,4 +39,4 @@ async function generateWalletCard(data) {
   return buf;
 }
 
-module.exports = generateWalletCard;
+export = generateWalletCard;

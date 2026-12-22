@@ -1,5 +1,21 @@
-// @ts-check
+import type { DateTime } from "luxon";
+
 const WEEKDAY_EN = ["", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
+
+interface BuildCardDataArgs {
+  now: DateTime;
+  lunarInfo: {
+    lunarYear?: string;
+    lunarMonth?: string;
+    lunarDay?: string;
+    zodiac?: string;
+    recommends?: string[];
+    avoids?: string[];
+  } | null;
+  strawResult: string | undefined;
+  nextSpecialDay: { description: string } | null;
+  daysUntilSpecialDay: number | null;
+}
 
 /**
  * 把當日資料打包成 generateMorningCard 需要的格式。
@@ -10,7 +26,7 @@ function buildCardData({
   strawResult,
   nextSpecialDay,
   daysUntilSpecialDay,
-}) {
+}: BuildCardDataArgs) {
   const dateStr = `${now.toFormat("yyyy.MM.dd")} ${WEEKDAY_EN[now.weekday] || ""}`.trim();
 
   const lunarYearLabel = lunarInfo
@@ -29,8 +45,9 @@ function buildCardData({
     lunarYearLabel,
     lunarDay,
     festivalToday: isFestivalToday,
-    festivalName: isFestivalToday ? nextSpecialDay.description : null,
-    countdownName: isFestivalToday || !nextSpecialDay ? null : nextSpecialDay.description,
+    festivalName: isFestivalToday ? nextSpecialDay!.description : null,
+    countdownName:
+      isFestivalToday || !nextSpecialDay ? null : nextSpecialDay.description,
     countdownDays: isFestivalToday ? null : daysUntilSpecialDay || null,
     fortuneText,
     recommends: lunarInfo?.recommends || [],
@@ -39,4 +56,4 @@ function buildCardData({
   };
 }
 
-module.exports = buildCardData;
+export = buildCardData;

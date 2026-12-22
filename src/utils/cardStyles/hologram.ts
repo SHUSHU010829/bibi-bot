@@ -1,15 +1,9 @@
-// @ts-check
 // 全息投影風格：深藍 + 虹彩多層疊字 + 四角 L 形掃描框 + 半透明色帶分區
 // Satori 限制：四角 L 形透過設定特定 border 邊呈現。
 //   六角形頭像近似：borderRadius: 12 + transform: rotate(45deg) 的菱形變體。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#0A1929",
@@ -21,7 +15,7 @@ const COLORS = {
   dim: "#3A6080",
 };
 
-function holoFrame(corner) {
+function holoFrame(corner: "tl" | "tr" | "bl" | "br") {
   // L 形角落：用 border 兩邊
   const sz = 28;
   const positions = {
@@ -34,7 +28,21 @@ function holoFrame(corner) {
 }
 
 // 四層疊字。父層需給明確寬度以免在 flex 中寬度塌成 0 與相鄰元素疊在一起。
-function holoText({ text, size = 60, weight = 900, family = "NotoSansTC", letter = 0, width = "auto" }) {
+function holoText({
+  text,
+  size = 60,
+  weight = 900,
+  family = "NotoSansTC",
+  letter = 0,
+  width = "auto",
+}: {
+  text: string;
+  size?: number;
+  weight?: number;
+  family?: string;
+  letter?: number;
+  width?: string;
+}) {
   const baseStyle = `font-family:'${family}';font-weight:${weight};font-size:${size}px;line-height:1;letter-spacing:${letter}px;white-space:nowrap;`;
   const wrapW = width === "auto" ? "" : `width:${width};`;
   return `
@@ -56,7 +64,7 @@ function bands() {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;position:relative;width:1080px;height:600px;background:${COLORS.bg};font-family:'NotoSansTC';">
       ${bands()}
@@ -68,7 +76,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14);
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
   const balance = fmtNumber(data.totalCoins || 0);
@@ -108,7 +116,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -203,4 +211,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

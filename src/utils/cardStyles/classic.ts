@@ -1,14 +1,8 @@
-// @ts-check
 // 經典紅（免費預設）：米黃紙 + 朱紅 + 墨褐 + Mono 卡號感
 // 使用者沒裝備任何商店風格時的 fallback。視覺上有意保留原本的舒舒卡風格。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   card: "#F4ECD8",
@@ -18,7 +12,7 @@ const COLORS = {
   subtle: "#E8DFC8",
 };
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const safeName = safeUsername(data.username, 14);
   const displayName = safeName.toUpperCase();
   const logoChar = avatarFallbackChar(safeName);
@@ -76,7 +70,7 @@ function wallet(data) {
   `;
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const username = data.username || "?";
   const tier = data.tier || { color: COLORS.accent, emoji: "", label: "—" };
   const accent = data.cardAccent || tier.color || COLORS.accent;
@@ -105,7 +99,7 @@ function level(data) {
     )
     .join("");
 
-  function fmtVoice(min) {
+  function fmtVoice(min: number | null | undefined) {
     if (!min || min <= 0) return "0m";
     if (min < 60) return `${min}m`;
     const h = Math.floor(min / 60);
@@ -198,4 +192,4 @@ function level(data) {
   `;
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };

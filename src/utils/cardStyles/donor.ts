@@ -1,17 +1,10 @@
-// @ts-check
 // 贊助限定卡面：墨黑 + 金箔。專為抖內贈舒人 / 滿腹詩舒解鎖的卡面。
 //
 // Satori 限制：避免 backdrop-filter / gradient text。border 沿用 leather 的
 // 雙層金框結構，加一個右上「THANK YOU」金箔印章。
 
-const {
-  fmtNumber,
-  xpProgress,
-  avatarFallbackChar,
-  htmlEscape,
-  safeUsername,
-  numberToWords,
-} = require("./_shared");
+import { fmtNumber, xpProgress, avatarFallbackChar, htmlEscape, safeUsername, numberToWords, } from "./_shared";
+import type { LevelCardData, WalletCardData } from "./types";
 
 const COLORS = {
   bg: "#0B0B0E",
@@ -29,7 +22,7 @@ const GOLD_GRAD = `linear-gradient(135deg, ${COLORS.goldShine} 0%, ${COLORS.gold
 
 // 皇冠 icon：內嵌 SVG（字型沒有 ♔ glyph，改用向量保證渲染、不依賴網路）。
 // fill 可帶入金或墨黑，做出燙金 / 雕刻效果。
-function crownImg(fill, size) {
+function crownImg(fill: string, size: number) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="${fill}" d="M12 80 L12 60 L26 30 L39 50 L50 22 L61 50 L74 30 L88 60 L88 80 Z"/><circle cx="26" cy="28" r="5" fill="${fill}"/><circle cx="50" cy="20" r="5" fill="${fill}"/><circle cx="74" cy="28" r="5" fill="${fill}"/></svg>`;
   const uri = `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
   return `<img src="${uri}" style="display:flex;width:${size}px;height:${size}px;" />`;
@@ -41,7 +34,7 @@ function metalTexture() {
 }
 
 // 浮雕卡號：取 userId 數字尾段，套 AmEx 4-6-5 分組。
-function cardNumberFrom(userId) {
+function cardNumberFrom(userId: string | undefined) {
   const d = String(userId || "")
     .replace(/\D/g, "")
     .padStart(15, "3")
@@ -51,7 +44,7 @@ function cardNumberFrom(userId) {
 
 // 自訂卡號（限英數與空白、≤20 字）：使用者自行以空白分段就尊重原樣，
 // 否則每 4 字一組以空白分隔，做出信用卡分段感。
-function formatCustomCardNumber(raw) {
+function formatCustomCardNumber(raw: string | null | undefined) {
   const s = String(raw || "")
     .replace(/[^0-9A-Za-z ]/g, "")
     .replace(/\s+/g, " ")
@@ -61,11 +54,11 @@ function formatCustomCardNumber(raw) {
   if (!s) return null;
   if (s.includes(" ")) return s;
   // s 非空，/.{1,4}/g 必定有命中
-  return /** @type {RegExpMatchArray} */ (s.match(/.{1,4}/g)).join(" ");
+  return (s.match(/.{1,4}/g) as RegExpMatchArray).join(" ");
 }
 
 // 決定要顯示的卡號：自訂優先，否則回退 userId 衍生。
-function resolveCardNumber(data) {
+function resolveCardNumber(data: WalletCardData) {
   return formatCustomCardNumber(data.cardNumber) || cardNumberFrom(data.userId);
 }
 
@@ -80,7 +73,7 @@ function thankStamp() {
 
 // 四角燙金框飾：每個角只畫相鄰兩邊，形成 L 形包角。
 function cornerOrnaments() {
-  const mk = (pos, borders) =>
+  const mk = (pos: string, borders: string) =>
     `<div style="display:flex;position:absolute;${pos}width:20px;height:20px;${borders}"></div>`;
   return `
     ${mk("left:13px;top:13px;", `border-left:2px solid ${COLORS.goldShine};border-top:2px solid ${COLORS.goldShine};`)}
@@ -90,7 +83,7 @@ function cornerOrnaments() {
   `;
 }
 
-function frame(inner) {
+function frame(inner: string) {
   return `
     <div style="display:flex;width:1080px;height:600px;background:${COLORS.bg};background-image:radial-gradient(circle at 50% 16%, #1d160c 0%, ${COLORS.bg} 62%);padding:14px;box-sizing:border-box;font-family:'NotoSansTC';">
       <!-- 漸層燙金外框（以 padding 露出底層 gradient 當邊） -->
@@ -107,7 +100,7 @@ function frame(inner) {
   `;
 }
 
-function wallet(data) {
+function wallet(data: WalletCardData) {
   const name = safeUsername(data.username, 14);
   const handle = `@${name.toUpperCase()}`;
   const cardNo = String(data.cardNo ?? "0000").padStart(4, "0");
@@ -166,7 +159,7 @@ function wallet(data) {
   return frame(inner);
 }
 
-function level(data) {
+function level(data: LevelCardData) {
   const name = safeUsername(data.username, 12);
   const pct = Math.round(xpProgress(data.currentLevelXp, data.xpToNextLevel) * 100);
 
@@ -229,4 +222,4 @@ function level(data) {
   return frame(inner);
 }
 
-module.exports = { wallet, level, COLORS };
+export { wallet, level, COLORS };
