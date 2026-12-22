@@ -1,15 +1,14 @@
-// @ts-check
-const path = require("path");
-const { createCanvas, registerFont } = require("canvas");
+import path from "node:path";
+import { createCanvas, registerFont, type CanvasRenderingContext2D } from "canvas";
 
 const FONT_DIR = path.join(__dirname, "../../../fonts");
 let fontsLoaded = false;
-function ensureFonts() {
+function ensureFonts(): void {
   if (fontsLoaded) return;
   try {
     registerFont(path.join(FONT_DIR, "NotoSansJP-Black.otf"), { family: "NotoSans", weight: "900" });
     registerFont(path.join(FONT_DIR, "NotoSansJP-Medium.otf"), { family: "NotoSans", weight: "400" });
-  } catch (e) {
+  } catch {
     // 字體載入失敗，回退到系統字體；不阻斷渲染
   }
   fontsLoaded = true;
@@ -17,10 +16,37 @@ function ensureFonts() {
 
 const SERIES_COLORS = ["#3498db", "#e67e22", "#9b59b6", "#2ecc71", "#e74c3c", "#f1c40f", "#1abc9c"];
 
-// series: [{ symbol, name, points: [{ price, timestamp }, ...] }]
-// opts.stats: [{ symbol, name, price, changePct, weekHigh, weekLow, volume, netVol, limit }]
-//   有給就在走勢圖下方加一張完整數據表（欄位對齊，資訊不必塞進訊息文字）。
-function renderMultiLine(series, opts = {}) {
+/** 一支股票的走勢線。 */
+export interface Series {
+  symbol: string;
+  name?: string;
+  points?: Array<{ price: number; timestamp: Date | string | number }>;
+}
+
+/** 走勢圖下方那張數據表的一列。 */
+export interface StatRow {
+  symbol: string;
+  name?: string;
+  price: number;
+  changePct: number;
+  weekHigh: number;
+  weekLow: number;
+  volume: number;
+  netVol: number;
+  /** 當日鎖漲 / 跌停，名稱後面加 🔺 / 🔻 */
+  limit?: "up" | "down" | null;
+}
+
+export interface MultiLineOpts {
+  width?: number;
+  height?: number;
+  chartHeight?: number;
+  title?: string;
+  /** 有給就在走勢圖下方加一張完整數據表（欄位對齊，資訊不必塞進訊息文字）。 */
+  stats?: StatRow[];
+}
+
+function renderMultiLine(series: Series[], opts: MultiLineOpts = {}): Buffer {
   ensureFonts();
   const stats = Array.isArray(opts.stats) && opts.stats.length ? opts.stats : null;
   const W = opts.width || 900;
@@ -150,7 +176,25 @@ function renderMultiLine(series, opts = {}) {
 }
 
 // 走勢圖下方的完整數據表：色塊｜代號 名稱｜現價｜今日%｜週高｜週低｜今日量｜淨買賣
-function drawStatsTable(ctx, stats, { x, y, w, rowH, headerH, colorFor }) {
+function drawStatsTable(
+  ctx: CanvasRenderingContext2D,
+  stats: StatRow[],
+  {
+    x,
+    y,
+    w,
+    rowH,
+    headerH,
+    colorFor,
+  }: {
+    x: number;
+    y: number;
+    w: number;
+    rowH: number;
+    headerH: number;
+    colorFor: (i: number) => string;
+  },
+): void {
   const right = x + w;
   // 欄位右緣（數值欄右對齊）／左緣（文字欄左對齊）
   const COL = {
@@ -230,9 +274,27 @@ function drawStatsTable(ctx, stats, { x, y, w, rowH, headerH, colorFor }) {
   });
 }
 
+/** 量柱副圖的一格；走勢圖與 K 線共用。 */
+export interface VolumeBar {
+  buyShares?: number;
+  sellShares?: number;
+}
+
+export interface SingleLineOpts {
+  width?: number;
+  height?: number;
+  title?: string;
+  /** 有給就在下方加副圖區疊量柱。 */
+  volumeBuckets?: VolumeBar[];
+}
+
 // 單股 K 線/走勢圖（折線版本，價格直接顯示）
-// opts.volumeBuckets: [{ buyShares, sellShares }, ...] 有給就在下方加副圖區疊量柱。
-function renderSingleLine(symbol, name, points, opts = {}) {
+function renderSingleLine(
+  symbol: string,
+  name: string | undefined,
+  points: Array<{ price: number }> | null | undefined,
+  opts: SingleLineOpts = {},
+): Buffer {
   ensureFonts();
   const hasVolume =
     Array.isArray(opts.volumeBuckets) && opts.volumeBuckets.length > 0;
@@ -317,7 +379,7 @@ function renderSingleLine(symbol, name, points, opts = {}) {
   ctx.fillText(`${last.toFixed(1)} (${sign}${pct.toFixed(2)}%)`, W - padR - 140, 26);
 
   if (hasVolume) {
-    drawVolumePanel(ctx, opts.volumeBuckets, {
+    drawVolumePanel(ctx, opts.volumeBuckets as VolumeBar[], {
       x: padL,
       y: volumeTop,
       w: plotW,
@@ -328,7 +390,11 @@ function renderSingleLine(symbol, name, points, opts = {}) {
   return canvas.toBuffer("image/png");
 }
 
-function drawVolumePanel(ctx, buckets, { x, y, w, h }) {
+function drawVolumePanel(
+  ctx: CanvasRenderingContext2D,
+  buckets: VolumeBar[],
+  { x, y, w, h }: { x: number; y: number; w: number; h: number },
+): void {
   // 副圖背景與框
   ctx.strokeStyle = "#3a3b46";
   ctx.lineWidth = 1;
@@ -387,9 +453,26 @@ function drawVolumePanel(ctx, buckets, { x, y, w, h }) {
   ctx.fillText("賣", lx + 14, ly);
 }
 
-// 單股 K 線（蠟燭圖）。candles: [{ open, high, low, close, buyShares?, sellShares? }]
-// 綠漲紅跌，上下影線 = high–low，實體 = open–close；有量就疊下方量柱副圖。
-function renderCandles(symbol, name, candles, opts = {}) {
+/** 一根 K 棒；buildCandles 聚合逐 tick 報價後產出。 */
+export interface Candle {
+  /** bucket 起點的 epoch 毫秒 */
+  t?: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  buyShares?: number;
+  sellShares?: number;
+}
+
+// 單股 K 線（蠟燭圖）。綠漲紅跌，上下影線 = high–low，實體 = open–close；
+// 有量就疊下方量柱副圖。
+function renderCandles(
+  symbol: string,
+  name: string | undefined,
+  candles: Candle[] | null | undefined,
+  opts: SingleLineOpts = {},
+): Buffer {
   ensureFonts();
   const pts = (candles || []).filter(
     (c) => c && Number.isFinite(c.open) && Number.isFinite(c.close)
@@ -491,8 +574,4 @@ function renderCandles(symbol, name, candles, opts = {}) {
   return canvas.toBuffer("image/png");
 }
 
-module.exports = {
-  renderMultiLine,
-  renderSingleLine,
-  renderCandles,
-};
+export { renderMultiLine, renderSingleLine, renderCandles };

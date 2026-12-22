@@ -1,33 +1,78 @@
-require("colors");
-const {
+import "colors";
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags,
-} = require("discord.js");
-const { stockSystem } = require("../../config");
-const grantCoins = require("../economy/grantCoins");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const { calcDividendTax, routeToTreasury } = require("./stockTax");
+  type Client,
+  type SendableChannels,
+} from "discord.js";
+import { stockSystem } from "../../config";
+import grantCoins from "../economy/grantCoins";
+import { MONEY_EMOJI } from "../../constants/coin";
+import { calcDividendTax, routeToTreasury } from "./stockTax";
+import type { PoolEntry } from "./priceEngine";
+import type { StockMarketDoc } from "../../types/db";
 
-function getDividendConfig() {
-  return stockSystem?.dividend || {};
+interface DividendCfg {
+  enabled?: boolean;
+  cronSchedule?: string;
+  timezone?: string;
+  weeksPerYear?: number;
+  minPayoutPerHolder?: number;
 }
 
-function getPoolBySymbol(symbol) {
-  return (stockSystem?.pool || []).find((p) => p.symbol === symbol) || null;
+/** 單一股東的本週入帳，彙總成 DM 用。 */
+interface RecipientDetail {
+  userId: string;
+  shares: number;
+  payout: number;
+}
+
+/** 單一個股的本週派息結果。 */
+export interface DividendSummary {
+  symbol: string;
+  name: string;
+  annualYield: number;
+  currentPrice: number;
+  perSharePerWeek: number;
+  recipients: number;
+  totalPaid: number;
+  totalTax: number;
+  recipientDetails: RecipientDetail[];
+}
+
+/** payoutForStock 吃的最小形狀（下市結算也會拿非 DB 文件呼叫）。 */
+type StockLike = Pick<StockMarketDoc, "symbol" | "name" | "currentPrice">;
+
+function getDividendConfig(): DividendCfg {
+  return (stockSystem?.dividend || {}) as DividendCfg;
+}
+
+function getPoolBySymbol(symbol: string): PoolEntry | null {
+  return ((stockSystem?.pool || []) as unknown as PoolEntry[]).find((p) => p.symbol === symbol) || null;
 }
 
 // 計算單筆持倉的本週應發配息
-function computePayout(shares, currentPrice, annualYield, weeksPerYear, minPerHolder) {
+function computePayout(
+  shares: number,
+  currentPrice: number,
+  annualYield: number,
+  weeksPerYear: number,
+  minPerHolder: number,
+): number {
   if (shares <= 0 || annualYield <= 0 || currentPrice <= 0) return 0;
-  const raw = shares * currentPrice * annualYield / weeksPerYear;
+  const raw = (shares * currentPrice * annualYield) / weeksPerYear;
   const floored = Math.floor(raw);
   if (floored >= 1) return floored;
   return minPerHolder || 1;
 }
 
-async function payoutForStock(client, guildId, stockDoc) {
+async function payoutForStock(
+  client: Client,
+  guildId: string,
+  stockDoc: StockLike,
+): Promise<DividendSummary | null> {
   const cfg = getDividendConfig();
   const weeksPerYear = cfg.weeksPerYear || 52;
   const minPerHolder = cfg.minPayoutPerHolder ?? 1;
@@ -45,10 +90,16 @@ async function payoutForStock(client, guildId, stockDoc) {
   let totalPaid = 0;
   let totalTax = 0;
   let recipients = 0;
-  const recipientDetails = [];
+  const recipientDetails: RecipientDetail[] = [];
 
   for (const h of holders) {
-    const gross = computePayout(h.shares, stockDoc.currentPrice, annualYield, weeksPerYear, minPerHolder);
+    const gross = computePayout(
+      h.shares,
+      stockDoc.currentPrice,
+      annualYield,
+      weeksPerYear,
+      minPerHolder,
+    );
     if (gross <= 0) continue;
     const tax = calcDividendTax(gross);
     const net = gross - tax;
@@ -86,21 +137,25 @@ async function payoutForStock(client, guildId, stockDoc) {
           await routeToTreasury(client, guildId, tax).catch(() => {});
           totalTax += tax;
         }
-        await client.stockTransactionsCollection.insertOne({
-          userId: h.userId,
-          guildId,
-          symbol: stockDoc.symbol,
-          side: "dividend",
-          shares: h.shares,
-          price: stockDoc.currentPrice,
-          payout: result.granted,
-          divTax: tax,
-          annualYield,
-          timestamp: new Date(),
-        }).catch(() => {});
+        await client.stockTransactionsCollection
+          .insertOne({
+            userId: h.userId,
+            guildId,
+            symbol: stockDoc.symbol,
+            side: "dividend",
+            shares: h.shares,
+            price: stockDoc.currentPrice,
+            payout: result.granted,
+            divTax: tax,
+            annualYield,
+            timestamp: new Date(),
+          })
+          .catch(() => {});
       }
     } catch (e) {
-      console.log(`[DIV] grantCoins failed user=${h.userId} symbol=${stockDoc.symbol}: ${e?.message || e}`.yellow);
+      console.log(
+        `[DIV] grantCoins failed user=${h.userId} symbol=${stockDoc.symbol}: ${(e as Error)?.message || e}`.yellow,
+      );
     }
   }
 
@@ -117,12 +172,12 @@ async function payoutForStock(client, guildId, stockDoc) {
   };
 }
 
-async function payoutAll(client, guildId) {
+async function payoutAll(client: Client, guildId: string): Promise<DividendSummary[]> {
   if (!client.stockMarketCollection || !client.userPortfolioCollection) return [];
   const stocks = await client.stockMarketCollection
     .find({ guildId, enabled: { $ne: false } })
     .toArray();
-  const summaries = [];
+  const summaries: DividendSummary[] = [];
   for (const s of stocks) {
     const result = await payoutForStock(client, guildId, s);
     if (result && result.recipients > 0) summaries.push(result);
@@ -130,12 +185,17 @@ async function payoutAll(client, guildId) {
   return summaries;
 }
 
-async function announce(client, guildId, summaries) {
+async function announce(
+  client: Client,
+  guildId: string,
+  summaries: DividendSummary[],
+): Promise<void> {
   const channelId = stockSystem?.reportChannelId;
   if (!channelId) return;
   if (summaries.length === 0) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
-  if (!channel?.isTextBased?.()) return;
+  const ch = await client.channels.fetch(channelId).catch(() => null);
+  if (!ch?.isTextBased?.()) return;
+  const channel = ch as SendableChannels;
 
   const totalAll = summaries.reduce((a, b) => a + b.totalPaid, 0);
   const totalRecipientHits = summaries.reduce((a, b) => a + b.recipients, 0);
@@ -175,11 +235,28 @@ async function announce(client, guildId, summaries) {
     .catch(() => {});
 }
 
+interface DmEntry {
+  userId: string;
+  total: number;
+  items: Array<{
+    symbol: string;
+    name: string;
+    shares: number;
+    payout: number;
+    annualYield: number;
+    currentPrice: number;
+    perSharePerWeek: number;
+  }>;
+}
+
 // 彙總每位用戶在各股的本週配息，逐一 DM
-async function sendDmNotifications(client, summaries) {
+async function sendDmNotifications(
+  client: Client,
+  summaries: DividendSummary[] | null | undefined,
+): Promise<void> {
   if (!summaries || summaries.length === 0) return;
 
-  const perUser = new Map();
+  const perUser = new Map<string, DmEntry>();
   for (const s of summaries) {
     for (const r of s.recipientDetails || []) {
       let entry = perUser.get(r.userId);
@@ -242,15 +319,9 @@ async function sendDmNotifications(client, summaries) {
         })
         .catch(() => {});
     } catch (e) {
-      console.log(`[DIV] DM 失敗 user=${entry.userId}: ${e?.message || e}`.yellow);
+      console.log(`[DIV] DM 失敗 user=${entry.userId}: ${(e as Error)?.message || e}`.yellow);
     }
   }
 }
 
-module.exports = {
-  payoutAll,
-  payoutForStock,
-  announce,
-  sendDmNotifications,
-  computePayout,
-};
+export { payoutAll, payoutForStock, announce, sendDmNotifications, computePayout };

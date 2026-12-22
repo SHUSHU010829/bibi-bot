@@ -1,35 +1,49 @@
-// @ts-check
 // 股價走勢圖容器:把 K 線渲染成可直接 editReply 的 Components V2 Container + 附件。
 // /股市 走勢、/股市 報價、/檔案 持股 都共用這個 builder。
 
-const {
+import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MediaGalleryBuilder,
   MediaGalleryItemBuilder,
   AttachmentBuilder,
-} = require("discord.js");
+  type Client,
+} from "discord.js";
 
-const { stockSystem } = require("../../config");
-const { renderCandles } = require("./chartRenderer");
+import { stockSystem } from "../../config";
+import { renderCandles } from "./chartRenderer";
+import type { Candle } from "./chartRenderer";
+import type { StockPriceDoc, StockTransactionDoc } from "../../types/db";
 
-const PERIOD_MS = {
+const PERIOD_MS: Record<string, number> = {
   "1d": 24 * 60 * 60 * 1000,
   "1w": 7 * 24 * 60 * 60 * 1000,
   "1m": 30 * 24 * 60 * 60 * 1000,
 };
-const PERIOD_LABEL = { "1d": "近 24 小時", "1w": "近 7 天", "1m": "近 30 天" };
-const DEFAULT_CANDLE_MINUTES = { "1d": 15, "1w": 240, "1m": 1440 };
+const PERIOD_LABEL: Record<string, string> = {
+  "1d": "近 24 小時",
+  "1w": "近 7 天",
+  "1m": "近 30 天",
+};
+const DEFAULT_CANDLE_MINUTES: Record<string, number> = { "1d": 15, "1w": 240, "1m": 1440 };
 
-function candleMinutesFor(period) {
-  const cfg = stockSystem?.chart?.candleMinutes || {};
+function candleMinutesFor(period: string): number {
+  const cfg = (stockSystem?.chart?.candleMinutes || {}) as Record<string, number>;
   return cfg[period] || DEFAULT_CANDLE_MINUTES[period] || 60;
 }
 
+/** buildCandles 自己組的 K 棒：bucket 起點與買賣量一定有值。 */
+type BuiltCandle = Required<Pick<Candle, "t" | "buyShares" | "sellShares">> & Candle;
+
 // 把逐 tick 價格點依 bucket 聚合成 K 棒（O=首、H=max、L=min、C=末），並把成交量分進同 bucket。
-function buildCandles(points, trades, bucketMs, maxCount) {
-  const map = new Map();
+function buildCandles(
+  points: Pick<StockPriceDoc, "price" | "timestamp">[],
+  trades: Pick<StockTransactionDoc, "side" | "shares" | "timestamp">[],
+  bucketMs: number,
+  maxCount: number,
+): BuiltCandle[] {
+  const map = new Map<number, BuiltCandle>();
   for (const p of points) {
     const key = Math.floor(new Date(p.timestamp).getTime() / bucketMs) * bucketMs;
     let c = map.get(key);
@@ -53,7 +67,16 @@ function buildCandles(points, trades, bucketMs, maxCount) {
   return arr.slice(-maxCount);
 }
 
-async function buildChartContainer(client, { guildId, symbol, period }) {
+/** 走勢圖訊息的素材；畫不出圖時 container 為 null，attachment 改成給玩家看的文字。 */
+export interface ChartContainerResult {
+  container: ContainerBuilder | null;
+  attachment: AttachmentBuilder | string | null;
+}
+
+async function buildChartContainer(
+  client: Client,
+  { guildId, symbol, period }: { guildId: string; symbol: string; period: string },
+): Promise<ChartContainerResult> {
   const market = await client.stockMarketCollection.findOne({ guildId, symbol });
   if (!market) {
     return { container: null, attachment: `❌ 找不到股票代號 \`${symbol}\`。` };
@@ -82,8 +105,8 @@ async function buildChartContainer(client, { guildId, symbol, period }) {
   const maxCount = stockSystem?.chart?.candleCount || 40;
   const candles = buildCandles(points, trades, bucketMs, maxCount);
 
-  let attachment = null;
-  let fileName = null;
+  let attachment: AttachmentBuilder | null = null;
+  let fileName: string | null = null;
   try {
     const buf = renderCandles(symbol, market.name, candles, {
       title: `${symbol} ${market.name}｜${period} K 線(${candles.length} 根)`,
@@ -92,7 +115,7 @@ async function buildChartContainer(client, { guildId, symbol, period }) {
     attachment = new AttachmentBuilder(buf, { name: fileName });
   } catch (chartErr) {
     console.log(
-      `[WARN] stock candle render failed, falling back to text: ${chartErr.message}`
+      `[WARN] stock candle render failed, falling back to text: ${(chartErr as Error).message}`
     );
   }
 
@@ -173,7 +196,7 @@ async function buildChartContainer(client, { guildId, symbol, period }) {
 }
 
 // 走勢圖生成失敗時用的 ASCII sparkline，把點壓縮到一行 8 格高度。
-function buildAsciiSparkline(prices) {
+function buildAsciiSparkline(prices: number[]): string {
   if (!prices.length) return "(無資料)";
   const blocks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
   const min = Math.min(...prices);
@@ -195,4 +218,4 @@ function buildAsciiSparkline(prices) {
     .join("");
 }
 
-module.exports = { buildChartContainer, PERIOD_MS, PERIOD_LABEL };
+export { buildChartContainer, PERIOD_MS, PERIOD_LABEL };

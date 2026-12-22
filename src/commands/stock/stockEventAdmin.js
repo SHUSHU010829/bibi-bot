@@ -172,7 +172,7 @@ module.exports = {
           name,
           effect,
           stock: target,
-          dir: effect >= 0 ? "up" : "dn",
+          dir: /** @type {"up" | "dn"} */ (effect >= 0 ? "up" : "dn"),
         };
         const result = await fireEvent(client, guildId, def.id, {
           force,

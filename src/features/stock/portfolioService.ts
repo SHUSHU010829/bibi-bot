@@ -1,12 +1,24 @@
-// @ts-check
-require("colors");
+import "colors";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { fields } from "../../types/mongo";
+import type { UserPortfolioDoc } from "../../types/db";
 
-async function getPosition(client, userId, guildId, symbol) {
+async function getPosition(
+  client: Client,
+  userId: string,
+  guildId: string,
+  symbol: string,
+): Promise<WithId<UserPortfolioDoc> | null> {
   if (!client.userPortfolioCollection) return null;
   return client.userPortfolioCollection.findOne({ userId, guildId, symbol });
 }
 
-async function getAllPositions(client, userId, guildId) {
+async function getAllPositions(
+  client: Client,
+  userId: string,
+  guildId: string,
+): Promise<WithId<UserPortfolioDoc>[]> {
   if (!client.userPortfolioCollection) return [];
   return client.userPortfolioCollection
     .find({ userId, guildId, shares: { $gt: 0 } })
@@ -14,14 +26,27 @@ async function getAllPositions(client, userId, guildId) {
 }
 
 // 加權平均：(oldShares * oldAvg + newShares * price) / (oldShares + newShares)
-function calcNewAvgCost(oldShares, oldAvg, addShares, price) {
+function calcNewAvgCost(oldShares: number, oldAvg: number, addShares: number, price: number): number {
   if (addShares <= 0) return oldAvg;
   const totalShares = oldShares + addShares;
   if (totalShares <= 0) return 0;
   return (oldShares * oldAvg + addShares * price) / totalShares;
 }
 
-async function addPosition(client, userId, guildId, symbol, addShares, price) {
+/** 持倉變動後的股數與均價。 */
+export interface PositionSnapshot {
+  shares: number;
+  avgCost: number;
+}
+
+async function addPosition(
+  client: Client,
+  userId: string,
+  guildId: string,
+  symbol: string,
+  addShares: number,
+  price: number,
+): Promise<PositionSnapshot | null> {
   if (!client.userPortfolioCollection) return null;
   const existing = await getPosition(client, userId, guildId, symbol);
   const oldShares = existing?.shares || 0;
@@ -32,24 +57,30 @@ async function addPosition(client, userId, guildId, symbol, addShares, price) {
   await client.userPortfolioCollection.updateOne(
     { userId, guildId, symbol },
     {
-      $set: {
+      $set: fields<UserPortfolioDoc>({
         shares: newShares,
         avgCost: newAvg,
         updatedAt: new Date(),
-      },
-      $setOnInsert: {
+      }),
+      $setOnInsert: fields<UserPortfolioDoc>({
         userId,
         guildId,
         symbol,
         createdAt: new Date(),
-      },
+      }),
     },
-    { upsert: true }
+    { upsert: true },
   );
   return { shares: newShares, avgCost: newAvg };
 }
 
-async function reducePosition(client, userId, guildId, symbol, removeShares) {
+async function reducePosition(
+  client: Client,
+  userId: string,
+  guildId: string,
+  symbol: string,
+  removeShares: number,
+): Promise<PositionSnapshot | null> {
   if (!client.userPortfolioCollection) return null;
   const existing = await getPosition(client, userId, guildId, symbol);
   if (!existing || existing.shares < removeShares) return null;
@@ -60,15 +91,9 @@ async function reducePosition(client, userId, guildId, symbol, removeShares) {
   }
   await client.userPortfolioCollection.updateOne(
     { userId, guildId, symbol },
-    { $set: { shares: remaining, updatedAt: new Date() } }
+    { $set: fields<UserPortfolioDoc>({ shares: remaining, updatedAt: new Date() }) },
   );
   return { shares: remaining, avgCost: existing.avgCost };
 }
 
-module.exports = {
-  getPosition,
-  getAllPositions,
-  calcNewAvgCost,
-  addPosition,
-  reducePosition,
-};
+export { getPosition, getAllPositions, calcNewAvgCost, addPosition, reducePosition };

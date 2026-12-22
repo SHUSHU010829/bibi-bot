@@ -1,24 +1,108 @@
-// @ts-check
-require("colors");
-const { DateTime } = require("luxon");
-const { stockSystem } = require("../../config");
-const { MONEY_EMOJI } = require("../../constants/coin");
-const grantCoins = require("../economy/grantCoins");
-const portfolioService = require("./portfolioService");
-const { limitBounds } = require("./priceEngine");
-const { calcSellTax, calcDayTradeTax, routeToTreasury } = require("./stockTax");
+import "colors";
+import { DateTime } from "luxon";
+import type { Client } from "discord.js";
+import type { WithId } from "mongodb";
+import { stockSystem } from "../../config";
+import { MONEY_EMOJI } from "../../constants/coin";
+import grantCoins from "../economy/grantCoins";
+import * as portfolioService from "./portfolioService";
+import { limitBounds } from "./priceEngine";
+import { calcSellTax, calcDayTradeTax, routeToTreasury } from "./stockTax";
+import type { StockMarketDoc, StockTransactionDoc } from "../../types/db";
 
-function calcFee(amount) {
+type MemberLike = Parameters<typeof grantCoins>[1]["member"];
+
+/** 下單的共同輸入。shares 為 "all" / null 時代表全倉（只有賣出與回補支援）。 */
+interface TradeOpts {
+  userId: string;
+  guildId: string;
+  username?: string;
+  member?: MemberLike;
+  symbol: string;
+  shares: number | "all" | null | undefined;
+  /** 強制賣出（下市結算）時略過跌停檢查 */
+  ignoreLimit?: boolean;
+}
+
+/** 累積到下一個 tick 才反映的買 / 賣壓；config 關閉或零股時為 null。 */
+export type TradeImpact = { deferred: boolean; side: string; shares: number } | null;
+
+export type BuyResult =
+  | {
+      ok: false;
+      reason:
+        | "invalid_shares"
+        | "no_symbol"
+        | "delist_warning"
+        | "limit_up"
+        | "insufficient_balance"
+        | "exceeds_max_shares"
+        | "grant_failed";
+      message: string;
+    }
+  | {
+      ok: true;
+      symbol: string;
+      name: string;
+      shares: number;
+      price: number;
+      totalCost: number;
+      fee: number;
+      totalOut: number;
+      newShares: number;
+      newAvgCost: number;
+      balanceAfter: number;
+      impact: TradeImpact;
+    };
+
+export type SellResult =
+  | {
+      ok: false;
+      reason:
+        | "no_symbol"
+        | "limit_down"
+        | "no_position"
+        | "invalid_shares"
+        | "exceeds_position"
+        | "grant_failed";
+      message: string;
+    }
+  | {
+      ok: true;
+      symbol: string;
+      name: string;
+      shares: number;
+      price: number;
+      proceeds: number;
+      fee: number;
+      sellTax: number;
+      dayTradeTax: number;
+      totalTax: number;
+      isDayTrade: boolean;
+      netProceeds: number;
+      pnl: number;
+      avgCost: number;
+      remainingShares: number;
+      balanceAfter: number;
+      impact: TradeImpact;
+    };
+
+function calcFee(amount: number): number {
   const rate = stockSystem?.feeRate ?? 0.01;
   const minFee = stockSystem?.minFee ?? 5;
   return Math.max(minFee, Math.floor(amount * rate));
 }
 
 // 當日沖銷判定：同股在今日（Taipei）曾有買進紀錄。
-async function hasBuyToday(client, userId, guildId, symbol) {
+async function hasBuyToday(
+  client: Client,
+  userId: string,
+  guildId: string,
+  symbol: string,
+): Promise<boolean> {
   if (!client.stockTransactionsCollection) return false;
   const tz = stockSystem?.timezone || "Asia/Taipei";
-  const today = /** @type {string} */ (DateTime.now().setZone(tz).toISODate());
+  const today = DateTime.now().setZone(tz).toISODate() as string;
   const startOfDay = DateTime.fromISO(today, { zone: tz }).toJSDate();
   const doc = await client.stockTransactionsCollection
     .findOne({ userId, guildId, symbol, side: "buy", timestamp: { $gte: startOfDay } })
@@ -26,20 +110,21 @@ async function hasBuyToday(client, userId, guildId, symbol) {
   return !!doc;
 }
 
+/** 漲跌停狀態；config 關閉時 bounded 為 false，此時沒有界線可讀。 */
+export type LimitState =
+  | { bounded: false; atUp: false; atDown: false }
+  | {
+      bounded: true;
+      refPrice: number;
+      up: number;
+      down: number;
+      pct: number;
+      atUp: boolean;
+      atDown: boolean;
+    };
+
 // 當日漲跌停狀態：以開盤價為基準，判斷現價是否已頂到 ±limitPct。
-/**
- * @returns {| { bounded: false; atUp: false; atDown: false }
- *   | {
- *       bounded: true;
- *       refPrice: number;
- *       up: number;
- *       down: number;
- *       pct: number;
- *       atUp: boolean;
- *       atDown: boolean;
- *     }}
- */
-function getLimitState(market) {
+function getLimitState(market: Pick<StockMarketDoc, "openPrice" | "currentPrice">): LimitState {
   const ref = market.openPrice || market.currentPrice;
   const b = limitBounds(ref, stockSystem?.limitBoard);
   if (!b) return { bounded: false, atUp: false, atDown: false };
@@ -56,7 +141,13 @@ function getLimitState(market) {
 
 // 交易不再即時改價：把買 / 賣壓累積到 pendingImpactShares（買為正、賣為負），
 // 等下一次 tick 連同隨機波動一起反映（見 marketScheduler.tickOnce）。
-async function applyTradeImpact(client, market, guildId, side, shares) {
+async function applyTradeImpact(
+  client: Client,
+  market: WithId<StockMarketDoc>,
+  guildId: string,
+  side: "buy" | "sell",
+  shares: number,
+): Promise<TradeImpact> {
   const cfg = stockSystem?.priceImpact;
   if (!cfg?.enabled || !(shares > 0)) return null;
   const signed = (side === "buy" ? 1 : -1) * shares;
@@ -67,12 +158,16 @@ async function applyTradeImpact(client, market, guildId, side, shares) {
   return { deferred: true, side, shares: signed };
 }
 
-async function getMarketEntry(client, guildId, symbol) {
+async function getMarketEntry(
+  client: Client,
+  guildId: string,
+  symbol: string,
+): Promise<WithId<StockMarketDoc> | null> {
   if (!client.stockMarketCollection) return null;
   return client.stockMarketCollection.findOne({ guildId, symbol });
 }
 
-function isMarketOpen(now = new Date()) {
+function isMarketOpen(now = new Date()): boolean {
   // 簡單時段檢查：09:00–21:00 Taipei
   const tz = stockSystem?.timezone || "Asia/Taipei";
   const openHour = stockSystem?.marketOpenHour ?? 9;
@@ -87,11 +182,13 @@ function isMarketOpen(now = new Date()) {
   return h >= openHour && h < closeHour;
 }
 
-async function buyMarket(client, opts) {
-  const { userId, guildId, username, member, symbol, shares } = opts;
-  if (!Number.isInteger(shares) || shares <= 0) {
+async function buyMarket(client: Client, opts: TradeOpts): Promise<BuyResult> {
+  const { userId, guildId, username, member, symbol } = opts;
+  const shares = opts.shares;
+  if (!Number.isInteger(shares) || (shares as number) <= 0) {
     return { ok: false, reason: "invalid_shares", message: "❌ 買入股數需為正整數。" };
   }
+  const qty = shares as number;
 
   const market = await getMarketEntry(client, guildId, symbol);
   if (!market || market.enabled === false) {
@@ -116,7 +213,7 @@ async function buyMarket(client, opts) {
   }
 
   const price = market.currentPrice;
-  const totalCost = Math.floor(price * shares);
+  const totalCost = Math.floor(price * qty);
   const fee = calcFee(totalCost);
   const totalOut = totalCost + fee;
 
@@ -134,7 +231,7 @@ async function buyMarket(client, opts) {
   // 持股上限
   const maxShares = market.maxSharesPerUser ?? stockSystem?.maxSharesPerUser ?? 500;
   const existing = await portfolioService.getPosition(client, userId, guildId, symbol);
-  const after = (existing?.shares || 0) + shares;
+  const after = (existing?.shares || 0) + qty;
   if (after > maxShares) {
     return {
       ok: false,
@@ -151,7 +248,7 @@ async function buyMarket(client, opts) {
     amount: -totalCost,
     source: "stock_buy",
     member,
-    meta: { symbol, shares, price },
+    meta: { symbol, shares: qty, price },
   });
   if (!grantBuy) {
     return { ok: false, reason: "grant_failed", message: "❌ 扣款失敗，請稍後再試。" };
@@ -163,35 +260,42 @@ async function buyMarket(client, opts) {
     amount: -fee,
     source: "stock_fee",
     member,
-    meta: { symbol, shares, side: "buy" },
+    meta: { symbol, shares: qty, side: "buy" },
   });
 
   // 更新持倉
   // addPosition 只有在 userPortfolioCollection 沒掛上時才回 null，那時這個指令根本走不到這裡
-  const newPos = /** @type {{ shares: number; avgCost: number }} */ (
-    await portfolioService.addPosition(client, userId, guildId, symbol, shares, price)
-  );
-
-  // 紀錄交易
-  await client.stockTransactionsCollection.insertOne({
+  const newPos = (await portfolioService.addPosition(
+    client,
     userId,
     guildId,
     symbol,
-    side: "buy",
-    shares,
+    qty,
     price,
-    totalCost,
-    fee,
-    timestamp: new Date(),
-  }).catch(() => {});
+  )) as portfolioService.PositionSnapshot;
 
-  const impact = await applyTradeImpact(client, market, guildId, "buy", shares).catch(() => null);
+  // 紀錄交易
+  await client.stockTransactionsCollection
+    .insertOne({
+      userId,
+      guildId,
+      symbol,
+      side: "buy",
+      shares: qty,
+      price,
+      totalCost,
+      fee,
+      timestamp: new Date(),
+    })
+    .catch(() => {});
+
+  const impact = await applyTradeImpact(client, market, guildId, "buy", qty).catch(() => null);
 
   return {
     ok: true,
     symbol,
     name: market.name,
-    shares,
+    shares: qty,
     price,
     totalCost,
     fee,
@@ -203,41 +307,9 @@ async function buyMarket(client, opts) {
   };
 }
 
-/**
- * @typedef {{ deferred: boolean; side: string; shares: number } | null} TradeImpact
- */
-
-/**
- * @returns {Promise<
- *   | {
- *       ok: false;
- *       reason: "no_symbol" | "limit_down" | "no_position" | "invalid_shares" | "exceeds_position" | "grant_failed";
- *       message: string;
- *     }
- *   | {
- *       ok: true;
- *       symbol: string;
- *       name: string;
- *       shares: number;
- *       price: number;
- *       proceeds: number;
- *       fee: number;
- *       sellTax: number;
- *       dayTradeTax: number;
- *       totalTax: number;
- *       isDayTrade: boolean;
- *       netProceeds: number;
- *       pnl: number;
- *       avgCost: number;
- *       remainingShares: number;
- *       balanceAfter: number;
- *       impact: TradeImpact;
- *     }
- * >}
- */
-async function sellMarket(client, opts) {
+async function sellMarket(client: Client, opts: TradeOpts): Promise<SellResult> {
   const { userId, guildId, username, member, symbol } = opts;
-  let { shares } = opts;
+  let shares = opts.shares;
 
   const market = await getMarketEntry(client, guildId, symbol);
   if (!market || market.enabled === false) {
@@ -271,16 +343,17 @@ async function sellMarket(client, opts) {
       message: `❌ 持股不足！目前持有 ${position.shares} 股，無法賣 ${shares} 股。`,
     };
   }
+  const qty = shares;
 
   const price = market.currentPrice;
-  const proceeds = Math.floor(price * shares);
+  const proceeds = Math.floor(price * qty);
   const fee = calcFee(proceeds);
   const sellTax = calcSellTax(proceeds);
   const isDayTrade = await hasBuyToday(client, userId, guildId, symbol);
   const dayTradeTax = isDayTrade ? calcDayTradeTax(proceeds) : 0;
   const totalTax = sellTax + dayTradeTax;
   const netProceeds = proceeds - fee - totalTax;
-  const pnl = Math.floor((price - position.avgCost) * shares);
+  const pnl = Math.floor((price - position.avgCost) * qty);
 
   // 收入：proceeds 全額走 stock_sell（正值）；fee / 證交稅 / 當沖稅 分別另走負值 source，
   // 每日經濟報告 outflow 才能完整看到各項扣款，stock_sell 顯示真實成交金額。
@@ -291,7 +364,7 @@ async function sellMarket(client, opts) {
     amount: proceeds,
     source: "stock_sell",
     member,
-    meta: { symbol, shares, price, pnl, avgCost: position.avgCost },
+    meta: { symbol, shares: qty, price, pnl, avgCost: position.avgCost },
   });
   if (!grantSell) {
     return { ok: false, reason: "grant_failed", message: "❌ 入帳失敗，請稍後再試。" };
@@ -303,7 +376,7 @@ async function sellMarket(client, opts) {
     amount: -fee,
     source: "stock_fee",
     member,
-    meta: { symbol, shares, side: "sell" },
+    meta: { symbol, shares: qty, side: "sell" },
   });
   if (sellTax > 0) {
     await grantCoins(client, {
@@ -313,7 +386,7 @@ async function sellMarket(client, opts) {
       amount: -sellTax,
       source: "stock_tax",
       member,
-      meta: { symbol, shares, side: "sell" },
+      meta: { symbol, shares: qty, side: "sell" },
     });
     await routeToTreasury(client, guildId, sellTax);
   }
@@ -325,37 +398,39 @@ async function sellMarket(client, opts) {
       amount: -dayTradeTax,
       source: "stock_daytrade_tax",
       member,
-      meta: { symbol, shares, side: "sell" },
+      meta: { symbol, shares: qty, side: "sell" },
     });
     await routeToTreasury(client, guildId, dayTradeTax);
   }
 
-  await portfolioService.reducePosition(client, userId, guildId, symbol, shares);
+  await portfolioService.reducePosition(client, userId, guildId, symbol, qty);
 
-  await client.stockTransactionsCollection.insertOne({
-    userId,
-    guildId,
-    symbol,
-    side: "sell",
-    shares,
-    price,
-    proceeds,
-    fee,
-    sellTax,
-    dayTradeTax,
-    pnl,
-    avgCost: position.avgCost,
-    timestamp: new Date(),
-  }).catch(() => {});
+  await client.stockTransactionsCollection
+    .insertOne({
+      userId,
+      guildId,
+      symbol,
+      side: "sell",
+      shares: qty,
+      price,
+      proceeds,
+      fee,
+      sellTax,
+      dayTradeTax,
+      pnl,
+      avgCost: position.avgCost,
+      timestamp: new Date(),
+    } satisfies StockTransactionDoc)
+    .catch(() => {});
 
-  const impact = await applyTradeImpact(client, market, guildId, "sell", shares).catch(() => null);
+  const impact = await applyTradeImpact(client, market, guildId, "sell", qty).catch(() => null);
 
   const userCoins = await client.userCoinsCollection.findOne({ userId, guildId });
   return {
     ok: true,
     symbol,
     name: market.name,
-    shares,
+    shares: qty,
     price,
     proceeds,
     fee,
@@ -366,13 +441,13 @@ async function sellMarket(client, opts) {
     netProceeds,
     pnl,
     avgCost: position.avgCost,
-    remainingShares: position.shares - shares,
+    remainingShares: position.shares - qty,
     balanceAfter: userCoins?.totalCoins || 0,
     impact,
   };
 }
 
-module.exports = {
+export {
   buyMarket,
   sellMarket,
   calcFee,
@@ -381,3 +456,4 @@ module.exports = {
   getLimitState,
   applyTradeImpact,
 };
+export type { TradeOpts };

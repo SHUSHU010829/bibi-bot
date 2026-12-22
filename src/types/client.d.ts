@@ -32,6 +32,17 @@ import type {
   GuildWarehouseRow,
   GuildWarehouseDaily,
   GuildWarehouseLog,
+  StockMarketDoc,
+  StockPriceDoc,
+  UserPortfolioDoc,
+  StockTransactionDoc,
+  StockEventDoc,
+  StockEventDefDoc,
+  StockBroadcastDoc,
+  StockShortDoc,
+  StockTreasuryDoc,
+  StockInsiderTipDoc,
+  StockKingHistoryDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -232,25 +243,25 @@ declare module "discord.js" {
     /** ShopTransactions */
     shopTransactionsCollection: Collection<Document>;
     /** StockBroadcast */
-    stockBroadcastCollection: Collection<Document>;
+    stockBroadcastCollection: Collection<StockBroadcastDoc>;
     /** StockEventDefs */
-    stockEventDefsCollection: Collection<Document>;
+    stockEventDefsCollection: Collection<StockEventDefDoc>;
     /** StockEvents */
-    stockEventsCollection: Collection<Document>;
+    stockEventsCollection: Collection<StockEventDoc>;
     /** StockInsiderTips */
-    stockInsiderTipsCollection: Collection<Document>;
+    stockInsiderTipsCollection: Collection<StockInsiderTipDoc>;
     /** StockKingHistory */
-    stockKingHistoryCollection: Collection<Document>;
+    stockKingHistoryCollection: Collection<StockKingHistoryDoc>;
     /** StockMarket */
-    stockMarketCollection: Collection<Document>;
+    stockMarketCollection: Collection<StockMarketDoc>;
     /** StockPrices */
-    stockPricesCollection: Collection<Document>;
+    stockPricesCollection: Collection<StockPriceDoc>;
     /** StockShorts */
-    stockShortsCollection: Collection<Document>;
+    stockShortsCollection: Collection<StockShortDoc>;
     /** StockTransactions */
-    stockTransactionsCollection: Collection<Document>;
+    stockTransactionsCollection: Collection<StockTransactionDoc>;
     /** StockTreasury */
-    stockTreasuryCollection: Collection<Document>;
+    stockTreasuryCollection: Collection<StockTreasuryDoc>;
     /** SuggestionPanels */
     suggestionPanelsCollection: Collection<Document>;
     /** SurveyResponses */
@@ -276,7 +287,7 @@ declare module "discord.js" {
     /** UserLevels */
     userLevelsCollection: Collection<UserLevelsDoc>;
     /** UserPortfolio */
-    userPortfolioCollection: Collection<Document>;
+    userPortfolioCollection: Collection<UserPortfolioDoc>;
     /** UserSettings */
     userSettingsCollection: Collection<Document>;
     /** VoiceSessions */
