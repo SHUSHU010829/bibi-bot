@@ -278,6 +278,16 @@ npm run smoke       # build 後跑不連 Discord / MongoDB 的啟動煙霧測試
 npm run smoke:dist  # 只跑煙霧測試，不重新 build（CI 已經 build 過，跑的是這個）
 ```
 
+在**已部署的容器裡**驗的時候要用 `smoke:dist`，不能用 `smoke`：
+
+```bash
+docker compose run --rm --no-deps bot npm run smoke:dist
+```
+
+映像在 build 完會跑 `npm prune --omit=dev` 把 `typescript` 清掉，所以容器內沒有 `tsc`，
+而 `npm run smoke` 的第一步就是 `npm run build`。容器裡的 `dist/` 本來就是建好的，直接跑
+`smoke:dist` 才對。
+
 `npm run build` 會先清空 `dist/`：`tsc` 的增量快取寫在 `dist/.tsbuildinfo`，
 如果只手動刪掉 `dist/` 而留著快取，`tsc` 會判定「沒有檔案變更」而一個檔案都不產出、
 卻仍以 exit 0 結束。兩者綁在一起刪就不會出現「build 成功但 `dist/` 是空的」。

@@ -581,6 +581,8 @@ export function emit<K extends keyof BusEvents>(e: K, payload: BusEvents[K]): vo
    需要增量的場合（`start:dev`）用 `build:dev`，不清空。
 5. **`smoke` 改成 `npm run build && node ./dist/scripts/smoke.js`**：src 版已經跑不起來
    （同第 3 點）。CI 已經 build 過，跑的是不重複 build 的 `smoke:dist`。
+   **在已部署的容器裡也只能用 `smoke:dist`**：映像 build 完跑過 `npm prune --omit=dev`，
+   `typescript` 被清掉了，容器內沒有 `tsc`，`smoke` 的第一步 `npm run build` 會失敗。
 6. `test` 維持原樣：單元測試是 Phase 2 的後半段，還沒做。
 7. **`update-calendar` / `verify-calendar` 刻意留在 `src/`**：它們寫的是
    `__dirname/../data/calender.json`，也就是 repo 裡那份（要 commit 進版控、隨映像部署）。
