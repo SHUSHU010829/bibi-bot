@@ -6,6 +6,7 @@ import {
   MessageFlags,
   type Client,
   type User,
+  type TextBasedChannel,
 } from "discord.js";
 import { mining } from "../../config";
 import * as rankService from "./rankService";
@@ -149,7 +150,8 @@ export interface AnnounceDiamondArgs {
   guildId?: string | null;
   source?: DiamondSource | string;
   qty?: number;
-  fallbackChannel?: SendableChannel | null;
+  /** 指令層直接傳 interaction.channel，所以也吃 discord.js 的頻道聯集 */
+  fallbackChannel?: SendableChannel | TextBasedChannel | null;
 }
 
 export async function announceDiamond(
@@ -233,7 +235,8 @@ export async function announceDiamond(
       }
     }
     if (fallbackChannel?.isTextBased?.()) {
-      await fallbackChannel.send(payload);
+      // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+      await (fallbackChannel as SendableChannel).send(payload);
     }
   } catch (e) {
     console.log(`[WARN] 鑽石公告送出失敗：${(e as Error).message}`.yellow);

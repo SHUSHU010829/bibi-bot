@@ -22,6 +22,7 @@ import gameTitleService = require("../../features/gameTitles/gameTitleService");
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import reminder = require("../../features/reminders/cooldownReminderService");
 import eventEngine = require("../../features/event/eventEngine");
+import type { OreDefLike } from "../../features/event/eventEngine";
 import { oreLabel } from "../../features/mining/oreLabel";
 import {
   buildOverflowConfirmView,
@@ -30,7 +31,32 @@ import {
 import { COIN_EMOJI } from "../../constants/coin";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand } from "../../types/command";
+
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家裝備與
+// 活動礦石，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const pickaxeDefs = (mining?.pickaxes || {}) as Record<
+  string,
+  Partial<NonNullable<typeof mining.pickaxes>[keyof NonNullable<typeof mining.pickaxes>]>
+>;
+const oreDefs = (mining?.ores || {}) as unknown as Record<string, OreDefLike | undefined>;
+
+/** 修理工具的庫存資訊（service 一併回傳，供按鈕顯示） */
+interface RepairToolInfo {
+  tier: string;
+  name: string;
+  count: number;
+  emoji?: string;
+}
+
+/** mineService.mineBatch 的 onProgress 參數與單步紀錄 */
+type MineProgress = NonNullable<
+  NonNullable<Parameters<typeof mineService.mineBatch>[1]>["onProgress"]
+> extends (p: infer P) => unknown
+  ? P
+  : never;
+type MineBatchStep = MineProgress["step"];
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 「背包滿了，繼續挖礦讓溢出折金幣」確認鈕 customId
 const MINE_OVERFLOW_CONFIRM_PREFIX = "mine_overflow_confirm_";
@@ -39,8 +65,8 @@ const MINE_OVERFLOW_CANCEL_PREFIX = "mine_overflow_cancel_";
 // 稀有礦石（幸運礦工任務）
 const RARE_ORES = ["iron", "gold", "diamond"];
 
-function pickaxeLabel(key) {
-  const def = mining?.pickaxes?.[key] || {};
+function pickaxeLabel(key: string) {
+  const def = pickaxeDefs[key] || {};
   return `${def.emoji || "⛏️"} ${def.name || key}`;
 }
 
@@ -68,7 +94,15 @@ function backpackSpaceLine({
 }
 
 // 訂閱免冷卻挖礦是「插隊挖一次」，原本的冷卻繼續跑，要講清楚免得玩家以為冷卻被重設。
-function freeMineLine({ usedFreeMine, freeMineLeft, freeMineLimit }) {
+function freeMineLine({
+  usedFreeMine,
+  freeMineLeft,
+  freeMineLimit,
+}: {
+  usedFreeMine?: boolean;
+  freeMineLeft?: number;
+  freeMineLimit?: number;
+}) {
   if (!usedFreeMine) return "";
   return `\n-# ⚡ 已用訂閱免冷卻挖礦（冷卻照跑）・今日還剩 **${freeMineLeft}**／${freeMineLimit} 次`;
 }
@@ -81,7 +115,7 @@ const MAX_LABEL_LEN = 80;
 // 冷卻中的 /挖礦 訊息上「🎫 使用 CD 縮短券」按鈕。
 const MINE_CD_TICKET_PREFIX = "mine_cd_use_ticket_";
 
-function parseMineCdTicketId(customId) {
+function parseMineCdTicketId(customId: string) {
   if (!customId || !customId.startsWith(MINE_CD_TICKET_PREFIX)) return null;
   const ownerId = customId.slice(MINE_CD_TICKET_PREFIX.length);
   if (!ownerId) return null;
@@ -91,7 +125,7 @@ function parseMineCdTicketId(customId) {
 // 挖礦成功訊息上「⛏️ 再挖一次」按鈕。customId = mine_again_<ownerId>
 const MINE_AGAIN_PREFIX = "mine_again_";
 
-function parseMineAgainId(customId) {
+function parseMineAgainId(customId: string) {
   if (!customId || !customId.startsWith(MINE_AGAIN_PREFIX)) return null;
   const ownerId = customId.slice(MINE_AGAIN_PREFIX.length);
   return ownerId ? { ownerId } : null;
@@ -100,7 +134,7 @@ function parseMineAgainId(customId) {
 // 挖礦成功訊息上「🎒 查看背包」按鈕。customId = mine_bag_<ownerId>
 const MINE_BAG_PREFIX = "mine_bag_";
 
-function parseMineBagId(customId) {
+function parseMineBagId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BAG_PREFIX)) return null;
   const ownerId = customId.slice(MINE_BAG_PREFIX.length);
   return ownerId ? { ownerId } : null;
@@ -110,7 +144,7 @@ function parseMineBagId(customId) {
 // 需 Lv.<unlockLevel> 解鎖並持有 CD 縮短券，實際門檻在 handler 點按時驗證。
 const MINE_BATCH_PREFIX = "mine_batch_";
 
-function parseMineBatchId(customId) {
+function parseMineBatchId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BATCH_PREFIX)) return null;
   const ownerId = customId.slice(MINE_BATCH_PREFIX.length);
   // 排除 mine_batch_qty_ / mine_batch_fix_ 這類子型別（純數字 snowflake 不含底線）
@@ -122,7 +156,7 @@ function batchUnlockLevel() {
   return mining?.batch?.unlockLevel || 0;
 }
 
-function mineAgainRow(ownerId, { includeBatch = false } = {}) {
+function mineAgainRow(ownerId: string, { includeBatch = false } = {}) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${MINE_AGAIN_PREFIX}${ownerId}`)
@@ -149,7 +183,7 @@ function mineAgainRow(ownerId, { includeBatch = false } = {}) {
 
 // 鎬子耐久警告文案的單一來源（單次挖礦 / 連續挖礦 / 冷卻畫面共用）。
 // 健康時回 null，由呼叫端印自己的中性行。
-function pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability?: number) {
+function pickaxeDurabilityWarnLine(pickaxe: string, durability: number, maxDurability?: number) {
   const warn = mining?.durabilityWarn || {};
   const label = pickaxeLabel(pickaxe);
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
@@ -162,13 +196,17 @@ function pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability?: number) 
   return null;
 }
 
-function pickaxeDurabilityLine(pickaxe, durability, maxDurability) {
+function pickaxeDurabilityLine(
+  pickaxe: string,
+  durability: number | null,
+  maxDurability: number | null,
+) {
   if (!pickaxe || pickaxe === "wood" || durability === null || durability === undefined) {
     return `🪓 **目前鎬子**\n${pickaxeLabel("wood")}（無耐久消耗）`;
   }
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
   return (
-    pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability) ||
+    pickaxeDurabilityWarnLine(pickaxe, durability, maxDurability ?? undefined) ||
     `🪓 **目前鎬子**\n${pickaxeLabel(pickaxe)}・耐久 ${durability}${maxText} 次`
   );
 }
@@ -290,7 +328,7 @@ function buildCooldownView({
   return container;
 }
 
-function buildAppraiseRow(ownerId, ts, qty, feePerStone) {
+function buildAppraiseRow(ownerId: string, ts: number, qty: number, feePerStone: number) {
   const fee = (feePerStone || 0) * (qty || 0);
   let label = `🔍 找鑑定師賭石（${qty} 顆・${fee.toLocaleString()} 金幣）`;
   if (label.length > MAX_LABEL_LEN) label = label.slice(0, MAX_LABEL_LEN);
@@ -302,7 +340,7 @@ function buildAppraiseRow(ownerId, ts, qty, feePerStone) {
   );
 }
 
-function parseAppraiseId(customId) {
+function parseAppraiseId(customId: string) {
   if (!customId || !customId.startsWith(APPRAISE_PREFIX)) return null;
   const rest = customId.slice(APPRAISE_PREFIX.length);
   const us = rest.lastIndexOf("_");
@@ -315,7 +353,7 @@ function parseAppraiseId(customId) {
 
 // 統一的挖礦執行流程，/挖礦 與「繼續（折金幣）」按鈕共用。
 // allowOverflow=true 時 mineService 會跳過背包滿檢查、roll 出的礦溢出折金幣。
-async function executeMine(client, interaction, { allowOverflow = false } = {}) {
+async function executeMine(client: Client, interaction: ChatInputCommandInteraction, { allowOverflow = false } = {}) {
   try {
     const result = await mineService.mine(client, {
       userId: interaction.user.id,
@@ -374,7 +412,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
       return interaction.editReply("🔧 挖礦失敗，請稍後再試。");
     }
 
-    const oreDef = eventEngine.resolveOreDef(result.ore) || mining.ores[result.ore];
+    const oreDef = eventEngine.resolveOreDef(result.ore) || oreDefs[result.ore];
     const value = (oreDef?.price || 0) * result.qty;
     const readyEpoch = Math.floor(result.newCooldownAt / 1000);
 
@@ -489,7 +527,7 @@ async function executeMine(client, interaction, { allowOverflow = false } = {}) 
     }
 
     if (result.durabilityBroke) {
-      const brokeDef = mining?.pickaxes?.[result.pickaxeBefore] || {};
+      const brokeDef = pickaxeDefs[result.pickaxeBefore] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 你的 ${brokeDef.name || result.pickaxeBefore} 耐久耗盡，已退回木鎬。`,
@@ -622,13 +660,13 @@ const MINE_BATCH_MODAL_PREFIX = "mine_batch_qty_";
 const MINE_BATCH_APPRAISE_PREFIX = "mine_bappr_";
 const MINE_BATCH_APPRAISE_MODAL_PREFIX = "mine_bappr_qty_";
 
-function parseMineBatchModalId(customId) {
+function parseMineBatchModalId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BATCH_MODAL_PREFIX)) return null;
   const ownerId = customId.slice(MINE_BATCH_MODAL_PREFIX.length);
   return ownerId ? { ownerId } : null;
 }
 
-function parseBatchAppraiseId(customId) {
+function parseBatchAppraiseId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BATCH_APPRAISE_PREFIX)) return null;
   if (customId.startsWith(MINE_BATCH_APPRAISE_MODAL_PREFIX)) return null;
   const rest = customId.slice(MINE_BATCH_APPRAISE_PREFIX.length);
@@ -640,7 +678,7 @@ function parseBatchAppraiseId(customId) {
   return { ownerId, ts };
 }
 
-function parseBatchAppraiseModalId(customId) {
+function parseBatchAppraiseModalId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BATCH_APPRAISE_MODAL_PREFIX)) return null;
   const rest = customId.slice(MINE_BATCH_APPRAISE_MODAL_PREFIX.length);
   const us = rest.lastIndexOf("_");
@@ -651,7 +689,7 @@ function parseBatchAppraiseModalId(customId) {
   return { ownerId, ts };
 }
 
-function buildBatchCountModal({ ownerId, maxCount }) {
+function buildBatchCountModal({ ownerId, maxCount }: { ownerId: string; maxCount: number }) {
   const modal = new ModalBuilder()
     .setCustomId(`${MINE_BATCH_MODAL_PREFIX}${ownerId}`)
     .setTitle("連續挖礦");
@@ -668,7 +706,15 @@ function buildBatchCountModal({ ownerId, maxCount }) {
   return modal;
 }
 
-function buildBatchAppraiseModal({ ownerId, ts, maxQty }) {
+function buildBatchAppraiseModal({
+  ownerId,
+  ts,
+  maxQty,
+}: {
+  ownerId: string;
+  ts: number;
+  maxQty: number;
+}) {
   const modal = new ModalBuilder()
     .setCustomId(`${MINE_BATCH_APPRAISE_MODAL_PREFIX}${ownerId}_${ts}`)
     .setTitle("賭石");
@@ -685,7 +731,12 @@ function buildBatchAppraiseModal({ ownerId, ts, maxQty }) {
   return modal;
 }
 
-function buildBatchAppraiseRow(ownerId, ts, maxQty, feePerStone) {
+function buildBatchAppraiseRow(
+  ownerId: string,
+  ts: number,
+  maxQty: number,
+  feePerStone: number,
+) {
   const maxFee = (feePerStone || 0) * (maxQty || 0);
   let label = `🔍 賭石（最多 ${maxQty} 顆・至多 ${maxFee.toLocaleString()} 金幣）`;
   if (label.length > MAX_LABEL_LEN) label = label.slice(0, MAX_LABEL_LEN);
@@ -705,7 +756,7 @@ function buildBatchAppraiseRow(ownerId, ts, maxQty, feePerStone) {
 // 低耐久停止時，若玩家有維修工具，附一顆「直接修理」按鈕。
 const MINE_BATCH_REPAIR_PREFIX = "mine_batch_fix_";
 
-function parseMineBatchRepairId(customId) {
+function parseMineBatchRepairId(customId: string) {
   if (!customId || !customId.startsWith(MINE_BATCH_REPAIR_PREFIX)) return null;
   const rest = customId.slice(MINE_BATCH_REPAIR_PREFIX.length);
   const us = rest.lastIndexOf("_");
@@ -716,7 +767,7 @@ function parseMineBatchRepairId(customId) {
   return { ownerId, tier };
 }
 
-function buildBatchRepairRow(ownerId, repairTool) {
+function buildBatchRepairRow(ownerId: string, repairTool: RepairToolInfo) {
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${MINE_BATCH_REPAIR_PREFIX}${ownerId}_${repairTool.tier}`)
@@ -726,7 +777,7 @@ function buildBatchRepairRow(ownerId, repairTool) {
   );
 }
 
-function buildBatchLockedView(required, current, passCount = 0) {
+function buildBatchLockedView(required: number, current: number, passCount = 0) {
   const passHint =
     passCount > 0
       ? `-# 你有 **連續通行證** ×${passCount}，到 \`/背包\` 按「啟用」即可立刻連續挖礦 1 小時（無視等級）！`
@@ -787,7 +838,7 @@ function buildBatchNoTicketView(free: FreeActionState | null = null) {
 }
 
 // 連續挖礦「進行中」畫面：每跑幾次刷新一次，讓玩家即時看到過程（節流由呼叫端控制）。
-function buildMineProgressView(p, steps) {
+function buildMineProgressView(p: MineProgress, steps: MineBatchStep[]) {
   const recent = steps.slice(-6).map((s) => {
     const got =
       s.qty > 0
@@ -821,12 +872,16 @@ function buildMineProgressView(p, steps) {
 }
 
 // 執行連續挖礦並呈現匯總結果。假設 interaction 已 deferReply（公開）。
-async function runMineBatch(client, interaction, { count }) {
+async function runMineBatch(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  { count }: { count?: number },
+) {
   try {
-    const progressSteps: string[] = [];
+    const progressSteps: MineBatchStep[] = [];
     let lastEditAt = 0;
     const PROGRESS_THROTTLE_MS = 900;
-    const onProgress = async (p) => {
+    const onProgress = async (p: MineProgress) => {
       progressSteps.push(p.step);
       const nowMs = Date.now();
       if (nowMs - lastEditAt < PROGRESS_THROTTLE_MS) return;
@@ -862,7 +917,7 @@ async function runMineBatch(client, interaction, { count }) {
         });
       }
       if (result.reason === "low_durability" && result.pickaxe) {
-        const pk = mining?.pickaxes?.[result.pickaxe] || {};
+        const pk = pickaxeDefs[result.pickaxe] || {};
         const c = new ContainerBuilder()
           .setAccentColor(0xe74c3c)
           .addTextDisplayComponents(
@@ -899,7 +954,7 @@ async function runMineBatch(client, interaction, { count }) {
     const oreEntries = Object.entries(result.ores);
     let totalValue = 0;
     for (const [ore, q] of oreEntries) {
-      const def = eventEngine.resolveOreDef(ore) || mining.ores[ore] || {};
+      const def: Partial<OreDefLike> = eventEngine.resolveOreDef(ore) || oreDefs[ore] || {};
       totalValue += (def.price || 0) * q;
     }
     const oreSummary = oreEntries.length
@@ -986,7 +1041,7 @@ async function runMineBatch(client, interaction, { count }) {
     }
 
     if (result.lowDurabilityPickaxe) {
-      const pk = mining?.pickaxes?.[result.lowDurabilityPickaxe] || {};
+      const pk = pickaxeDefs[result.lowDurabilityPickaxe] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 🛡️ **${pk.name || result.lowDurabilityPickaxe}** 只剩 1 次耐久，為避免斷裂退回木鎬，連續挖礦已在斷掉前停止。去 \`/合成\` 修理，或用 \`/挖礦\` 手動挖最後一下。`,
@@ -996,7 +1051,7 @@ async function runMineBatch(client, interaction, { count }) {
         () => {},
       );
     } else if (result.pickaxeBrokeFrom) {
-      const brokeDef = mining?.pickaxes?.[result.pickaxeBrokeFrom] || {};
+      const brokeDef = pickaxeDefs[result.pickaxeBrokeFrom] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 💔 第 ${result.performed} 次挖礦時，你的 ${brokeDef.name || result.pickaxeBrokeFrom} 耐久耗盡、已退回木鎬，連續挖礦提前結束。`,
@@ -1004,10 +1059,12 @@ async function runMineBatch(client, interaction, { count }) {
       );
       dmPickaxeBroke(interaction, result.pickaxeBrokeFrom).catch(() => {});
     } else if (typeof result.durabilityAfter === "number") {
+      // 有耐久數字就必定有鎬子，這個 fallback 實際走不到
+      const pickaxeKey = result.pickaxe || "";
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          pickaxeDurabilityWarnLine(result.pickaxe, result.durabilityAfter) ||
-            `**鎬子耐久**\n${pickaxeLabel(result.pickaxe)} 剩 ${result.durabilityAfter} 次`,
+          pickaxeDurabilityWarnLine(pickaxeKey, result.durabilityAfter) ||
+            `**鎬子耐久**\n${pickaxeLabel(pickaxeKey)} 剩 ${result.durabilityAfter} 次`,
         ),
       );
     }
@@ -1146,7 +1203,7 @@ async function runMineBatch(client, interaction, { count }) {
   }
 }
 
-async function sendLegendaryAnnouncement(client, interaction) {
+async function sendLegendaryAnnouncement(client: Client, interaction: ChatInputCommandInteraction) {
   await diamondAnnouncer.announceDiamond(client, {
     user: interaction.user,
     guildId: interaction.guildId as string,
@@ -1155,7 +1212,7 @@ async function sendLegendaryAnnouncement(client, interaction) {
   });
 }
 
-function miningChannelButtonRow(guildId, label) {
+function miningChannelButtonRow(guildId: string | null, label: string) {
   const channelId = commandChannels?.mining?.[0] || normalChannelId;
   if (!guildId || !channelId) return null;
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -1166,7 +1223,7 @@ function miningChannelButtonRow(guildId, label) {
   );
 }
 
-async function dmPickaxeBroke(interaction, pickaxeBefore) {
+async function dmPickaxeBroke(interaction: ChatInputCommandInteraction, pickaxeBefore: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xed4245)
     .addTextDisplayComponents(
@@ -1187,7 +1244,12 @@ async function dmPickaxeBroke(interaction, pickaxeBefore) {
   });
 }
 
-async function dmPickaxeLowDurability(interaction, pickaxeBefore, durabilityAfter, level) {
+async function dmPickaxeLowDurability(
+  interaction: ChatInputCommandInteraction,
+  pickaxeBefore: string,
+  durabilityAfter: number,
+  level: "critical" | "low",
+) {
   const critical = level === "critical";
   const container = new ContainerBuilder()
     .setAccentColor(critical ? 0xed4245 : 0xfaa61a)

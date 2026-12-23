@@ -28,14 +28,53 @@ import reminder = require("../../features/reminders/cooldownReminderService");
 import type { QuestHook } from "../../features/quests/types";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand } from "../../types/command";
+import type { FishBatchStep } from "../../features/fishing/fishService";
+
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
+// 欄位，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const rodDefs = (fishing?.rods || {}) as Record<
+  string,
+  Partial<NonNullable<typeof fishing.rods>[keyof NonNullable<typeof fishing.rods>]>
+>;
+const locationDefs = (fishing?.locations || {}) as Record<
+  string,
+  | NonNullable<typeof fishing.locations>[keyof NonNullable<typeof fishing.locations>]
+  | undefined
+>;
+const recipeDefs = (fishing?.recipes || {}) as Record<
+  string,
+  | (NonNullable<typeof fishing.recipes>[keyof NonNullable<typeof fishing.recipes>] & {
+      materials?: Record<string, number>;
+    })
+  | undefined
+>;
+
+/** mineService.getRodRepairPreview 的回傳 */
+type RodRepairPreview = Awaited<ReturnType<typeof mineService.getRodRepairPreview>>;
+/** 修理工具的庫存資訊（service 一併回傳，供按鈕顯示） */
+interface RepairToolInfo {
+  tier: string;
+  name: string;
+  count: number;
+  emoji?: string;
+  blocked?: boolean;
+}
+
+/** fishService.fishBatch 的 onProgress 參數 */
+type FishProgress = NonNullable<
+  NonNullable<Parameters<typeof fishService.fishBatch>[1]>["onProgress"]
+> extends (p: infer P) => unknown
+  ? P
+  : never;
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 冷卻中的 /釣魚 訊息上「🎫 使用 CD 縮短券」按鈕。
 // customId 格式：fish_cd_use_ticket_<ownerId>_<location>
 // 帶 location 是為了在「冷卻歸零自動再釣一次」時能還原玩家原本選的地點。
 const FISH_CD_TICKET_PREFIX = "fish_cd_use_ticket_";
 
-function parseFishCdTicketId(customId) {
+function parseFishCdTicketId(customId: string) {
   if (!customId || !customId.startsWith(FISH_CD_TICKET_PREFIX)) return null;
   const rest = customId.slice(FISH_CD_TICKET_PREFIX.length);
   const us = rest.indexOf("_");
@@ -49,7 +88,7 @@ function parseFishCdTicketId(customId) {
 // 冷卻訊息上「變更地點」下拉選單。customId = fish_loc_change_<ownerId>
 const FISH_LOC_CHANGE_PREFIX = "fish_loc_change_";
 
-function parseFishLocChangeId(customId) {
+function parseFishLocChangeId(customId: string) {
   if (!customId || !customId.startsWith(FISH_LOC_CHANGE_PREFIX)) return null;
   const ownerId = customId.slice(FISH_LOC_CHANGE_PREFIX.length);
   return ownerId ? { ownerId } : null;
@@ -59,7 +98,7 @@ function parseFishLocChangeId(customId) {
 // customId 格式：fish_again_<ownerId>_<location>，帶 location 以延續同一釣場。
 const FISH_AGAIN_PREFIX = "fish_again_";
 
-function parseFishAgainId(customId) {
+function parseFishAgainId(customId: string) {
   if (!customId || !customId.startsWith(FISH_AGAIN_PREFIX)) return null;
   const rest = customId.slice(FISH_AGAIN_PREFIX.length);
   const us = rest.indexOf("_");
@@ -70,7 +109,7 @@ function parseFishAgainId(customId) {
   return { ownerId, location };
 }
 
-function fishAgainButton(ownerId, location) {
+function fishAgainButton(ownerId: string, location: string) {
   return new ButtonBuilder()
     .setCustomId(`${FISH_AGAIN_PREFIX}${ownerId}_${location || "stream"}`)
     .setLabel("再釣一次")
@@ -82,17 +121,17 @@ function fishAgainButton(ownerId, location) {
 // 狀態只寫在按鈕 label / style 上，切換時處理器就地改這顆按鈕即可（見 handleFishBaitAuto.js）。
 const FISH_BAIT_AUTO_PREFIX = "fish_bait_auto_";
 
-function parseFishBaitAutoId(customId) {
+function parseFishBaitAutoId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BAIT_AUTO_PREFIX)) return null;
   const ownerId = customId.slice(FISH_BAIT_AUTO_PREFIX.length);
   return ownerId ? { ownerId } : null;
 }
 
-function rareBaitToggleLabel(enabled) {
+function rareBaitToggleLabel(enabled: boolean) {
   return enabled ? "自動吃魚餌：開" : "自動吃魚餌：關";
 }
 
-function rareBaitToggleButton(ownerId, enabled) {
+function rareBaitToggleButton(ownerId: string, enabled: boolean) {
   return new ButtonBuilder()
     .setCustomId(`${FISH_BAIT_AUTO_PREFIX}${ownerId}`)
     .setLabel(rareBaitToggleLabel(enabled))
@@ -102,7 +141,11 @@ function rareBaitToggleButton(ownerId, enabled) {
 
 // 釣魚結果訊息上的稀有魚餌開關區塊：庫存與開關擺在一起，按鈕緊貼該項目。
 // 沒魚餌又沒開過開關就整塊不顯示，免得占版面。
-function addRareBaitSection(container, ownerId, { enabled, owned }) {
+function addRareBaitSection(
+  container: ContainerBuilder,
+  ownerId: string,
+  { enabled, owned }: { enabled?: boolean; owned?: number },
+) {
   const count = owned || 0;
   if (!enabled && count <= 0) return;
   const bonus = fishing.rareBaitBonus ?? 1;
@@ -117,7 +160,7 @@ function addRareBaitSection(container, ownerId, { enabled, owned }) {
           `${stock}\n-# 開啟後每次上鉤自動吃 1 個，稀有魚偏移 +${bonus}・預設關閉，按鈕可隨時切換`,
         ),
       )
-      .setButtonAccessory(rareBaitToggleButton(ownerId, enabled)),
+      .setButtonAccessory(rareBaitToggleButton(ownerId, !!enabled)),
   );
 }
 
@@ -125,7 +168,7 @@ function addRareBaitSection(container, ownerId, { enabled, owned }) {
 const FISH_BATCH_PREFIX = "fish_batch_";
 const FISH_BATCH_MODAL_PREFIX = "fish_batch_qty_";
 
-function parseFishBatchId(customId) {
+function parseFishBatchId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BATCH_PREFIX)) return null;
   if (customId.startsWith(FISH_BATCH_MODAL_PREFIX)) return null;
   if (customId.startsWith(FISH_BATCH_REPAIR_PREFIX)) return null;
@@ -138,7 +181,7 @@ function parseFishBatchId(customId) {
   return { ownerId, location };
 }
 
-function parseFishBatchModalId(customId) {
+function parseFishBatchModalId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BATCH_MODAL_PREFIX)) return null;
   const rest = customId.slice(FISH_BATCH_MODAL_PREFIX.length);
   const us = rest.indexOf("_");
@@ -157,7 +200,7 @@ function batchUnlockLevel() {
 const FISH_BATCH_REPAIR_PREFIX = "fish_batch_fix_";
 const FISH_BATCH_TOOL_REPAIR_PREFIX = "fish_toolfix_";
 
-function parseFishBatchRepairId(customId) {
+function parseFishBatchRepairId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BATCH_REPAIR_PREFIX)) return null;
   const rest = customId.slice(FISH_BATCH_REPAIR_PREFIX.length);
   const us = rest.indexOf("_");
@@ -169,7 +212,7 @@ function parseFishBatchRepairId(customId) {
 }
 
 // fish_toolfix_<ownerId>_<tier>_<location>
-function parseFishBatchToolRepairId(customId) {
+function parseFishBatchToolRepairId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BATCH_TOOL_REPAIR_PREFIX)) return null;
   const parts = customId.slice(FISH_BATCH_TOOL_REPAIR_PREFIX.length).split("_");
   if (parts.length < 3) return null;
@@ -180,7 +223,7 @@ function parseFishBatchToolRepairId(customId) {
 }
 
 // 兩顆修理按鈕併在同一個 ActionRow：低耐久畫面已經很滿，能省一排就省一排。
-function fishBatchRepairRow(ownerId, location, tool) {
+function fishBatchRepairRow(ownerId: string, location: string, tool?: RepairToolInfo | null) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${FISH_BATCH_REPAIR_PREFIX}${ownerId}_${location || "stream"}`)
@@ -204,7 +247,12 @@ function fishBatchRepairRow(ownerId, location, tool) {
 
 // 在低耐久畫面加上兩種修理方式的說明（材料成本含持有量、維修工具效果）＋按鈕。
 // preview 來自 mineService.getRodRepairPreview（唯讀，不扣材料也不扣工具）。
-function addRodRepairSection(container, ownerId, location, preview) {
+function addRodRepairSection(
+  container: ContainerBuilder,
+  ownerId: string,
+  location: string,
+  preview?: RodRepairPreview | null,
+) {
   if (preview?.ok) {
     const costLine = preview.items
       .map((m) => `${materialLabel(m.mat, m.need)}（有 ${m.have}）`)
@@ -230,7 +278,7 @@ function addRodRepairSection(container, ownerId, location, preview) {
   container.addActionRowComponents(fishBatchRepairRow(ownerId, location, tool));
 }
 
-function fishBatchButton(ownerId, location) {
+function fishBatchButton(ownerId: string, location: string) {
   return new ButtonBuilder()
     .setCustomId(`${FISH_BATCH_PREFIX}${ownerId}_${location || "stream"}`)
     .setLabel("連續釣魚")
@@ -238,7 +286,15 @@ function fishBatchButton(ownerId, location) {
     .setStyle(ButtonStyle.Secondary);
 }
 
-function buildBatchCountModal({ ownerId, location, maxCount }) {
+function buildBatchCountModal({
+  ownerId,
+  location,
+  maxCount,
+}: {
+  ownerId: string;
+  location: string;
+  maxCount: number;
+}) {
   const modal = new ModalBuilder()
     .setCustomId(`${FISH_BATCH_MODAL_PREFIX}${ownerId}_${location || "stream"}`)
     .setTitle("連續釣魚");
@@ -255,7 +311,7 @@ function buildBatchCountModal({ ownerId, location, maxCount }) {
   return modal;
 }
 
-function buildBatchLockedView(required, current, passCount = 0) {
+function buildBatchLockedView(required: number, current: number, passCount = 0) {
   const passHint =
     passCount > 0
       ? `-# 你有 **連續通行證** ×${passCount}，到 \`/背包\` 按「啟用」即可立刻連續釣魚 1 小時（無視等級）！`
@@ -322,14 +378,14 @@ function locationChoices() {
   }));
 }
 
-function rodLabel(key) {
-  const def = fishing?.rods?.[key] || {};
+function rodLabel(key: string) {
+  const def = rodDefs[key] || {};
   return `${def.emoji || "🎣"} ${def.name || key}`;
 }
 
 // 釣竿耐久警告文案的單一來源（單竿 / 連續釣魚 / 冷卻畫面共用）。
 // 健康時回 null，由呼叫端印自己的中性行。
-function rodDurabilityWarnLine(rodKey, durability, maxDurability?: number) {
+function rodDurabilityWarnLine(rodKey: string, durability: number, maxDurability?: number) {
   const warn = fishing?.durabilityWarn || {};
   const label = rodLabel(rodKey);
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
@@ -344,7 +400,7 @@ function rodDurabilityWarnLine(rodKey, durability, maxDurability?: number) {
 
 // 「使用釣竿」那行後面的耐久尾巴：釣到魚、釣到非魚（垃圾 / 寶物）共用同一份，
 // 兩邊各寫一份就會像先前那樣只有其中一邊看得到剩餘次數。
-function rodDurabilityStatus(result) {
+function rodDurabilityStatus(result: { rodKey?: string; rodDurabilityAfter?: number | null }) {
   const after = result.rodDurabilityAfter;
   if (result.rodKey === "bamboo" || typeof after !== "number") {
     return { text: "", warnLevel: null };
@@ -359,19 +415,31 @@ function rodDurabilityStatus(result) {
   return { text: `（耐久剩 ${after}）`, warnLevel: null };
 }
 
-function rodDurabilityLine(rodKey, durability, maxDurability) {
+function rodDurabilityLine(
+  rodKey: string,
+  durability: number | null,
+  maxDurability: number | null,
+) {
   if (!rodKey || rodKey === "bamboo" || durability === null || durability === undefined) {
     return `🪝 **目前釣竿**\n${rodLabel("bamboo")}（無耐久消耗）`;
   }
   const maxText = typeof maxDurability === "number" ? `/${maxDurability}` : "";
   return (
-    rodDurabilityWarnLine(rodKey, durability, maxDurability) ||
+    rodDurabilityWarnLine(rodKey, durability, maxDurability ?? undefined) ||
     `🪝 **目前釣竿**\n${rodLabel(rodKey)}・耐久 ${durability}${maxText} 次`
   );
 }
 
 // 訂閱免冷卻釣魚是「插隊釣一竿」，原本的冷卻繼續跑，要講清楚免得玩家以為冷卻被重設。
-function freeFishLine({ usedFreeFish, freeFishLeft, freeFishLimit }) {
+function freeFishLine({
+  usedFreeFish,
+  freeFishLeft,
+  freeFishLimit,
+}: {
+  usedFreeFish?: boolean;
+  freeFishLeft?: number;
+  freeFishLimit?: number;
+}) {
   if (!usedFreeFish) return "";
   return `\n-# ⚡ 已用訂閱免冷卻釣魚（冷卻照跑）・今日還剩 **${freeFishLeft}**／${freeFishLimit} 次`;
 }
@@ -393,13 +461,29 @@ function buildCooldownView({
   rodMaxDurability,
   rareBaitEnabled,
   rareBaitOwned,
+}: {
+  ownerId: string;
+  location: string;
+  readyAt: number;
+  cdTickets: number;
+  cdTicketUsedToday: number;
+  cdTicketDailyLimit: number;
+  cdTicketReductionMs: number;
+  freeFishLimit?: number;
+  notifyEnabled: boolean;
+  rodKey: string;
+  rodDurability: number | null;
+  rodMaxDurability: number | null;
+  rareBaitEnabled?: boolean;
+  rareBaitOwned?: number;
 }) {
   const readyEpoch = Math.floor(readyAt / 1000);
   const reductionMin = Math.max(1, Math.round((cdTicketReductionMs || 0) / 60000));
   const overDailyLimit =
     cdTicketDailyLimit > 0 && cdTicketUsedToday >= cdTicketDailyLimit;
 
-  const curLoc = fishing?.locations?.[location] || fishing?.locations?.stream || {};
+  const curLoc: Partial<NonNullable<(typeof locationDefs)[string]>> =
+    locationDefs[location] || locationDefs.stream || {};
   const curLocLabel = `${curLoc.emoji || "🏞️"} ${curLoc.name || location}`;
 
   const container = new ContainerBuilder()
@@ -510,7 +594,12 @@ function buildCooldownView({
   return container;
 }
 
-async function dmRodLowDurability(interaction, rodKey, durabilityAfter, level) {
+async function dmRodLowDurability(
+  interaction: ChatInputCommandInteraction,
+  rodKey: string,
+  durabilityAfter: number,
+  level: "critical" | "low",
+) {
   const critical = level === "critical";
   const container = new ContainerBuilder()
     .setAccentColor(critical ? 0xed4245 : 0xfaa61a)
@@ -550,7 +639,7 @@ async function dmRodLowDurability(interaction, rodKey, durabilityAfter, level) {
   });
 }
 
-async function executeFish(client, interaction, { location = "stream" } = {}) {
+async function executeFish(client: Client, interaction: ChatInputCommandInteraction, { location = "stream" } = {}) {
   try {
     const result = await fishService.fish(client, {
       userId: interaction.user.id,
@@ -592,7 +681,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
         });
       }
       if (result.reason === "level_locked") {
-        const locName = fishing.locations[location]?.name || location;
+        const locName = locationDefs[location]?.name || location;
         const container = new ContainerBuilder()
           .setAccentColor(0xe74c3c)
           .addTextDisplayComponents(
@@ -617,7 +706,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
         });
       }
       if (result.reason === "dungeon_locked") {
-        const locName = fishing.locations[location]?.name || location;
+        const locName = locationDefs[location]?.name || location;
         const container = new ContainerBuilder()
           .setAccentColor(0xe74c3c)
           .addTextDisplayComponents(
@@ -803,7 +892,10 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
           )
         );
       } else if (lootDura.warnLevel) {
-        const warnLine = rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter);
+        const warnLine = rodDurabilityWarnLine(
+          result.rodKey,
+          result.rodDurabilityAfter as number,
+        );
         if (warnLine) {
           lootContainer.addTextDisplayComponents(new TextDisplayBuilder().setContent(warnLine));
         }
@@ -812,7 +904,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
         dmRodLowDurability(
           interaction,
           result.rodKey,
-          result.rodDurabilityAfter,
+          result.rodDurabilityAfter as number,
           result.rodDurabilityWarnCrossed,
         ).catch(() => {});
       }
@@ -925,7 +1017,10 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
         )
       );
     } else if (rodWarnLevel) {
-      const warnLine = rodDurabilityWarnLine(result.rodKey, result.rodDurabilityAfter);
+      const warnLine = rodDurabilityWarnLine(
+        result.rodKey,
+        result.rodDurabilityAfter as number,
+      );
       if (warnLine) {
         container.addTextDisplayComponents(new TextDisplayBuilder().setContent(warnLine));
       }
@@ -935,7 +1030,7 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
       dmRodLowDurability(
         interaction,
         result.rodKey,
-        result.rodDurabilityAfter,
+        result.rodDurabilityAfter as number,
         result.rodDurabilityWarnCrossed,
       ).catch(() => {});
     }
@@ -971,13 +1066,13 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
     }
 
     // 如果這種魚有對應食譜，提示可以烹飪
-    const matchedRecipe = Object.entries(fishing.recipes || {}).find(
-      ([, r]) => r.materials?.[result.fish] !== undefined
+    const matchedRecipe = Object.entries(recipeDefs).find(
+      ([, r]) => r?.materials?.[result.fish] !== undefined
     );
     if (matchedRecipe) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `-# 💡 可烹飪成 ${matchedRecipe[1].emoji} ${matchedRecipe[1].name}（/烹飪）`
+          `-# 💡 可烹飪成 ${matchedRecipe[1]?.emoji} ${matchedRecipe[1]?.name}（/烹飪）`
         )
       );
     }
@@ -1083,11 +1178,11 @@ async function executeFish(client, interaction, { location = "stream" } = {}) {
 }
 
 // 連續釣魚「進行中」畫面：每跑幾竿刷新一次，讓玩家即時看到過程（節流由呼叫端控制）。
-function buildFishProgressView(p, steps) {
+function buildFishProgressView(p: FishProgress, steps: FishBatchStep[]) {
   const recent = steps.slice(-6).map((s) => {
     if (s.kind === "fail") return `${s.n}. 💨 跑掉了`;
     if (s.kind === "loot") return `${s.n}. ${s.emoji || "🎁"} ${s.name || "雜物"}`;
-    return `${s.n}. ${s.emoji || "🐟"} ${s.name}${s.qty > 1 ? ` ×${s.qty}` : ""}`;
+    return `${s.n}. ${s.emoji || "🐟"} ${s.name}${(s.qty ?? 0) > 1 ? ` ×${s.qty}` : ""}`;
   });
   return new ContainerBuilder()
     .setAccentColor(0x3498db)
@@ -1108,13 +1203,17 @@ function buildFishProgressView(p, steps) {
 }
 
 // 執行連續釣魚並呈現匯總結果。假設 interaction 已 deferReply（公開）。
-async function runFishBatch(client, interaction, { location = "stream", count }) {
+async function runFishBatch(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  { location = "stream", count }: { location?: string; count?: number },
+) {
   try {
-    const progressSteps: string[] = [];
+    const progressSteps: FishBatchStep[] = [];
     let lastEditAt = 0;
     const PROGRESS_THROTTLE_MS = 900;
-    const onProgress = async (p) => {
-      progressSteps.push(p.step);
+    const onProgress = async (p: FishProgress) => {
+      if (p.step) progressSteps.push(p.step);
       const nowMs = Date.now();
       if (nowMs - lastEditAt < PROGRESS_THROTTLE_MS) return;
       lastEditAt = nowMs;
@@ -1164,7 +1263,7 @@ async function runFishBatch(client, interaction, { location = "stream", count })
         });
       }
       if (result.reason === "low_durability" && result.rod) {
-        const rd = fishing?.rods?.[result.rod] || {};
+        const rd = rodDefs[result.rod] || {};
         const preview = await mineService
           .getRodRepairPreview(client, {
             userId: interaction.user.id,
@@ -1304,14 +1403,14 @@ async function runFishBatch(client, interaction, { location = "stream", count })
     }
 
     if (result.lowDurabilityRod) {
-      const rd = fishing?.rods?.[result.lowDurabilityRod] || {};
+      const rd = rodDefs[result.lowDurabilityRod] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 🛡️ **${rd.name || result.lowDurabilityRod}** 只剩 1 次耐久，為避免斷裂退回竹釣竿，連續釣魚已在斷掉前停止。用下面的按鈕直接修，或手動釣最後一竿。`,
         ),
       );
     } else if (result.rodBrokeFrom) {
-      const brokeDef = fishing?.rods?.[result.rodBrokeFrom] || {};
+      const brokeDef = rodDefs[result.rodBrokeFrom] || {};
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `-# 💔 第 ${result.performed} 竿時，你的 ${brokeDef.name || result.rodBrokeFrom} 斷了、已換回竹釣竿，連續釣魚提前結束。`,
@@ -1440,7 +1539,7 @@ const command: BibiCommand = {
       );
       location = profile?.last_fish_location || "stream";
     }
-    if (!fishing.locations?.[location]) location = "stream";
+    if (!locationDefs[location]) location = "stream";
     return executeFish(client, interaction, { location });
   },
 };

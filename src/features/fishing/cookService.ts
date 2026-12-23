@@ -63,8 +63,8 @@ type ProfileWithFoodBuffs =
 const recipeTable = (): Record<string, CookRecipe> =>
   (fishing?.recipes || {}) as unknown as Record<string, CookRecipe>;
 
-// 依 id 取食譜（找不到回 undefined）
-function recipeOf(recipeId: string): CookRecipe | undefined {
+// 依 id 取食譜（找不到回 undefined）。食譜表只有這一份，指令層也走這支。
+export function recipeOf(recipeId: string): CookRecipe | undefined {
   return recipeTable()[recipeId];
 }
 

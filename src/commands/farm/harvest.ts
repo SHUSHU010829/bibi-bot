@@ -22,11 +22,22 @@ import {
   sendFarmAnnouncement,
   buildHarvestAnnouncement,
 } from "../../features/farm/farmAnnouncer";
-import type { SendableChannels } from "discord.js";
+import type { ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
-function errorContainer(title, body, hint) {
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
+// 欄位，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const cropDefs = (farming?.crops || {}) as Record<
+  string,
+  Partial<NonNullable<typeof farming.crops>[keyof NonNullable<typeof farming.crops>]>
+>;
+const fertilizerDefs = (farming?.fertilizers || {}) as Record<
+  string,
+  Partial<NonNullable<typeof farming.fertilizers>[keyof NonNullable<typeof farming.fertilizers>]>
+>;
+
+function errorContainer(title: string, body: string, hint?: string) {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -36,7 +47,7 @@ function errorContainer(title, body, hint) {
 }
 
 // /農場 收成（免填地塊）：收成所有成熟地塊。與面板「一鍵收成」按鈕共用呈現與 side effects。
-async function harvestAll(client, interaction) {
+async function harvestAll(client: Client, interaction: ChatInputCommandInteraction) {
   const userId = interaction.user.id;
   const guildId = interaction.guildId as string;
   const result = await farmService.harvestAllCrops(client, {
@@ -172,7 +183,7 @@ const command: BibiCommand = {
           });
         }
         if (result.reason === "rotted") {
-          const def = farming.crops?.[result.crop] || {};
+          const def = cropDefs[result.crop] || {};
           return interaction.editReply({
             components: [errorContainer(
               "🥀 作物已枯萎",
@@ -207,7 +218,7 @@ const command: BibiCommand = {
           });
         }
         if (result.reason === "veggie_bag_full") {
-          const def = farming.crops?.[result.crop] || {};
+          const def = cropDefs[result.crop] || {};
           return interaction.editReply({
             components: [errorContainer(
               "🥬 菜籃滿了，收不下！",
@@ -235,7 +246,7 @@ const command: BibiCommand = {
       if (result.xpGained > 0) lines.push(`⭐ 經驗值：**+${result.xpGained}**`);
       if (result.fertilizers.length > 0) {
         const fertNames = result.fertilizers
-          .map((k) => farming.fertilizers?.[k]?.emoji || "")
+          .map((k) => fertilizerDefs[k]?.emoji || "")
           .join("");
         lines.push(`💧 已施肥：${fertNames}（${result.fertilizers.length} 次）`);
       }

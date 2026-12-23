@@ -98,6 +98,8 @@ type SwapSide = { type: MarketItemType; key: string; qty: number };
 
 type DistributiveOmit<T, K extends keyof never> = T extends unknown ? Omit<T, K> : never;
 export type PendingInput = DistributiveOmit<Pending, "_token" | "_createdAt">;
+/** 指令層傳進來的部分：ownerId / guildId 由 presentPreview 自己補 */
+export type PendingPreviewInput = DistributiveOmit<PendingInput, "ownerId" | "guildId">;
 
 // 「物品換金錢」的上架二次確認：先預覽行情中位數與洗幣風險 → 確認才真正建立掛單。
 // pending 存在記憶體（確認在數分鐘內完成，重啟就重下指令即可），可直接保留 member 物件。

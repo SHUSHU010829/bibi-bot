@@ -15,6 +15,7 @@ import {
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const ITEM_CHOICES = itemAccess.allChoices();
 
@@ -171,9 +172,9 @@ const command: BibiCommand = {
 export = command;
 
 // ─── 逛攤 ───────────────────────────────────────────────────────────────────
-async function handleBrowse(client, interaction) {
+async function handleBrowse(client: Client, interaction: ChatInputCommandInteraction) {
   const PAGE_SIZE = 5;
-  const { listings, total } = await marketplaceService.listActive(client, interaction.guildId, {
+  const { listings, total } = await marketplaceService.listActive(client, interaction.guildId as string, {
     page: 0,
     pageSize: PAGE_SIZE,
   });
@@ -186,10 +187,10 @@ async function handleBrowse(client, interaction) {
 }
 
 // ─── 我的攤位 ───────────────────────────────────────────────────────────────
-async function handleMyStall(client, interaction) {
+async function handleMyStall(client: Client, interaction: ChatInputCommandInteraction) {
   const listings = await marketplaceService.listByOwner(
     client,
-    interaction.guildId,
+    interaction.guildId as string,
     interaction.user.id
   );
   const { container, rows } = buildMyStallView(listings);
@@ -200,7 +201,11 @@ async function handleMyStall(client, interaction) {
 }
 
 // 涉及金幣單價的上架：先 stash pending，秀 ephemeral 預覽（含中位數行情＋洗幣警示）。
-async function presentPreview(client, interaction, pendingData) {
+async function presentPreview(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  pendingData: listingConfirm.PendingPreviewInput,
+) {
   const pending = listingConfirm.stash({
     ownerId: interaction.user.id,
     guildId: interaction.guildId as string,
@@ -211,10 +216,10 @@ async function presentPreview(client, interaction, pendingData) {
 }
 
 // ─── 收購（掛買單）───────────────────────────────────────────────────────
-async function handleBulk(client, interaction) {
+async function handleBulk(client: Client, interaction: ChatInputCommandInteraction) {
   const itemArg = interaction.options.getString("物品");
-  const qty = interaction.options.getInteger("數量");
-  const unitPrice = interaction.options.getInteger("單價");
+  const qty = interaction.options.getInteger("數量", true);
+  const unitPrice = interaction.options.getInteger("單價", true);
   const durationDays = interaction.options.getInteger("時長") || 1;
 
   const choice = itemAccess.parseChoice(itemArg);
@@ -246,10 +251,10 @@ async function handleBulk(client, interaction) {
 }
 
 // ─── 賣單（掛賣單）───────────────────────────────────────────────────────
-async function handleBulkSell(client, interaction) {
+async function handleBulkSell(client: Client, interaction: ChatInputCommandInteraction) {
   const itemArg = interaction.options.getString("物品");
-  const qty = interaction.options.getInteger("數量");
-  const unitPrice = interaction.options.getInteger("單價");
+  const qty = interaction.options.getInteger("數量", true);
+  const unitPrice = interaction.options.getInteger("單價", true);
   const durationDays = interaction.options.getInteger("時長") || 1;
 
   const choice = itemAccess.parseChoice(itemArg);
@@ -281,11 +286,11 @@ async function handleBulkSell(client, interaction) {
 }
 
 // ─── 物物交換 ────────────────────────────────────────────────────────────────
-async function handleSwap(client, interaction) {
+async function handleSwap(client: Client, interaction: ChatInputCommandInteraction) {
   const giveArg = interaction.options.getString("付出物品");
-  const giveQty = interaction.options.getInteger("付出數量");
+  const giveQty = interaction.options.getInteger("付出數量", true);
   const wantArg = interaction.options.getString("想要物品");
-  const wantQty = interaction.options.getInteger("想要數量");
+  const wantQty = interaction.options.getInteger("想要數量", true);
   const durationDays = interaction.options.getInteger("時長") || 1;
   const title = interaction.options.getString("標題");
 
@@ -315,10 +320,10 @@ async function handleSwap(client, interaction) {
 }
 
 // ─── 競標 ───────────────────────────────────────────────────────────────────
-async function handleAuction(client, interaction) {
+async function handleAuction(client: Client, interaction: ChatInputCommandInteraction) {
   const itemArg = interaction.options.getString("物品");
-  const qty = interaction.options.getInteger("數量");
-  const startPrice = interaction.options.getInteger("起標價");
+  const qty = interaction.options.getInteger("數量", true);
+  const startPrice = interaction.options.getInteger("起標價", true);
   const buyoutPrice = interaction.options.getInteger("一口價");
 
   const choice = itemAccess.parseChoice(itemArg);

@@ -195,7 +195,8 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
       .dmWeaponLowDurability(
         interaction,
         result.weaponBefore,
-        result.weaponDurabilityAfter,
+        // 只有 service 回報 WarnCrossed 時才走這條，那時耐久必定有值
+        result.weaponDurabilityAfter as number,
         result.weaponDurabilityWarnCrossed,
       )
       .catch(() => {});

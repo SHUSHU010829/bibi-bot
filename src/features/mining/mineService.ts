@@ -729,7 +729,7 @@ export async function mineBatch(
     }
     return {
       ok: false as const,
-      reason: initiallyOnCooldown ? "cooldown_no_ticket" : "nothing",
+      reason: initiallyOnCooldown ? ("cooldown_no_ticket" as const) : ("nothing" as const),
       readyAt: profile.mine_cooldown_at,
       free: freeActions.resolve("mine", profile, member),
     };

@@ -16,7 +16,15 @@ import giftService = require("../../features/mining/giftService");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { Choice } from "../../utils/choiceInput";
-import type { Guild, InteractionEditReplyOptions } from "discord.js";
+import type {
+  ChatInputCommandInteraction,
+  Client,
+  Guild,
+  InteractionEditReplyOptions,
+  SendableChannels,
+} from "discord.js";
+import type { WithId } from "mongodb";
+import type { MiningProfile, MiningProfileDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
@@ -32,10 +40,11 @@ function allItemChoices() {
   return buildChoices(itemRegistry.listAll(), (r) => ({ name: r.name, value: r.value }));
 }
 
-function ownedGiftableChoices(profile) {
+function ownedGiftableChoices(profile: WithId<MiningProfileDoc>) {
   const giftable = new Set(giftService.listGiftable().map((r) => r.value));
   return buildChoices(
-    itemRegistry.listOwned(profile).filter((r) => giftable.has(r.value)),
+    // DB 文件缺欄位的舊玩家也吃得下（listOwned 自己對每個欄位都用 || 0）
+    itemRegistry.listOwned(profile as MiningProfile).filter((r) => giftable.has(r.value)),
     (r) => ({ name: `${r.name}｜持有 ${r.qty}`, value: r.value }),
   );
 }
@@ -165,11 +174,26 @@ const command: BibiCommand = {
 
 export = command;
 
+/** createItemOffer 成功時建立的待領取紀錄 */
+type ItemOffer = Extract<
+  Awaited<ReturnType<typeof pendingTransferService.createItemOffer>>,
+  { ok: true }
+>["offer"];
+/** notifyRecipient 的回報（via 決定要不要退回頻道公告） */
+type NotifyResult = Awaited<ReturnType<typeof pendingTransferService.notifyRecipient>>;
+
 // DM 成功 → 提示已私訊；DM 失敗 → 退回頻道公開發訊息（含寄件方取消鈕）並提示。
-async function deliverOrFallback(client, interaction, offer, notify) {
+async function deliverOrFallback(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  offer: ItemOffer,
+  notify: NotifyResult,
+) {
   if (notify.via === "dm") return `・已私訊通知 <@${offer.recipient_id}>。`;
   try {
-    const msg = await interaction.channel.send({
+    // 這支指令只在伺服器的文字頻道內可用
+    const channel = interaction.channel as SendableChannels;
+    const msg = await channel.send({
       components: [buildOfferContainer(offer, { includeCancel: true })],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { users: [offer.recipient_id] },
@@ -181,7 +205,7 @@ async function deliverOrFallback(client, interaction, offer, notify) {
   }
 }
 
-function buildErrorContainer(title, body, hint?: string) {
+function buildErrorContainer(title: string, body: string, hint?: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -193,7 +217,10 @@ function buildErrorContainer(title, body, hint?: string) {
   return container;
 }
 
-function renderError(result, qty: number): InteractionEditReplyOptions {
+function renderError(
+  result: Extract<Awaited<ReturnType<typeof pendingTransferService.createItemOffer>>, { ok: false }>,
+  qty: number,
+): InteractionEditReplyOptions {
   if (result.reason === "disabled") {
     return {
       components: [buildErrorContainer("🔧 贈送功能尚未開放", "請稍後再試或聯絡管理員。")],
