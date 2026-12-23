@@ -2038,7 +2038,7 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 | interactionCreate 的 handler 註冊表 | ✅ 2026-12-23 完成並部署 | #888（派發機制）、#889（89 支 handler 標 `customIdPrefixes`） |
 | 拆 `connectDb.ts` | ✅ 2026-12-23 完成並部署 | #890 |
 | 統一目錄命名（`level`/`leveling` 等） | ✅ 2026-12-23 完成並部署 | #891 |
-| `console.log` → 統一 logger | 未開始 | 1,131 處 |
+| `console.log` → 統一 logger | 🚧 進行中（logger 本體已統一格式） | 第一批見下 |
 | `client` 服務定位器 → `db` 物件注入 | 未開始（風險最高，約 2,200 處 / 341 檔） | |
 
 ### 拆 `connectDb.ts`（#890）
@@ -2104,3 +2104,44 @@ collection 名稱、customId 前綴、`source: "world_event"` 這類寫進 DB �
 驗收：`tsc --noEmit` 0 錯、`npm run build`（含 clean）、`test:dist`、`smoke:dist`、
 `madge --circular src` 0 條、111 支指令的 `data` JSON 與 master 逐字相同、
 `dist/` 對 master 逐檔 diff 只有檔案路徑搬家（內容差異僅限 import 路徑字串）。
+
+### 統一日誌格式（Phase 7 第四項）
+
+`src/utils/logger.ts` 原本有兩個問題，讓它沒辦法當全專案的唯一出口：
+
+1. **正式環境是 JSON、等級是數字**（`"level":50`）。線上查問題的方式是
+   `docker logs bbbot | grep ...`，數字等級讓「grep error」完全抓不到；
+   開發環境走 `pino-pretty`、正式環境走 JSON，兩邊格式還不一樣。
+2. **`pino-pretty` 掛成 `transport`**（worker thread），`process.exit()` 時
+   尾端的日誌會掉。
+
+改法：
+
+- `pino-pretty` 改成**同步 stream**（`pino(opts, pretty({ sync: true }))`），
+  dev 與 production 共用同一套格式，只差 `colorize`。
+- 加 `formatters.level`，等級輸出成 `ERROR` / `WARN` / `INFO` / `DEBUG` 字串。
+- `messageFormat: "{if source}[{source}] {end}{msg}"`，`source` 變成訊息前綴而不是
+  另外一行欄位。
+- 預設等級改成 `debug`（原本 production 預設 `info`）。專案原本的 `console.log`
+  不分等級一律印出，預設 `info` 會讓既有的診斷訊息在正式環境直接消失。
+  要安靜就設 `LOG_LEVEL=info`。
+
+輸出長這樣：
+
+```
+2026-12-23 05:40:12 ERROR: [STOCK] /股市 紀錄 失敗：...
+2026-12-23 05:40:12 WARN: [scratch-button] 互動已逾期,無法 defer
+    gameId: "g1"
+```
+
+等級對照（`console.log` 搬過來時照 `colors` 的顏色判斷，那是既有的約定）：
+
+| 原本 | 新的 | 量 |
+|---|---|---:|
+| `.red` | `logger.error` | 515 |
+| `.yellow` | `logger.warn` | 358 |
+| `.cyan` / `.green` / `.white` / `.blue` / `.magenta` | `logger.info` | 121 |
+| `.gray` / `.grey` | `logger.debug` | 63 |
+
+純命令列腳本（`src/scripts/`、`src/tool/`）的輸出**保留 `console.log`**：
+那是給操作者看的終端輸出，不是伺服器日誌，加上時間戳與等級前綴只會變難讀。
