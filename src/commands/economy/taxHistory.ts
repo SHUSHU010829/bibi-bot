@@ -1,6 +1,5 @@
 // /我的稅務紀錄 — 查看個人歷史財富稅紀錄（每筆扣繳金額、稅前/稅後餘額、有效稅率與累計統計）
 
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -17,6 +16,7 @@ import type { Filter } from "mongodb";
 import type { CoinTransaction } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const MAX_LIST = 12;
 
@@ -137,7 +137,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /我的稅務紀錄:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/我的稅務紀錄:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("❌ 查詢個人稅務紀錄時發生錯誤")
         .catch(() => {});

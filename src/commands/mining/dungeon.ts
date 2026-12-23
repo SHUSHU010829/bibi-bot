@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -87,6 +86,7 @@ type DungeonStatus = Awaited<ReturnType<typeof dungeonService.getDungeonStatus>>
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
 
@@ -301,7 +301,7 @@ function runPostTasks(
       );
       await applyStaminaNotifyPost(client, interaction, notifyInfo);
     } catch (e) {
-      console.log(`[WARN] /地下城 事後補登失敗：${errMessage(e) || e}`.yellow);
+      logger.warn(`/地下城 事後補登失敗：${errMessage(e) || e}`);
     }
   })();
 }
@@ -1416,7 +1416,7 @@ async function executeDungeon(client: Client, interaction: CommandEntryInteracti
     });
     runPostTasks(client, interaction, result, notifyInfo);
   } catch (error) {
-    console.log(`[ERROR] /地下城:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/地下城:\n${error}\n${errStack(error)}`);
     if (dungeonResult?.ok) {
       await dungeonService
         .rollbackDungeon(
@@ -1464,7 +1464,7 @@ async function runPanel(client: Client, interaction: CommandEntryInteraction) {
   try {
     return await showEntryPanel(client, interaction);
   } catch (err) {
-    console.log(`[ERROR] /地下城 panel: ${err}\n${errStack(err)}`.red);
+    logger.error(`/地下城 panel: ${err}\n${errStack(err)}`);
     return interaction.editReply("🔧 地下城面板載入失敗，請呼叫舒舒！");
   }
 }

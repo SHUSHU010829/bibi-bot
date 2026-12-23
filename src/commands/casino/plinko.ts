@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -15,6 +14,7 @@ import { saveLastBet } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getPlinkoConfig() {
   return casino?.plinko || {};
@@ -128,7 +128,7 @@ const command: BibiCommand = {
                 bet,
               },
             }).catch((e) => {
-              console.log(`[ERROR] 彈珠台 payout 失敗: ${e}`.red);
+              logger.error(`彈珠台 payout 失敗: ${e}`);
               return null;
             })
           : Promise.resolve(null);
@@ -154,7 +154,7 @@ const command: BibiCommand = {
       ]);
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /彈珠台:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/彈珠台:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 彈珠台執行失敗，請呼叫舒舒！")
         .catch(() => {});

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -13,6 +12,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const STATUS_TAG: Record<string, string> = {
   active: "🟢 生效中",
@@ -165,7 +165,7 @@ const command: BibiCommand = {
       if (sub === "force-end") return runForce(client, interaction, "end");
       if (sub === "clear-force") return runClear(interaction);
     } catch (error) {
-      console.log(`[ERROR] /event-admin ${sub}:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/event-admin ${sub}:\n${error}\n${errStack(error)}`);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});

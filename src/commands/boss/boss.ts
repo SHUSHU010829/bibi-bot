@@ -1,4 +1,3 @@
-import "colors";
 import {
   InteractionContextType,
   MessageFlags,
@@ -136,6 +135,7 @@ import attackCmd = require("./attack");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { APIApplicationCommandSubcommandOption } from "discord.js";
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
+import logger = require("../../utils/logger");
 
 // 把 /攻擊 的 builder 轉成 /魔王 底下的 subcommand
 function toSubcommand(mod: BibiCommand): APIApplicationCommandSubcommandOption {
@@ -201,7 +201,7 @@ const command: BibiCommand = {
       }
       return await runInfo(client, interaction);
     } catch (e) {
-      console.log(`[BOSS] /魔王 戰況 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /魔王 戰況 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -31,6 +30,7 @@ import type {
 } from "../../features/guildClub/warehouse/warehouseService";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 「（可寄售 N）」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上物品名
 const WAREHOUSE_STRIP = [/\(可寄售[^)]*\)/g];
@@ -322,7 +322,7 @@ const command: BibiCommand = {
       if (sub === SUB_FORGE) return runForge(client, interaction);
       if (sub === SUB_BUILDINGS) return runBuildings(client, interaction);
     } catch (e) {
-      console.log(`[GUILD_CLUB] /公會 ${sub} 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[GUILD_CLUB] /公會 ${sub} 失敗：${errStack(e) || errMessage(e)}`);
       const reply: InteractionEditReplyOptions & InteractionReplyOptions = {
         components: [
           guildClubView.buildErrorContainer({

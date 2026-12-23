@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -12,6 +11,7 @@ import bossView = require("../../features/boss/bossView");
 import bossAnnouncer = require("../../features/boss/bossAnnouncer");
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   devOnly: true,
@@ -98,16 +98,15 @@ const command: BibiCommand = {
       }
 
       bossAnnouncer.announceSpawn(client, res.boss).catch((e) =>
-        console.log(`[BOSS] announceSpawn failed: ${e.message}`.red),
+        logger.error(`[BOSS] announceSpawn failed: ${e.message}`),
       );
 
-      console.log(
-        `[BOSS] manual spawn by ${interaction.user.id}: ${res.boss.boss_id} hp=${res.boss.max_hp}`.cyan,
-      );
+      logger.info(
+        `[BOSS] manual spawn by ${interaction.user.id}: ${res.boss.boss_id} hp=${res.boss.max_hp}`);
 
       return interaction.editReply(`✅ 已召喚 ${res.boss.emoji} **${res.boss.name}**（HP ${res.boss.max_hp.toLocaleString()}）`);
     } catch (e) {
-      console.log(`[BOSS] /spawnboss 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /spawnboss 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

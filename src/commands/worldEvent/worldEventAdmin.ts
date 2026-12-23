@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -19,6 +18,7 @@ import type { WorldEventDefConfig } from "../../features/worldEvent/worldEventSe
 import type { WorldEventDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 主線活動沒有 trigger（一般世界事件靠挖到礦 / 釣到魚隨機觸發），
 // 開跟關都得由管理員決定時機，所以另開這支指令。
@@ -88,7 +88,7 @@ const command: BibiCommand = {
       if (focused.name !== "活動") return interaction.respond([]).catch(() => {});
       return respondChoices(interaction, mainlineChoices(), focused.value);
     } catch (error) {
-      console.log(`[ERROR] /worldevent-admin autocomplete: ${error}`.red);
+      logger.error(`/worldevent-admin autocomplete: ${error}`);
       return interaction.respond([]).catch(() => {});
     }
   },
@@ -197,7 +197,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /worldevent-admin: ${error}\n${errStack(error)}`.red);
+      logger.error(`/worldevent-admin: ${error}\n${errStack(error)}`);
       return interaction
         .editReply({
           content: "🔧 指令執行失敗，請看 log。",

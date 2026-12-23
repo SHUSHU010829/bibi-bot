@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -17,6 +16,7 @@ import {
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 function channelGuard(interaction: ChatInputCommandInteraction) {
   const allowed = barter?.allowedChannelId;
@@ -80,7 +80,7 @@ const command: BibiCommand = {
       if (sub === "我的") return runMine(client, interaction);
       if (sub === "取消") return runCancel(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /交易所 ${sub}:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/交易所 ${sub}:\n${error}\n${errStack(error)}`);
       // editReply 吃不到 Ephemeral（ephemeral 在 defer 時就定了），只有第一次回覆才帶
       const content = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.deferred || interaction.replied) {

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -17,6 +16,7 @@ import type {
 } from "../../features/economy/coinHistory";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const CATEGORY_CHOICES = [
   { name: "全部來源", value: "all" },
@@ -103,7 +103,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /我的金流紀錄:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/我的金流紀錄:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("❌ 查詢金流紀錄時發生錯誤，請稍後再試。")
         .catch(() => {});

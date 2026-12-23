@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -27,6 +26,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { SendableChannels, User } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   channelBuckets: ["theft"],
@@ -152,7 +152,7 @@ const command: BibiCommand = {
       }
       theftBoard.refresh(client).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /偷竊:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/偷竊:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 偷竊失敗，請呼叫舒舒！").catch(() => {});
     }
   },

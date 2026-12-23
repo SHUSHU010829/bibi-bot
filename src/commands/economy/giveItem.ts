@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -17,6 +16,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function itemChoices() {
   return buildChoices(itemRegistry.listAll(), (r) => ({ name: r.name, value: r.value }));
@@ -124,11 +124,11 @@ const command: BibiCommand = {
               .catch(() => {});
           }
         } catch (e) {
-          console.log(`[ERROR] give-item audit log: ${e}`.red);
+          logger.error(`give-item audit log: ${e}`);
         }
       }
     } catch (error) {
-      console.log(`[ERROR] /give-item:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/give-item:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 給物品失敗，看 console").catch(() => {});
     }
   },

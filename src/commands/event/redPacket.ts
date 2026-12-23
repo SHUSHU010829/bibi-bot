@@ -6,7 +6,6 @@
 //            費用不退回（被服務器吃掉，避免免費刷屏）。對外顯示與一般紅包完全一樣，
 //            等截止 / 全被騙完再揭曉「🤡 X 人上當」。
 
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -25,6 +24,7 @@ import type { SendableChannels } from "discord.js";
 import type { RedPacketGameDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getCfg() {
   return casino?.redPacket || {};
@@ -248,12 +248,12 @@ const command: BibiCommand = {
       if (delayMs > 0) {
         setTimeout(() => {
           closeRedPacket(client, gameId, { reason: "expired" }).catch((e) =>
-            console.log(`[REDPACKET] auto-close failed: ${e}`.yellow)
+            logger.warn(`[REDPACKET] auto-close failed: ${e}`)
           );
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /紅包:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/紅包:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 發紅包失敗，請呼叫舒舒！").catch(() => {});
     }
   },

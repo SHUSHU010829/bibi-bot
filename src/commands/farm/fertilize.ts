@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -16,6 +15,7 @@ import farmService = require("../../features/farm/farmService");
 import reminder = require("../../features/notify/cooldownReminderService");
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 /** config 的 fertilizers 逐條推成各自的 literal 形狀，這裡攤平成一種讀法 */
 interface FertilizerDef {
@@ -231,7 +231,7 @@ const command: BibiCommand = {
         readyAt: nextReadyAt,
       }).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /農場 施肥:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/農場 施肥:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 施肥失敗，請呼叫舒舒！").catch(() => {});
     }
   },

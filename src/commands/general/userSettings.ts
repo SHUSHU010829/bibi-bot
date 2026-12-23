@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -8,6 +7,7 @@ import {
 import userSettingsView = require("../../features/settings/userSettingsView");
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -31,7 +31,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /個人設定:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/個人設定:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 個人設定載入失敗，請呼叫舒舒！")
         .catch(() => {});

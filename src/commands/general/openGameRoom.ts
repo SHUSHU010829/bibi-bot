@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -14,6 +13,7 @@ import {
 import { createRoom } from "../../features/gameRoom/service";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function errorContainer(title: string, detail: string, hint?: string) {
   const container = new ContainerBuilder()
@@ -132,7 +132,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /開房:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/開房:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 開房失敗，請稍後再試或呼叫舒舒！")
         .catch(() => {});

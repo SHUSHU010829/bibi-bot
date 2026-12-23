@@ -27,6 +27,7 @@ import { Client, GatewayIntentBits, Partials } from "discord.js";
 import eventHandlers = require("./handlers/eventHandler");
 import startHttpServer = require("./httpServer");
 import "./utils/eventLoopMonitor";
+import logger = require("./utils/logger");
 
 const client = new Client({
   intents: [
@@ -46,7 +47,7 @@ eventHandlers(client);
 startHttpServer(client);
 
 client.on("error", (err) => {
-  console.error("[Client error]", err);
+  logger.error({ err }, "[Client error]");
 });
 
 const CRLF = "\r\n";
@@ -171,10 +172,10 @@ const patchedMakeRequest: MakeRequest = async function patchedMakeRequest(url, i
 (client.rest.options as { makeRequest: MakeRequest }).makeRequest = patchedMakeRequest;
 
 process.on("unhandledRejection", (reason) => {
-  console.error("[unhandledRejection]", reason);
+  logger.error({ err: reason }, "[unhandledRejection]");
 });
 process.on("uncaughtException", (err) => {
-  console.error("[uncaughtException]", err);
+  logger.error({ err }, "[uncaughtException]");
 });
 
 client.login(process.env.BOT_TOKEN);

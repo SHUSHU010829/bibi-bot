@@ -1,8 +1,8 @@
 // MongoDB-backed voice session store. Survives bot restarts so users already
 // in voice keep their original joinedAt and continue earning XP minute-by-minute.
 
-import "colors";
 import type { Client } from "discord.js";
+import logger = require("./logger");
 
 interface UpsertArgs {
   userId: string;
@@ -40,7 +40,7 @@ async function upsert(
       { upsert: true }
     );
   } catch (e) {
-    console.log(`[ERROR] voiceSessionStore upsert: ${e}`.red);
+    logger.error(`voiceSessionStore upsert: ${e}`);
   }
 }
 
@@ -49,7 +49,7 @@ async function remove(client: Client, userId: string, guildId: string) {
   try {
     await client.voiceSessionsCollection.deleteOne({ userId, guildId });
   } catch (e) {
-    console.log(`[ERROR] voiceSessionStore remove: ${e}`.red);
+    logger.error(`voiceSessionStore remove: ${e}`);
   }
 }
 
@@ -58,7 +58,7 @@ async function get(client: Client, userId: string, guildId: string) {
   try {
     return await client.voiceSessionsCollection.findOne({ userId, guildId });
   } catch (e) {
-    console.log(`[ERROR] voiceSessionStore get: ${e}`.red);
+    logger.error(`voiceSessionStore get: ${e}`);
     return null;
   }
 }
@@ -68,7 +68,7 @@ async function findAll(client: Client) {
   try {
     return await client.voiceSessionsCollection.find({}).toArray();
   } catch (e) {
-    console.log(`[ERROR] voiceSessionStore findAll: ${e}`.red);
+    logger.error(`voiceSessionStore findAll: ${e}`);
     return [];
   }
 }

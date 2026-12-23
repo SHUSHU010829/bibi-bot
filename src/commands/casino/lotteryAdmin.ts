@@ -1,6 +1,5 @@
 // /lotteryadmin — 開發者用樂透除錯工具。
 
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -27,6 +26,7 @@ import {
 import { listLotteryTypes, getLotteryConfig } from "../../features/casino/lottery/numbers";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -347,7 +347,7 @@ const command: BibiCommand = {
 
       return interaction.editReply("未知子指令");
     } catch (err) {
-      console.log(`[ERROR] /lotteryadmin:\n${err}\n${errStack(err)}`.red);
+      logger.error(`/lotteryadmin:\n${err}\n${errStack(err)}`);
       await interaction.editReply(`🔧 失敗:\`\`\`${errMessage(err)}\`\`\``).catch(() => {});
     }
   },

@@ -1,6 +1,5 @@
 // /賭場 左輪 — 開一桌俄羅斯輪盤，大家押相同賭注進池，開轉後隨機一人中彈輸光，其餘平分。
 
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -21,6 +20,7 @@ import type { RouletteModeKey } from "../../features/casino/russianRoulette/engi
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getCfg() {
   return casino?.russianRoulette || {};
@@ -172,12 +172,12 @@ const command: BibiCommand = {
       if (delayMs > 0) {
         setTimeout(() => {
           startGame(client, gameId).catch((e) =>
-            console.log(`[ROULETTE] auto-start failed: ${e}`.yellow)
+            logger.warn(`[ROULETTE] auto-start failed: ${e}`)
           );
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /左輪:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/左輪:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 開桌失敗，請呼叫舒舒！").catch(() => {});
     }
   },

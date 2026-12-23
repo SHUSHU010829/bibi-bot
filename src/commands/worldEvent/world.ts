@@ -8,6 +8,7 @@ import worldEventService = require("../../features/worldEvent/worldEventService"
 import worldEventView = require("../../features/worldEvent/worldEventView");
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -40,7 +41,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (e) {
-      console.log(`[WORLD_EVENT] /世界事件 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[WORLD_EVENT] /世界事件 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           worldEventView.buildSimpleError({

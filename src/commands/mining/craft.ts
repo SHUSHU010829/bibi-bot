@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -31,6 +30,7 @@ import type { Choice } from "../../utils/choiceInput";
 import type { CraftRecipe } from "../../features/mining/craftService";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 配方數已超過 Discord 靜態 choices 上限（25），改走 autocomplete。
 //
@@ -121,7 +121,7 @@ const command: BibiCommand = {
       if (focused.name !== "裝備") return interaction.respond([]).catch(() => {});
       return interaction.respond(recipeMatches(focused.value)).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /合成 autocomplete: ${error}`.red);
+      logger.error(`/合成 autocomplete: ${error}`);
       return interaction.respond([]).catch(() => {});
     }
   },
@@ -148,7 +148,7 @@ const command: BibiCommand = {
         });
         return interaction.editReply(view);
       } catch (error) {
-        console.log(`[ERROR] /合成 開工坊:\n${error}\n${errStack(error)}`.red);
+        logger.error(`/合成 開工坊:\n${error}\n${errStack(error)}`);
         return interaction.editReply("🔧 開工坊失敗，請呼叫舒舒！").catch(() => {});
       }
     }
@@ -337,7 +337,7 @@ const command: BibiCommand = {
         [{ questId: "weekly_craft" }]
       );
     } catch (error) {
-      console.log(`[ERROR] /合成:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/合成:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 合成失敗，請呼叫舒舒！").catch(() => {});
     }
   },

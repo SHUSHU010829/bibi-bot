@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -14,6 +13,7 @@ import bossAnnouncer = require("../../features/boss/bossAnnouncer");
 import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function hpLine(hp: number, maxHp: number) {
   const pct = maxHp > 0 ? Math.round(hp / maxHp * 100) : 0;
@@ -89,14 +89,13 @@ const command: BibiCommand = {
         });
       }
 
-      console.log(
+      logger.info(
         `[BOSS] admin hp edit by ${interaction.user.id}: ${res.boss.boss_id} `
-        + `${res.before} → ${res.after}/${res.maxHp}${res.killed ? " (killed)" : ""}`.cyan,
-      );
+        + `${res.before} → ${res.after}/${res.maxHp}${res.killed ? " (killed)" : ""}`);
 
       if (res.killed) {
         settleAndAnnounce(client, interaction.guild, res.boss.boss_id).catch((e) =>
-          console.log(`[BOSS] settle on admin kill failed: ${e.message}`.red),
+          logger.error(`[BOSS] settle on admin kill failed: ${e.message}`),
         );
       } else {
         bossBoard.scheduleRefresh(client, interaction.guildId as string, true);
@@ -124,7 +123,7 @@ const command: BibiCommand = {
 
       return interaction.editReply(lines.join("\n"));
     } catch (e) {
-      console.log(`[BOSS] /bosshp 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /bosshp 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

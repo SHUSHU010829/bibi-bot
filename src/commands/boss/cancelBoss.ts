@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -13,6 +12,7 @@ import bossBoard = require("../../features/boss/bossBoard");
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   devOnly: true,
@@ -52,9 +52,8 @@ const command: BibiCommand = {
       // 清除也算魔王離場，啟動防連續出場冷卻。
       await bossEngine.markBossEnded(client, interaction.guildId as string);
 
-      console.log(
-        `[BOSS] manual abort by ${interaction.user.id}: ${active.boss_id} hp=${active.current_hp}/${active.max_hp}`.cyan,
-      );
+      logger.info(
+        `[BOSS] manual abort by ${interaction.user.id}: ${active.boss_id} hp=${active.current_hp}/${active.max_hp}`);
 
       await bossBoard.finalize(client, interaction.guildId as string);
 
@@ -74,7 +73,7 @@ const command: BibiCommand = {
 
       return interaction.editReply(`✅ 已清除 ${active.emoji} **${active.name}**（HP ${(active.current_hp ?? 0).toLocaleString()}/${(active.max_hp ?? 0).toLocaleString()}）\n-# 此場不結算、不發獎`);
     } catch (e) {
-      console.log(`[BOSS] /clearboss 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /clearboss 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

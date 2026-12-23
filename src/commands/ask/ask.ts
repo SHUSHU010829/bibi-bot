@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -10,6 +8,7 @@ import {
 import getAnswer = require("../../utils/getAnswer.js");
 import changeTraditional = require("../../utils/changeTraditional.js");
 import type { BibiCommand } from "../../types/command";
+import logger = require("../../utils/logger");
 
 function randomColor() {
   return Math.floor(Math.random() * 0xffffff);
@@ -60,9 +59,8 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(
-        `[ERROR] An error occurred inside the command ask:\n${error}`.red
-      );
+      logger.error(
+        `An error occurred inside the command ask:\n${error}`);
       await interaction
         .editReply("🔧 詢問失敗，請稍後再試！")
         .catch(() => {});

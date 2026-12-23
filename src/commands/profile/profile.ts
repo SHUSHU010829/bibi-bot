@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -8,6 +7,7 @@ import { DEFAULT_TAB } from "../../features/profile/tabs";
 import { renderTab } from "../../features/profile/render";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // /檔案 是個人資料聚合入口：等級卡、礦工、錢包、賭場紀錄、成就 5 個分頁。
 // 持股已獨立成 /股市 持股 子指令。
@@ -46,7 +46,7 @@ const command: BibiCommand = {
 
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /檔案:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/檔案:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply({ content: "🔧 載入檔案失敗，請呼叫舒舒！" })
         .catch(() => {});

@@ -8,7 +8,6 @@
 // 子指令邏輯與原本的 /leveltest /dailytest /slottest 完全一致;這個檔案只負責
 // SlashCommandBuilder 與 dispatch,實作搬到下面的 run* function。
 
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -36,6 +35,7 @@ import { flush as flushCommandStats } from "../../utils/commandUsageTracker";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 import type {
   ChatInputCommandInteraction,
   Client,
@@ -305,7 +305,7 @@ async function runUploadTest(interaction: ChatInputCommandInteraction) {
 
     await interaction.editReply(lines.join("\n"));
   } catch (error) {
-    console.log(`[ERROR] /dev upload test:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev upload test:\n${error}\n${errStack(error)}`);
     await interaction
       .editReply(`🔧 上傳測試失敗：${errMessage(error) || error}`)
       .catch(() => {});
@@ -341,7 +341,7 @@ async function runGrantXp(client: Client, interaction: ChatInputCommandInteracti
         `Lv.${result.before} → **Lv.${result.after}**`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev level givexp:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev level givexp:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 給 XP 失敗,看 console").catch(() => {});
   }
 }
@@ -388,7 +388,7 @@ async function runPreviewLevelUp(client: Client, interaction: ChatInputCommandIn
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /dev level levelupcard:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev level levelupcard:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 預覽失敗,看 console").catch(() => {});
   }
 }
@@ -436,7 +436,7 @@ async function runLevelReset(client: Client, interaction: ChatInputCommandIntera
         `(簽到、徽章、稱號、streak 不動)`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev level reset:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev level reset:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 重置失敗,看 console").catch(() => {});
   }
 }
@@ -518,7 +518,7 @@ async function runCheckinPreview(client: Client, interaction: ChatInputCommandIn
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /dev daily preview:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev daily preview:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 預覽失敗,請看 console").catch(() => {});
   }
 }
@@ -601,7 +601,7 @@ async function runCheckinReset(client: Client, interaction: ChatInputCommandInte
         `現在可以重跑 \`/每日簽到 簽到\`。`
     );
   } catch (error) {
-    console.log(`[ERROR] /dev daily reset:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev daily reset:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 重置失敗,請看 console").catch(() => {});
   }
 }
@@ -615,7 +615,7 @@ async function runSlotSpin(interaction: ChatInputCommandInteraction) {
     const json = JSON.stringify(result, null, 2);
     await interaction.editReply(`\`\`\`json\n${json}\n\`\`\``);
   } catch (error) {
-    console.log(`[ERROR] /dev slot spin:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev slot spin:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 spin 失敗,看 console").catch(() => {});
   }
 }
@@ -744,7 +744,7 @@ async function runCmdStats(client: Client, interaction: ChatInputCommandInteract
       `${header}\`\`\`\n${lines.join("\n")}\n\`\`\``
     );
   } catch (error) {
-    console.log(`[ERROR] /dev cmdstats:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev cmdstats:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 查詢失敗，看 console").catch(() => {});
   }
 }
@@ -778,7 +778,7 @@ async function runSlotPreview(interaction: ChatInputCommandInteraction) {
       files: [attachment],
     });
   } catch (error) {
-    console.log(`[ERROR] /dev slot preview:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/dev slot preview:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 preview 失敗,看 console").catch(() => {});
   }
 }

@@ -1,8 +1,8 @@
-import "colors";
 import type { AutocompleteInteraction, Client } from "discord.js";
 
 import { respondChoices } from "./choiceInput";
 import { foodNameChoices, FOOD_NAME_STRIP } from "../features/food/foodNameChoices";
+import logger = require("./logger");
 
 async function autocompleteFoodName(
   client: Client,
@@ -17,7 +17,7 @@ async function autocompleteFoodName(
     const options = await foodNameChoices(client, interaction);
     await respondChoices(interaction, options, focused.value, { strip: FOOD_NAME_STRIP });
   } catch (err) {
-    console.log(`[ERROR] Food name autocomplete failed:\n${err}`.red);
+    logger.error(`Food name autocomplete failed:\n${err}`);
     interaction.respond([]).catch(() => {});
   }
 }

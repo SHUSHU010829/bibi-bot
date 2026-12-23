@@ -1,4 +1,3 @@
-require('colors');
 import crypto = require('crypto');
 import {
   SlashCommandBuilder,
@@ -20,6 +19,7 @@ import generateRouletteGif = require('../../utils/generateRouletteGif');
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 下拉可選的押注（value = BET_TYPES key，name 為中文顯示）
 const BET_CHOICES = [
@@ -172,7 +172,7 @@ const command: BibiCommand = {
           buf ? new AttachmentBuilder(buf, { name: `roulette-${roundId}.gif` }) : null
         )
         .catch((gifErr) => {
-          console.log(`[WARN] 輪盤 gif 生成失敗，降級純文字: ${gifErr.message}`.yellow);
+          logger.warn(`輪盤 gif 生成失敗，降級純文字: ${gifErr.message}`);
           return null;
         });
 
@@ -193,7 +193,7 @@ const command: BibiCommand = {
                 totalWin: settlement.totalWin,
               },
             }).catch((e) => {
-              console.log(`[ERROR] 輪盤 payout 失敗: ${e}`.red);
+              logger.error(`輪盤 payout 失敗: ${e}`);
               return null;
             })
           : Promise.resolve(null);
@@ -255,7 +255,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (err) {
-      console.log(`[ERROR] /輪盤:\n${err}\n${errStack(err)}`.red);
+      logger.error(`/輪盤:\n${err}\n${errStack(err)}`);
       await interaction.editReply('🔧 輪盤執行失敗，請呼叫舒舒！').catch(() => {});
     }
   },

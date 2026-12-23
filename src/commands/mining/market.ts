@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -16,6 +15,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const ITEM_CHOICES = itemAccess.allChoices();
 
@@ -163,7 +163,7 @@ const command: BibiCommand = {
       if (sub === "物物交換") return await handleSwap(client, interaction);
       if (sub === "競標") return await handleAuction(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /市集:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/市集:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 市集操作失敗，請呼叫舒舒！").catch(() => {});
     }
   },

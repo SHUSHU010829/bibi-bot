@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -16,6 +15,7 @@ import { buildConfirmPayload } from "../../features/casino/crash/renderer";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const WEEKDAY_LABEL = ["", "週一", "週二", "週三", "週四", "週五", "週六", "週日"];
 
@@ -203,7 +203,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /火箭:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/火箭:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 火箭執行失敗，請呼叫舒舒！")
         .catch(() => {});

@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -26,6 +25,7 @@ import type { SendableChannels } from "discord.js";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getSlotConfig() {
   return casino?.slot || {};
@@ -142,17 +142,17 @@ const command: BibiCommand = {
           return interaction.editReply("🔧 下注失敗，請稍後再試。");
         }
         await contributeJackpot(client, guildId, bet).catch((e) =>
-          console.log(`[SLOT] jackpot contribute failed: ${e}`.yellow)
+          logger.warn(`[SLOT] jackpot contribute failed: ${e}`)
         );
         jackpotBust = await bustJackpot(client, guildId).catch((e) => {
-          console.log(`[SLOT] jackpot bust failed: ${e}`.red);
+          logger.error(`[SLOT] jackpot bust failed: ${e}`);
           return 0;
         });
         jackpotPool = seed;
       } else if (jackpotEnabled) {
         // 非 jackpot：contribute fire-and-forget，pool 用投影值
         contributeJackpot(client, guildId, bet).catch((e) =>
-          console.log(`[SLOT] jackpot contribute failed: ${e}`.yellow)
+          logger.warn(`[SLOT] jackpot contribute failed: ${e}`)
         );
         jackpotPool = prePoolAmount + contribution;
       } else {
@@ -201,7 +201,7 @@ const command: BibiCommand = {
                 roundId,
               },
             }).catch((e) => {
-              console.log(`[SLOT] payout grantCoins failed: ${e}`.red);
+              logger.error(`[SLOT] payout grantCoins failed: ${e}`);
               return null;
             })
           : Promise.resolve(null);
@@ -220,9 +220,8 @@ const command: BibiCommand = {
         jackpotPool,
         jackpotBust,
       }).catch((gifErr) => {
-        console.log(
-          `[WARN] slot gif render failed, falling back to text: ${gifErr.message}`.yellow
-        );
+        logger.warn(
+          `slot gif render failed, falling back to text: ${gifErr.message}`);
         return null;
       });
 
@@ -332,11 +331,11 @@ const command: BibiCommand = {
       // 彩池里程碑播報（沒爆池才檢查；爆池後 pool 已歸 seed）
       if (jackpotEnabled && jackpotBust === 0) {
         checkSlotPoolMilestones(client, guildId).catch((e) =>
-          console.log(`[SLOT] milestone check failed: ${e}`.yellow)
+          logger.warn(`[SLOT] milestone check failed: ${e}`)
         );
       }
     } catch (error) {
-      console.log(`[ERROR] /拉霸:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/拉霸:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 拉霸執行失敗，請呼叫舒舒！")
         .catch(() => {});

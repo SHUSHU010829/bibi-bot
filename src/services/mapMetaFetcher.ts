@@ -5,7 +5,6 @@
 // 不使用 Google Places API（不需要金鑰），靠 og:title / og:description
 // 以及 URL 上的 /maps/place/<name>/@lat,lng 和 !3d/!4d data 區段。
 
-import "colors";
 
 import axios from "axios";
 import * as cheerio from "cheerio";
@@ -14,6 +13,7 @@ import {
   looksLikeAddress,
 } from "../utils/recommendationParser";
 import type { RecommendationMapMeta } from "../types/db";
+import logger = require("../utils/logger");
 
 const FETCH_TIMEOUT_MS = 8_000;
 const MAX_REDIRECTS = 5;
@@ -191,7 +191,7 @@ export async function fetchMapMeta(url: string): Promise<MapMeta | null> {
     const detail = err.response?.status
       ? `HTTP ${err.response.status}`
       : err.code || err.message;
-    console.log(`[MapMeta] 抓取失敗 ${url} → ${detail}`.yellow);
+    logger.warn(`[MapMeta] 抓取失敗 ${url} → ${detail}`);
     return null;
   }
 }

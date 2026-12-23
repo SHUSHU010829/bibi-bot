@@ -1,5 +1,5 @@
-import "colors";
 import axios from "axios";
+import logger = require("./logger");
 
 async function getAnswer() {
   const apiUrl = "https://oiapi.net/API/BOfA";
@@ -11,7 +11,7 @@ async function getAnswer() {
     }
     return response.data;
   } catch (error) {
-    console.log(`[ERROR] An error occurred inside the getAnswer:\n${error}`.red);
+    logger.error(`An error occurred inside the getAnswer:\n${error}`);
     return null;
   }
 }

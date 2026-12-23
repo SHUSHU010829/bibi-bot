@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -9,6 +8,7 @@ import { questSystem } from "../../config";
 import { buildQuestContainer } from "../../features/quests/questView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -39,7 +39,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /逼幣任務:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/逼幣任務:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 任務查詢失敗，請呼叫舒舒！")
         .catch(() => {});

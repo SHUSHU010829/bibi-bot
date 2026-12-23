@@ -4,9 +4,9 @@
 import fs = require("fs");
 import path = require("path");
 import { getDataFile } from "./dataPaths";
-import "colors";
 import type { Client } from "discord.js";
 import type { RolePanelsDoc } from "../types/db";
+import logger = require("./logger");
 
 const PANELS_FILE = getDataFile("role-panels.json");
 const DOC_ID = "rolePanels";
@@ -17,7 +17,7 @@ function loadFromFile(): RolePanelsDoc {
       return JSON.parse(fs.readFileSync(PANELS_FILE, "utf8"));
     }
   } catch (error) {
-    console.log(`[ERROR] 讀取 role-panels.json 失敗：${error}`.red);
+    logger.error(`讀取 role-panels.json 失敗：${error}`);
   }
   return { roles: [], panels: {}, targetChannelId: "" };
 }
@@ -28,7 +28,7 @@ function saveToFile(data: RolePanelsDoc) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(PANELS_FILE, JSON.stringify(data, null, 2));
   } catch (error) {
-    console.log(`[ERROR] 寫入 role-panels.json 失敗：${error}`.red);
+    logger.error(`寫入 role-panels.json 失敗：${error}`);
   }
 }
 
@@ -40,10 +40,9 @@ function stripId(doc: RolePanelsDoc): RolePanelsDoc {
 async function loadPanels(client: Client): Promise<RolePanelsDoc> {
   const collection = client?.rolePanelsCollection;
   if (!collection) {
-    console.log(
-      `[WARNING] rolePanelsCollection 未連線，改用本地檔案（資料不會持久）`
-        .yellow,
-    );
+    logger.warn(
+      `rolePanelsCollection 未連線，改用本地檔案（資料不會持久）`
+        );
     return loadFromFile();
   }
 
@@ -55,9 +54,8 @@ async function loadPanels(client: Client): Promise<RolePanelsDoc> {
   // 第一次跑：把現有的 JSON 內容當成種子寫進 MongoDB
   const seed = loadFromFile();
   await collection.insertOne({ _id: DOC_ID, ...seed });
-  console.log(
-    `[DATA] 已將 role-panels.json 內容初始化到 MongoDB RolePanels 集合`.cyan,
-  );
+  logger.info(
+    `[DATA] 已將 role-panels.json 內容初始化到 MongoDB RolePanels 集合`);
   return seed;
 }
 
@@ -73,10 +71,9 @@ async function savePanels(client: Client, data: RolePanelsDoc) {
     return;
   }
 
-  console.log(
-    `[WARNING] rolePanelsCollection 未連線，寫入本地檔案（Zeabur 上重啟後會消失）`
-      .yellow,
-  );
+  logger.warn(
+    `rolePanelsCollection 未連線，寫入本地檔案（Zeabur 上重啟後會消失）`
+      );
   saveToFile(data);
 }
 

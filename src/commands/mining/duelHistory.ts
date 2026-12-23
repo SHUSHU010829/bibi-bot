@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -13,6 +12,7 @@ import duelService = require("../../features/mining/duelService");
 import { COIN_EMOJI } from "../../constants/coin";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -84,7 +84,7 @@ const command: BibiCommand = {
         allowedMentions: { parse: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /決鬥紀錄:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/決鬥紀錄:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查詢決鬥紀錄失敗，請呼叫舒舒！").catch(() => {});
     }
   },

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -21,6 +20,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 「還剩 N 天」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上標題
 const COUNTDOWN_STRIP = [/\(還剩[^)]*\)/g];
@@ -387,7 +387,7 @@ const command: BibiCommand = {
       if (sub === "列表") return await handleList(client, interaction);
       if (sub === "刪除") return await handleDelete(client, interaction);
     } catch (err) {
-      console.log(`[COUNTDOWN] 指令錯誤：${errStack(err) || err}`.red);
+      logger.error(`[COUNTDOWN] 指令錯誤：${errStack(err) || err}`);
       const payload = {
         components: [
           errorContainer("❌ 發生錯誤", "處理指令時出了點狀況，請稍後再試。"),

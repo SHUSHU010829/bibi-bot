@@ -1,5 +1,3 @@
-import "colors";
-
 import axios from "axios";
 
 import {
@@ -10,6 +8,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import logger = require("../../utils/logger");
 
 function randomColor() {
   return Math.floor(Math.random() * 0xffffff);
@@ -130,10 +129,9 @@ const command: BibiCommand = {
       const weatherData = response.data;
 
       if (weatherData.success !== "true") {
-        console.log(
-          `[ERROR] Weather API returned non-success for ${modifiedLocationName}`
-            .red
-        );
+        logger.error(
+          `Weather API returned non-success for ${modifiedLocationName}`
+            );
         return interaction.editReply("哎呀！氣象局可能罷工了。");
       }
 
@@ -177,9 +175,8 @@ const command: BibiCommand = {
       });
     } catch (error) {
       await interaction.editReply("哎呀！氣象局可能罷工了。");
-      console.log(
-        `[ERROR] An error occurred inside the weather city data:\n${error}`.red
-      );
+      logger.error(
+        `An error occurred inside the weather city data:\n${error}`);
     }
   },
 };

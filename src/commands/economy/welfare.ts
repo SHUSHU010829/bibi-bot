@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -15,6 +14,7 @@ import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -68,7 +68,7 @@ const command: BibiCommand = {
       // above_threshold / already_claimed / race_lost / has_stocks → 一律改顯示狀態
       return showStatus(client, interaction, userId, guildId);
     } catch (error) {
-      console.log(`[ERROR] /乞討:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/乞討:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 領取失敗，請呼叫舒舒！")
         .catch(() => {});

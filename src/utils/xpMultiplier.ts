@@ -1,4 +1,5 @@
 import { DateTime } from "luxon";
+import logger = require("./logger");
 const cron = require("node-cron");
 
 const { xpEvents } = require("../config");
@@ -105,7 +106,7 @@ try {
       if (!ev?.cron) continue;
       if (ev.cron === "weekend" || ev.cron === "friday_night") continue;
       if (!cron.validate(ev.cron)) {
-        console.log(`[WARNING] xpEvents: invalid cron "${ev.cron}" for "${ev.name}"`);
+        logger.warn(`xpEvents: invalid cron "${ev.cron}" for "${ev.name}"`);
       }
     }
   }

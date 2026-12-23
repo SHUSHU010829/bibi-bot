@@ -2,6 +2,7 @@ import fs = require("fs");
 import path = require("path");
 import { DateTime } from "luxon";
 import { DEFAULTS_DIR } from "./dataPaths";
+import logger = require("./logger");
 
 // 行事曆是唯讀資產：由 npm run update-calendar 寫回 repo、隨映像一起部署，
 // 執行期沒有任何地方會改它。所以要讀隨映像帶進來的那份，不能走 DATA_DIR——
@@ -22,7 +23,7 @@ function loadCalenderData(): CalendarDay[] | null {
       return JSON.parse(fs.readFileSync(CALENDAR_FILE, "utf8"));
     }
   } catch (error) {
-    console.log(`[ERROR] 讀取 calender.json 時出錯：${error}`);
+    logger.error(`讀取 calender.json 時出錯：${error}`);
   }
   return null;
 }

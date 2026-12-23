@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -41,6 +40,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -228,7 +228,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /報案:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/報案:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 報案失敗，請呼叫舒舒！").catch(() => {});
     }
   },

@@ -4,7 +4,7 @@
 
 import fs = require("fs");
 import { getDataFile } from "./dataPaths";
-import "colors";
+import logger = require("./logger");
 
 const STORE_FILE = getDataFile("dynamic-voice-channels.json");
 
@@ -31,7 +31,7 @@ function load() {
       return cache;
     }
   } catch (error) {
-    console.log(`[ERROR] 讀取 dynamic-voice-channels.json 失敗：${error}`.red);
+    logger.error(`讀取 dynamic-voice-channels.json 失敗：${error}`);
   }
   cache = new Map<string, DynamicChannelInfo>();
   return cache;
@@ -42,7 +42,7 @@ function persist() {
     const data = { channels: Object.fromEntries(load()) };
     fs.writeFileSync(STORE_FILE, JSON.stringify(data, null, 2));
   } catch (error) {
-    console.log(`[ERROR] 寫入 dynamic-voice-channels.json 失敗：${error}`.red);
+    logger.error(`寫入 dynamic-voice-channels.json 失敗：${error}`);
   }
 }
 

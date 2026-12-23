@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -14,6 +13,7 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 import type {
   AutocompleteFocusedOption,
   AutocompleteInteraction,
@@ -86,7 +86,7 @@ const command: BibiCommand = {
       }
       return interaction.respond([]).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /稱號 autocomplete: ${error}`.red);
+      logger.error(`/稱號 autocomplete: ${error}`);
       return interaction.respond([]).catch(() => {});
     }
   },
@@ -105,7 +105,7 @@ const command: BibiCommand = {
       if (sub === "展示徽章") return runSetDisplayBadges(client, interaction);
       if (sub === "重置展示") return runResetDisplayBadges(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /稱號 ${sub}:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/稱號 ${sub}:\n${error}\n${errStack(error)}`);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});

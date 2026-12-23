@@ -4,9 +4,9 @@
 import fs = require("fs");
 import path = require("path");
 import { getDataFile } from "./dataPaths";
-import "colors";
 import type { Client } from "discord.js";
 import type { SuggestionPanelsDoc } from "../types/db";
+import logger = require("./logger");
 
 const PANELS_FILE = getDataFile("suggestion-panels.json");
 const DOC_ID = "suggestionPanels";
@@ -25,7 +25,7 @@ function loadFromFile(): PanelsData {
       };
     }
   } catch (error) {
-    console.log(`[ERROR] 讀取 suggestion-panels.json 失敗：${error}`.red);
+    logger.error(`讀取 suggestion-panels.json 失敗：${error}`);
   }
   return { ...EMPTY };
 }
@@ -36,7 +36,7 @@ function saveToFile(data: PanelsData) {
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(PANELS_FILE, JSON.stringify(data, null, 2));
   } catch (error) {
-    console.log(`[ERROR] 寫入 suggestion-panels.json 失敗：${error}`.red);
+    logger.error(`寫入 suggestion-panels.json 失敗：${error}`);
   }
 }
 
@@ -51,10 +51,9 @@ function stripId(doc: SuggestionPanelsDoc): PanelsData {
 async function loadPanels(client: Client): Promise<PanelsData> {
   const collection = client?.suggestionPanelsCollection;
   if (!collection) {
-    console.log(
-      `[WARNING] suggestionPanelsCollection 未連線，改用本地檔案（資料不會持久）`
-        .yellow,
-    );
+    logger.warn(
+      `suggestionPanelsCollection 未連線，改用本地檔案（資料不會持久）`
+        );
     return loadFromFile();
   }
 
@@ -65,10 +64,9 @@ async function loadPanels(client: Client): Promise<PanelsData> {
 
   const seed = loadFromFile();
   await collection.insertOne({ _id: DOC_ID, ...seed });
-  console.log(
+  logger.info(
     `[DATA] 已將 suggestion-panels.json 內容初始化到 MongoDB SuggestionPanels 集合`
-      .cyan,
-  );
+      );
   return seed;
 }
 
@@ -88,10 +86,9 @@ async function savePanels(client: Client, data: Partial<PanelsData>) {
     return;
   }
 
-  console.log(
-    `[WARNING] suggestionPanelsCollection 未連線，寫入本地檔案（Zeabur 上重啟後會消失）`
-      .yellow,
-  );
+  logger.warn(
+    `suggestionPanelsCollection 未連線，寫入本地檔案（Zeabur 上重啟後會消失）`
+      );
   saveToFile(payload);
 }
 

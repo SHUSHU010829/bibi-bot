@@ -1,6 +1,6 @@
-import "colors";
 import { SolarDay } from "tyme4ts";
 import changeTraditional = require("./changeTraditional");
+import logger = require("./logger");
 
 interface LunarInfo {
   lunarDate: string;
@@ -77,7 +77,7 @@ async function getLunarInfo(
       avoids: avoids,
     };
   } catch (error) {
-    console.log(`[ERROR] 獲取農曆資訊失敗：${error}`.red);
+    logger.error(`獲取農曆資訊失敗：${error}`);
     return null;
   }
 }

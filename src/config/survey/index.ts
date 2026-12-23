@@ -2,6 +2,7 @@ import fs = require("fs");
 import path = require("path");
 
 import system = require("./system.json");
+import logger = require("../../utils/logger");
 
 export interface SurveySelectOption {
   value: string;
@@ -41,7 +42,7 @@ for (const file of fs.readdirSync(templatesDir)) {
   if (!file.endsWith(".json")) continue;
   const tpl: SurveyTemplate = require(path.join(templatesDir, file));
   if (!tpl?.id) {
-    console.log(`[WARN] survey template ${file} 缺少 id，已略過`);
+    logger.warn(`survey template ${file} 缺少 id，已略過`);
     continue;
   }
   templates[tpl.id] = tpl;
@@ -49,9 +50,8 @@ for (const file of fs.readdirSync(templatesDir)) {
 
 const active = templates[system.activeTemplate];
 if (!active) {
-  console.log(
-    `[WARN] survey.activeTemplate "${system.activeTemplate}" 找不到對應模板，問卷將顯示無效`,
-  );
+  logger.warn(
+    `survey.activeTemplate "${system.activeTemplate}" 找不到對應模板，問卷將顯示無效`);
 }
 
 const survey = {

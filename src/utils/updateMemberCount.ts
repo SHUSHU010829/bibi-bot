@@ -1,6 +1,6 @@
-import "colors";
 import type { Client } from "discord.js";
 import { serverId, memberCountChannelId, memberCountFormat } from "../config";
+import logger = require("./logger");
 
 function updateMemberCount(client: Client) {
   if (!serverId) return;
@@ -13,9 +13,9 @@ function updateMemberCount(client: Client) {
 
   memberCountChannel
     .setName(channelName)
-    .then(() => console.log(`[SETTING] server user count set successfully!`.green))
+    .then(() => logger.info(`[SETTING] server user count set successfully!`))
     .catch((error) =>
-      console.log(`[ERROR] user number count cannot set: ${error}`.red),
+      logger.error(`user number count cannot set: ${error}`),
     );
 }
 

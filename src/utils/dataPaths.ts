@@ -8,7 +8,7 @@
 
 import fs = require("fs");
 import path = require("path");
-require("colors");
+import logger = require("./logger");
 
 export const DEFAULTS_DIR = path.join(__dirname, "..", "data");
 export const RUNTIME_DIR = process.env.DATA_DIR
@@ -20,12 +20,11 @@ function announceOnce(): void {
   if (announced) return;
   announced = true;
   if (process.env.DATA_DIR) {
-    console.log(`[DATA] runtime data dir = ${RUNTIME_DIR}`.cyan);
+    logger.info(`[DATA] runtime data dir = ${RUNTIME_DIR}`);
   } else {
-    console.log(
+    logger.warn(
       `[DATA] DATA_DIR not set, using bundled ${RUNTIME_DIR} (not persistent on Zeabur)`
-        .yellow,
-    );
+        );
   }
 }
 
@@ -50,9 +49,9 @@ export function getDataFile(filename: string): string {
     ) {
       try {
         fs.copyFileSync(defaultPath, runtimePath);
-        console.log(`[DATA] seeded ${filename} from defaults`.cyan);
+        logger.info(`[DATA] seeded ${filename} from defaults`);
       } catch (error) {
-        console.log(`[ERROR] failed to seed ${filename}: ${error}`.red);
+        logger.error(`failed to seed ${filename}: ${error}`);
       }
     }
   }

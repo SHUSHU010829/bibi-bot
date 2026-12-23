@@ -7,7 +7,6 @@
 //   4) 開賽：simulateRace 跑動畫，到結尾依各筆下注分別 grantCoins 派彩
 //   5) 0 人下注 → 直接取消、不跑動畫
 
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -25,6 +24,7 @@ import type { HorseRaceGameDoc } from "../../types/db/casino";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getCfg() {
   return casino?.horseRacing || {};
@@ -144,12 +144,12 @@ const command: BibiCommand = {
       if (delayMs > 0) {
         setTimeout(() => {
           startRaceIfDue(client, gameId).catch((e) =>
-            console.log(`[HORSE] auto-start failed (timeout): ${e}`.yellow),
+            logger.warn(`[HORSE] auto-start failed (timeout): ${e}`),
           );
         }, delayMs).unref?.();
       }
     } catch (error) {
-      console.log(`[ERROR] /賽馬:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/賽馬:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 賽馬開盤失敗，請呼叫舒舒！")
         .catch(() => {});

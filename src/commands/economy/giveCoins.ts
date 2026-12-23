@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -15,6 +14,7 @@ import { coinSystem } from "../../config";
 import type { Guild, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -176,11 +176,11 @@ const command: BibiCommand = {
               .catch(() => {});
           }
         } catch (e) {
-          console.log(`[ERROR] admin audit log: ${e}`.red);
+          logger.error(`admin audit log: ${e}`);
         }
       }
     } catch (error) {
-      console.log(`[ERROR] /give-coins:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/give-coins:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 給金幣失敗，看 console")
         .catch(() => {});

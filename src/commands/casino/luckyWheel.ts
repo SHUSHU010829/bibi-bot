@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -18,6 +17,7 @@ import generateLuckyWheelGif = require("../../utils/generateLuckyWheelGif");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getConfig() {
   return casino?.luckyWheel || {};
@@ -150,7 +150,7 @@ const command: BibiCommand = {
                 payout: outcome.payout,
               },
             }).catch((e) => {
-              console.log(`[ERROR] 幸運轉盤 payout 失敗: ${e}`.red);
+              logger.error(`幸運轉盤 payout 失敗: ${e}`);
               return null;
             })
           : Promise.resolve(null);
@@ -176,9 +176,8 @@ const command: BibiCommand = {
           buf ? new AttachmentBuilder(buf, { name: `luckywheel-${roundId}.gif` }) : null
         )
         .catch((gifErr) => {
-          console.log(
-            `[WARN] 幸運轉盤 gif render failed, falling back to text: ${gifErr.message}`.yellow
-          );
+          logger.warn(
+            `幸運轉盤 gif render failed, falling back to text: ${gifErr.message}`);
           return null;
         });
 
@@ -207,7 +206,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (error) {
-      console.log(`[ERROR] /幸運轉盤:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/幸運轉盤:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 幸運轉盤執行失敗，請呼叫舒舒！")
         .catch(() => {});

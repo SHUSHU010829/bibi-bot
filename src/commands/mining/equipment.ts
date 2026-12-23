@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -10,6 +9,7 @@ import workshopView = require("../../features/workshop/workshopView");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const CATEGORY_TO_TAB = {
   pickaxe: "craft",
@@ -56,7 +56,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /裝備:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/裝備:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 開工坊失敗，請呼叫舒舒！").catch(() => {});
     }
   },

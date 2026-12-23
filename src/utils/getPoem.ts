@@ -1,5 +1,5 @@
-import "colors";
 import axios from "axios";
+import logger = require("./logger");
 
 async function getPoem() {
   const apiUrl = "https://v1.jinrishici.com/all.json";
@@ -11,7 +11,7 @@ async function getPoem() {
     }
     return response.data;
   } catch (error) {
-    console.log(`[ERROR] An error occurred inside the poem data:\n${error}`.red);
+    logger.error(`An error occurred inside the poem data:\n${error}`);
     return null;
   }
 }

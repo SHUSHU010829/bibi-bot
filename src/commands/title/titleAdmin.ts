@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -13,6 +12,7 @@ import type { GameTitleMeta } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -114,7 +114,7 @@ const command: BibiCommand = {
       if (sub === "revoke") return runRevoke(client, interaction);
       if (sub === "list") return runList(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /title-admin ${sub}:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/title-admin ${sub}:\n${error}\n${errStack(error)}`);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});
