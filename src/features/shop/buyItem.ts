@@ -1,5 +1,6 @@
 import "colors";
-import type { Client, GuildMember } from "discord.js";
+import type { Client } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import { fishing } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import {
@@ -69,7 +70,8 @@ interface BuyItemOpts {
   userId: string;
   guildId: string;
   username?: string;
-  member?: GuildMember | null;
+  /** 快取沒命中時是 APIInteractionGuildMember，加成判定走 memberRoles 的 helper */
+  member?: MemberLike;
   itemId: string;
   /** 只對可堆疊商品生效，其餘一律當作 1 */
   quantity?: number;

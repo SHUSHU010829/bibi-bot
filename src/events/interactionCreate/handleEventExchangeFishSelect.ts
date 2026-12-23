@@ -2,14 +2,15 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import * as eventExchangeService from "../../features/event/eventExchangeService";
 import {
-buildExchangeView,
+  buildExchangeView,
   parseFishSelectId
 } from "../../features/event/eventExchangeView";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
 // /兌換所 面板上的「依魚種篩選」下拉選單處理器。
 // customId = evtxfish_<ownerId>（見 features/event/eventExchangeView.js）。
-async function handleEventExchangeFishSelect(client, interaction) {
+async function handleEventExchangeFishSelect(client: Client, interaction: StringSelectMenuInteraction) {
   if (!interaction.isStringSelectMenu?.()) return;
   const parsed = parseFishSelectId(interaction.customId || "");
   if (!parsed) return;
@@ -25,7 +26,7 @@ async function handleEventExchangeFishSelect(client, interaction) {
     const selectedFish = interaction.values?.[0] || "all";
     const { active, items } = await eventExchangeService.listExchanges(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     const view = buildExchangeView({
       ownerId: interaction.user.id,

@@ -8,15 +8,16 @@
 // 贈送改為「待收 / 可拒收」流程，溢出在收下時自動折金幣，不再走這裡的二次確認。
 
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder
 } from "discord.js";
 import mineCmd = require("../../commands/mining/mine");
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -28,13 +29,13 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-function cancelledPanel(text) {
+function cancelledPanel(text: string) {
   return new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
-async function handleOverflowConfirm(client, interaction) {
+async function handleOverflowConfirm(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
 

@@ -4,7 +4,11 @@ import { marketplace } from "../../config";
 import * as listingConfirm from "../../features/marketplace/listingConfirm";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, SendableChannels } from "discord.js";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const {
   CONFIRM_PREFIX,
   EDIT_PREFIX,
@@ -21,21 +25,22 @@ function parseOwnerToken(cid: string, prefix: string) {
   return { ownerId: rest.slice(0, i), token: rest.slice(i + 1) };
 }
 
-function notOwner(interaction) {
+function notOwner(interaction: ButtonInteraction | ModalSubmitInteraction) {
   return interaction.reply({ content: "🚫 這不是你的上架確認！", flags: MessageFlags.Ephemeral });
 }
 
-function expired(interaction, viaModal?: boolean) {
+function expired(interaction: ButtonInteraction | ModalSubmitInteraction, viaModal?: boolean) {
   const container = listingConfirm.simpleContainer(
     0x95a5a6,
     "# ⌛ 確認已逾時\n這筆上架預覽已失效，請重新用 `/市集` 指令上架。",
   );
   if (viaModal) return interaction.reply({ components: [container], flags: V2 | MessageFlags.Ephemeral });
-  return interaction.update({ components: [container], flags: V2 });
+  // 非 modal 路徑一定是按鈕（modal 走上面那條）
+  return (interaction as ButtonInteraction).update({ components: [container], flags: V2 });
 }
 
 // /市集 上架二次確認：確認上架 / 改價格數量（Modal）/ 取消。原地更新 ephemeral 預覽。
-async function handleMarketListingConfirm(client, interaction) {
+async function handleMarketListingConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const isButton = interaction.isButton?.();
   const isModal = interaction.isModalSubmit?.();
   if (!isButton && !isModal) return;
@@ -53,14 +58,18 @@ async function handleMarketListingConfirm(client, interaction) {
       if (pending.kind === "swap") return; // 物物交換的預覽卡沒有改價鈕
 
       const fields = {
-        price: interaction.fields.getTextInputValue("price"),
-        qty: interaction.fields.getTextInputValue("qty"),
-        buyout: pending.kind === "auction" ? interaction.fields.getTextInputValue("buyout") : undefined,
+        price: (interaction as ModalSubmitInteraction).fields.getTextInputValue("price"),
+        qty: (interaction as ModalSubmitInteraction).fields.getTextInputValue("qty"),
+        buyout: pending.kind === "auction" ? (interaction as ModalSubmitInteraction).fields.getTextInputValue("buyout") : undefined,
       };
       const res = listingConfirm.applyEdit(pending, fields);
       if (!res.ok) return interaction.reply({ content: res.note, flags: MessageFlags.Ephemeral });
       const { container } = await listingConfirm.buildPreview(client, pending);
-      return interaction.update({ components: [container], flags: V2 });
+      // 這個 modal 是從預覽卡開出來的，所以吃得到 update
+      return (interaction as ModalSubmitInteraction & { update: ButtonInteraction["update"] }).update({
+        components: [container],
+        flags: V2,
+      });
     }
 
     if (!isButton) return;
@@ -89,9 +98,11 @@ async function handleMarketListingConfirm(client, interaction) {
       listingConfirm.drop(parsed.token);
       // 公開掛單卡統一發到市集頻道，交易動態集中一處；頻道抓不到才退回當前頻道。
       const listingChannelId = marketplace?.listingChannelId;
-      let target = interaction.channel;
+      let target = interaction.channel as SendableChannels | null;
       if (listingChannelId && listingChannelId !== interaction.channelId) {
-        const routed = await client.channels.fetch(listingChannelId).catch(() => null);
+        const routed = (await client.channels
+          .fetch(listingChannelId)
+          .catch(() => null)) as SendableChannels | null;
         if (routed?.send) target = routed;
       }
       const ackTail = target?.id ? `\n-# 掛單卡已發布於 <#${target.id}>` : "";
@@ -99,8 +110,11 @@ async function handleMarketListingConfirm(client, interaction) {
         components: [listingConfirm.simpleContainer(0x2ecc71, `# ${fin.ackText}${ackTail}`)],
         flags: V2,
       });
-      const publicMsg = { components: [fin.publicCard], flags: V2 };
-      const sent = await (target?.send ? target.send(publicMsg) : interaction.followUp(publicMsg)).catch((e) => {
+      const publicMsg = { components: [fin.publicCard], flags: V2 as number };
+      const sent = await (target?.send
+        ? target.send(publicMsg)
+        : interaction.followUp(publicMsg)
+      ).catch((e) => {
         console.log(`[ERROR] listing public card: ${e.message}`.red);
         return null;
       });
@@ -124,7 +138,7 @@ async function handleMarketListingConfirm(client, interaction) {
       const pending = listingConfirm.getPending(parsed.token);
       if (!pending) return expired(interaction);
       if (pending.kind === "swap") return; // 物物交換的預覽卡沒有改價鈕
-      return interaction.showModal(listingConfirm.buildEditModal(pending)).catch((e) => {
+      return (interaction as ButtonInteraction).showModal(listingConfirm.buildEditModal(pending)).catch((e) => {
         console.log(`[ERROR] listing edit modal: ${e.message}`.red);
       });
     }

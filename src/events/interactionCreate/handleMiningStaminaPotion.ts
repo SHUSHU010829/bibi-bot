@@ -3,7 +3,7 @@
 // 從 /背包 點擊「使用」→ 扣 1 罐 + 補體力。體力滿時用 Container 提示，不扣藥水。
 
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder
@@ -16,8 +16,10 @@ import { parseUseStaminaPotionId } from "../../features/shop/backpackView";
 import * as dungeonService from "../../features/mining/dungeonService";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
+import type { InteractionReplyOptions } from "discord.js";
 
-async function replyEphemeral(interaction, payload) {
+async function replyEphemeral(interaction: ButtonInteraction, payload: InteractionReplyOptions) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ ...payload, flags: MessageFlags.Ephemeral });
@@ -29,7 +31,7 @@ async function replyEphemeral(interaction, payload) {
   }
 }
 
-async function handleMiningStaminaPotion(client, interaction) {
+async function handleMiningStaminaPotion(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
 
@@ -62,7 +64,7 @@ async function handleMiningStaminaPotion(client, interaction) {
 
     const result = await dungeonService.useStaminaPotion(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       tier,
     });

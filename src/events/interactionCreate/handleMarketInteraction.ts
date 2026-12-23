@@ -1,6 +1,7 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-ActionRowBuilder,
+  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
@@ -15,7 +16,7 @@ import * as marketplaceService from "../../features/marketplace/marketplaceServi
 import * as itemAccess from "../../features/marketplace/itemAccess";
 import * as guildWarehouseListingService from "../../features/guild_club/warehouse/guildWarehouseListingService";
 import {
-buildBrowseView,
+  buildBrowseView,
   buildConfirmView,
   buildBidModal,
   buildBulkFulfillView,
@@ -61,18 +62,23 @@ buildBrowseView,
 import { COIN_EMOJI } from "../../constants/coin";
 import type { MarketItemType, MarketListingType } from "../../types/db";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMenuComponent, StringSelectMenuInteraction } from "discord.js";
 
+
+import type { LooseResult } from "../../types/serviceResult";
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const PAGE_SIZE = 5;
 
 // 二次確認面板是 Components V2 訊息，不能被更新成「空 components」（Discord 會拒絕，
 // 導致 update 直接 throw，成交／下架因此失敗）。改為更新成一段非空的狀態文字。
-function statusPanel(text) {
+function statusPanel(text: string) {
   return new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
-async function handleMarketInteraction(client, interaction) {
+async function handleMarketInteraction(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   try {
     if (!client.marketListingsCollection) return;
 
@@ -100,7 +106,10 @@ async function handleMarketInteraction(client, interaction) {
       try {
         const rows = interaction.message?.components || [];
         for (const row of rows) {
-          for (const comp of (row.components || [])) {
+          // Components v2 的容器才有巢狀 components
+          const inner = "components" in row ? row.components : [];
+          for (const c of inner) {
+            const comp = c as StringSelectMenuComponent;
             if (comp.customId === FILTER_TYPE_ID) {
               const sel = comp.options?.find((o) => o.default);
               listingType = (sel?.value as MarketListingType) || "all";
@@ -114,13 +123,13 @@ async function handleMarketInteraction(client, interaction) {
       } catch { /* 解析失敗就用 all */ }
 
       // 把剛選的那個覆蓋
-      if (cid === FILTER_TYPE_ID) listingType = (interaction.values[0] as MarketListingType) || "all";
-      if (cid === FILTER_ITEM_ID) itemType = (interaction.values[0] as MarketItemType) || "all";
+      if (cid === FILTER_TYPE_ID) listingType = ((interaction as StringSelectMenuInteraction).values[0] as MarketListingType) || "all";
+      if (cid === FILTER_ITEM_ID) itemType = ((interaction as StringSelectMenuInteraction).values[0] as MarketItemType) || "all";
 
       if (!(await deferUpdateSafe(interaction))) return;
       const typeArg = listingType !== "all" ? listingType : null;
       const itemArg = itemType !== "all" ? itemType : null;
-      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId, {
+      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId as string, {
         page: 0,
         pageSize: PAGE_SIZE,
         type: typeArg,
@@ -155,13 +164,14 @@ async function handleMarketInteraction(client, interaction) {
       const rest = cid.slice(prefix.length);
       const [pageStr, ltFilter, itFilter] = rest.split(":");
       const page = parseInt(pageStr, 10) || 0;
-      const typeArg = ltFilter && ltFilter !== "all" ? ltFilter : null;
-      const itemArg = itFilter && itFilter !== "all" ? itFilter : null;
-      const listingType = ltFilter || "all";
-      const itemType = itFilter || "all";
+      // customId 裡的篩選值是這兩個選單自己寫進去的，必定是合法值
+      const typeArg = ltFilter && ltFilter !== "all" ? (ltFilter as MarketListingType) : null;
+      const itemArg = itFilter && itFilter !== "all" ? (itFilter as MarketItemType) : null;
+      const listingType = (ltFilter as MarketListingType) || "all";
+      const itemType = (itFilter as MarketItemType) || "all";
 
       if (!(await deferUpdateSafe(interaction))) return;
-      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId, {
+      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId as string, {
         page,
         pageSize: PAGE_SIZE,
         type: typeArg,
@@ -186,7 +196,7 @@ async function handleMarketInteraction(client, interaction) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const listingId = cid.slice(BUY_PREFIX.length);
       const listing = await client.marketListingsCollection.findOne({
-        guild_id: interaction.guildId,
+        guild_id: interaction.guildId as string,
         listing_id: listingId,
         listing_type: { $in: ["sell", "guild_sell"] },
         status: "active",
@@ -206,7 +216,7 @@ async function handleMarketInteraction(client, interaction) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const listingId = cid.slice(ACCEPT_PREFIX.length);
       const listing = await client.marketListingsCollection.findOne({
-        guild_id: interaction.guildId,
+        guild_id: interaction.guildId as string,
         listing_id: listingId,
         listing_type: "barter",
         status: "active",
@@ -226,7 +236,7 @@ async function handleMarketInteraction(client, interaction) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const listingId = cid.slice(FULFILL_PREFIX.length);
       const listing = await client.marketListingsCollection.findOne({
-        guild_id: interaction.guildId,
+        guild_id: interaction.guildId as string,
         listing_id: listingId,
         listing_type: "want",
         status: "active",
@@ -248,14 +258,14 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getBulkPreview(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok) {
         const msgs = {
           not_found: "❌ 此收購單已不存在或已收滿。",
           own_listing: "❌ 不能賣給自己的收購單。",
         };
-        return interaction.editReply({ content: msgs[preview.reason] || "🔧 讀取收購單失敗，請稍後再試。" });
+        return interaction.editReply({ content: msgs[preview.reason as keyof typeof msgs] || "🔧 讀取收購單失敗，請稍後再試。" });
       }
       if (preview.remaining <= 0) {
         return interaction.editReply({ content: "✅ 這張收購單已經收滿了。" });
@@ -277,12 +287,12 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getBulkPreview(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok || preview.sellable <= 0) {
         return interaction.reply({ content: "❌ 此收購單已不可賣（已收滿或你沒有庫存）。", flags: MessageFlags.Ephemeral });
       }
-      return interaction.showModal(buildBulkQtyModal(listingId, preview.sellable));
+      return (interaction as ButtonInteraction).showModal(buildBulkQtyModal(listingId, preview.sellable));
     }
 
     // ─── 確認賣出（bulk：一鍵賣出可賣上限）────────────────────────────────────
@@ -302,8 +312,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillBulk(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
-        sellerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        sellerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
       });
       if (result.ok) notifyBulkBuyer(client, result);
@@ -320,14 +330,14 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getBulkSellPreview(client, {
         listingId,
         buyerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok) {
         const msgs = {
           not_found: "❌ 此賣單已不存在或已售完。",
           own_listing: "❌ 不能購買自己的賣單。",
         };
-        return interaction.editReply({ content: msgs[preview.reason] || "🔧 讀取賣單失敗，請稍後再試。" });
+        return interaction.editReply({ content: msgs[preview.reason as keyof typeof msgs] || "🔧 讀取賣單失敗，請稍後再試。" });
       }
       if (preview.remaining <= 0) {
         return interaction.editReply({ content: "✅ 這張賣單已經售完了。" });
@@ -348,12 +358,12 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getBulkSellPreview(client, {
         listingId,
         buyerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok || preview.buyable <= 0) {
         return interaction.reply({ content: "❌ 此賣單已不可買（已售完或你餘額不足）。", flags: MessageFlags.Ephemeral });
       }
-      return interaction.showModal(buildBulkSellQtyModal(listingId, preview.buyable));
+      return (interaction as ButtonInteraction).showModal(buildBulkSellQtyModal(listingId, preview.buyable));
     }
 
     // ─── 確認買入（bulk_sell：一鍵買入可買上限）───────────────────────────────
@@ -373,8 +383,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillBulkSell(client, {
         listingId,
         buyerId: interaction.user.id,
-        guildId: interaction.guildId,
-        buyerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        buyerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
       });
       if (result.ok) notifyBulkSellSeller(client, result);
@@ -391,14 +401,14 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getSwapPreview(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok) {
         const msgs = {
           not_found: "❌ 此物物交換單已不存在或已換滿。",
           own_listing: "❌ 不能跟自己的交換單成交。",
         };
-        return interaction.editReply({ content: msgs[preview.reason] || "🔧 讀取交換單失敗，請稍後再試。" });
+        return interaction.editReply({ content: msgs[preview.reason as keyof typeof msgs] || "🔧 讀取交換單失敗，請稍後再試。" });
       }
       if (preview.remainingWant <= 0) {
         return interaction.editReply({ content: "✅ 這張交換單已經換滿了。" });
@@ -420,12 +430,12 @@ async function handleMarketInteraction(client, interaction) {
       const preview = await marketplaceService.getSwapPreview(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok || preview.sellable <= 0) {
         return interaction.reply({ content: "❌ 此交換單已不可換（已換滿或你沒有庫存）。", flags: MessageFlags.Ephemeral });
       }
-      return interaction.showModal(buildSwapQtyModal(listingId, preview.sellable));
+      return (interaction as ButtonInteraction).showModal(buildSwapQtyModal(listingId, preview.sellable));
     }
 
     // ─── 確認交出（swap：一鍵交出可交上限）────────────────────────────────────
@@ -445,8 +455,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillSwap(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
-        sellerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        sellerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
       });
       if (result.ok) notifySwapCreator(client, result);
@@ -460,7 +470,7 @@ async function handleMarketInteraction(client, interaction) {
     if (interaction.isButton() && cid.startsWith(BID_PREFIX)) {
       const listingId = cid.slice(BID_PREFIX.length);
       const listing = await client.marketListingsCollection.findOne({
-        guild_id: interaction.guildId,
+        guild_id: interaction.guildId as string,
         listing_id: listingId,
         listing_type: "auction",
         status: "active",
@@ -471,7 +481,7 @@ async function handleMarketInteraction(client, interaction) {
       if (listing.seller_id === interaction.user.id) {
         return interaction.reply({ content: "❌ 不能對自己的競標品出價。", flags: MessageFlags.Ephemeral });
       }
-      return interaction.showModal(buildBidModal(listingId, listing));
+      return (interaction as ButtonInteraction).showModal(buildBidModal(listingId, listing));
     }
 
     // ─── 點「下架」→ 確認面板（ephemeral）──────────────────────────────────
@@ -494,7 +504,7 @@ async function handleMarketInteraction(client, interaction) {
       }
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const listing = await client.marketListingsCollection.findOne({
-        guild_id: interaction.guildId,
+        guild_id: interaction.guildId as string,
         listing_id: listingId,
         status: "active",
       });
@@ -533,7 +543,7 @@ async function handleMarketInteraction(client, interaction) {
       const listingId = cid.slice(CONFIRM_BUY.length);
       // 先看是 sell 還是 guild_sell，分派到不同 service
       const peek = await client.marketListingsCollection.findOne(
-        { guild_id: interaction.guildId, listing_id: listingId },
+        { guild_id: interaction.guildId as string, listing_id: listingId },
         { projection: { listing_type: 1 } }
       );
       const isGuildSell = peek?.listing_type === "guild_sell";
@@ -541,15 +551,15 @@ async function handleMarketInteraction(client, interaction) {
         ? await guildWarehouseListingService.purchase(client, {
             listingId,
             buyerId: interaction.user.id,
-            guildId: interaction.guildId,
-            buyerName: interaction.member?.displayName || interaction.user.username,
+            guildId: interaction.guildId as string,
+            buyerName: displayNameOf(interaction.member, interaction.user.username),
             member: interaction.member,
           })
         : await marketplaceService.buyNow(client, {
             listingId,
             buyerId: interaction.user.id,
-            guildId: interaction.guildId,
-            buyerName: interaction.member?.displayName || interaction.user.username,
+            guildId: interaction.guildId as string,
+            buyerName: displayNameOf(interaction.member, interaction.user.username),
             member: interaction.member,
           });
       // `!isGuildSell` 窄化不了 result（兩支 service 的回傳形狀不同），改判 fee：
@@ -564,7 +574,14 @@ async function handleMarketInteraction(client, interaction) {
         );
       }
       return interaction.editReply({
-        components: [statusPanel(isGuildSell ? formatGuildSellBuyResult(result) : formatBuyResult(result))],
+        // 兩支 service 的回傳形狀不同，isGuildSell 窄化不了 result
+        components: [
+          statusPanel(
+            isGuildSell
+              ? formatGuildSellBuyResult(result as GuildSellBuyResult)
+              : formatBuyResult(result as BuyResult),
+          ),
+        ],
         flags: MessageFlags.IsComponentsV2,
       });
     }
@@ -586,8 +603,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.acceptBarter(client, {
         listingId,
         acceptorId: interaction.user.id,
-        guildId: interaction.guildId,
-        acceptorName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        acceptorName: displayNameOf(interaction.member, interaction.user.username),
       });
       if (result.ok) {
         const l = result.listing;
@@ -621,8 +638,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillWant(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
-        sellerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        sellerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
       });
       if (result.ok) {
@@ -661,7 +678,7 @@ async function handleMarketInteraction(client, interaction) {
       const listingId = cid.slice(CONFIRM_CANCEL.length);
       const result = await marketplaceService.cancelListing(client, {
         listingId,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: interaction.user.id,
       });
       if (!result.ok) {
@@ -671,7 +688,7 @@ async function handleMarketInteraction(client, interaction) {
           race: "⚡ 操作衝突，請重試。",
         };
         return interaction.editReply({
-          components: [statusPanel(msgs[result.reason] || "🔧 下架失敗，請稍後再試。")],
+          components: [statusPanel(msgs[result.reason as keyof typeof msgs] || "🔧 下架失敗，請稍後再試。")],
           flags: MessageFlags.IsComponentsV2,
         });
       }
@@ -687,7 +704,7 @@ async function handleMarketInteraction(client, interaction) {
     // ─── 競標 modal submit────────────────────────────────────────────────────
     if (interaction.isModalSubmit() && cid.startsWith(BID_MODAL_PREFIX)) {
       const listingId = cid.slice(BID_MODAL_PREFIX.length);
-      const rawAmount = interaction.fields.getTextInputValue("bid_amount");
+      const rawAmount = (interaction as ModalSubmitInteraction).fields.getTextInputValue("bid_amount");
       const amount = parseInt(rawAmount.replace(/[,，\s]/g, ""), 10);
       if (!Number.isFinite(amount) || amount <= 0) {
         return interaction.reply({ content: "❌ 請輸入有效的出價金額（正整數）。", flags: MessageFlags.Ephemeral });
@@ -696,8 +713,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.placeBid(client, {
         listingId,
         bidderId: interaction.user.id,
-        guildId: interaction.guildId,
-        bidderName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        bidderName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
         amount,
       });
@@ -718,7 +735,7 @@ async function handleMarketInteraction(client, interaction) {
         }).catch(() => {});
       }
       const listingId = cid.slice(BULK_MODAL_PREFIX.length);
-      const raw = interaction.fields.getTextInputValue("bulk_qty");
+      const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("bulk_qty");
       const qty = parseInt(String(raw).replace(/[,，\s]/g, ""), 10);
       if (!Number.isFinite(qty) || qty <= 0) {
         return interaction.reply({ content: "❌ 請輸入有效的數量（正整數）。", flags: MessageFlags.Ephemeral });
@@ -727,8 +744,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillBulk(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
-        sellerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        sellerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
         qty,
       });
@@ -749,7 +766,7 @@ async function handleMarketInteraction(client, interaction) {
         }).catch(() => {});
       }
       const listingId = cid.slice(BULKSELL_MODAL_PREFIX.length);
-      const raw = interaction.fields.getTextInputValue("bulk_qty");
+      const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("bulk_qty");
       const qty = parseInt(String(raw).replace(/[,，\s]/g, ""), 10);
       if (!Number.isFinite(qty) || qty <= 0) {
         return interaction.reply({ content: "❌ 請輸入有效的數量（正整數）。", flags: MessageFlags.Ephemeral });
@@ -758,8 +775,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillBulkSell(client, {
         listingId,
         buyerId: interaction.user.id,
-        guildId: interaction.guildId,
-        buyerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        buyerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
         qty,
       });
@@ -780,7 +797,7 @@ async function handleMarketInteraction(client, interaction) {
         }).catch(() => {});
       }
       const listingId = cid.slice(SWAP_MODAL_PREFIX.length);
-      const raw = interaction.fields.getTextInputValue("bulk_qty");
+      const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("bulk_qty");
       const qty = parseInt(String(raw).replace(/[,，\s]/g, ""), 10);
       if (!Number.isFinite(qty) || qty <= 0) {
         return interaction.reply({ content: "❌ 請輸入有效的數量（正整數）。", flags: MessageFlags.Ephemeral });
@@ -789,8 +806,8 @@ async function handleMarketInteraction(client, interaction) {
       const result = await marketplaceService.fulfillSwap(client, {
         listingId,
         sellerId: interaction.user.id,
-        guildId: interaction.guildId,
-        sellerName: interaction.member?.displayName || interaction.user.username,
+        guildId: interaction.guildId as string,
+        sellerName: displayNameOf(interaction.member, interaction.user.username),
         member: interaction.member,
         qty,
       });
@@ -804,7 +821,7 @@ async function handleMarketInteraction(client, interaction) {
     // ─── 快捷後續：回到 /市集 逛攤 ────────────────────────────────────────────
     if (interaction.isButton() && cid === VIEW_BROWSE_ID) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId, {
+      const { listings, total } = await marketplaceService.listActive(client, interaction.guildId as string, {
         page: 0,
         pageSize: PAGE_SIZE,
       });
@@ -828,7 +845,7 @@ async function handleMarketInteraction(client, interaction) {
       const { buildMyStallView } = require("../../features/marketplace/marketplaceView");
       const listings = await marketplaceService.listByOwner(
         client,
-        interaction.guildId,
+        interaction.guildId as string,
         interaction.user.id
       );
       const { container, rows } = buildMyStallView(listings);
@@ -844,7 +861,7 @@ async function handleMarketInteraction(client, interaction) {
       const { buildMyBidsView } = require("../../features/marketplace/marketplaceView");
       const listings = await marketplaceService.listByBidder(
         client,
-        interaction.guildId,
+        interaction.guildId as string,
         interaction.user.id
       );
       const { container, rows } = buildMyBidsView(listings);
@@ -857,7 +874,10 @@ async function handleMarketInteraction(client, interaction) {
   } catch (error) {
     console.log(`[ERROR] handleMarketInteraction:\n${error}\n${errStack(error)}`.red);
     try {
-      const errMsg = { content: "🔧 操作失敗，請稍後再試。", flags: MessageFlags.Ephemeral };
+      const errMsg = {
+        content: "🔧 操作失敗，請稍後再試。",
+        flags: MessageFlags.Ephemeral as const,
+      };
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp(errMsg);
       } else {
@@ -868,7 +888,16 @@ async function handleMarketInteraction(client, interaction) {
 };
 
 // ─── 回應格式化 ──────────────────────────────────────────────────────────────
-function formatBuyResult(result) {
+// 這些格式化函式的參數型別一律從 service 的回傳推，不要手抄一份。
+type BuyResult = Awaited<ReturnType<typeof marketplaceService.buyNow>>;
+type GuildSellBuyResult = Awaited<ReturnType<typeof guildWarehouseListingService.purchase>>;
+type BarterResult = Awaited<ReturnType<typeof marketplaceService.acceptBarter>>;
+type FulfillResult = Awaited<ReturnType<typeof marketplaceService.fulfillWant>>;
+type BulkResult = Awaited<ReturnType<typeof marketplaceService.fulfillBulk>>;
+type BulkSellResult = Awaited<ReturnType<typeof marketplaceService.fulfillBulkSell>>;
+type SwapResult = Awaited<ReturnType<typeof marketplaceService.fulfillSwap>>;
+type BidResult = Awaited<ReturnType<typeof marketplaceService.placeBid>>;
+function formatBuyResult(result: LooseResult<BuyResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此掛單已不存在或已售出。",
@@ -878,7 +907,7 @@ function formatBuyResult(result) {
       grant_failed: "🔧 扣款失敗，請稍後再試。",
       race: "⚡ 剛好有人同時購買，請重試。",
     };
-    return msgs[result.reason] || "🔧 購買失敗，請稍後再試。";
+    return msgs[result.reason as keyof typeof msgs] || "🔧 購買失敗，請稍後再試。";
   }
   const l = result.listing;
   const item = marketplaceService.resolveListingItem(l);
@@ -889,12 +918,13 @@ function formatBuyResult(result) {
   return (
     `✅ **購買成功！**\n` +
     `**#${l.listing_id}** ${itemLabel(l)} ×${l.qty}\n` +
-    `花費 **${l.price.toLocaleString()}** ${COIN_EMOJI}（手續費 ${result.fee || 0}）\n` +
+    // 買斷成功的掛單必定有價格（want / bulk 這類沒價格的走不到這裡）
+    `花費 **${(l.price as number).toLocaleString()}** ${COIN_EMOJI}（手續費 ${result.fee || 0}）\n` +
     `${deliveredLine}`
   );
 }
 
-function formatGuildSellBuyResult(result) {
+function formatGuildSellBuyResult(result: LooseResult<GuildSellBuyResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此公會寄售已不存在或已售出。",
@@ -904,7 +934,7 @@ function formatGuildSellBuyResult(result) {
       grant_failed: "🔧 扣款失敗，請稍後再試。",
       race: "⚡ 剛好有人同時購買，請重試。",
     };
-    return msgs[result.reason] || "🔧 購買失敗，請稍後再試。";
+    return msgs[result.reason as keyof typeof msgs] || "🔧 購買失敗，請稍後再試。";
   }
   const l = result.listing;
   const kind = l.item_kind;
@@ -918,7 +948,7 @@ function formatGuildSellBuyResult(result) {
   );
 }
 
-function formatBarterResult(result) {
+function formatBarterResult(result: LooseResult<BarterResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此換礦單已不存在或已成交。",
@@ -928,7 +958,7 @@ function formatBarterResult(result) {
       seller_full: "🎒 掛單者的背包已滿，無法接受此交換！",
       race: "⚡ 剛好有人同時接受，請重試。",
     };
-    return msgs[result.reason] || "🔧 換礦失敗，請稍後再試。";
+    return msgs[result.reason as keyof typeof msgs] || "🔧 換礦失敗，請稍後再試。";
   }
   const l = result.listing;
   return (
@@ -938,7 +968,7 @@ function formatBarterResult(result) {
   );
 }
 
-function formatFulfillResult(result) {
+function formatFulfillResult(result: LooseResult<FulfillResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此徵求單已不存在或已成交。",
@@ -948,7 +978,7 @@ function formatFulfillResult(result) {
       seller_full: `🎒 你的背包已滿，無法收下付款！`,
       race: "⚡ 剛好有人同時成交，請重試。",
     };
-    return msgs[result.reason] || "🔧 賣出失敗，請稍後再試。";
+    return msgs[result.reason as keyof typeof msgs] || "🔧 賣出失敗，請稍後再試。";
   }
   const l = result.listing;
   const wantItem = result.wantItem || marketplaceService.resolveListingItem(l);
@@ -963,7 +993,7 @@ function formatFulfillResult(result) {
   );
 }
 
-function formatBulkResult(result) {
+function formatBulkResult(result: LooseResult<BulkResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此收購單已不存在或已收滿。",
@@ -995,7 +1025,7 @@ function formatBulkResult(result) {
 }
 
 // 通知收購單發起者：有人賣入 / 已收滿 / 溢出進信箱
-function notifyBulkBuyer(client, result) {
+function notifyBulkBuyer(client: Client, result: Extract<BulkResult, { ok: true }>) {
   const l = result.listing;
   const itemName = itemAccess.itemLabel(result.item.item_type, result.item.item_key, result.sold);
   let msg =
@@ -1009,7 +1039,7 @@ function notifyBulkBuyer(client, result) {
   marketplaceService.dmUser(client, l.seller_id, msg);
 }
 
-function formatBulkSellResult(result) {
+function formatBulkSellResult(result: LooseResult<BulkSellResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此賣單已不存在或已售完。",
@@ -1041,7 +1071,10 @@ function formatBulkSellResult(result) {
 }
 
 // 通知賣單發起者：有人買入 / 已售完，並回報實收（已扣手續費）
-function notifyBulkSellSeller(client, result) {
+function notifyBulkSellSeller(
+  client: Client,
+  result: Extract<BulkSellResult, { ok: true }>,
+) {
   const l = result.listing;
   const itemName = itemAccess.itemLabel(result.item.item_type, result.item.item_key, result.bought);
   let msg =
@@ -1053,7 +1086,7 @@ function notifyBulkSellSeller(client, result) {
   marketplaceService.dmUser(client, l.seller_id, msg);
 }
 
-function formatSwapResult(result) {
+function formatSwapResult(result: LooseResult<SwapResult>) {
   if (!result.ok) {
     const msgs = {
       not_found: "❌ 此物物交換單已不存在或已換滿。",
@@ -1084,7 +1117,7 @@ function formatSwapResult(result) {
 }
 
 // 通知交換單發起者：有人交出 want / 已換滿 / 溢出進信箱
-function notifySwapCreator(client, result) {
+function notifySwapCreator(client: Client, result: Extract<SwapResult, { ok: true }>) {
   const l = result.listing;
   const wantName = itemAccess.itemLabel(result.want.type, result.want.key, result.sold);
   let msg =
@@ -1098,7 +1131,7 @@ function notifySwapCreator(client, result) {
   marketplaceService.dmUser(client, l.seller_id, msg);
 }
 
-function bidFailContainer(result, amount) {
+function bidFailContainer(result: LooseResult<Extract<BidResult, { ok: false }>>, amount: number) {
   const container = new ContainerBuilder().setAccentColor(0xe74c3c);
   const safeAmount = Number.isFinite(amount) ? amount.toLocaleString() : "—";
 
@@ -1143,7 +1176,7 @@ function bidFailContainer(result, amount) {
       hint: "刷新頁面查看最新價格後再試。",
     },
   };
-  const b = blocks[result.reason] || {
+  const b = blocks[result.reason as keyof typeof blocks] || {
     title: "🔧 出價失敗",
     detail: "發生未預期的錯誤。",
     hint: "稍後再試或回報舒舒。",
@@ -1185,7 +1218,7 @@ function buyoutSuccessButtons() {
   );
 }
 
-function buildBidResultView(result, amount) {
+function buildBidResultView(result: LooseResult<BidResult>, amount: number) {
   if (!result.ok) {
     return { components: [bidFailContainer(result, amount)] };
   }
@@ -1203,7 +1236,7 @@ function buildBidResultView(result, amount) {
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `# 💰 直接成交！\n` +
-            `你以一口價 **${l.current_bid.toLocaleString()}** ${COIN_EMOJI} 買下 ` +
+            `你以一口價 **${(l.current_bid as number).toLocaleString()}** ${COIN_EMOJI} 買下 ` +
             `**#${l.listing_id}** ${itemLabelText}！\n` +
             bagPhrase
         )
@@ -1222,7 +1255,7 @@ function buildBidResultView(result, amount) {
       new TextDisplayBuilder().setContent(
         `# ✅ 出價成功\n` +
           `你對 **#${l.listing_id}** ${itemLabelText} 出價 ` +
-          `**${l.current_bid.toLocaleString()}** ${COIN_EMOJI}，目前最高！\n` +
+          `**${(l.current_bid as number).toLocaleString()}** ${COIN_EMOJI}，目前最高！\n` +
           `截止 <t:${expiresEpoch}:R>，若被超越會自動退款。${buyoutLine}`
       )
     )

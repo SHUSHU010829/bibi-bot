@@ -8,8 +8,9 @@ import { deferUpdateSafe } from "../../utils/safeAck";
 import * as userSettings from "../../features/settings/userSettings";
 import * as userSettingsView from "../../features/settings/userSettingsView";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleUserSettingsButton(client, interaction) {
+async function handleUserSettingsButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const parsed = userSettingsView.parseCustomId(interaction.customId);
   if (!parsed) return;
@@ -46,14 +47,14 @@ async function handleUserSettingsButton(client, interaction) {
       await userSettings.togglePublicProfile(
         client,
         ownerId,
-        interaction.guildId,
+        interaction.guildId as string,
       );
     }
 
     const container = await userSettingsView.buildContainer(
       client,
       ownerId,
-      interaction.guildId,
+      interaction.guildId as string,
     );
     await interaction.editReply({
       components: [container],

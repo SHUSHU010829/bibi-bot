@@ -5,7 +5,7 @@
 // 單次性與「只認最新一次挖礦」由 stoneAppraisalService 用 pending_appraisal.ts 原子鎖保證。
 
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags
@@ -23,11 +23,18 @@ import * as diamondAnnouncer from "../../features/mining/diamondAnnouncer";
 import { buildOverflowConfirmView } from "../../features/mining/overflowConfirm";
 import { COIN_EMOJI } from "../../constants/coin";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, Message, SendableChannels, TopLevelComponent } from "discord.js";
+import type { MessageComponentNode } from "../../types/handler";
+
+import { displayNameOf } from "../../utils/memberRoles";
+import type { LooseResult } from "../../types/serviceResult";
+// 結果卡片只在成功時組（失敗走上面的訊息表）
+type AppraiseSuccess = Extract<Awaited<ReturnType<typeof appraisalService.appraise>>, { ok: true }>;
 
 const APPRAISE_OVERFLOW_CONFIRM_PREFIX = "appraise_overflow_confirm_";
 const APPRAISE_OVERFLOW_CANCEL_PREFIX = "appraise_overflow_cancel_";
 
-function parseOverflowId(customId) {
+function parseOverflowId(customId: string) {
   for (const prefix of [APPRAISE_OVERFLOW_CONFIRM_PREFIX, APPRAISE_OVERFLOW_CANCEL_PREFIX]) {
     if (customId.startsWith(prefix)) {
       const rest = customId.slice(prefix.length);
@@ -44,16 +51,16 @@ function parseOverflowId(customId) {
 
 // 賭石開完後把原挖礦訊息上的「找鑑定師賭石」按鈕移掉（石頭只能賭一次，
 // 留著會是失效按鈕）。回傳過濾後的 component JSON 與是否有實際移除。
-function stripAppraiseButton(message) {
+function stripAppraiseButton(message: Message) {
   let changed = false;
   const components = message.components.map((top) => {
-    const json = top.toJSON();
+    const json = top.toJSON() as MessageComponentNode;
     if (Array.isArray(json.components)) {
       const before = json.components.length;
-      json.components = json.components.filter((child) => {
+      json.components = json.components.filter((child: MessageComponentNode) => {
         if (child.type !== 1 || !Array.isArray(child.components)) return true;
         return !child.components.some(
-          (b) =>
+          (b: MessageComponentNode) =>
             typeof b.custom_id === "string" &&
             b.custom_id.startsWith(mineCmd.APPRAISE_PREFIX),
         );
@@ -61,11 +68,11 @@ function stripAppraiseButton(message) {
       if (json.components.length !== before) changed = true;
     }
     return json;
-  });
+  }) as unknown as TopLevelComponent[];
   return { changed, components };
 }
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -78,23 +85,23 @@ async function replyEphemeral(interaction, content) {
 }
 
 // 賭石開出鑽石：比照挖到鑽石的全服公告
-async function announceDiamond(client, interaction, qty) {
+async function announceDiamond(client: Client, interaction: ButtonInteraction, qty: number) {
   if (!mining?.stoneAppraisal?.announceDiamond) return;
   await diamondAnnouncer.announceDiamond(client, {
     user: interaction.user,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     source: "appraise",
     qty,
     fallbackChannel: interaction.channel,
   });
 }
 
-async function handleStoneAppraisal(client, interaction) {
+async function handleStoneAppraisal(client: Client, interaction: ButtonInteraction) {
   return handleAppraisalInteraction(client, interaction);
 };
 
 
-async function handleAppraisalInteraction(client, interaction) {
+async function handleAppraisalInteraction(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
 
@@ -160,7 +167,10 @@ async function handleAppraisalInteraction(client, interaction) {
 };
 
 // 賭石結果 Container（單次 / 批次賭石共用），保持顯示一致。
-function buildAppraisalResultContainer(result, { appraiserName }: { appraiserName?: string } = {}) {
+function buildAppraisalResultContainer(
+  result: AppraiseSuccess,
+  { appraiserName }: { appraiserName?: string } = {},
+) {
   // 逐顆結果（數量大時只列前幾顆，其餘以總表呈現，避免訊息過長）
   const MAX_ROLL_LINES = 30;
   const shownRolls = result.rolls.slice(0, MAX_ROLL_LINES);
@@ -231,11 +241,11 @@ function buildAppraisalResultContainer(result, { appraiserName }: { appraiserNam
   return container;
 }
 
-async function runAppraisal(client, interaction, { ts, allowOverflow }) {
+async function runAppraisal(client: Client, interaction: ButtonInteraction, { ts, allowOverflow }: { ts: number; allowOverflow: boolean }) {
   try {
     const result = await appraisalService.appraise(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
       ts,
@@ -277,14 +287,14 @@ async function runAppraisal(client, interaction, { ts, allowOverflow }) {
       return;
     }
 
-    const appraiserName = interaction.member?.displayName || interaction.user.username;
+    const appraiserName = displayNameOf(interaction.member, interaction.user.username);
     const container = buildAppraisalResultContainer(result, { appraiserName });
 
     // 賭石結果改為公開訊息（行動類）。
     // 注意：ephemeral defer 之後的 followUp 會被 Discord 強制沿用 ephemeral，
     // 無法靠拿掉 flag 變公開；改用 channel.send 直接送一則正常公開訊息，
     // 再把 ephemeral 的等待訊息收掉。
-    const publicTarget = interaction.channel;
+    const publicTarget = interaction.channel as SendableChannels | null;
     if (publicTarget?.send) {
       await publicTarget.send({
         components: [container],

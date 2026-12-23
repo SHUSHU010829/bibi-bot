@@ -362,7 +362,7 @@ type UpgradeResult =
       ok: false;
       reason: "insufficient_materials";
       item_id: string;
-      need: number | undefined;
+      need: number;
       have: number;
     }
   | { ok: false; reason: "race_lost" };
@@ -503,7 +503,8 @@ export const upgradeRefinery = async (
         ok: false,
         reason: "insufficient_materials",
         item_id: consumed.item_id,
-        need: materials[consumed.item_id],
+        // consumed.item_id 一定是 materials 的其中一把鑰匙（索引簽章證明不了）
+        need: materials[consumed.item_id] as number,
         have: row?.available_qty || 0,
       };
     }

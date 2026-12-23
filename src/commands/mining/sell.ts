@@ -29,7 +29,7 @@ import {
 import type { SellItemType } from "../../features/shop/sellableItems";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { Choice } from "../../utils/choiceInput";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type {
   ChatInputCommandInteraction,
@@ -340,7 +340,7 @@ function buildConfirmContainer({
 
 async function executeSell(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   { userId, guildId, itemType, itemKey, qtyArg }: SellTarget,
 ) {
   const preview = await previewSell(client, { userId, guildId, itemType, itemKey, qtyArg });
@@ -398,9 +398,10 @@ function buildSellQtyModal({
   return modal;
 }
 
+// 只有「按鈕 / select / 指令」會開數量彈窗，modal 本身不會再開一個
 async function openSellQtyModal(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: Exclude<CommandEntryInteraction, ModalSubmitInteraction>,
   { userId, guildId, itemType, itemKey }: Omit<SellTarget, "qtyArg">,
 ) {
   const preview = await previewSell(client, { userId, guildId, itemType, itemKey, qtyArg: null });
@@ -451,7 +452,7 @@ async function handleSellModalSubmit(
 
 async function finalizeItemSell(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   {
     userId,
     guildId,
@@ -501,7 +502,7 @@ async function finalizeItemSell(
 
 async function finalizeOreSell(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   {
     userId,
     guildId,
@@ -561,7 +562,7 @@ async function finalizeOreSell(
 
 async function finalizeFishSell(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   {
     userId,
     guildId,
@@ -612,7 +613,7 @@ async function finalizeFishSell(
 
 async function finalizeVeggieSell(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   {
     userId,
     guildId,

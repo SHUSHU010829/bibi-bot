@@ -3,7 +3,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { MessageFlags } from "discord.js";
 import { MONEY_EMOJI } from "../../constants/coin";
 import {
-hit,
+  hit,
   stand,
   doubleDown,
   split,
@@ -18,12 +18,15 @@ import type { UpdateFilter } from "mongodb";
 import { fields, type Fields } from "../../types/mongo";
 import type { BlackjackGameDoc } from "../../types/db";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
+import type { WithId } from "mongodb";
+import type { LegacyBlackjackState } from "../../features/casino/blackjack/engine";
 function getBjConfig() {
   return casino?.blackjack || {};
 }
 
-async function handleBlackjackButton(client, interaction) {
+async function handleBlackjackButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("bj_")) return;
@@ -68,7 +71,11 @@ async function handleBlackjackButton(client, interaction) {
       throw deferErr;
     }
 
-    const stateRaw = await client.blackjackGamesCollection.findOne({ gameId });
+    // DB 的 status / result 多了逾時退款用的 abandoned / refunded，牌堆欄位也是選填
+    // （舊局可能沒有 hands）；ensureHandsShape 會把舊形狀補成 hands。
+    const stateRaw = (await client.blackjackGamesCollection.findOne({ gameId })) as
+      | (WithId<BlackjackGameDoc> & LegacyBlackjackState)
+      | null;
     const state = stateRaw ? ensureHandsShape(stateRaw) : null;
     if (!state) {
       return interaction.followUp({
@@ -239,9 +246,10 @@ async function handleBlackjackButton(client, interaction) {
       balanceAfter = after?.totalCoins || 0;
     }
 
-    // gameId 在 doc 上、不在 next 上（next 來自 engine pure state），補進去給 renderer 命名 attachment
+    // gameId / guildId 等綁定欄位在 doc 上、不在 next 上（next 來自 engine pure state），
+    // 所以用 doc 打底再蓋上新 state，renderer 才拿得到完整文件形狀
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

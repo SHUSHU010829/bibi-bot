@@ -20,6 +20,7 @@ import { getFishingProfile, isLocationUnlocked } from "../../features/fishing/fi
 import { effectiveMaxOf, equipMaxPct } from "../../features/mining/equipDurability";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client, StringSelectMenuInteraction } from "discord.js";
 
 // fish.ts 是 `export =` 的指令模組（整包 default export），所以先整包拿再解構。
 const {
@@ -27,7 +28,7 @@ const {
   parseFishLocChangeId,
 } = fishCmd;
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: StringSelectMenuInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -39,7 +40,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleFishLocationChange(client, interaction) {
+async function handleFishLocationChange(client: Client, interaction: StringSelectMenuInteraction) {
   try {
     if (!interaction.isStringSelectMenu()) return;
     const parsed = parseFishLocChangeId(interaction.customId);
@@ -67,27 +68,27 @@ async function handleFishLocationChange(client, interaction) {
     }
 
     const newLocation = interaction.values?.[0];
-    if (!newLocation || !fishing?.locations?.[newLocation]) {
+    if (!newLocation || !fishing?.locations?.[newLocation as keyof typeof fishing.locations]) {
       await replyEphemeral(interaction, "🔧 無效的地點選擇。");
       return;
     }
 
     if (!(await deferUpdateSafe(interaction))) return;
 
-    const profile = await getFishingProfile(client, interaction.user.id, interaction.guildId);
+    const profile = await getFishingProfile(client, interaction.user.id, interaction.guildId as string);
 
     // 已解鎖才把這個選擇存成預設，避免下次 /釣魚 預設到鎖住的釣場
     if (
       await isLocationUnlocked(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         location: newLocation,
         profile,
       })
     ) {
       await client.miningProfilesCollection
         .updateOne(
-          { userId: interaction.user.id, guildId: interaction.guildId },
+          { userId: interaction.user.id, guildId: interaction.guildId as string },
           { $set: { last_fish_location: newLocation, updatedAt: new Date() } },
         )
         .catch(() => {});
@@ -111,7 +112,7 @@ async function handleFishLocationChange(client, interaction) {
 
     const notifyState = await reminder.getState(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "fish",
     });
 
@@ -129,7 +130,7 @@ async function handleFishLocationChange(client, interaction) {
       rodMaxDurability: effectiveMaxOf(
         profile,
         "rod",
-        await equipMaxPct(client, interaction.user.id, interaction.guildId),
+        await equipMaxPct(client, interaction.user.id, interaction.guildId as string),
       ),
       rareBaitEnabled: profile.rare_bait_auto === true,
       rareBaitOwned: profile.rare_bait || 0,

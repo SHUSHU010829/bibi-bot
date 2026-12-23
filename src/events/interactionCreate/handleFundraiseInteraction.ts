@@ -10,7 +10,13 @@ import { getOrCreate } from "../../features/mining/miningProfile";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMenuInteraction, TextBasedChannel } from "discord.js";
 
+
+import type { FundraiseEventDoc } from "../../features/event/fundraiseTypes";
+import type { ContainerBuilder } from "discord.js";
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const PREFIXES = [
   "fundreview_approve_",
   "fundreview_reject_",
@@ -27,39 +33,46 @@ const PREFIXES = [
   "fund_cancelconfirm_",
 ];
 
-function matchPrefix(customId) {
+function matchPrefix(customId: string) {
   return PREFIXES.find((p) => customId.startsWith(p)) || null;
 }
 
-async function loadEvent(client, customId, prefix) {
+async function loadEvent(
+  client: Client,
+  customId: string,
+  prefix: string,
+): Promise<FundraiseEventDoc | null> {
   const eventId = customId.slice(prefix.length);
   const doc = await client.hostedEventsCollection.findOne({ eventId });
-  return doc;
+  // 這些按鈕只掛在募資卡片上，文件必定帶 funding
+  return doc as FundraiseEventDoc | null;
 }
 
-function isAdmin(interaction) {
+function isAdmin(interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   return !!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
 }
 
-function ephemeralV2(components) {
+function ephemeralV2(components: ContainerBuilder[]) {
   return { components, flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral };
 }
 
-function notice(opts) {
+function notice(opts: Parameters<typeof view.buildNotice>[0]) {
   return ephemeralV2([view.buildNotice(opts)]);
 }
 
-async function notifyHost(client, doc, content) {
+async function notifyHost(client: Client, doc: FundraiseEventDoc, content: string) {
   const user = await client.users.fetch(doc.hostId).catch(() => null);
   if (!user) return;
   await user.send({ content }).catch(() => {});
 }
 
-async function refreshReviewMessage(client, doc) {
+async function refreshReviewMessage(client: Client, doc: FundraiseEventDoc) {
   const f = doc.funding || {};
   if (!f.reviewChannelId || !f.reviewMessageId) return;
   const channel = await client.channels.fetch(f.reviewChannelId).catch(() => null);
-  const msg = await channel?.messages?.fetch(f.reviewMessageId).catch(() => null);
+  const msg = await (channel as TextBasedChannel | null)?.messages
+    ?.fetch(f.reviewMessageId)
+    .catch(() => null);
   if (!msg) return;
   const guild = client.guilds.cache.get(doc.guildId);
   await msg
@@ -71,7 +84,7 @@ async function refreshReviewMessage(client, doc) {
     .catch(() => {});
 }
 
-async function handleApprove(client, interaction) {
+async function handleApprove(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   if (!isAdmin(interaction)) {
@@ -104,7 +117,7 @@ async function handleApprove(client, interaction) {
   );
 }
 
-async function handleRejectButton(client, interaction) {
+async function handleRejectButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!isAdmin(interaction)) {
     return interaction.reply(notice({ title: "❌ 只有管理員能審核募資申請", kind: "bad" }));
   }
@@ -116,16 +129,16 @@ async function handleRejectButton(client, interaction) {
       notice({ title: "❌ 這個申請已經處理過了", body: `目前狀態：${doc.status}`, kind: "bad" }),
     );
   }
-  await interaction.showModal(view.buildRejectModal(eventId));
+  await (interaction as ButtonInteraction).showModal(view.buildRejectModal(eventId));
 }
 
-async function handleRejectModal(client, interaction) {
+async function handleRejectModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fundreject_modal_");
   if (!doc) return interaction.editReply(notice({ title: "❌ 找不到這個申請", kind: "bad" }));
 
-  const reason = interaction.fields.getTextInputValue("reason").trim();
+  const reason = (interaction as ModalSubmitInteraction).fields.getTextInputValue("reason").trim();
   const result = await fundraise.reject(client, doc, interaction.user, reason);
   if (!result.ok) {
     return interaction.editReply(notice({ ...result.error, kind: "bad" }));
@@ -143,7 +156,7 @@ async function handleRejectModal(client, interaction) {
   );
 }
 
-async function handleCoinButton(client, interaction) {
+async function handleCoinButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const doc = await loadEvent(client, interaction.customId, "fund_coin_");
   if (!doc) return interaction.reply(notice({ title: "❌ 找不到這個活動", kind: "bad" }));
   if (!fundraise.isFundingOpen(doc)) {
@@ -162,10 +175,10 @@ async function handleCoinButton(client, interaction) {
     guildId: doc.guildId,
   });
   const min = eventFundraise?.minCoinDonation ?? 100;
-  await interaction.showModal(view.buildCoinModal(doc, wallet?.totalCoins || 0, min));
+  await (interaction as ButtonInteraction).showModal(view.buildCoinModal(doc, wallet?.totalCoins || 0, min));
 }
 
-function donateSuccessNotice(doc, bodyLine) {
+function donateSuccessNotice(doc: FundraiseEventDoc, bodyLine: string) {
   return {
     title: "🎉 贊助成功，感謝你！",
     body: `${bodyLine}\n\n**${doc.name}** 目前募得 ${view.progressLines(doc.funding)}`,
@@ -173,13 +186,13 @@ function donateSuccessNotice(doc, bodyLine) {
   };
 }
 
-async function handleCoinModal(client, interaction) {
+async function handleCoinModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_coinmodal_");
   if (!doc) return interaction.editReply(notice({ title: "❌ 找不到這個活動", kind: "bad" }));
 
-  const raw = interaction.fields.getTextInputValue("amount").trim().replace(/[,，\s]/g, "");
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("amount").trim().replace(/[,，\s]/g, "");
   const amount = Number(raw);
 
   const result = await fundraise.donateCoins(client, doc, {
@@ -197,7 +210,7 @@ async function handleCoinModal(client, interaction) {
   );
 }
 
-async function handleItemButton(client, interaction) {
+async function handleItemButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_item_");
@@ -236,20 +249,20 @@ async function handleItemButton(client, interaction) {
   return interaction.editReply(ephemeralV2([container]));
 }
 
-async function handleItemSelect(client, interaction) {
+async function handleItemSelect(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const doc = await loadEvent(client, interaction.customId, "fund_itemsel_");
   if (!doc) return interaction.reply(notice({ title: "❌ 找不到這個活動", kind: "bad" }));
 
-  const value = interaction.values[0];
+  const value = (interaction as StringSelectMenuInteraction).values[0];
   const item = itemRegistry.resolve(value);
   if (!item) return interaction.reply(notice({ title: "❌ 找不到這個物品", kind: "bad" }));
 
   const profile = await getOrCreate(client, interaction.user.id, doc.guildId);
   const owned = itemRegistry.ownedQty(profile, value);
-  await interaction.showModal(view.buildItemQtyModal(doc, item, owned));
+  await (interaction as ButtonInteraction).showModal(view.buildItemQtyModal(doc, item, owned));
 }
 
-async function handleItemQtyModal(client, interaction) {
+async function handleItemQtyModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const rest = interaction.customId.slice("fund_itemqty_".length);
@@ -257,10 +270,13 @@ async function handleItemQtyModal(client, interaction) {
   const eventId = rest.slice(0, sep);
   const value = rest.slice(sep + 1);
 
-  const doc = await client.hostedEventsCollection.findOne({ eventId });
+  // 這個彈窗只從募資卡片開出來，文件必定帶 funding
+  const doc = (await client.hostedEventsCollection.findOne({
+    eventId,
+  })) as FundraiseEventDoc | null;
   if (!doc) return interaction.editReply(notice({ title: "❌ 找不到這個活動", kind: "bad" }));
 
-  const raw = interaction.fields.getTextInputValue("qty").trim().replace(/[,，\s]/g, "");
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("qty").trim().replace(/[,，\s]/g, "");
   const qty = Number(raw);
 
   const result = await fundraise.donateItem(client, doc, {
@@ -284,7 +300,7 @@ async function handleItemQtyModal(client, interaction) {
   );
 }
 
-async function handleDetail(client, interaction) {
+async function handleDetail(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_detail_");
@@ -295,7 +311,7 @@ async function handleDetail(client, interaction) {
   return interaction.editReply(ephemeralV2([view.buildDetailContainer(doc, donors, guild)]));
 }
 
-function startGate(doc) {
+function startGate(doc: FundraiseEventDoc) {
   const raised = doc.funding.raised || 0;
   const items = fundraise.itemPoolOf(doc);
   if (raised <= 0 && items.length === 0) {
@@ -304,7 +320,7 @@ function startGate(doc) {
   return { canStart: true, reason: null };
 }
 
-async function showManagePanel(client, interaction, doc, useUpdate) {
+async function showManagePanel(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, doc: FundraiseEventDoc, useUpdate: boolean) {
   const ack = useUpdate
     ? await deferUpdateSafe(interaction)
     : await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral });
@@ -345,7 +361,7 @@ async function showManagePanel(client, interaction, doc, useUpdate) {
   );
 }
 
-async function handleManage(client, interaction) {
+async function handleManage(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const doc = await loadEvent(client, interaction.customId, "fund_manage_");
   if (!doc) {
     if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
@@ -356,7 +372,7 @@ async function handleManage(client, interaction) {
   return showManagePanel(client, interaction, doc, useUpdate);
 }
 
-async function handleStart(client, interaction) {
+async function handleStart(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_start_");
@@ -389,7 +405,7 @@ async function handleStart(client, interaction) {
   );
 }
 
-async function handleCancelPrompt(client, interaction) {
+async function handleCancelPrompt(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_cancel_");
@@ -402,7 +418,7 @@ async function handleCancelPrompt(client, interaction) {
   return interaction.editReply(ephemeralV2([view.buildCancelConfirmContainer(doc)]));
 }
 
-async function handleCancelConfirm(client, interaction) {
+async function handleCancelConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const doc = await loadEvent(client, interaction.customId, "fund_cancelconfirm_");
@@ -434,7 +450,7 @@ async function handleCancelConfirm(client, interaction) {
   }
 }
 
-async function handleFundraiseInteraction(client, interaction) {
+async function handleFundraiseInteraction(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const customId = interaction.customId;
   if (!customId) return;
   const prefix = matchPrefix(customId);
@@ -445,7 +461,7 @@ async function handleFundraiseInteraction(client, interaction) {
   if (!rl.allowed) {
     const reply = {
       content: `⏳ 操作太頻繁，請 ${Math.ceil(rl.retryAfterMs / 1000)} 秒後再試。`,
-      flags: MessageFlags.Ephemeral,
+      flags: MessageFlags.Ephemeral as const,
     };
     try {
       if (!interaction.replied && !interaction.deferred) await interaction.reply(reply);

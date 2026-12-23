@@ -1,4 +1,4 @@
-import type { APIInteractionGuildMember, GuildMember } from "discord.js";
+import type { APIInteractionGuildMember, Guild, GuildMember } from "discord.js";
 
 // 指令層一路傳下來的 interaction.member 有兩種形狀：快取命中時是 GuildMember
 // （roles 為 GuildMemberRoleManager，帶 cache），未命中時是 APIInteractionGuildMember
@@ -30,4 +30,17 @@ export function displayNameOf(member: MemberLike, fallback: string): string {
     return member.displayName;
   }
   return fallback;
+}
+
+/**
+ * 身分組的增刪一定要真的 GuildMember（APIInteractionGuildMember 的 roles 只是
+ * string[]，沒有 add / remove）。快取沒命中時補抓一次，抓不到才回 null。
+ */
+export async function fetchGuildMember(
+  guild: Guild,
+  member: MemberLike,
+  userId: string,
+): Promise<GuildMember | null> {
+  if (member && !Array.isArray(member.roles)) return member as GuildMember;
+  return guild.members.fetch(userId).catch(() => null);
 }

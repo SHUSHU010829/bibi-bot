@@ -5,7 +5,7 @@
 //   4. 彈窗 mine_bappr_qty_<owner>_<ts> → 解析顆數 → 依指定顆數賭石並呈現
 
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -29,8 +29,13 @@ import stoneAppraisal = require("./handleStoneAppraisal");
 const { buildAppraisalResultContainer } = stoneAppraisal;
 import { COIN_EMOJI } from "../../constants/coin";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { APIContainerComponent, ButtonInteraction, Client, ModalSubmitInteraction, SendableChannels } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+import { displayNameOf } from "../../utils/memberRoles";
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function replyEphemeral(interaction: ButtonInteraction | ModalSubmitInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -42,7 +47,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function replyEphemeralView(interaction, container) {
+async function replyEphemeralView(interaction: ButtonInteraction | ModalSubmitInteraction, container: ContainerBuilder) {
   const payload = {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -58,7 +63,7 @@ async function replyEphemeralView(interaction, container) {
   }
 }
 
-async function handleMineBatch(client, interaction) {
+async function handleMineBatch(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (interaction.isButton()) {
       // 分支 1：連續挖礦入口
@@ -100,7 +105,7 @@ async function handleMineBatch(client, interaction) {
   }
 };
 
-async function doBatchRepair(client, interaction, { ownerId, tier }) {
+async function doBatchRepair(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, tier }: { ownerId: string; tier: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的鎬子。");
   }
@@ -108,7 +113,7 @@ async function doBatchRepair(client, interaction, { ownerId, tier }) {
 
   const result = await mineService.useRepairTool(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     tier,
   });
 
@@ -119,7 +124,7 @@ async function doBatchRepair(client, interaction, { ownerId, tier }) {
       max_too_low: "🔧 這把鎬子最大耐久太低，改用更高階工具或到 `/合成` 材料修理。",
       retry: "⚠️ 操作衝突，請再試一次。",
     };
-    return replyEphemeral(interaction, messages[result.reason] || "🔧 修理失敗，請稍後再試。");
+    return replyEphemeral(interaction, messages[result.reason as keyof typeof messages] || "🔧 修理失敗，請稍後再試。");
   }
 
   const container = new ContainerBuilder()
@@ -153,7 +158,7 @@ async function doBatchRepair(client, interaction, { ownerId, tier }) {
   trackSuccess("mine-batch-repair");
 }
 
-async function openBatchCountModal(client, interaction, { ownerId }) {
+async function openBatchCountModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId }: { ownerId: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這是別人的挖礦訊息按鈕，請呼叫自己的 /挖礦～");
   }
@@ -163,13 +168,13 @@ async function openBatchCountModal(client, interaction, { ownerId }) {
     return replyEphemeral(interaction, `⏳ 點太快了，等 ${Math.ceil(rl.retryAfterMs / 1000)} 秒。`);
   }
 
-  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
 
   // 解鎖等級（持有生效中的連續通行證則無視等級門檻）
   const unlockLevel = mineCmd.batchUnlockLevel();
   if (unlockLevel > 0 && !mineService.isBatchPassActive(profile)) {
     const userLevel = await client.userLevelsCollection
-      ?.findOne({ userId: interaction.user.id, guildId: interaction.guildId })
+      ?.findOne({ userId: interaction.user.id, guildId: interaction.guildId as string })
       .catch(() => null);
     const lvl = userLevel?.level ?? 0;
     if (lvl < unlockLevel) {
@@ -189,16 +194,16 @@ async function openBatchCountModal(client, interaction, { ownerId }) {
   }
 
   const maxCount = mining?.batch?.maxCount || 1;
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     mineCmd.buildBatchCountModal({ ownerId: interaction.user.id, maxCount }),
   );
 }
 
-async function submitBatchCount(client, interaction, { ownerId }) {
+async function submitBatchCount(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId }: { ownerId: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的連續挖礦。");
   }
-  const raw = (interaction.fields.getTextInputValue("count") || "").trim();
+  const raw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("count") || "").trim();
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
     return replyEphemeral(interaction, `❌ 次數無效：「${raw}」。請輸入正整數。`);
@@ -208,11 +213,11 @@ async function submitBatchCount(client, interaction, { ownerId }) {
   trackSuccess("mine-batch");
 }
 
-async function openBatchAppraiseModal(client, interaction, { ownerId, ts }) {
+async function openBatchAppraiseModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, ts }: { ownerId: string; ts: number }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這是別人的賭石按鈕。");
   }
-  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
   const pending = profile.pending_appraisal;
   if (!pending || pending.ts !== ts) {
     return replyEphemeral(interaction, "⌛ 這批石頭已經賭過或過期了，下次連續挖礦後再賭～");
@@ -222,16 +227,16 @@ async function openBatchAppraiseModal(client, interaction, { ownerId, ts }) {
   if (maxQty <= 0) {
     return replyEphemeral(interaction, "🪨 背包沒有足夠的石頭可以賭了。");
   }
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     mineCmd.buildBatchAppraiseModal({ ownerId: interaction.user.id, ts, maxQty }),
   );
 }
 
-async function submitBatchAppraise(client, interaction, { ownerId, ts }) {
+async function submitBatchAppraise(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, ts }: { ownerId: string; ts: number }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的賭石。");
   }
-  const raw = (interaction.fields.getTextInputValue("qty") || "").trim();
+  const raw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("qty") || "").trim();
   let requestedCount;
   if (/^(all|全部|max|最大)$/i.test(raw)) {
     requestedCount = null; // 交由 service 依 pending 上限賭滿
@@ -247,7 +252,7 @@ async function submitBatchAppraise(client, interaction, { ownerId, ts }) {
 
   const result = await appraisalService.appraise(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     username: interaction.user.username,
     ts,
@@ -265,13 +270,13 @@ async function submitBatchAppraise(client, interaction, { ownerId, ts }) {
       no_coins: `${COIN_EMOJI} 金幣不足！這次鑑定要 ${("fee" in result ? result.fee : 0).toLocaleString()}，你只有 ${("balance" in result ? result.balance : 0).toLocaleString()}。`,
       charge_failed: "🔧 扣款失敗，已取消這次賭石，請稍後再試。",
     };
-    return replyEphemeral(interaction, messages[result.reason] || "🔧 賭石失敗，請稍後再試。");
+    return replyEphemeral(interaction, messages[result.reason as keyof typeof messages] || "🔧 賭石失敗，請稍後再試。");
   }
 
-  const appraiserName = interaction.member?.displayName || interaction.user.username;
+  const appraiserName = displayNameOf(interaction.member, interaction.user.username);
   const container = buildAppraisalResultContainer(result, { appraiserName });
 
-  const publicTarget = interaction.channel;
+  const publicTarget = interaction.channel as SendableChannels | null;
   if (publicTarget?.send) {
     await publicTarget.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
     await interaction.deleteReply().catch(() => {});
@@ -283,15 +288,17 @@ async function submitBatchAppraise(client, interaction, { ownerId, ts }) {
   if (interaction.message?.components?.length) {
     try {
       const components = interaction.message.components.map((top) => {
-        const json = top.toJSON();
+        const json = top.toJSON() as APIContainerComponent;
         if (Array.isArray(json.components)) {
           json.components = json.components.filter((child) => {
             if (child.type !== 1 || !Array.isArray(child.components)) return true;
-            return !child.components.some(
-              (b) =>
-                typeof b.custom_id === "string" &&
-                b.custom_id.startsWith(mineCmd.MINE_BATCH_APPRAISE_PREFIX),
-            );
+            return !child.components.some((b) => {
+              const customId = "custom_id" in b ? b.custom_id : null;
+              return (
+                typeof customId === "string" &&
+                customId.startsWith(mineCmd.MINE_BATCH_APPRAISE_PREFIX)
+              );
+            });
           });
         }
         return json;
@@ -308,7 +315,7 @@ async function submitBatchAppraise(client, interaction, { ownerId, ts }) {
     await diamondAnnouncer
       .announceDiamond(client, {
         user: interaction.user,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         source: "appraise",
         qty: result.winnings?.diamond || 1,
         fallbackChannel: interaction.channel,

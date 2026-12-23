@@ -10,6 +10,7 @@
 // 所有按鈕必驗 owner。
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import dungeonCmd = require("../../commands/mining/dungeon");
@@ -25,7 +26,14 @@ import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, SendableChannels, StringSelectMenuInteraction } from "discord.js";
 
+
+import type { PotionTier } from "../../features/dungeon/battleEngine";
+import type { StaminaTier } from "../../features/mining/dungeonService";
+import type { BattleLogEntry } from "../../features/dungeon/battleEngine";
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const PREFIXES = [
   dungeonCmd.RAID_PANEL_PREFIX,
   dungeonCmd.RAID_ENTER_PREFIX,
@@ -45,14 +53,14 @@ const PREFIXES = [
   dungeonCmd.RAID_PREF_STAMINA_TIER_PREFIX,
 ];
 
-function matchAction(cid) {
+function matchAction(cid: string) {
   for (const p of PREFIXES) {
     if (cid.startsWith(p)) return { prefix: p, payload: cid.slice(p.length) };
   }
   return null;
 }
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction | StringSelectMenuInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -65,10 +73,10 @@ async function replyEphemeral(interaction, content) {
 }
 
 // 戰鬥結果 → 同訊息更新為結算面板 + 公開精簡播報
-async function runBattleAndRender(client, interaction, { themeId, floor, isMiniBoss = false }) {
+async function runBattleAndRender(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, { themeId, floor, isMiniBoss = false }: { themeId: string; floor: number; isMiniBoss?: boolean }) {
   const result = await dungeonService.enterDungeonHp(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     username: interaction.user.username,
     themeId,
@@ -171,7 +179,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
   if (!isMiniBoss) {
     const st = await dungeonService.getDungeonStatus(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
     });
     const mb = floorService.miniBossUnlockState(st.profile, st.level, themeId);
@@ -183,7 +191,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
   const resultContainer = dungeonCmd.buildBattleResultPanel(interaction.user.id, result, {
     bossPending,
     bossName,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   await interaction.editReply({
     components: [resultContainer],
@@ -204,14 +212,15 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
 
   // 2) 公開精簡播報（送到 dungeon.channelId，沒設或頻道不可用則 fallback 當前頻道）
   //    在個人遊戲房內觸發時，播報保留在房內，不外送到公開地下城頻道。
-  const displayName = interaction.member?.displayName || interaction.user.username;
+  const displayName = displayNameOf(interaction.member, interaction.user.username);
   const content = dungeonCmd.publicBroadcastContent(displayName, result);
   const channelId = dungeon?.channelId;
-  let pubChannel = interaction.channel;
+  // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+  let pubChannel = interaction.channel as SendableChannels | null;
   if (channelId && !isGameRoom(interaction.channelId)) {
     try {
       const c = await interaction.client.channels.fetch(channelId).catch(() => null);
-      if (c?.isTextBased?.()) pubChannel = c;
+      if (c?.isTextBased?.()) pubChannel = c as SendableChannels;
     } catch (_) {}
   }
   await pubChannel?.send({ content }).catch(() => {});
@@ -225,14 +234,14 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
       const fullAt = await dungeonService
         .staminaFullAt(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
         })
         .catch(() => 0);
       await reminder
         .refreshIfEnabled(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           type: "dungeon",
           readyAt: fullAt,
         })
@@ -246,7 +255,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
           interaction,
           user: interaction.user,
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           member: interaction.member,
           username: interaction.user.username,
         },
@@ -260,7 +269,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
             client,
             {
               userId: interaction.user.id,
-              guildId: interaction.guildId,
+              guildId: interaction.guildId as string,
               member: interaction.member,
             },
             ["dungeon", "boss"],
@@ -273,7 +282,7 @@ async function runBattleAndRender(client, interaction, { themeId, floor, isMiniB
   })();
 }
 
-async function showEntryPanelOnSameMessage(client, interaction, opts = {}) {
+async function showEntryPanelOnSameMessage(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, opts = {}) {
   const container = await dungeonCmd.buildEntryPanel(client, interaction, opts);
   return interaction.editReply({
     components: [container],
@@ -281,7 +290,7 @@ async function showEntryPanelOnSameMessage(client, interaction, opts = {}) {
   });
 }
 
-async function showBattleLog(interaction, runId) {
+async function showBattleLog(interaction: ButtonInteraction | StringSelectMenuInteraction, runId: string) {
   const client = interaction.client;
   if (!client.dungeonRunsCollection) {
     return replyEphemeral(interaction, "🔧 戰鬥日誌系統未啟動。");
@@ -291,11 +300,12 @@ async function showBattleLog(interaction, runId) {
   const doc = await client.dungeonRunsCollection.findOne({ run_id: runId, user_id: interaction.user.id }).catch(() => null);
   if (!doc) return interaction.editReply("找不到這場戰鬥的紀錄（或已過期）。").catch(() => {});
 
-  const log = doc.battle_log || [];
+  // battle_log 在 document 型別是 unknown[]（歷史文件形狀不一），呈現層照 battleEngine 的形狀讀
+  const log = (doc.battle_log || []) as BattleLogEntry[];
   // L2 修正：把怪物名 / mini-BOSS 中文名帶進日誌格式器，避免一直印「怪物反擊」。
   // 優先用 run 內存的名稱（涵蓋 mini-BOSS 變體），fallback 才查 config。
-  const monsterDef = dungeon?.monsterDefs?.[doc.monster_id]
-    || dungeon?.miniBosses?.[doc.theme]
+  const monsterDef = (doc.monster_id ? dungeon?.monsterDefs?.[doc.monster_id as keyof typeof dungeon.monsterDefs] : null)
+    || dungeon?.miniBosses?.[doc.theme as keyof typeof dungeon.miniBosses]
     || null;
   const monsterLabel = doc.monster_name
     ? `${doc.monster_emoji || "👹"} ${doc.monster_name}`
@@ -327,7 +337,7 @@ async function showBattleLog(interaction, runId) {
   });
 }
 
-function formatLogEntry(e, monsterLabel = "👹 怪物") {
+function formatLogEntry(e: BattleLogEntry | undefined, monsterLabel = "👹 怪物") {
   if (!e) return "";
   const turn = e.turn ? `第 ${e.turn} 回合：` : "";
   switch (e.type) {
@@ -358,18 +368,24 @@ function formatLogEntry(e, monsterLabel = "👹 怪物") {
   }
 }
 
-async function doHeal(client, interaction, tier, themeId) {
+async function doHeal(
+  client: Client,
+  interaction: ButtonInteraction | StringSelectMenuInteraction,
+  // 面板在玩家沒有藥水時會寫 none（見 dungeon.ts 的 RAID_HEAL_PREFIX）
+  tier: PotionTier | "none",
+  themeId: string,
+) {
   if (tier === "none") {
     return replyEphemeral(interaction, "你沒有生命藥水，到 /商店 → 挖礦道具 購買。");
   }
   const status = await dungeonService.getDungeonStatus(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
   });
   const result = await hpService.useHpPotion(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     tier,
     level: status.level,
     hpMaxVal: status.hpMax,
@@ -383,7 +399,7 @@ async function doHeal(client, interaction, tier, themeId) {
   return showEntryPanelOnSameMessage(client, interaction, themeId ? { themeId } : {});
 }
 
-async function handleDungeonRaidButton(client, interaction) {
+async function handleDungeonRaidButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   try {
     // 同時接 button 與 string select menu（設定面板用 select）
     const isBtn = interaction.isButton?.() === true;
@@ -435,7 +451,7 @@ async function handleDungeonRaidButton(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       const mbState = floorService.miniBossUnlockState(status.profile, status.level, themeId);
@@ -470,12 +486,12 @@ async function handleDungeonRaidButton(client, interaction) {
       }
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       const res = await choiceEventService.resolveOption(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         username: interaction.user.username,
         eventId,
@@ -528,7 +544,7 @@ async function handleDungeonRaidButton(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       // BOSS 蓄力滿（當道）→ 強制迎戰：一般樓層探索（含結算面板的再戰 / 舊的強制進場鈕）
@@ -567,7 +583,7 @@ async function handleDungeonRaidButton(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       if (dungeonService.totalStaminaPotions(status.profile) <= 0) {
@@ -586,11 +602,11 @@ async function handleDungeonRaidButton(client, interaction) {
 
     if (m.prefix === dungeonCmd.RAID_USE_STAMINA_PREFIX) {
       // payload = <ownerId> 或 <ownerId>_<tier>（tier ∈ small/medium/large）
-      const tier = m.payload.split("_")[1];
+      const tier = m.payload.split("_")[1] as StaminaTier;
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await dungeonService.useStaminaPotion(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         tier,
       });
@@ -609,12 +625,12 @@ async function handleDungeonRaidButton(client, interaction) {
       reminder
         .refreshIfEnabled(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           type: "dungeon",
           readyAt: await dungeonService
             .staminaFullAt(client, {
               userId: interaction.user.id,
-              guildId: interaction.guildId,
+              guildId: interaction.guildId as string,
               member: interaction.member,
             })
             .catch(() => 0),
@@ -626,7 +642,7 @@ async function handleDungeonRaidButton(client, interaction) {
 
     if (m.prefix === dungeonCmd.RAID_HEAL_PREFIX) {
       const parts = m.payload.split("_");
-      const tier = parts[1];
+      const tier = parts[1] as PotionTier | "none";
       const themeId = parts[2]; // 可選
       if (!(await deferUpdateSafe(interaction))) return;
       await doHeal(client, interaction, tier, themeId);
@@ -639,7 +655,7 @@ async function handleDungeonRaidButton(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       const container = dungeonCmd.buildSettingsPanel(interaction.user.id, status, themeId);
@@ -654,17 +670,17 @@ async function handleDungeonRaidButton(client, interaction) {
     if (m.prefix === dungeonCmd.RAID_PREF_TOGGLE_PREFIX) {
       // StringSelect 值：'on' / 'off'
       const themeId = m.payload.split("_")[1]; // 可選
-      const value = interaction.values?.[0];
+      const value = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!(await deferUpdateSafe(interaction))) return;
       await dungeonService.setAutoPotionPref(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         autoPotion: value === "on",
       });
       // 重新渲染設定面板（讓 setDefault 反映新值）
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       await interaction.editReply({
@@ -677,16 +693,16 @@ async function handleDungeonRaidButton(client, interaction) {
 
     if (m.prefix === dungeonCmd.RAID_PREF_TIER_PREFIX) {
       const themeId = m.payload.split("_")[1]; // 可選
-      const value = interaction.values?.[0];
+      const value = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!(await deferUpdateSafe(interaction))) return;
       await dungeonService.setAutoPotionPref(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         tier: value,
       });
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       await interaction.editReply({
@@ -700,16 +716,16 @@ async function handleDungeonRaidButton(client, interaction) {
     if (m.prefix === dungeonCmd.RAID_PREF_STAMINA_TOGGLE_PREFIX) {
       // StringSelect 值：'on' / 'off'
       const themeId = m.payload.split("_")[1]; // 可選
-      const value = interaction.values?.[0];
+      const value = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!(await deferUpdateSafe(interaction))) return;
       await dungeonService.setAutoPotionPref(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         autoStamina: value === "on",
       });
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       await interaction.editReply({
@@ -722,16 +738,16 @@ async function handleDungeonRaidButton(client, interaction) {
 
     if (m.prefix === dungeonCmd.RAID_PREF_STAMINA_TIER_PREFIX) {
       const themeId = m.payload.split("_")[1]; // 可選
-      const value = interaction.values?.[0];
+      const value = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!(await deferUpdateSafe(interaction))) return;
       await dungeonService.setAutoPotionPref(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         staminaTier: value,
       });
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
       });
       await interaction.editReply({

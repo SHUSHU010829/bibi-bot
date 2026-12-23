@@ -2,6 +2,7 @@
 // 用單一文件 aggregation-pipeline update 原子地分配一包，避免併發重複搶 / 超發。
 
 import { MessageFlags } from "discord.js";
+import { displayNameOf } from "../../utils/memberRoles";
 import grantCoins = require("../../features/economy/grantCoins");
 import { buildOpenPayload } from "../../features/casino/redPacket/render";
 import { closeRedPacket } from "../../features/casino/redPacket/service";
@@ -9,8 +10,9 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function ephemeral(interaction, content) {
+async function ephemeral(interaction: ButtonInteraction, content: string) {
   try {
     await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
   } catch (_) {
@@ -18,7 +20,7 @@ async function ephemeral(interaction, content) {
   }
 }
 
-async function handleRedPacketButton(client, interaction) {
+async function handleRedPacketButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("rp_grab_")) return;
@@ -26,7 +28,7 @@ async function handleRedPacketButton(client, interaction) {
 
     const gameId = interaction.customId.slice("rp_grab_".length);
     const userId = interaction.user.id;
-    const username = interaction.member?.displayName || interaction.user.username;
+    const username = displayNameOf(interaction.member, interaction.user.username);
 
     const rl = consume(userId, "btn:redPacket", { windowMs: 800, max: 1 });
     if (!rl.allowed) {
@@ -90,7 +92,8 @@ async function handleRedPacketButton(client, interaction) {
       { returnDocument: "after" }
     );
 
-    const next = updated?.value || updated;
+    // findOneAndUpdate 在這版驅動直接回文件（沒有 .value 包裝）
+    const next = updated;
     if (!next) {
       return ephemeral(interaction, "🧧 手慢了，紅包剛被搶光！");
     }

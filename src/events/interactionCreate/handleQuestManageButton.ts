@@ -17,6 +17,7 @@ import { buildQuestContainer } from "../../features/quests/questView";
 import * as questRewards from "../../features/quests/questRewards";
 import { COIN_EMOJI } from "../../constants/coin";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const REASON_MSG = {
   disabled: "🔧 個人化任務系統未啟用。",
@@ -32,7 +33,7 @@ const REASON_MSG = {
   charge_failed: "💸 餘額不足或扣款失敗。",
 };
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -44,7 +45,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleQuestManageButton(client, interaction) {
+async function handleQuestManageButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = questManageButton.parseCustomId(interaction.customId);
@@ -99,7 +100,7 @@ async function handleQuestManageButton(client, interaction) {
       result = await questAssignmentService.rerollQuest(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
         // 上面已經把「reroll 但 tier 是 null（活動任務）」擋掉了
         tier as QuestTier,
         questId,
@@ -109,7 +110,7 @@ async function handleQuestManageButton(client, interaction) {
       result = await questService.claimSingle(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
         questId,
         interaction.member,
         interaction.user.username,
@@ -120,7 +121,7 @@ async function handleQuestManageButton(client, interaction) {
     const container = await buildQuestContainer(
       client,
       interaction.user.id,
-      interaction.guildId,
+      interaction.guildId as string,
     );
     await interaction.editReply({
       components: [container],
@@ -136,16 +137,19 @@ async function handleQuestManageButton(client, interaction) {
     }
 
     if (action === "reroll") {
-      const newDef = getQuestById(result.to);
+      // action 決定了上面呼叫哪一支 service，但 TS 跟不到這個關聯，所以在分支內轉型
+      const r = result as Extract<Awaited<ReturnType<typeof questAssignmentService.rerollQuest>>, { ok: true }>;
+      const newDef = getQuestById(r.to);
       await replyEphemeral(
         interaction,
-        `🔄 已重抽「**${def.name}**」→「**${newDef?.name || result.to}**」・ 花費 **${result.cost.toLocaleString()}** ${COIN_EMOJI}\n` +
-          `-# 本期重抽次數 ${result.used}/${result.limit}`,
+        `🔄 已重抽「**${def.name}**」→「**${newDef?.name || r.to}**」・ 花費 **${r.cost.toLocaleString()}** ${COIN_EMOJI}\n` +
+          `-# 本期重抽次數 ${r.used}/${r.limit}`,
       );
     } else {
-      const c = result.claimed;
+      const claim = result as Extract<Awaited<ReturnType<typeof questService.claimSingle>>, { ok: true }>;
+      const c = claim.claimed;
       const tag = c.period === "weekly" ? "📅 週常" : "🌞 每日";
-      const msLines = (result.milestones || []).map(
+      const msLines = (claim.milestones || []).map(
         (m) =>
           `\n🎁 里程碑達成 **${m.name}**（完成 ${m.count} 個任務）→ ${questRewards.rewardText(
             { rewardItems: m.rewardItems },

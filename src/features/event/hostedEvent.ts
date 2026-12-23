@@ -52,7 +52,7 @@ type GuildLike = Guild | null | undefined;
 export interface CreateEventOpts {
   guild: Guild;
   host: User;
-  member?: GuildMember | null;
+  member?: MemberLike;
   name: string;
   description?: string | null;
   prizePool: number;
@@ -463,7 +463,7 @@ export async function createEvent(client: Client, opts: CreateEventOpts) {
   const debit = await grantCoins(client, {
     userId: host.id,
     guildId: guild.id,
-    username: member?.displayName || host.username,
+    username: displayNameOf(member, host.username),
     avatarHash: host.avatar,
     amount: -prizePool,
     source: "event_host_lock",
@@ -480,7 +480,7 @@ export async function createEvent(client: Client, opts: CreateEventOpts) {
     channelId: channel.id,
     messageId: null,
     hostId: host.id,
-    hostName: member?.displayName || host.username,
+    hostName: displayNameOf(member, host.username),
     name,
     description: description || null,
     prizePool,
@@ -929,7 +929,8 @@ export async function settleEvent(
   client: Client,
   eventDoc: WithId<HostedEventDoc>,
   picks: string[],
-  inputPrizes: number[],
+  // 募資活動的獎金由 fundraiseSplit 算，呼叫端會直接傳 null
+  inputPrizes: number[] | null,
   winnerMembers?: Map<string, GuildMember> | null,
 ) {
   const funded = !!eventDoc.funding;
@@ -944,7 +945,7 @@ export async function settleEvent(
   // 募資活動不讓主辦人自己填金額：獎金與物品都照固定比例拆，且募資池必定全數發完。
   const prizes = funded
     ? fundraiseSplit.distribute(eventDoc.prizePool, effectiveRanks)
-    : inputPrizes;
+    : inputPrizes ?? [];
   if (prizes.length !== effectiveRanks) {
     throw new Error("獎金數量與名次不符。");
   }

@@ -1,6 +1,7 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-ActionRowBuilder,
+  ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
   ModalBuilder,
@@ -18,12 +19,12 @@ import * as backpackExpansion from "../../features/shop/backpackExpansion";
 import { buildBlockedView } from "../../features/shop/backpackExpansionView";
 import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
 import {
-buildBackpackView,
+  buildBackpackView,
   UNIFIED_EQUIP_ID
 } from "../../features/shop/backpackView";
 import { buildShopView } from "../../features/shop/shopView";
 import {
-buildBuyConfirmView,
+  buildBuyConfirmView,
   CONFIRM_PREFIX,
   CANCEL_ID
 } from "../../features/shop/buyConfirmView";
@@ -31,7 +32,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import {
-MAX_LEN,
+  MAX_LEN,
   CARDNO_OPEN_ID,
   CARDNO_MODAL_ID,
   groupBy4,
@@ -39,7 +40,17 @@ MAX_LEN,
   setCustomCardNumber
 } from "../../features/donation/customCardNumber";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 
+
+import { fetchGuildMember } from "../../utils/memberRoles";
+import type { LooseResult } from "../../types/serviceResult";
+import type { ShopItem } from "../../features/shop/catalog";
+type BuyResult = LooseResult<Awaited<ReturnType<typeof buyItem>>>;
+type BuySuccess = Extract<Awaited<ReturnType<typeof buyItem>>, { ok: true }>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const EQUIP_BTN_PREFIX = "shop_equip_btn_";
 const TITLE_OPEN_PREFIX = "shop_title_open_";
 const TITLE_MODAL_PREFIX = "shop_title_modal_";
@@ -51,7 +62,7 @@ const BUY_PREFIX = "shop_buy_";
 const QTY_BUY_MODAL_PREFIX = "shop_qtybuy_";
 const CUSTOM_COLOR_MODAL_ID = "shop_custom_color_modal";
 
-function isValidObjectId(id) {
+function isValidObjectId(id: string) {
   if (typeof id !== "string") return false;
   try {
     return new ObjectId(id).toString() === id;
@@ -60,7 +71,7 @@ function isValidObjectId(id) {
   }
 }
 
-function buildTitleModal(inventoryId) {
+function buildTitleModal(inventoryId: string) {
   const modal = new ModalBuilder()
     .setCustomId(`${TITLE_MODAL_PREFIX}${inventoryId}`)
     .setTitle("設定自訂稱號");
@@ -76,7 +87,7 @@ function buildTitleModal(inventoryId) {
 }
 
 // 可堆疊商品的「輸入購買數量」Modal。label 帶限購／持有資訊，placeholder 給可輸入範圍。
-function buildQtyModal(item, info) {
+function buildQtyModal(item: ShopItem, info: Awaited<ReturnType<typeof getStackInfo>>) {
   const { max, maxStack, dailyLimit, owned, boughtToday, unit, maxBuyNow } = info;
   const labelParts = ["數量"];
   if (info.capacity != null) {
@@ -106,7 +117,7 @@ function buildQtyModal(item, info) {
   return modal;
 }
 
-function buildCustomColorModal(item) {
+function buildCustomColorModal(item: ShopItem) {
   const modal = new ModalBuilder()
     .setCustomId(CUSTOM_COLOR_MODAL_ID)
     .setTitle(`自訂顏色（${item.price.toLocaleString()} 金幣・30 天）`);
@@ -137,12 +148,12 @@ function buildCardNumberModal() {
   return modal;
 }
 
-async function handleCardNumberModalSubmit(client, interaction) {
+async function handleCardNumberModalSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-  const raw = interaction.fields.getTextInputValue("cardno_text");
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("cardno_text");
   const result = await setCustomCardNumber(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     raw,
   });
   if (!result.ok) {
@@ -159,19 +170,19 @@ async function handleCardNumberModalSubmit(client, interaction) {
 }
 
 // 切換分類 → 回到該分類第 1 頁（直接更新公開面板）
-async function handleCategorySelect(client, interaction) {
+async function handleCategorySelect(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
-  const catIndex = parseInt(interaction.values?.[0], 10) || 0;
+  const catIndex = parseInt((interaction as StringSelectMenuInteraction).values?.[0], 10) || 0;
   const view = await buildShopView(catIndex, 0, {
     client,
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   await interaction.editReply(view);
 }
 
 // 分頁：customId = shop_nav_<catIndex>_<page>_<action>
-async function handleNav(client, interaction) {
+async function handleNav(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const parts = interaction.customId.split("_"); // shop nav cat page action
   const catIndex = parseInt(parts[2], 10) || 0;
   const page = parseInt(parts[3], 10) || 0;
@@ -189,7 +200,7 @@ async function handleNav(client, interaction) {
   const view = await buildShopView(catIndex, target, {
     client,
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   await interaction.editReply(view);
 }
@@ -198,27 +209,27 @@ async function handleNav(client, interaction) {
 // - 可堆疊商品：彈出 Modal 讓玩家直接輸入數量（label 顯示限購／持有資訊）。
 // - role_color_custom：彈出 Modal 輸入 HEX 色碼。
 // - 其餘（一次買 1 筆）：跳出僅自己可見的確認面板防誤觸。
-async function handleBuyButton(client, interaction, itemId) {
+async function handleBuyButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, itemId: string) {
   const item = getItem(itemId);
   if (!item) {
     return interaction.reply({ content: "❌ 找不到該商品", flags: MessageFlags.Ephemeral });
   }
   if (item.type === "role_color_custom") {
-    return interaction.showModal(buildCustomColorModal(item));
+    return (interaction as ButtonInteraction).showModal(buildCustomColorModal(item));
   }
   if (isStackable(item)) {
     const info = await getStackInfo(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       item,
     });
     if (info.maxBuyNow <= 0) {
       // 背包擴充擋下時要說清楚是撞上限還是門檻未達成（與扣款路徑共用同一支判斷）。
       if (item.type === "mining_backpack") {
-        const profile = await getMiningProfile(client, interaction.user.id, interaction.guildId);
+        const profile = await getMiningProfile(client, interaction.user.id, interaction.guildId as string);
         const blocked = await backpackExpansion.describeBlock(client, {
           userId: interaction.user.id,
-          guildId: interaction.guildId,
+          guildId: interaction.guildId as string,
           profile,
           item,
           chunks: 1,
@@ -234,14 +245,14 @@ async function handleBuyButton(client, interaction, itemId) {
         flags: MessageFlags.Ephemeral,
       });
     }
-    return interaction.showModal(buildQtyModal(item, info));
+    return (interaction as ButtonInteraction).showModal(buildQtyModal(item, info));
   }
   const view = buildBuyConfirmView(item, 1);
   await interaction.reply({ ...view, flags: MessageFlags.Ephemeral });
 }
 
 // 自訂顏色 Modal 送出：驗證 HEX → 扣款 → 存入背包 → 提供裝備按鈕
-async function handleCustomColorModalSubmit(client, interaction) {
+async function handleCustomColorModalSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const rl = consume(interaction.user.id, "shop:buy", { windowMs: 2500, max: 1 });
   if (!rl.allowed) {
     return interaction.reply({
@@ -250,7 +261,7 @@ async function handleCustomColorModalSubmit(client, interaction) {
     });
   }
 
-  const hexRaw = interaction.fields.getTextInputValue("hex_color").trim();
+  const hexRaw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("hex_color").trim();
   const match = /^#?([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/.exec(hexRaw);
   if (!match) {
     return interaction.reply({
@@ -272,7 +283,7 @@ async function handleCustomColorModalSubmit(client, interaction) {
 
   const result = await buyItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     username: interaction.user.username,
     member: interaction.member,
     itemId: "color_custom",
@@ -314,7 +325,7 @@ async function handleCustomColorModalSubmit(client, interaction) {
 }
 
 // 購買成功的回覆內容（確認鈕與數量 Modal 共用）。
-function renderPurchaseResult(item, result) {
+function renderPurchaseResult(item: ShopItem, result: BuySuccess) {
   const boughtQty = result.quantity || 1;
   const lines = [
     `✅ 已購買 **${item.name}**${boughtQty > 1 ? ` ×${boughtQty}` : ""}`,
@@ -342,9 +353,12 @@ function renderPurchaseResult(item, result) {
     lines.push("・已加入背包，到 `/背包` 點「使用」即可恢復體力");
   }
 
-  const invId = result.inventoryDoc?.insertedId
-    ? String(result.inventoryDoc.insertedId)
-    : null;
+  // casino_token 是 upsert 後的文件（沒有 insertedId），一次性商品才是 insertOne 的結果
+  const inserted =
+    result.inventoryDoc && "insertedId" in result.inventoryDoc
+      ? result.inventoryDoc.insertedId
+      : null;
+  const invId = inserted ? String(inserted) : null;
   const components: ActionRowBuilder<ButtonBuilder>[] = [];
   if (
     invId &&
@@ -381,12 +395,12 @@ function renderPurchaseResult(item, result) {
 }
 
 // 數量 Modal 送出：customId = shop_qtybuy_<itemId>。解析輸入數量 → 扣款。
-async function handleQtyBuyModalSubmit(client, interaction, itemId) {
+async function handleQtyBuyModalSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, itemId: string) {
   const item = getItem(itemId);
   if (!item) {
     return interaction.reply({ content: "❌ 找不到該商品", flags: MessageFlags.Ephemeral });
   }
-  const raw = (interaction.fields.getTextInputValue("qty") || "").trim();
+  const raw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("qty") || "").trim();
   const qty = Math.floor(Number(raw));
   if (!Number.isFinite(qty) || qty < 1) {
     return interaction.reply({
@@ -398,7 +412,7 @@ async function handleQtyBuyModalSubmit(client, interaction, itemId) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const result = await buyItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     username: interaction.user.username,
     member: interaction.member,
     itemId,
@@ -414,7 +428,7 @@ async function handleQtyBuyModalSubmit(client, interaction, itemId) {
 }
 
 // 確認購買：customId = shop_confirm_<qty>_<itemId>。真正扣款發生在這裡。
-async function handleConfirmButton(client, interaction, qty, itemId) {
+async function handleConfirmButton(client: Client, interaction: ButtonInteraction, qty: number, itemId: string) {
   const item = getItem(itemId);
   if (!item) {
     return interaction.update({ content: "❌ 找不到該商品", components: [] });
@@ -425,7 +439,7 @@ async function handleConfirmButton(client, interaction, qty, itemId) {
 
   const result = await buyItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     username: interaction.user.username,
     member: interaction.member,
     itemId,
@@ -442,17 +456,26 @@ async function handleConfirmButton(client, interaction, qty, itemId) {
   await interaction.editReply(renderPurchaseResult(item, result));
 }
 
+// 換色 / 稱號會真的去加減身分組，需要真的 GuildMember；快取沒命中時 interaction.member
+// 是 APIInteractionGuildMember（roles 只是 string[]），補抓一次。
+async function memberFor(
+  interaction: ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction,
+) {
+  if (!interaction.guild) return null;
+  return fetchGuildMember(interaction.guild, interaction.member, interaction.user.id);
+}
+
 // 取消購買：把確認面板收掉。
-async function handleCancelButton(client, interaction) {
+async function handleCancelButton(client: Client, interaction: ButtonInteraction) {
   await interaction.update({ content: "🛒 已取消購買。", components: [] });
 }
 
-async function handleEquipButton(client, interaction, inventoryId) {
+async function handleEquipButton(client: Client, interaction: ButtonInteraction, inventoryId: string) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const result = await equipItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    member: interaction.member,
+    guildId: interaction.guildId as string,
+    member: await memberFor(interaction),
     guild: interaction.guild,
     inventoryId,
   });
@@ -460,12 +483,16 @@ async function handleEquipButton(client, interaction, inventoryId) {
   await interaction.editReply(`✅ 已裝備 **${result.item.name}**`);
 }
 
-async function handleEquipFromInventorySelect(client, interaction, inventoryId) {
+async function handleEquipFromInventorySelect(
+  client: Client,
+  interaction: ButtonInteraction | StringSelectMenuInteraction,
+  inventoryId: string,
+) {
   if (!(await deferUpdateSafe(interaction))) return;
   const result = await equipItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    member: interaction.member,
+    guildId: interaction.guildId as string,
+    member: await memberFor(interaction),
     guild: interaction.guild,
     inventoryId,
   });
@@ -480,11 +507,12 @@ async function handleEquipFromInventorySelect(client, interaction, inventoryId) 
   try {
     const view = await buildBackpackView(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
     });
     await interaction.editReply(view);
   } catch (err) {
@@ -499,7 +527,7 @@ async function handleEquipFromInventorySelect(client, interaction, inventoryId) 
     .catch(() => {});
 }
 
-async function handleTitleModalSubmit(client, interaction, inventoryId) {
+async function handleTitleModalSubmit(client: Client, interaction: ModalSubmitInteraction, inventoryId: string) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const text = interaction.fields.getTextInputValue("title_text");
   if (!text || !text.trim()) {
@@ -507,8 +535,8 @@ async function handleTitleModalSubmit(client, interaction, inventoryId) {
   }
   const result = await equipItem(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    member: interaction.member,
+    guildId: interaction.guildId as string,
+    member: await memberFor(interaction),
     guild: interaction.guild,
     inventoryId,
     titleText: text,
@@ -519,7 +547,7 @@ async function handleTitleModalSubmit(client, interaction, inventoryId) {
   );
 }
 
-async function replyInvalidId(interaction) {
+async function replyInvalidId(interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   try {
     if (interaction.deferred || interaction.replied) return;
     await interaction.reply({
@@ -531,7 +559,7 @@ async function replyInvalidId(interaction) {
   }
 }
 
-async function handleShopInteraction(client, interaction) {
+async function handleShopInteraction(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   try {
     if (!client.userInventoryCollection) return;
 
@@ -632,21 +660,21 @@ async function handleShopInteraction(client, interaction) {
     ) {
       const invId = interaction.customId.slice(TITLE_OPEN_PREFIX.length);
       if (!isValidObjectId(invId)) return replyInvalidId(interaction);
-      return interaction.showModal(buildTitleModal(invId));
+      return (interaction as ButtonInteraction).showModal(buildTitleModal(invId));
     }
 
     if (
       interaction.isStringSelectMenu() &&
       interaction.customId?.startsWith(EQUIP_SELECT_PREFIX)
     ) {
-      const invId = interaction.values?.[0];
+      const invId = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!isValidObjectId(invId)) return replyInvalidId(interaction);
       return handleEquipFromInventorySelect(client, interaction, invId);
     }
 
     // 統一裝備選單：value = `<type>:<inventoryId>`。自訂稱號開彈窗設定文字，其餘直接裝備。
     if (interaction.isStringSelectMenu() && interaction.customId === UNIFIED_EQUIP_ID) {
-      const raw = interaction.values?.[0] || "";
+      const raw = (interaction as StringSelectMenuInteraction).values?.[0] || "";
       const sep = raw.indexOf(":");
       const type = sep > 0 ? raw.slice(0, sep) : "";
       const invId = sep > 0 ? raw.slice(sep + 1) : "";
@@ -678,14 +706,14 @@ async function handleShopInteraction(client, interaction) {
     // 自訂卡號：按鈕開彈窗（需擁有贊助限定卡面）→ 送出寫入
     if (interaction.isButton() && cid === CARDNO_OPEN_ID) {
       if (
-        !(await ownsDonorCard(client, interaction.user.id, interaction.guildId))
+        !(await ownsDonorCard(client, interaction.user.id, interaction.guildId as string))
       ) {
         return interaction.reply({
           content: "🔒 自訂卡號是「贊助限定卡面」專屬功能。",
           flags: MessageFlags.Ephemeral,
         });
       }
-      return interaction.showModal(buildCardNumberModal());
+      return (interaction as ButtonInteraction).showModal(buildCardNumberModal());
     }
     if (interaction.isModalSubmit() && cid === CARDNO_MODAL_ID) {
       return handleCardNumberModalSubmit(client, interaction);

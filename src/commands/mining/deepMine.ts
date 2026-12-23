@@ -14,7 +14,7 @@ import {
 import { mining } from "../../config";
 import deepMineService = require("../../features/mining/deepMineService");
 import { displayNameOf } from "../../utils/memberRoles";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
 
@@ -92,7 +92,7 @@ export = Object.assign(command, {
 });
 
 // 已 deferReply 的互動共用這段（指令與「再挖一次」按鈕都各自產生一則新訊息）
-async function execute(client: Client, interaction: ChatInputCommandInteraction) {
+async function execute(client: Client, interaction: CommandEntryInteraction) {
   const result = await deepMineService.deepMine(client, {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,

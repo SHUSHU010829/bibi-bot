@@ -2,13 +2,14 @@ import "colors";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 
 import {
-CLOSE_PREFIX,
+  CLOSE_PREFIX,
   isGameRoom,
   closeRoom
 } from "../../features/gameRoom/service";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleGameRoomButton(client, interaction) {
+async function handleGameRoomButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
   if (!cid.startsWith(CLOSE_PREFIX)) return;

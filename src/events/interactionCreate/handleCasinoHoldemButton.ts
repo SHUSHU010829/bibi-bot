@@ -8,7 +8,7 @@ import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { MONEY_EMOJI } from "../../constants/coin";
 import {
-resolveFold,
+  resolveFold,
   resolveCall
 } from "../../features/casino/casinoHoldem/engine";
 import { renderMessage } from "../../features/casino/casinoHoldem/renderer";
@@ -16,12 +16,15 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
+import type { MatchKeysAndValues } from "mongodb";
+import type { CasinoHoldemGameDoc } from "../../types/db/casino";
 
 function getConfig() {
   return casino?.casinoHoldem || {};
 }
 
-async function handleCasinoHoldemButton(client, interaction) {
+async function handleCasinoHoldemButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("ch_")) return;
@@ -156,7 +159,9 @@ async function handleCasinoHoldemButton(client, interaction) {
           payout: next.payout,
           updatedAt: now,
           expiresAt: new Date(now.getTime() + ttlSec * 1000),
-        },
+          // result / folded / dealerQualified 的相關性只在執行期成立（引擎保證 fold 一定帶 folded:true），
+          // 文件型別是判別聯集，整包 $set 落不進任何一支
+        } as MatchKeysAndValues<CasinoHoldemGameDoc>,
         $unset: { deck: "" },
       }
     );
@@ -188,7 +193,7 @@ async function handleCasinoHoldemButton(client, interaction) {
     }
 
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

@@ -24,6 +24,7 @@ import {
   buildClosedMessage,
   buildWinnerDm,
 } from "./render";
+import type { MemberLike } from "../../../utils/memberRoles";
 import grantCoins = require("../../economy/grantCoins");
 import generateBingoHallCard = require("../../../utils/generateBingoHallCard");
 
@@ -144,7 +145,7 @@ export async function buyCards(
     guildId: string;
     username: string;
     count: number;
-    member?: GuildMember | null;
+    member?: MemberLike;
   }
 ) {
   const c = cfg();

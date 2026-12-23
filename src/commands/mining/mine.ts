@@ -30,7 +30,7 @@ import {
 } from "../../features/mining/overflowConfirm";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { FreeActionState } from "../../features/mining/freeActions";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 
 // config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家裝備與
 // 活動礦石，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
@@ -353,7 +353,7 @@ function parseAppraiseId(customId: string) {
 
 // 統一的挖礦執行流程，/挖礦 與「繼續（折金幣）」按鈕共用。
 // allowOverflow=true 時 mineService 會跳過背包滿檢查、roll 出的礦溢出折金幣。
-async function executeMine(client: Client, interaction: ChatInputCommandInteraction, { allowOverflow = false } = {}) {
+async function executeMine(client: Client, interaction: CommandEntryInteraction, { allowOverflow = false } = {}) {
   try {
     const result = await mineService.mine(client, {
       userId: interaction.user.id,
@@ -874,7 +874,7 @@ function buildMineProgressView(p: MineProgress, steps: MineBatchStep[]) {
 // 執行連續挖礦並呈現匯總結果。假設 interaction 已 deferReply（公開）。
 async function runMineBatch(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   { count }: { count?: number },
 ) {
   try {
@@ -1203,7 +1203,7 @@ async function runMineBatch(
   }
 }
 
-async function sendLegendaryAnnouncement(client: Client, interaction: ChatInputCommandInteraction) {
+async function sendLegendaryAnnouncement(client: Client, interaction: CommandEntryInteraction) {
   await diamondAnnouncer.announceDiamond(client, {
     user: interaction.user,
     guildId: interaction.guildId as string,
@@ -1223,7 +1223,7 @@ function miningChannelButtonRow(guildId: string | null, label: string) {
   );
 }
 
-async function dmPickaxeBroke(interaction: ChatInputCommandInteraction, pickaxeBefore: string) {
+async function dmPickaxeBroke(interaction: CommandEntryInteraction, pickaxeBefore: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xed4245)
     .addTextDisplayComponents(
@@ -1245,7 +1245,7 @@ async function dmPickaxeBroke(interaction: ChatInputCommandInteraction, pickaxeB
 }
 
 async function dmPickaxeLowDurability(
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   pickaxeBefore: string,
   durabilityAfter: number,
   level: "critical" | "low",

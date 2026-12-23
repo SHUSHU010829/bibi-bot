@@ -14,6 +14,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { parseReplayId, getLastBet } from "../../features/casino/replay";
 import { isUnknownInteraction } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 // game → 原 slash 指令模組路徑（懶載入，避免載入順序問題）
 const GAME_COMMAND_PATHS = {
@@ -62,7 +63,7 @@ function makeOptions(
   };
 }
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -74,7 +75,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleCasinoReplayButton(client, interaction) {
+async function handleCasinoReplayButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = parseReplayId(interaction.customId);
@@ -104,7 +105,7 @@ async function handleCasinoReplayButton(client, interaction) {
 
     const lastBet = await getLastBet(client, {
       userId: ownerId,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       game,
     });
     if (!lastBet?.payload) {
@@ -115,7 +116,7 @@ async function handleCasinoReplayButton(client, interaction) {
       return;
     }
 
-    const cmdPath = GAME_COMMAND_PATHS[game];
+    const cmdPath = GAME_COMMAND_PATHS[game as keyof typeof GAME_COMMAND_PATHS];
     if (!cmdPath) {
       await replyEphemeral(interaction, "這個遊戲暫不支援再來一局。");
       return;
@@ -124,7 +125,9 @@ async function handleCasinoReplayButton(client, interaction) {
     if (typeof cmd?.run !== "function") return;
 
     // 合成 options 後交回原指令重跑（run() 會自己 deferReply 並產生新訊息）
-    interaction.options = makeOptions(lastBet.payload.options || {});
+    // 指令層只讀 options.getX()，這裡塞一份假的回去讓 run() 照原流程跑
+    (interaction as unknown as { options: ReturnType<typeof makeOptions> }).options =
+      makeOptions(lastBet.payload.options || {});
     await cmd.run(client, interaction);
     trackSuccess("casino-replay");
   } catch (err) {

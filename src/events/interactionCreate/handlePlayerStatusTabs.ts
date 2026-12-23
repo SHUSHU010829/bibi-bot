@@ -2,6 +2,7 @@
 // customId：pStat_<userId>_<tab> 或 pStat_<userId>_refresh_<currentTab>
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
 import { buildBackpackView } from "../../features/shop/backpackView";
@@ -12,19 +13,21 @@ import { getOrCreate as getMiningProfile } from "../../features/mining/miningPro
 import { appendNav, PREFIX } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const refreshBucket = new Map();
 const REFRESH_COOLDOWN_MS = 3000;
 
-async function buildTab(client, interaction, tab) {
+async function buildTab(client: Client, interaction: ButtonInteraction, tab: string) {
   const ctx = {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     displayName:
-      interaction.member?.displayName ||
-      interaction.user.displayName ||
-      interaction.user.username,
+      displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
   };
 
   if (tab === "backpack") {
@@ -44,7 +47,7 @@ async function buildTab(client, interaction, tab) {
   return null;
 }
 
-async function handlePlayerStatusTabs(client, interaction) {
+async function handlePlayerStatusTabs(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const { customId } = interaction;
   if (!customId.startsWith(PREFIX)) return;

@@ -2,7 +2,7 @@ import "colors";
 import { MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import {
-createEvent,
+  createEvent,
   takeCreateDraft,
   buildNoticeContainer,
   toggleJoin,
@@ -19,16 +19,22 @@ import * as fundraiseView from "../../features/event/fundraiseView";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe, isUnknownInteraction } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, Guild, GuildMember, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
+import type { WithId } from "mongodb";
+import type { HostedEventDoc } from "../../types/db/hostedEvent";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 // 結算選名次的暫存：key=`${eventId}:${hostId}` → { picks: [userId,...] }
-const pendingPicks = new Map();
+const pendingPicks = new Map<string, { picks: string[]; ts: number }>();
 const PICK_TTL_MS = 10 * 60 * 1000;
 
-function setPicks(eventId, hostId, picks) {
+function setPicks(eventId: string, hostId: string, picks: string[]) {
   pendingPicks.set(`${eventId}:${hostId}`, { picks, ts: Date.now() });
 }
 
-function getEntry(eventId, hostId) {
+function getEntry(eventId: string, hostId: string) {
   const key = `${eventId}:${hostId}`;
   const entry = pendingPicks.get(key);
   if (!entry) return null;
@@ -39,15 +45,15 @@ function getEntry(eventId, hostId) {
   return entry;
 }
 
-function getPicks(eventId, hostId) {
+function getPicks(eventId: string, hostId: string) {
   return getEntry(eventId, hostId)?.picks || [];
 }
 
-function clearPicks(eventId, hostId) {
+function clearPicks(eventId: string, hostId: string) {
   pendingPicks.delete(`${eventId}:${hostId}`);
 }
 
-function isEventInteraction(customId) {
+function isEventInteraction(customId: string) {
   return (
     typeof customId === "string" &&
     (customId.startsWith("eventcreate_confirm_") ||
@@ -63,16 +69,17 @@ function isEventInteraction(customId) {
   );
 }
 
-async function loadEventByCustomId(client, customId, prefix) {
+async function loadEventByCustomId(client: Client, customId: string, prefix: string) {
   const eventId = customId.slice(prefix.length);
   const doc = await client.hostedEventsCollection.findOne({ eventId });
   return { eventId, doc };
 }
 
-async function fetchParticipantMembers(guild, ids) {
-  const map = new Map();
+async function fetchParticipantMembers(guild: Guild | null, ids: string[]) {
+  const map = new Map<string, GuildMember>();
+  if (!guild) return map;
   await Promise.all(
-    ids.map(async (id) => {
+    ids.map(async (id: string) => {
       const m = await guild.members.fetch(id).catch(() => null);
       if (m) map.set(id, m);
     })
@@ -80,7 +87,7 @@ async function fetchParticipantMembers(guild, ids) {
   return map;
 }
 
-async function handleCreateConfirm(client, interaction) {
+async function handleCreateConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const rest = interaction.customId.slice("eventcreate_confirm_".length);
@@ -107,7 +114,8 @@ async function handleCreateConfirm(client, interaction) {
 
   try {
     const { eventDoc, message } = await createEvent(client, {
-      guild: interaction.guild,
+      // 這些按鈕只在公會頻道出現（/活動 本身限公會），guild 必定有
+      guild: interaction.guild as Guild,
       host: interaction.user,
       member: interaction.member,
       ...entry.draft,
@@ -132,7 +140,7 @@ async function handleCreateConfirm(client, interaction) {
   }
 }
 
-async function handleCreateCancel(client, interaction) {
+async function handleCreateCancel(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const rest = interaction.customId.slice("eventcreate_cancel_".length);
@@ -154,7 +162,7 @@ async function handleCreateCancel(client, interaction) {
   });
 }
 
-async function handleJoinButton(client, interaction) {
+async function handleJoinButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const { doc } = await loadEventByCustomId(client, interaction.customId, "event_join_");
@@ -185,7 +193,7 @@ async function handleJoinButton(client, interaction) {
   return interaction.editReply(`↩️ 已取消報名活動「${doc.name}」。`);
 }
 
-async function handleManageButton(client, interaction) {
+async function handleManageButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const { doc } = await loadEventByCustomId(client, interaction.customId, "event_manage_");
@@ -211,7 +219,7 @@ async function handleManageButton(client, interaction) {
   });
 }
 
-async function handleToggleOpenButton(client, interaction) {
+async function handleToggleOpenButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const { doc } = await loadEventByCustomId(
@@ -245,7 +253,7 @@ async function handleToggleOpenButton(client, interaction) {
   }
 }
 
-async function handleCancelButton(client, interaction) {
+async function handleCancelButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const { doc } = await loadEventByCustomId(client, interaction.customId, "event_cancel_");
@@ -279,7 +287,7 @@ async function handleCancelButton(client, interaction) {
   }
 }
 
-async function startSettleFlow(client, interaction) {
+async function startSettleFlow(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const { doc } = await loadEventByCustomId(client, interaction.customId, "event_settle_");
@@ -323,7 +331,7 @@ async function startSettleFlow(client, interaction) {
   });
 }
 
-async function handlePickSelect(client, interaction) {
+async function handlePickSelect(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   // customId: event_pick_{eventId}_{rank}
@@ -344,7 +352,7 @@ async function handlePickSelect(client, interaction) {
     return interaction.editReply({ content: "❌ 活動已結束。", components: [] });
   }
 
-  const picked = interaction.values[0];
+  const picked = (interaction as StringSelectMenuInteraction).values[0];
   const currentPicks = getPicks(eventId, doc.hostId);
 
   if (currentPicks.length !== rank - 1) {
@@ -358,7 +366,7 @@ async function handlePickSelect(client, interaction) {
   if (currentPicks.includes(picked)) {
     return interaction.editReply({
       content: `❌ 此成員已在名次內。請重選第 ${rank} 名。`,
-      components: interaction.message.components,
+      components: interaction.message?.components,
     });
   }
 
@@ -426,7 +434,7 @@ async function handlePickSelect(client, interaction) {
   });
 }
 
-async function handleAmountsButton(client, interaction) {
+async function handleAmountsButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const eventId = interaction.customId.slice("event_amounts_".length);
   const doc = await client.hostedEventsCollection.findOne({ eventId });
   if (!doc) {
@@ -457,10 +465,10 @@ async function handleAmountsButton(client, interaction) {
 
   const members = await fetchParticipantMembers(interaction.guild, picks);
   const modal = buildAmountModal(doc, picks, members);
-  await interaction.showModal(modal);
+  await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function handleAmountsModal(client, interaction) {
+async function handleAmountsModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const eventId = interaction.customId.slice("event_amounts_".length);
@@ -482,7 +490,7 @@ async function handleAmountsModal(client, interaction) {
 
   const prizes: number[] = [];
   for (let i = 1; i <= effectiveRanks; i += 1) {
-    const raw = interaction.fields.getTextInputValue(`prize_${i}`).trim().replace(/[,，\s]/g, "");
+    const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue(`prize_${i}`).trim().replace(/[,，\s]/g, "");
     const num = Number(raw);
     if (!Number.isInteger(num) || num < 1) {
       return interaction.editReply(`❌ 第 ${i} 名的獎金「${raw}」不是有效的整數（需 ≥ 1）。`);
@@ -493,7 +501,7 @@ async function handleAmountsModal(client, interaction) {
   return finishSettle(client, interaction, doc, picks, prizes);
 }
 
-async function finishSettle(client, interaction, doc, picks, prizes) {
+async function finishSettle(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, doc: WithId<HostedEventDoc>, picks: string[], prizes: number[] | null) {
   const eventId = doc.eventId;
   try {
     const winnerMembers = await fetchParticipantMembers(interaction.guild, picks);
@@ -534,7 +542,7 @@ async function finishSettle(client, interaction, doc, picks, prizes) {
 }
 
 // 募資活動的送出結算：獎金與物品都由 settleEvent 照固定比例算，這裡只確認名次還在。
-async function handleFundSettleConfirm(client, interaction) {
+async function handleFundSettleConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (!(await deferUpdateSafe(interaction))) return;
 
   const eventId = interaction.customId.slice("event_fundconfirm_".length);
@@ -561,7 +569,7 @@ async function handleFundSettleConfirm(client, interaction) {
   return finishSettle(client, interaction, doc, picks, null);
 }
 
-async function handleEventInteraction(client, interaction) {
+async function handleEventInteraction(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   const customId = interaction.customId;
   if (!customId || !isEventInteraction(customId)) return;
   if (!client.hostedEventsCollection) return;
@@ -571,7 +579,7 @@ async function handleEventInteraction(client, interaction) {
   if (!rl.allowed) {
     const reply = {
       content: `⏳ 操作太頻繁，請 ${Math.ceil(rl.retryAfterMs / 1000)} 秒後再試。`,
-      flags: MessageFlags.Ephemeral,
+      flags: MessageFlags.Ephemeral as const,
     };
     try {
       if (interaction.isModalSubmit()) {

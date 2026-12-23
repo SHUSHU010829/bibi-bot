@@ -1,11 +1,12 @@
 import { MessageFlags } from "discord.js";
+import { displayNameOf } from "../../utils/memberRoles";
 import crypto from "crypto";
 
 import { MONEY_EMOJI } from "../../constants/coin";
 import { coinSystem, casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import {
-startGame,
+  startGame,
   DEFAULT_HOUSE_EDGE
 } from "../../features/casino/crash/engine";
 import { buildPlayingPayload } from "../../features/casino/crash/renderer";
@@ -16,11 +17,12 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 // 按下「確認發射」後先暫停這段時間，火箭停在 ×1.00 蓄勢，過了才真正升空。
 const LAUNCH_DELAY_MS = 1_000;
 
-function formatRemaining(sec) {
+function formatRemaining(sec: number) {
   const s = Math.max(0, Math.ceil(sec));
   if (s < 60) return `${s} 秒`;
   const m = Math.floor(s / 60);
@@ -28,7 +30,7 @@ function formatRemaining(sec) {
   return r ? `${m} 分 ${r} 秒` : `${m} 分`;
 }
 
-async function replaceWithText(interaction, content) {
+async function replaceWithText(interaction: ButtonInteraction, content: string) {
   await interaction.editReply({
     content,
     embeds: [],
@@ -38,7 +40,7 @@ async function replaceWithText(interaction, content) {
   });
 }
 
-async function handleCrashStartButton(client, interaction) {
+async function handleCrashStartButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const cid = interaction.customId || "";
@@ -114,9 +116,9 @@ async function handleCrashStartButton(client, interaction) {
     }
 
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
     const username =
-      interaction.member?.displayName || interaction.user.username;
+      displayNameOf(interaction.member, interaction.user.username);
 
     // 確認鍵被擱置一段時間後可能狀態已變，逐項重新檢查
     const existing = await client.crashGamesCollection.findOne({

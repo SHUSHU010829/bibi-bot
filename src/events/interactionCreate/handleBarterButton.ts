@@ -10,7 +10,7 @@
 
 import "colors";
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   ActionRowBuilder,
   ButtonBuilder,
@@ -26,14 +26,21 @@ import { getItemDef } from "../../features/barter/itemCatalog";
 import { isGameRoom } from "../../features/gameRoom/service";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-function statusPanel(text) {
+import type { LooseResult } from "../../types/serviceResult";
+
+// 失敗訊息表：標題、說明、提示
+type ErrorLines = [string, string, string];
+type AcceptFail = LooseResult<Extract<Awaited<ReturnType<typeof barterService.acceptListing>>, { ok: false }>>;
+
+function statusPanel(text: string) {
   return new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
-async function handleBarterButton(client, interaction) {
+async function handleBarterButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   if (!interaction.customId?.startsWith("barter_")) return;
 
@@ -101,9 +108,9 @@ async function handleBarterButton(client, interaction) {
   }
 };
 
-async function handleAccept(client, interaction, listingId) {
+async function handleAccept(client: Client, interaction: ButtonInteraction, listingId: number) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-  const existing = await barterService.getListing(client, interaction.guildId, listingId);
+  const existing = await barterService.getListing(client, interaction.guildId as string, listingId);
   if (!existing) {
     return interaction.editReply({
       components: [errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "用 `/交易所 列表` 重新整理")],
@@ -157,7 +164,7 @@ async function handleAccept(client, interaction, listingId) {
   });
 }
 
-async function handleConfirmAccept(client, interaction, listingId) {
+async function handleConfirmAccept(client: Client, interaction: ButtonInteraction, listingId: number) {
   await interaction.update({
     components: [statusPanel("⏳ 處理中…")],
     flags: MessageFlags.IsComponentsV2,
@@ -165,7 +172,7 @@ async function handleConfirmAccept(client, interaction, listingId) {
 
   const result = await barterService.acceptListing(client, {
     listingId,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     acceptorId: interaction.user.id,
     acceptorName: interaction.user.username,
     member: interaction.member,
@@ -196,7 +203,7 @@ async function handleConfirmAccept(client, interaction, listingId) {
   });
 }
 
-function acceptErrorOf(result, listingId) {
+function acceptErrorOf(result: AcceptFail, listingId: number) {
   if (result.reason === "not_found") {
     return errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "用 `/交易所 列表` 重新整理");
   }
@@ -236,21 +243,21 @@ function acceptErrorOf(result, listingId) {
   return errorContainer("🔧 接受失敗", `原因：\`${result.reason}\``, "請稍後再試");
 }
 
-async function handleCancel(client, interaction, listingId) {
+async function handleCancel(client: Client, interaction: ButtonInteraction, listingId: number) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const result = await barterService.cancelListing(client, {
     listingId,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     userId: interaction.user.id,
   });
   if (!result.ok) {
-    const map = {
+    const map: Record<string, ErrorLines> = {
       not_found: ["❌ 找不到掛單", `編號 #${listingId} 不存在。`, ""],
       not_owner: ["❌ 不是你的掛單", "你只能下架自己的。", ""],
       not_active: ["❌ 已不在售", "這筆掛單已成交、過期或取消。", ""],
       race: ["⚠️ 競態", "操作衝突，請再試一次。", ""],
     };
-    const [t, b, h] = map[result.reason] || ["🔧 下架失敗", `原因：\`${result.reason}\``, ""];
+    const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 下架失敗", `原因：\`${result.reason}\``, ""];
     return interaction.editReply({
       components: [errorContainer(t, b, h)],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -269,7 +276,7 @@ async function handleCancel(client, interaction, listingId) {
   });
 }
 
-async function handlePage(client, interaction) {
+async function handlePage(client: Client, interaction: ButtonInteraction) {
   const parts = interaction.customId.split("_");
   const viewerId = parts[2];
   const page = Number.parseInt(parts[3], 10);
@@ -286,7 +293,7 @@ async function handlePage(client, interaction) {
   if (!(await deferUpdateSafe(interaction))) return;
   const cfg = barterService.cfg();
   const pageSize = cfg.pageSize ?? 5;
-  const { listings, total } = await barterService.listActive(client, interaction.guildId, {
+  const { listings, total } = await barterService.listActive(client, interaction.guildId as string, {
     limit: pageSize,
     skip: (page - 1) * pageSize,
   });

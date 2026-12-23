@@ -1,6 +1,6 @@
 import "colors";
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags
@@ -13,10 +13,11 @@ import mailboxCommand = require("../../commands/economy/mailbox");
 const { buildMailboxView } = mailboxCommand;
 import { deferReplySafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const CLAIM_PREFIX = "mailbox_claim_";
 
-async function handleMailboxButton(client, interaction) {
+async function handleMailboxButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
   if (!cid.startsWith(CLAIM_PREFIX)) return;
@@ -49,7 +50,7 @@ async function handleMailboxButton(client, interaction) {
     const result = await mailbox.claimMail(client, {
       mailId,
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (!result.ok) {
@@ -60,7 +61,7 @@ async function handleMailboxButton(client, interaction) {
       }
       if (result.reason === "backpack_full") {
         const oreName =
-          mining?.ores?.[result.mail?.item_key]?.name || result.mail?.item_key || "物品";
+          mining?.ores?.[result.mail?.item_key as keyof typeof mining.ores]?.name || result.mail?.item_key || "物品";
         const need = result.mail?.qty || 0;
         const container = new ContainerBuilder()
           .setAccentColor(0xe74c3c)
@@ -86,14 +87,14 @@ async function handleMailboxButton(client, interaction) {
 
     // 成功：顯示領取結果 + 重新整理過的信箱
     const oreName =
-      mining?.ores?.[result.mail?.item_key]?.name || result.mail?.item_key || "物品";
+      mining?.ores?.[result.mail?.item_key as keyof typeof mining.ores]?.name || result.mail?.item_key || "物品";
     const partialNote = result.remaining > 0
       ? `\n-# 背包空間不足，剩餘 **${oreName} ×${result.remaining}** 仍在信箱裡。`
       : "";
 
     const [mails, profile] = await Promise.all([
-      mailbox.listMail(client, interaction.user.id, interaction.guildId),
-      getOrCreate(client, interaction.user.id, interaction.guildId),
+      mailbox.listMail(client, interaction.user.id, interaction.guildId as string),
+      getOrCreate(client, interaction.user.id, interaction.guildId as string),
     ]);
     const cap = backpackCapacity(profile, mining);
     const used = backpackUsed(profile);

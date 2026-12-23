@@ -84,7 +84,7 @@ type MiniBossLike = Extract<
 
 /** dungeonService.getDungeonStatus 的回傳 */
 type DungeonStatus = Awaited<ReturnType<typeof dungeonService.getDungeonStatus>>;
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
 
@@ -126,7 +126,7 @@ function craftLinkButton(guildId: string | null, label = "🛠️ 去合成新�
 }
 
 async function dmWeaponLowDurability(
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   weaponKey: string,
   durabilityAfter: number,
   level: "critical" | "low",
@@ -174,7 +174,7 @@ async function dmWeaponLowDurability(
 function appendCombatExtras(
   container: ContainerBuilder,
   result: DungeonResult,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
 ) {
   if (result.usingFist) {
     container.addTextDisplayComponents(
@@ -230,7 +230,7 @@ function appendCombatExtras(
 
 async function applyStaminaNotifyPre(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   container: ContainerBuilder,
 ) {
   try {
@@ -265,7 +265,7 @@ async function applyStaminaNotifyPre(
 
 async function applyStaminaNotifyPost(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   notifyInfo: StaminaNotifyInfo | null,
 ) {
   if (!notifyInfo?.subscribed) return;
@@ -281,7 +281,7 @@ async function applyStaminaNotifyPost(
 
 function runPostTasks(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   result: DungeonResult,
   notifyInfo: StaminaNotifyInfo | null,
 ) {
@@ -518,7 +518,7 @@ function buildSettingsPanel(ownerId: string, status: DungeonStatus, themeId = "m
   return container;
 }
 
-async function buildEntryPanel(client: Client, interaction: ChatInputCommandInteraction, { themeId = "mine" } = {}) {
+async function buildEntryPanel(client: Client, interaction: CommandEntryInteraction, { themeId = "mine" } = {}) {
   const status = await dungeonService.getDungeonStatus(client, {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,
@@ -1159,7 +1159,7 @@ function buildBossPrepPanel(
   return container;
 }
 
-async function showEntryPanel(client: Client, interaction: ChatInputCommandInteraction) {
+async function showEntryPanel(client: Client, interaction: CommandEntryInteraction) {
   const container = await buildEntryPanel(client, interaction);
   if (interaction.deferred || interaction.replied) {
     return interaction.editReply({
@@ -1174,7 +1174,7 @@ async function showEntryPanel(client: Client, interaction: ChatInputCommandInter
 }
 
 // 統一的地下城執行流程；/地下城、「繼續探索」、「繼續（折金幣）」共用。
-async function executeDungeon(client: Client, interaction: ChatInputCommandInteraction, { allowOverflow = false } = {}) {
+async function executeDungeon(client: Client, interaction: CommandEntryInteraction, { allowOverflow = false } = {}) {
   let dungeonResult:
     | Awaited<ReturnType<typeof dungeonService.enterDungeon>>
     | null = null;
@@ -1437,6 +1437,38 @@ async function executeDungeon(client: Client, interaction: ChatInputCommandInter
   }
 }
 
+// /地下城 的面板：按鈕（繼續下一層）也會直接重跑這支，所以參數收 CommandEntryInteraction。
+async function runPanel(client: Client, interaction: CommandEntryInteraction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  // 頻道綁定：規格要求只允許在 dungeon.channelId 使用，其他頻道回 ephemeral 提示
+  // 例外：個人遊戲房豁免，讓玩家可以在自己房間裡玩。
+  const boundChannel = dungeon?.channelId;
+  const inGameRoom = isGameRoom(interaction.channelId as string);
+  if (boundChannel && interaction.channelId !== boundChannel && !inGameRoom) {
+    const container = new ContainerBuilder()
+      .setAccentColor(0xfaa61a)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent("## 🔒 請至指定頻道使用"),
+      )
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `/地下城 面板僅限在 <#${boundChannel}> 使用。\n戰鬥結果會公開播報到該頻道，避免洗版其他頻道。`,
+        ),
+      );
+    return interaction.editReply({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2,
+    });
+  }
+  try {
+    return await showEntryPanel(client, interaction);
+  } catch (err) {
+    console.log(`[ERROR] /地下城 panel: ${err}\n${errStack(err)}`.red);
+    return interaction.editReply("🔧 地下城面板載入失敗，請呼叫舒舒！");
+  }
+}
+
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("地下城")
@@ -1447,36 +1479,7 @@ const command: BibiCommand = {
   // 跳過依資料夾分流的 channelGuard，避免雙重檢查衝突（mining bucket 不含此頻道）。
   skipChannelGuard: true,
 
-  run: async (client, interaction) => {
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    // 頻道綁定：規格要求只允許在 dungeon.channelId 使用，其他頻道回 ephemeral 提示
-    // 例外：個人遊戲房豁免，讓玩家可以在自己房間裡玩。
-    const boundChannel = dungeon?.channelId;
-    const inGameRoom = isGameRoom(interaction.channelId);
-    if (boundChannel && interaction.channelId !== boundChannel && !inGameRoom) {
-      const container = new ContainerBuilder()
-        .setAccentColor(0xfaa61a)
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent("## 🔒 請至指定頻道使用"),
-        )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(
-            `/地下城 面板僅限在 <#${boundChannel}> 使用。\n戰鬥結果會公開播報到該頻道，避免洗版其他頻道。`,
-          ),
-        );
-      return interaction.editReply({
-        components: [container],
-        flags: MessageFlags.IsComponentsV2,
-      });
-    }
-    try {
-      return await showEntryPanel(client, interaction);
-    } catch (err) {
-      console.log(`[ERROR] /地下城 panel: ${err}\n${errStack(err)}`.red);
-      return interaction.editReply("🔧 地下城面板載入失敗，請呼叫舒舒！");
-    }
-  },
+  run: (client, interaction) => runPanel(client, interaction),
 
   // 既有：給 handleDungeonContinue.js 用（「繼續探索」舊訊息按鈕仍可運作）
 
@@ -1515,5 +1518,6 @@ export = Object.assign(command, {
   buildSettingsPanel,
   publicBroadcastContent,
   showEntryPanel,
+  runPanel,
   dmWeaponLowDurability,
 });

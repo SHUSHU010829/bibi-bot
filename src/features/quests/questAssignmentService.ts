@@ -6,6 +6,7 @@ import { questSystem } from "../../config";
 import { dailyQuests, weeklyQuests } from "./questDefinitions";
 import type { QuestDef } from "./questDefinitions";
 import type { QuestAssignment, QuestTier } from "../../types/db";
+import type { MemberLike } from "../../utils/memberRoles";
 import grantCoins = require("../economy/grantCoins");
 import backfillQuestProgress = require("./questBackfill");
 
@@ -36,7 +37,7 @@ export const actionLimitFor = (tier: QuestTier): number =>
 export interface QuestActionOpts {
   username?: string;
   avatarHash?: string | null;
-  member?: GuildMember | null;
+  member?: MemberLike;
 }
 
 export type RerollResult =

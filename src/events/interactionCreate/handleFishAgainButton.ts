@@ -16,9 +16,10 @@ import { fishing } from "../../config";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import fishCommand = require("../../commands/fishing/fish");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 const { parseFishAgainId, executeFish } = fishCommand;
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -30,7 +31,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleFishAgainButton(client, interaction) {
+async function handleFishAgainButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = parseFishAgainId(interaction.customId);
@@ -58,7 +59,7 @@ async function handleFishAgainButton(client, interaction) {
       return;
     }
 
-    if (!fishing.locations?.[location]) location = "stream";
+    if (!fishing.locations?.[location as keyof typeof fishing.locations]) location = "stream";
 
     if (!(await deferReplySafe(interaction))) return;
 

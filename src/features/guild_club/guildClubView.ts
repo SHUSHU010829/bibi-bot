@@ -1204,7 +1204,7 @@ function buildDemoteViceSuccessContainer({
     );
 }
 
-type ManageMode = "kick" | "transfer" | "promote_vice" | "demote_vice";
+export type ManageMode = "kick" | "transfer" | "promote_vice" | "demote_vice";
 
 function buildManagePanelContainer({
   viewerId,

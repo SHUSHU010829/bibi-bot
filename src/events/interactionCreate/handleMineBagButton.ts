@@ -4,6 +4,7 @@
 // 以 ephemeral follow-up 顯示礦石分類的背包，不覆蓋原本的挖礦結果訊息。
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
@@ -11,8 +12,9 @@ import mineCommand = require("../../commands/mining/mine");
 const { parseMineBagId } = mineCommand;
 import { buildBackpackView } from "../../features/shop/backpackView";
 import { deferReplySafe } from "../../utils/safeAck";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleMineBagButton(client, interaction) {
+async function handleMineBagButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const parsed = parseMineBagId(interaction.customId);
   if (!parsed) return;
@@ -30,12 +32,13 @@ async function handleMineBagButton(client, interaction) {
   try {
     const view = await buildBackpackView(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
       category: "ore",
     });
     await interaction.editReply(view);

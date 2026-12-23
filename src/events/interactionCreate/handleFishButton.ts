@@ -5,8 +5,9 @@
 //   fish_bag_<ownerId>              — 顯示目前魚袋（ephemeral follow-up）
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
@@ -21,10 +22,11 @@ import { buildBackpackView } from "../../features/shop/backpackView";
 import grantCoins = require("../../features/economy/grantCoins");
 import { deferReplySafe } from "../../utils/safeAck";
 import { COIN_EMOJI } from "../../constants/coin";
+import type { ButtonInteraction, Client } from "discord.js";
 const SELL_PREFIX = "fish_sell_";
 const BAG_PREFIX  = "fish_bag_";
 
-async function handleFishButton(client, interaction) {
+async function handleFishButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const { customId } = interaction;
 
@@ -43,17 +45,17 @@ async function handleFishButton(client, interaction) {
       });
     }
 
-    const fishDef = fishing?.fish?.[fishKey];
+    const fishDef = fishing?.fish?.[fishKey as keyof typeof fishing.fish];
     if (!fishDef) return;
 
     if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
     try {
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const profile = await getFishingProfile(client, userId, guildId);
       const fishBag = profile.fish_bag || {};
-      const have = fishBag[fishKey] || 0;
+      const have = fishBag[fishKey as keyof typeof fishBag] || 0;
 
       if (have <= 0) {
         return interaction.editReply(
@@ -124,12 +126,13 @@ async function handleFishButton(client, interaction) {
     try {
       const view = await buildBackpackView(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         displayName:
-          interaction.member?.displayName ||
-          interaction.user.displayName ||
-          interaction.user.username,
+          displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
         category: "fish",
       });
       await interaction.editReply(view);

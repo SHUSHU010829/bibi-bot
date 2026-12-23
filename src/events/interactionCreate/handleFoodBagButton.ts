@@ -8,7 +8,11 @@ import * as cookService from "../../features/fishing/cookService";
 import { getOrCreate as getMiningProfile } from "../../features/mining/miningProfile";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const {
   OPEN_PREFIX,
   USE_ONE_PREFIX,
@@ -19,7 +23,7 @@ const {
   QTY_OK_PREFIX,
 } = foodBagView;
 
-function parseOwner(customId, prefix) {
+function parseOwner(customId: string, prefix: string) {
   const rest = customId.slice(prefix.length);
   const sep = rest.indexOf("_");
   if (sep < 0) return { ownerId: rest, payload: "" };
@@ -27,7 +31,7 @@ function parseOwner(customId, prefix) {
 }
 
 // food_qtyok_<userId>_<qty>_<recipeId>（recipeId 含底線，故 qty 放在前面）
-function parseQtyOk(customId) {
+function parseQtyOk(customId: string) {
   const rest = customId.slice(QTY_OK_PREFIX.length);
   const i1 = rest.indexOf("_");
   const ownerId = rest.slice(0, i1);
@@ -38,7 +42,7 @@ function parseQtyOk(customId) {
   return { ownerId, qty, recipeId };
 }
 
-async function openFoodBag(client, interaction, userId, guildId) {
+async function openFoodBag(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, userId: string, guildId: string) {
   const profilePre = await getMiningProfile(client, userId, guildId);
   const sweepInfo = await foodBag.sweepSpoiled(client, userId, guildId, profilePre);
   const profile = sweepInfo.removed > 0
@@ -48,7 +52,7 @@ async function openFoodBag(client, interaction, userId, guildId) {
   return interaction.editReply(view);
 }
 
-async function performUse(client, interaction, userId, guildId, instanceId, confirmOverwrite) {
+async function performUse(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, userId: string, guildId: string, instanceId: string, confirmOverwrite: boolean) {
   const result = await cookService.useFood(client, {
     userId,
     guildId,
@@ -71,7 +75,7 @@ async function performUse(client, interaction, userId, guildId, instanceId, conf
   return interaction.editReply(foodBagView.buildErrorView(result.reason));
 }
 
-async function performBatchUse(client, interaction, userId, guildId, recipeId, qty, confirmOverwrite) {
+async function performBatchUse(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, userId: string, guildId: string, recipeId: string, qty: number, confirmOverwrite: boolean) {
   const result = await cookService.useFoodPortions(client, {
     userId,
     guildId,
@@ -96,7 +100,7 @@ async function performBatchUse(client, interaction, userId, guildId, recipeId, q
   return interaction.editReply(foodBagView.buildErrorView(result.reason));
 }
 
-async function handleFoodBagButton(client, interaction) {
+async function handleFoodBagButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   const isSelect = interaction.isStringSelectMenu?.();
   if (!interaction.isButton() && !isSelect) return;
   const { customId } = interaction;
@@ -136,7 +140,7 @@ async function handleFoodBagButton(client, interaction) {
       } else {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       }
-      await openFoodBag(client, interaction, ownerId, interaction.guildId);
+      await openFoodBag(client, interaction, ownerId, interaction.guildId as string);
       return;
     }
 
@@ -150,8 +154,8 @@ async function handleFoodBagButton(client, interaction) {
         });
       }
       if (!(await deferUpdateSafe(interaction))) return;
-      const profile = await getMiningProfile(client, ownerId, interaction.guildId);
-      const recipe = fishing?.recipes?.[recipeId];
+      const profile = await getMiningProfile(client, ownerId, interaction.guildId as string);
+      const recipe = cookService.recipeOf(recipeId);
       const items = foodBag
         .listFresh(profile)
         .filter((it) => it.recipeId === recipeId)
@@ -174,8 +178,8 @@ async function handleFoodBagButton(client, interaction) {
         });
       }
       if (!(await deferUpdateSafe(interaction))) return;
-      const qty = parseInt(interaction.values?.[0], 10) || 1;
-      await performBatchUse(client, interaction, ownerId, interaction.guildId, recipeId, qty, false);
+      const qty = parseInt((interaction as StringSelectMenuInteraction).values?.[0], 10) || 1;
+      await performBatchUse(client, interaction, ownerId, interaction.guildId as string, recipeId, qty, false);
       return;
     }
 
@@ -189,7 +193,7 @@ async function handleFoodBagButton(client, interaction) {
         });
       }
       if (!(await deferUpdateSafe(interaction))) return;
-      await performBatchUse(client, interaction, ownerId, interaction.guildId, recipeId, qty, true);
+      await performBatchUse(client, interaction, ownerId, interaction.guildId as string, recipeId, qty, true);
       return;
     }
 
@@ -208,7 +212,7 @@ async function handleFoodBagButton(client, interaction) {
       } else {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       }
-      await performUse(client, interaction, ownerId, interaction.guildId, instanceId, false);
+      await performUse(client, interaction, ownerId, interaction.guildId as string, instanceId, false);
       return;
     }
 
@@ -222,7 +226,7 @@ async function handleFoodBagButton(client, interaction) {
         });
       }
       if (!(await deferUpdateSafe(interaction))) return;
-      await performUse(client, interaction, ownerId, interaction.guildId, instanceId, true);
+      await performUse(client, interaction, ownerId, interaction.guildId as string, instanceId, true);
       return;
     }
 

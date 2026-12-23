@@ -4,8 +4,9 @@
 // 流程:本人按下 → 彈 Modal 輸入回補股數(可填 all)→ 用 shortService.coverShort 直接成交。
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -24,8 +25,9 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-function parseCoverButtonId(customId) {
+function parseCoverButtonId(customId: string) {
   if (!customId || !customId.startsWith(COVER_BUTTON_PREFIX)) return null;
   const rest = customId.slice(COVER_BUTTON_PREFIX.length);
   const sep = rest.lastIndexOf("_");
@@ -33,7 +35,7 @@ function parseCoverButtonId(customId) {
   return { symbol: rest.slice(0, sep), ownerUid: rest.slice(sep + 1) };
 }
 
-async function handleProfileStockCover(client, interaction) {
+async function handleProfileStockCover(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const parsed = parseCoverButtonId(interaction.customId);
   if (!parsed) return;
@@ -110,7 +112,7 @@ async function handleProfileStockCover(client, interaction) {
       });
 
     const rawShares = submitted.fields.getTextInputValue("shares").trim();
-    let shares;
+    let shares: number | "all";
     if (rawShares.toLowerCase() === "all") {
       shares = "all";
     } else {
@@ -127,8 +129,8 @@ async function handleProfileStockCover(client, interaction) {
 
     const result = await shortService.coverShort(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,

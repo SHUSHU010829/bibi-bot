@@ -428,7 +428,8 @@ export async function reject(
       "狀態已不是「審核中」，可能已被通過或駁回。",
     );
   }
-  return { ok: true as const, doc: updated };
+  // 以 _id 更新回來的仍是同一份募資文件（必定帶 funding）
+  return { ok: true as const, doc: updated as FundraiseEventDoc };
 }
 
 async function recordDonation(
@@ -550,7 +551,8 @@ export async function donateCoins(
     );
   }
 
-  return { ok: true as const, doc: updated, amount };
+  // 這條路徑的更新條件是 status: "FUNDRAISING"，所以 funding 必定存在
+  return { ok: true as const, doc: updated as FundraiseEventDoc, amount };
 }
 
 export async function donateItem(
@@ -678,7 +680,8 @@ export async function donateItem(
     );
   }
 
-  return { ok: true as const, doc: updated, item, qty };
+  // 同上：更新條件限定募資中，funding 必定存在
+  return { ok: true as const, doc: updated as FundraiseEventDoc, item, qty };
 }
 
 // 募資 → 報名：把錢包鎖成獎金池（扣掉主辦人保留額），之後就走既有的活動流程。

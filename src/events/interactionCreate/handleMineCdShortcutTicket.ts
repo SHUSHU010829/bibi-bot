@@ -21,8 +21,9 @@ import * as mineService from "../../features/mining/mineService";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -34,7 +35,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleMineCdShortcutTicket(client, interaction) {
+async function handleMineCdShortcutTicket(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = parseMineCdTicketId(interaction.customId);
@@ -65,13 +66,13 @@ async function handleMineCdShortcutTicket(client, interaction) {
 
     const result = await mineService.useCdTicket(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (result.ok) {
       await reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "mining",
         readyAt: result.newCooldownAt,
       });
@@ -84,7 +85,7 @@ async function handleMineCdShortcutTicket(client, interaction) {
 
       const notifyState = await reminder.getState(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "mining",
       });
       const container = buildCooldownView({

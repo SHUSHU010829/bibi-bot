@@ -15,16 +15,26 @@ import * as worldEventView from "../../features/world_event/worldEventView";
 import { guildWarehouse } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
+import type { ContainerBuilder } from "discord.js";
+import type { LooseResult } from "../../types/serviceResult";
 
-const splitId = (id) => id.split("|");
+type DonateFail = LooseResult<
+  Extract<Awaited<ReturnType<typeof worldEventService.donate>>, { ok: false }>
+>;
 
-const editReplyV2 = (interaction, c) =>
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+const splitId = (id: string) => id.split("|");
+
+const editReplyV2 = (interaction: ButtonInteraction | StringSelectMenuInteraction, c: ContainerBuilder) =>
   interaction.editReply({
     components: [c],
     flags: MessageFlags.IsComponentsV2,
   });
 
-const verifyViewer = (interaction, viewerId) => {
+const verifyViewer = (interaction: ButtonInteraction | StringSelectMenuInteraction, viewerId: string) => {
   if (interaction.user.id !== viewerId) {
     return interaction
       .reply({ content: "這不是你的面板。", flags: MessageFlags.Ephemeral })
@@ -33,19 +43,19 @@ const verifyViewer = (interaction, viewerId) => {
   return null;
 };
 
-async function loadEvent(client, eventDbId) {
+async function loadEvent(client: Client, eventDbId: string) {
   return await client.worldEventsCollection
     .findOne({ event_db_id: eventDbId })
     .catch(() => null);
 }
 
-async function getPersonalQty(client, userId, guildId, itemId) {
+async function getPersonalQty(client: Client, userId: string, guildId: string, itemId: string) {
   // 逼幣存在 UserCoins，不在任何袋子裡
   if (itemId === worldEventService.CURRENCY_ITEM) {
     const c = await client.userCoinsCollection?.findOne({ userId, guildId }).catch(() => null);
     return c?.totalCoins || 0;
   }
-  const meta = guildWarehouse?.items?.[itemId];
+  const meta = guildWarehouse?.items?.[itemId as keyof typeof guildWarehouse.items];
   const bag =
     meta?.kind === "fish_bag"
       ? "fish_bag"
@@ -55,10 +65,12 @@ async function getPersonalQty(client, userId, guildId, itemId) {
   const p = await client.miningProfilesCollection
     .findOne({ userId, guildId })
     .catch(() => null);
-  return p?.[bag]?.[itemId] || 0;
+  // 三種袋子都是動態物品表（item key → 數量）
+  const inventory = (p?.[bag] || {}) as Record<string, number>;
+  return inventory[itemId] || 0;
 }
 
-async function getGuildQty(client, userId, guildId, itemId) {
+async function getGuildQty(client: Client, userId: string, guildId: string, itemId: string) {
   if (itemId === worldEventService.CURRENCY_ITEM) return 0;
   const m = await client.guildClubMembersCollection
     .findOne({ userId, guildId })
@@ -70,7 +82,7 @@ async function getGuildQty(client, userId, guildId, itemId) {
   return r?.available_qty || 0;
 }
 
-async function handleView(client, interaction) {
+async function handleView(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // we_view|<eventDbId>
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const eventDbId = splitId(interaction.customId)[1];
@@ -93,7 +105,7 @@ async function handleView(client, interaction) {
   );
 }
 
-async function handleDonate(client, interaction) {
+async function handleDonate(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // we_donate|<viewerId>|<eventDbId>
   const parts = splitId(interaction.customId);
   const viewerId = parts[1];
@@ -119,7 +131,7 @@ async function handleDonate(client, interaction) {
   );
 }
 
-async function handlePick(client, interaction) {
+async function handlePick(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // we_pick|<viewerId>|<eventDbId>
   const parts = splitId(interaction.customId);
   const viewerId = parts[1];
@@ -129,7 +141,7 @@ async function handlePick(client, interaction) {
 
   if (!(await deferUpdateSafe(interaction))) return;
 
-  const itemId = interaction.values?.[0];
+  const itemId = (interaction as StringSelectMenuInteraction).values?.[0];
   const event = await loadEvent(client, eventDbId);
   if (!event || !itemId || event.state !== "collecting") {
     return editReplyV2(
@@ -142,8 +154,8 @@ async function handlePick(client, interaction) {
   }
   const dailyLimit = (event.daily_limits || {})[itemId] || 0;
   const [maxPersonal, maxGuild, usedToday] = await Promise.all([
-    getPersonalQty(client, interaction.user.id, interaction.guildId, itemId),
-    getGuildQty(client, interaction.user.id, interaction.guildId, itemId),
+    getPersonalQty(client, interaction.user.id, interaction.guildId as string, itemId),
+    getGuildQty(client, interaction.user.id, interaction.guildId as string, itemId),
     dailyLimit > 0
       ? worldEventService.donatedTodayBy(client, {
           eventDbId,
@@ -166,7 +178,7 @@ async function handlePick(client, interaction) {
   );
 }
 
-async function handleGive(client, interaction) {
+async function handleGive(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // we_give|<viewerId>|<eventDbId>|<itemId>|<qty>
   const parts = splitId(interaction.customId);
   const viewerId = parts[1];
@@ -180,7 +192,7 @@ async function handleGive(client, interaction) {
 
   const r = await worldEventService.donate(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     eventDbId,
     itemId,
     qty,
@@ -202,7 +214,7 @@ async function handleGive(client, interaction) {
   );
 }
 
-function donateErrorView(r) {
+function donateErrorView(r: DonateFail) {
   const reason = r.reason;
   if (reason === "event_not_found" || reason === "event_not_collecting" || reason === "event_expired")
     return worldEventView.buildSimpleError({
@@ -254,7 +266,7 @@ function donateErrorView(r) {
   });
 }
 
-async function handleWorldEventButton(client, interaction) {
+async function handleWorldEventButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   const id = interaction.customId || "";
   if (!id.startsWith("we_")) return;
 

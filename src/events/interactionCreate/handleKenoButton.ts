@@ -2,8 +2,9 @@ import { MessageFlags } from "discord.js";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
+import type { KenoState } from "../../features/casino/keno/engine";
 import {
-togglePick,
+  togglePick,
   quickPick,
   clearPicks,
   reveal,
@@ -15,6 +16,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 function getKenoConfig() {
   return casino?.keno || {};
@@ -53,7 +55,7 @@ function parseCustomId(
   return { action: action as Exclude<KenoAction, "t">, gameId: after };
 }
 
-async function handleKenoButton(client, interaction) {
+async function handleKenoButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("k_")) return;
@@ -114,7 +116,9 @@ async function handleKenoButton(client, interaction) {
     const username = state.username || interaction.user.username;
     const member = interaction.member;
 
-    let next = state;
+    // DB 的 status / result 多了逾時退款用的 abandoned，上面已確認這局還在選號階段，
+    // 那種局的 result 一定還是引擎的那幾種
+    let next: KenoState = state as KenoState;
     if (action === "t") {
       next = togglePick(next, parsed.tile);
     } else if (action === "q") {
@@ -197,7 +201,8 @@ async function handleKenoButton(client, interaction) {
     }
 
     const payload = renderMessage(
-      { ...next, gameId, userId },
+      // renderer 吃的是 mongo doc 形狀，所以以原文件為底再蓋上這次算出來的局面
+      { ...state, ...next, gameId, userId },
       {
         username,
         balance: balanceAfter,

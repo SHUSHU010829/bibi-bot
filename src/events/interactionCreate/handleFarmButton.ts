@@ -22,8 +22,9 @@
 //   farm_fertallsel_<ownerId>            — 一鍵施肥的肥料選擇
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   ActionRowBuilder,
@@ -37,31 +38,39 @@ import { farming } from "../../config";
 import * as farmService from "../../features/farm/farmService";
 import { bagStatusLine } from "../../features/mining/bagStatus";
 import {
-buildFarmContainer,
+  buildFarmContainer,
   buildSuccessContainer,
   buildHarvestAllContainer
 } from "../../features/farm/farmView";
 import { getOrCreate } from "../../features/mining/miningProfile";
+import type { FertSkip } from "../../features/farm/farmService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import farmHarvestQuestHooks = require("../../features/quests/farmQuestHooks");
 import grantCoins = require("../../features/economy/grantCoins");
 import * as orePriceEngine from "../../features/market/orePriceEngine";
 import {
-sendFarmAnnouncement,
+  sendFarmAnnouncement,
   buildHarvestAnnouncement,
   buildDefendAnnouncement,
   buildTrapAnnouncement
 } from "../../features/farm/farmAnnouncer";
 import { resolveStamina, staminaMax, getMemberClub } from "../../features/mining/dungeonService";
 import {
-weaponLabel,
+  weaponLabel,
   weaponDurabilityWarnLine
 } from "../../features/dungeon/equipDurabilityView";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { deferReplySafe } from "../../utils/safeAck";
 import type { MiningProfileDoc } from "../../types/db";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, SendableChannels, StringSelectMenuInteraction } from "discord.js";
 
+// 失敗訊息表：標題、說明、提示（沒有提示的那一欄寫 null）
+type ErrorLines = [string, string, string | null];
+
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 /**
  * farming.json 的 crops / fertilizers 每一條的欄位都不一樣（只有草莓／黑玫瑰有種子，
  * 只有部分肥料有收成加成），JSON 推論出來是逐條的 literal union。取用端統一走這兩份形狀，
@@ -104,7 +113,7 @@ const BTN_PREFIXES = [
 ];
 const SELECT_PREFIXES = ["farm_plantallsel_", "farm_plantsel_", "farm_fertallsel_", "farm_fertsel_"];
 
-function parseId(customId, prefixes) {
+function parseId(customId: string, prefixes: readonly string[]) {
   for (const p of prefixes) {
     if (!customId.startsWith(p)) continue;
     const action = p.slice(5, -1);
@@ -120,7 +129,7 @@ function parseId(customId, prefixes) {
   return null;
 }
 
-function errContainer(title, body, hint) {
+function errContainer(title: string, body: string, hint?: string | null) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -130,7 +139,7 @@ function errContainer(title, body, hint) {
   return c;
 }
 
-async function replyEphemeralContainer(interaction, container) {
+async function replyEphemeralContainer(interaction: ButtonInteraction | StringSelectMenuInteraction, container: ContainerBuilder) {
   const payload = {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -140,15 +149,15 @@ async function replyEphemeralContainer(interaction, container) {
     : interaction.reply(payload);
 }
 
-async function renderFarm(interaction, client) {
+async function renderFarm(interaction: ButtonInteraction | StringSelectMenuInteraction, client: Client) {
   const userId = interaction.user.id;
-  const guildId = interaction.guildId;
+  const guildId = interaction.guildId as string;
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = farmService.getPlotCount(profile);
   const plots = await farmService.getPlots(client, userId, guildId, plotCount);
   const { trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures, trapHoldings } =
     await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
-  const club = await getMemberClub(client, interaction.user.id, interaction.guildId);
+  const club = await getMemberClub(client, interaction.user.id, interaction.guildId as string);
   const sMax = staminaMax(interaction.member, club);
   const stamina = resolveStamina(profile, sMax).stamina;
   return buildFarmContainer({
@@ -173,7 +182,7 @@ function buildPlantSelector(
 ) {
   const options = Object.entries(CROPS).map(([key, def]) => {
     const hours = Math.round((def.growMs || 0) / 3600000);
-    const seedQty = def.seedKey ? (profile?.seed_bag?.[def.seedKey] || 0) : 0;
+    const seedQty = def.seedKey ? (profile?.seed_bag?.[def.seedKey as keyof typeof profile.seed_bag] || 0) : 0;
     const willUseSeedFree = def.seedKey && def.seedOptional && seedQty >= 1;
     const parts: string[] = [];
     if (willUseSeedFree) {
@@ -213,7 +222,7 @@ function buildFertilizerSelector(
     if (def.yieldBonusPct) effects.push(`+${Math.round(def.yieldBonusPct * 100)}%收成`);
     const sourceField = def.source === "fish_bag" ? "fish_bag" : "backpack";
     const sourceLabel = def.source === "fish_bag" ? "魚袋" : "背包";
-    const have = (profile?.[sourceField] || {})[def.key] || 0;
+    const have = ((profile?.[sourceField] || {}) as Record<string, number>)[def.key] || 0;
     const enough = have >= (def.qty || 1);
     const haveLabel = `你有${have}${enough ? "✅" : "❌"}`;
     const desc = `${sourceLabel}×${def.qty}・${haveLabel}・${effects.join("／")}`;
@@ -233,17 +242,17 @@ function buildFertilizerSelector(
 }
 
 // 把玩家目前所有「肥料原料」彙整成一行；source 來自 farming.fertilizers
-function fertilizerInventoryLine(profile) {
+function fertilizerInventoryLine(profile: Awaited<ReturnType<typeof getOrCreate>>) {
   const parts: string[] = [];
   for (const def of Object.values(FERTILIZERS)) {
     const sourceField = def.source === "fish_bag" ? "fish_bag" : "backpack";
-    const have = (profile?.[sourceField] || {})[def.key] || 0;
+    const have = ((profile?.[sourceField] || {}) as Record<string, number>)[def.key] || 0;
     parts.push(`${def.emoji} ${def.name} ×${have}`);
   }
   return parts.join("　");
 }
 
-async function fetchUserCoins(client, userId, guildId) {
+async function fetchUserCoins(client: Client, userId: string, guildId: string) {
   const doc = await client.userCoinsCollection
     ?.findOne({ userId, guildId })
     .catch(() => null);
@@ -252,7 +261,32 @@ async function fetchUserCoins(client, userId, guildId) {
 
 // 單塊施肥成功後的訊息：附「再施 ×N」「對其他地塊」「回到農場」快捷按鈕。
 // 按鈕會即時讀取剩餘材料與其他成長中地塊數，無法操作的就不顯示對應按鈕。
-async function buildFertSuccessContainer(client, { userId, guildId, plotIndex, fertilizerKey, result, title = "💧 施肥成功", accent = 0x4a90a4 }) {
+type FertilizeOk = Extract<Awaited<ReturnType<typeof farmService.fertilize>>, { ok: true }>;
+
+// 單塊施肥成功後的訊息：附「再施 ×N」「對其他地塊」「回到農場」快捷按鈕。
+// 按鈕會即時讀取剩餘材料與其他成長中地塊數，無法操作的就不顯示對應按鈕。
+async function buildFertSuccessContainer(
+  client: Client,
+  {
+    userId,
+    guildId,
+    plotIndex,
+    fertilizerKey,
+    result,
+    title = "💧 施肥成功",
+    accent = 0x4a90a4,
+  }: {
+    userId: string;
+    guildId: string;
+    // 帶地塊的 action 一定有地塊編號；型別上沿用解析結果的 number | null
+    plotIndex: number | null;
+    fertilizerKey: string;
+    // 呼叫端會補上這次按鈕要求的次數，service 本身不回這個欄位
+    result: FertilizeOk & { requestedCount?: number };
+    title?: string;
+    accent?: number;
+  },
+) {
   const fertDef: Partial<FertilizerDef> = FERTILIZERS[fertilizerKey] || {};
   const readyEpoch = Math.floor(result.newReadyAt / 1000);
   const mins = Math.round((result.reductionMs || 0) / 60000);
@@ -271,7 +305,7 @@ async function buildFertSuccessContainer(client, { userId, guildId, plotIndex, f
 
   const profile = await getOrCreate(client, userId, guildId);
   const sourceField = fertDef.source === "fish_bag" ? "fish_bag" : "backpack";
-  const have = (profile[sourceField] || {})[fertDef.key as string] || 0;
+  const have = ((profile[sourceField] || {}) as Record<string, number>)[fertDef.key as string] || 0;
   const perPlot = fertDef.qty || 1;
   const materialMax = Math.floor(have / perPlot);
 
@@ -334,7 +368,7 @@ async function buildFertSuccessContainer(client, { userId, guildId, plotIndex, f
 }
 
 // 文字化跳過理由，做成 -# 小字摘要
-function skippedSummaryLine(skipped) {
+function skippedSummaryLine(skipped: FertSkip[] | undefined) {
   if (!skipped?.length) return null;
   const labels = {
     already_ready: "已成熟",
@@ -344,16 +378,16 @@ function skippedSummaryLine(skipped) {
     growth_cap_reached: "已達加速上限",
     yield_cap_reached: "已達收成上限",
   };
-  const counts = new Map();
+  const counts = new Map<string, number>();
   for (const s of skipped) {
-    const k = labels[s.reason] || s.reason;
+    const k = labels[s.reason as keyof typeof labels] || s.reason;
     counts.set(k, (counts.get(k) || 0) + 1);
   }
   const parts = [...counts.entries()].map(([k, v]) => `${k} ${v}`);
   return `-# 跳過 ${skipped.length} 塊：${parts.join("・")}`;
 }
 
-async function handleFarmButton(client, interaction) {
+async function handleFarmButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 接受 Button 與 StringSelectMenu 兩種互動
   const isBtn = interaction.isButton?.();
   const isSelect = interaction.isStringSelectMenu?.();
@@ -394,12 +428,12 @@ async function handleFarmButton(client, interaction) {
     // ── plant 按鈕：彈出作物選單 ──
     if (action === "plant" && isBtn) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-      const coins = await fetchUserCoins(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+      const coins = await fetchUserCoins(client, interaction.user.id, interaction.guildId as string);
       const seedParts: string[] = [];
       for (const def of Object.values(CROPS)) {
         if (!def.seedKey) continue;
-        const qty = profile?.seed_bag?.[def.seedKey] || 0;
+        const qty = profile?.seed_bag?.[def.seedKey as keyof typeof profile.seed_bag] || 0;
         seedParts.push(`${def.emoji} ${def.name}種子 ×${qty}`);
       }
       const summary = [
@@ -425,13 +459,13 @@ async function handleFarmButton(client, interaction) {
 
     // ── plantsel：使用者實際選了作物 ──
     if (action === "plantsel" && isSelect) {
-      const cropKey = interaction.values?.[0];
+      const cropKey = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!cropKey) return;
       if (!(await deferReplySafe(interaction))) return;
 
       const result = await farmService.plantCrop(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         cropKey,
@@ -484,11 +518,11 @@ async function handleFarmButton(client, interaction) {
       const nextReadyAtPlant = await farmService.getNextReadyAt(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtPlant,
       }).catch(() => {});
@@ -501,7 +535,7 @@ async function handleFarmButton(client, interaction) {
     if (action === "plantall" && isBtn) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const profile = await getOrCreate(client, userId, guildId);
       const coins = await fetchUserCoins(client, userId, guildId);
       const plotCount = farmService.getPlotCount(profile);
@@ -518,7 +552,7 @@ async function handleFarmButton(client, interaction) {
       const seedParts: string[] = [];
       for (const def of Object.values(CROPS)) {
         if (!def.seedKey) continue;
-        const qty = profile?.seed_bag?.[def.seedKey] || 0;
+        const qty = profile?.seed_bag?.[def.seedKey as keyof typeof profile.seed_bag] || 0;
         seedParts.push(`${def.emoji} ${def.name}種子 ×${qty}`);
       }
       const summary = [
@@ -529,7 +563,7 @@ async function handleFarmButton(client, interaction) {
 
       const options = Object.entries(CROPS).map(([key, def]) => {
         const hours = Math.round((def.growMs || 0) / 3600000);
-        const seedQty = def.seedKey ? (profile?.seed_bag?.[def.seedKey] || 0) : 0;
+        const seedQty = def.seedKey ? (profile?.seed_bag?.[def.seedKey as keyof typeof profile.seed_bag] || 0) : 0;
         const seedUses = def.seedOptional ? Math.min(seedQty, emptyCount) : 0;
         const coinSlots = emptyCount - seedUses;
         const totalCost = (def.plantCost || 0) * coinSlots;
@@ -573,13 +607,13 @@ async function handleFarmButton(client, interaction) {
 
     // ── plantallsel：實際在所有空地種下選定作物 ──
     if (action === "plantallsel" && isSelect) {
-      const cropKey = interaction.values?.[0];
+      const cropKey = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!cropKey) return;
       if (!(await deferReplySafe(interaction))) return;
 
       const result = await farmService.plantAllCrops(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         cropKey,
@@ -642,11 +676,11 @@ async function handleFarmButton(client, interaction) {
       const nextReadyAtPlantAll = await farmService.getNextReadyAt(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtPlantAll,
       }).catch(() => {});
@@ -659,7 +693,7 @@ async function handleFarmButton(client, interaction) {
     // ── fert 按鈕：彈出肥料選單 ──
     if (action === "fert" && isBtn) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
       const inv = fertilizerInventoryLine(profile);
       const c = new ContainerBuilder()
         .setAccentColor(0x4a90a4)
@@ -681,14 +715,14 @@ async function handleFarmButton(client, interaction) {
 
     // ── fertsel：使用者實際選了肥料 ──
     if (action === "fertsel" && isSelect) {
-      const fertilizerKey = interaction.values?.[0];
+      const fertilizerKey = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!fertilizerKey) return;
       const fertDef: Partial<FertilizerDef> = FERTILIZERS[fertilizerKey] || {};
       if (!(await deferReplySafe(interaction))) return;
 
       const result = await farmService.fertilize(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         plotIndex: plotNo, fertilizerKey, count: 1,
       });
 
@@ -732,7 +766,7 @@ async function handleFarmButton(client, interaction) {
 
       const c = await buildFertSuccessContainer(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         plotIndex,
         fertilizerKey,
         result: { ...result, requestedCount: 1 },
@@ -745,11 +779,11 @@ async function handleFarmButton(client, interaction) {
       const nextReadyAtFert = await farmService.getNextReadyAt(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtFert,
       }).catch(() => {});
@@ -766,9 +800,9 @@ async function handleFarmButton(client, interaction) {
       const fertDef: Partial<FertilizerDef> = FERTILIZERS[fertilizerKey] || {};
       if (!(await deferReplySafe(interaction))) return;
 
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
       const sourceField = fertDef.source === "fish_bag" ? "fish_bag" : "backpack";
-      const have = (profile[sourceField] || {})[fertDef.key as string] || 0;
+      const have = ((profile[sourceField] || {}) as Record<string, number>)[fertDef.key as string] || 0;
       const perPlot = fertDef.qty || 1;
       const materialMax = Math.floor(have / perPlot);
       const requested = countSpec === "max" ? materialMax : Number.parseInt(countSpec, 10);
@@ -783,7 +817,7 @@ async function handleFarmButton(client, interaction) {
 
       const result = await farmService.fertilize(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         plotIndex: againPlotIndex, fertilizerKey, count,
       });
 
@@ -814,7 +848,7 @@ async function handleFarmButton(client, interaction) {
 
       const c = await buildFertSuccessContainer(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         plotIndex: againPlotIndex,
         fertilizerKey,
         result: { ...result, requestedCount: count },
@@ -825,11 +859,11 @@ async function handleFarmButton(client, interaction) {
       });
 
       const nextReadyAtAgain = await farmService.getNextReadyAt(
-        client, interaction.user.id, interaction.guildId,
+        client, interaction.user.id, interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtAgain,
       }).catch(() => {});
@@ -847,7 +881,7 @@ async function handleFarmButton(client, interaction) {
 
       const result = await farmService.fertilizeAll(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         fertilizerKey,
         excludePlotIndex,
       });
@@ -876,11 +910,11 @@ async function handleFarmButton(client, interaction) {
       });
 
       const nextReadyAtRest = await farmService.getNextReadyAt(
-        client, interaction.user.id, interaction.guildId,
+        client, interaction.user.id, interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtRest,
       }).catch(() => {});
@@ -891,7 +925,7 @@ async function handleFarmButton(client, interaction) {
     if (action === "fertall" && isBtn) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const profile = await getOrCreate(client, userId, guildId);
       const plotCount = farmService.getPlotCount(profile);
       const plots = await farmService.getPlots(client, userId, guildId, plotCount);
@@ -910,7 +944,7 @@ async function handleFarmButton(client, interaction) {
       const options = Object.entries(FERTILIZERS).map(([key, def]) => {
         const sourceField = def.source === "fish_bag" ? "fish_bag" : "backpack";
         const sourceLabel = def.source === "fish_bag" ? "魚袋" : "背包";
-        const have = (profile[sourceField] || {})[def.key] || 0;
+        const have = ((profile[sourceField] || {}) as Record<string, number>)[def.key] || 0;
         const perPlot = def.qty || 1;
         const canApply = Math.floor(have / perPlot);
         const effects: string[] = [];
@@ -955,11 +989,11 @@ async function handleFarmButton(client, interaction) {
 
     // ── fertallsel：選了肥料 → 顯示預覽確認 ──
     if (action === "fertallsel" && isSelect) {
-      const fertilizerKey = interaction.values?.[0];
+      const fertilizerKey = (interaction as StringSelectMenuInteraction).values?.[0];
       if (!fertilizerKey) return;
       const fertDef: Partial<FertilizerDef> = FERTILIZERS[fertilizerKey] || {};
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
 
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
@@ -1033,13 +1067,13 @@ async function handleFarmButton(client, interaction) {
 
     // ── fertallcfm：確認後執行一鍵施肥（payload: <fertKey>）──
     if (action === "fertallcfm" && isBtn) {
-      const fertilizerKey = payload;
+      const fertilizerKey = payload || "";
       const fertDef: Partial<FertilizerDef> = FERTILIZERS[fertilizerKey] || {};
       if (!(await deferReplySafe(interaction))) return;
 
       const result = await farmService.fertilizeAll(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         fertilizerKey,
       });
 
@@ -1070,11 +1104,11 @@ async function handleFarmButton(client, interaction) {
       });
 
       const nextReadyAtAll = await farmService.getNextReadyAt(
-        client, interaction.user.id, interaction.guildId,
+        client, interaction.user.id, interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtAll,
       }).catch(() => {});
@@ -1085,7 +1119,7 @@ async function handleFarmButton(client, interaction) {
     if (action === "clearrotted") {
       if (!(await deferReplySafe(interaction))) return;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const result = await farmService.clearRottedCrops(client, { userId, guildId });
 
       if (!result.ok) {
@@ -1126,7 +1160,7 @@ async function handleFarmButton(client, interaction) {
     if (action === "harvestall") {
       if (!(await deferReplySafe(interaction))) return;
       const userId = interaction.user.id;
-      const guildId = interaction.guildId;
+      const guildId = interaction.guildId as string;
       const harvestAll = await farmService.harvestAllCrops(client, {
         userId, guildId,
         username: interaction.user.username,
@@ -1163,7 +1197,7 @@ async function handleFarmButton(client, interaction) {
       for (const r of results) {
         const note = buildHarvestAnnouncement({ user: interaction.user, result: r });
         if (note) {
-          sendFarmAnnouncement(client, interaction.channel, note).catch(() => {});
+          sendFarmAnnouncement(client, interaction.channel as SendableChannels, note).catch(() => {});
         }
       }
 
@@ -1183,7 +1217,7 @@ async function handleFarmButton(client, interaction) {
       if (!(await deferReplySafe(interaction))) return;
       const result = await farmService.harvestCrop(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         plotIndex: plotNo,
@@ -1197,13 +1231,13 @@ async function handleFarmButton(client, interaction) {
             "到 `/背包` →「🌾 農場」賣菜，或 `/商店` 買背包擴充（一次擴礦石袋／魚袋／菜籃 各 +5）",
           ));
         }
-        const map = {
+        const map: Record<string, ErrorLines> = {
           rotted: ["🥀 作物已枯萎", "已超過保鮮期，地塊已清空。", "下次成熟後盡快收成！"],
           under_raid: ["⚔️ 地塊被入侵", "怪物正在侵擾這塊地。", "回主畫面點「防禦」擊退牠"],
           not_ready: ["⏱️ 還沒成熟", "作物還在成長中。", "點地塊下方「施肥」按鈕加速"],
           empty_plot: ["❌ 空地塊", `地塊 ${plotNo + 1} 沒種任何東西。`, "點空地塊下方「種植」按鈕種點什麼"],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 收成失敗", `原因：\`${result.reason}\``, ""];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 收成失敗", `原因：\`${result.reason}\``, ""];
         return replyEphemeralContainer(interaction, errContainer(t, b, h));
       }
       const def = result.cropDef;
@@ -1233,17 +1267,17 @@ async function handleFarmButton(client, interaction) {
 
       const harvestNote = buildHarvestAnnouncement({ user: interaction.user, result });
       if (harvestNote) {
-        sendFarmAnnouncement(client, interaction.channel, harvestNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.channel as SendableChannels, harvestNote).catch(() => {});
       }
 
       const nextReadyAtHarvest = await farmService.getNextReadyAt(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "farm",
         readyAt: nextReadyAtHarvest,
       }).catch(() => {});
@@ -1259,18 +1293,18 @@ async function handleFarmButton(client, interaction) {
       if (!(await deferReplySafe(interaction))) return;
       const result = await farmService.defendRaid(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         plotIndex: plotNo,
       });
       if (!result.ok) {
-        const map = {
+        const map: Record<string, ErrorLines> = {
           no_raid: ["⚠️ 沒有入侵中", "這塊地沒有怪物正在侵擾。", "回主畫面重新整理狀態"],
           no_stamina: ["🔋 體力不足", "防禦需要 1 點地下城體力。", "等體力回復或用體力藥水"],
           no_weapon: ["🗡️ 沒有武器", "防禦怪物需要持有武器。", "去 /合成 打造一把劍"],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 防禦失敗", `原因：\`${result.reason}\``, ""];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 防禦失敗", `原因：\`${result.reason}\``, ""];
         return replyEphemeralContainer(interaction, errContainer(t, b, h));
       }
       const monster = result.monster;
@@ -1312,11 +1346,11 @@ async function handleFarmButton(client, interaction) {
       );
 
       const defendNote = buildDefendAnnouncement({
-        user: interaction.member?.displayName || interaction.user.username,
+        user: displayNameOf(interaction.member, interaction.user.username),
         result,
       });
       if (defendNote) {
-        sendFarmAnnouncement(client, interaction.channel, defendNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.channel as SendableChannels, defendNote).catch(() => {});
       }
 
       return interaction.editReply({
@@ -1330,16 +1364,16 @@ async function handleFarmButton(client, interaction) {
       if (!(await deferReplySafe(interaction))) return;
       const result = await farmService.setTrap(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         plotIndex: plotNo,
       });
       if (!result.ok) {
-        const map = {
+        const map: Record<string, ErrorLines> = {
           no_raid: ["⚠️ 沒有入侵中", "這塊地沒有怪物正在侵擾。", "回主畫面重新整理狀態"],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 擺陷阱失敗", `原因：\`${result.reason}\``, ""];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 擺陷阱失敗", `原因：\`${result.reason}\``, ""];
         return replyEphemeralContainer(interaction, errContainer(t, b, h));
       }
       const monster = result.monster;
@@ -1363,11 +1397,11 @@ async function handleFarmButton(client, interaction) {
       );
 
       const trapNote = buildTrapAnnouncement({
-        user: interaction.member?.displayName || interaction.user.username,
+        user: displayNameOf(interaction.member, interaction.user.username),
         result,
       });
       if (trapNote) {
-        sendFarmAnnouncement(client, interaction.channel, trapNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.channel as SendableChannels, trapNote).catch(() => {});
       }
 
       return interaction.editReply({
@@ -1381,7 +1415,7 @@ async function handleFarmButton(client, interaction) {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
       const preview = await farmService.previewExpand(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!preview.ok) {
         if (preview.reason === "max_reached") {
@@ -1459,7 +1493,7 @@ async function handleFarmButton(client, interaction) {
       if (!(await deferReplySafe(interaction))) return;
       const result = await farmService.expandFarm(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
       });
@@ -1494,7 +1528,7 @@ async function handleFarmButton(client, interaction) {
 
     // ── sell：一鍵賣出蔬菜（背包按鈕） ──
     if (action === "sell") {
-      const cropKey = payload;
+      const cropKey = payload || "";
       const def = CROPS[cropKey];
       if (!def) {
         return replyEphemeralContainer(
@@ -1503,8 +1537,8 @@ async function handleFarmButton(client, interaction) {
         );
       }
       if (!(await deferReplySafe(interaction))) return;
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-      const have = (profile.veggie_bag || {})[cropKey] || 0;
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+      const have = (profile.veggie_bag || {})[cropKey as keyof typeof profile.veggie_bag] || 0;
       if (have <= 0) {
         return replyEphemeralContainer(
           interaction,
@@ -1512,17 +1546,17 @@ async function handleFarmButton(client, interaction) {
         );
       }
       const cropMarket = await orePriceEngine.getDailyCropPrices(client).catch(() => ({ prices: {} }));
-      const price = typeof cropMarket.prices?.[cropKey] === "number"
-        ? cropMarket.prices[cropKey]
+      const price = typeof cropMarket.prices?.[cropKey as keyof typeof cropMarket.prices] === "number"
+        ? cropMarket.prices[cropKey as keyof typeof cropMarket.prices]
         : orePriceEngine.cropBasePrice(cropKey);
       const total = have * price;
       await client.miningProfilesCollection.updateOne(
-        { userId: interaction.user.id, guildId: interaction.guildId },
+        { userId: interaction.user.id, guildId: interaction.guildId as string },
         { $inc: { [`veggie_bag.${cropKey}`]: -have }, $set: { updatedAt: new Date() } },
       );
       const grant = await grantCoins(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         username: interaction.user.username,
         member: interaction.member,
         amount: total,
@@ -1546,12 +1580,12 @@ async function handleFarmButton(client, interaction) {
   }
 };
 
-function ctxOf(interaction) {
+function ctxOf(interaction: ButtonInteraction | StringSelectMenuInteraction) {
   return {
     interaction,
     user: interaction.user,
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: interaction.member,
     username: interaction.user.username,
   };

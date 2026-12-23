@@ -1,20 +1,22 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { ContainerBuilder, TextDisplayBuilder, MessageFlags } from "discord.js";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { RENEW_PREFIX } from "../../features/marketplace/marketplaceView";
 import { COIN_EMOJI } from "../../constants/coin";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 // customId：market_renew_<ownerId>_<guildId>_<listingId>_<days>
 // 續租按鈕會出現在到期 DM 中，DM 沒有 guildId，故把 guildId 一併編進 customId。
 
-function card(color, text) {
+function card(color: number, text: string) {
   return new ContainerBuilder()
     .setAccentColor(color)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
 }
 
-async function handleMarketRenewButton(client, interaction) {
+async function handleMarketRenewButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
   if (!cid.startsWith(RENEW_PREFIX)) return;
@@ -32,7 +34,7 @@ async function handleMarketRenewButton(client, interaction) {
       listingId,
       guildId,
       userId: ownerId,
-      username: interaction.member?.displayName || interaction.user.username,
+      username: displayNameOf(interaction.member, interaction.user.username),
       days,
       member: interaction.member,
     });

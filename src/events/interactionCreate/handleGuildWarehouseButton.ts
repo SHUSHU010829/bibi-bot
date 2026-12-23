@@ -10,6 +10,7 @@
 //   gcw_help_<userId>                         — 顯示存入說明
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
 import * as guildClubService from "../../features/guild_club/guildClubService";
@@ -21,8 +22,17 @@ import * as warehouseSettingsService from "../../features/guild_club/warehouse/w
 import * as guildWarehouseListingService from "../../features/guild_club/warehouse/guildWarehouseListingService";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
-async function handleGuildWarehouseButton(client, interaction) {
+
+import type { LooseResult } from "../../types/serviceResult";
+import type { ContainerBuilder } from "discord.js";
+type SettingsFail = LooseResult<Extract<Awaited<ReturnType<typeof warehouseSettingsService.updateSettings>>, { ok: false }>>;
+type WithdrawFail = LooseResult<Extract<Awaited<ReturnType<typeof warehouseService.withdraw>>, { ok: false }>>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function handleGuildWarehouseButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const id = interaction.customId || "";
   if (!id.startsWith("gcw_")) return;
 
@@ -50,21 +60,21 @@ async function handleGuildWarehouseButton(client, interaction) {
   if (id.startsWith("gcw_ptm_")) return handlePerTakeMaxPicker(client, interaction);
 };
 
-function parseOwner(prefix, customId) {
+function parseOwner(prefix: string, customId: string) {
   const rest = customId.slice(prefix.length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx < 0) return { ownerId: rest, payload: "" };
   return { ownerId: rest.slice(0, sepIdx), payload: rest.slice(sepIdx + 1) };
 }
 
-async function denyNotOwner(interaction, label) {
+async function denyNotOwner(interaction: ButtonInteraction | ModalSubmitInteraction, label: string) {
   return interaction.reply({
     content: `🚫 這不是你的${label}！`,
     flags: MessageFlags.Ephemeral,
   });
 }
 
-async function handleTakeOpen(client, interaction) {
+async function handleTakeOpen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId, payload } = parseOwner("gcw_takeopen_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "領取按鈕");
   const parts = payload.split("_");
@@ -78,7 +88,7 @@ async function handleTakeOpen(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership)
     return interaction.reply({
@@ -99,7 +109,7 @@ async function handleTakeOpen(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
 
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     warehouseView.buildTakeModal({
       userId: interaction.user.id,
       club,
@@ -109,7 +119,7 @@ async function handleTakeOpen(client, interaction) {
   );
 }
 
-async function handleTakeModalSubmit(client, interaction) {
+async function handleTakeModalSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const rest = interaction.customId.slice(warehouseView.TAKE_MODAL_PREFIX.length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx < 0)
@@ -120,7 +130,7 @@ async function handleTakeModalSubmit(client, interaction) {
 
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
-  const qtyRaw = (interaction.fields.getTextInputValue("qty") || "").trim();
+  const qtyRaw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("qty") || "").trim();
   const qty = parseInt(qtyRaw, 10);
   if (!Number.isInteger(qty) || qty <= 0)
     return interaction.editReply({
@@ -137,7 +147,7 @@ async function handleTakeModalSubmit(client, interaction) {
   try {
     const result = await warehouseService.withdraw(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       itemId,
       qty,
@@ -179,7 +189,7 @@ async function handleTakeModalSubmit(client, interaction) {
   }
 }
 
-async function handleConsignOpen(client, interaction) {
+async function handleConsignOpen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId, payload } = parseOwner("gcw_consign_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "寄售按鈕");
   const parts = payload.split("_");
@@ -193,7 +203,7 @@ async function handleConsignOpen(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.reply({
@@ -215,7 +225,7 @@ async function handleConsignOpen(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
 
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     warehouseView.buildConsignModal({
       userId: interaction.user.id,
       itemId,
@@ -224,7 +234,7 @@ async function handleConsignOpen(client, interaction) {
   );
 }
 
-async function handleConsignModalSubmit(client, interaction) {
+async function handleConsignModalSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const rest = interaction.customId.slice(warehouseView.CONSIGN_MODAL_PREFIX.length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx < 0)
@@ -235,8 +245,8 @@ async function handleConsignModalSubmit(client, interaction) {
 
   if (!(await deferReplySafe(interaction, {}))) return;
 
-  const qtyRaw = (interaction.fields.getTextInputValue("qty") || "").trim();
-  const priceRaw = (interaction.fields.getTextInputValue("price") || "")
+  const qtyRaw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("qty") || "").trim();
+  const priceRaw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("price") || "")
     .replace(/[,，\s]/g, "")
     .trim();
   const qty = parseInt(qtyRaw, 10);
@@ -265,8 +275,8 @@ async function handleConsignModalSubmit(client, interaction) {
   try {
     const result = await guildWarehouseListingService.createListing(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      sellerName: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      sellerName: displayNameOf(interaction.member, interaction.user.username),
       itemId,
       qty,
       price,
@@ -304,7 +314,7 @@ async function handleConsignModalSubmit(client, interaction) {
   }
 }
 
-async function handlePerTakeMaxPicker(client, interaction) {
+async function handlePerTakeMaxPicker(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId } = parseOwner("gcw_ptm_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "物品上限按鈕");
 
@@ -313,7 +323,7 @@ async function handlePerTakeMaxPicker(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.editReply({
@@ -346,7 +356,7 @@ async function handlePerTakeMaxPicker(client, interaction) {
   });
 }
 
-async function handlePerTakeMaxOpen(client, interaction) {
+async function handlePerTakeMaxOpen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId, payload } = parseOwner("gcw_ptmopen_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "物品上限按鈕");
   const group = payload;
@@ -356,7 +366,7 @@ async function handlePerTakeMaxOpen(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.reply({
@@ -378,12 +388,27 @@ async function handlePerTakeMaxOpen(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
 
-  return interaction.showModal(
-    warehouseView.buildPerTakeMaxModal({ userId: interaction.user.id, club, group })
-  );
+  // group 來自這顆按鈕自己的 customId，查不到分類等於 customId 壞掉
+  const modal = warehouseView.buildPerTakeMaxModal({
+    userId: interaction.user.id,
+    club,
+    group,
+  });
+  if (!modal)
+    return interaction.reply({
+      components: [
+        warehouseView.buildErrorContainer({
+          title: "❌ 找不到這個分類",
+          body: "請重新開啟倉庫設定面板。",
+        }),
+      ],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+
+  return (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function handlePerTakeMaxSubmit(client, interaction) {
+async function handlePerTakeMaxSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const rest = interaction.customId.slice(warehouseView.PTM_MODAL_PREFIX.length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx < 0)
@@ -396,14 +421,14 @@ async function handlePerTakeMaxSubmit(client, interaction) {
 
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
-  const inputs = {};
+  const inputs: Record<string, string> = {};
   for (const itemId of warehouseView.itemsInPtmGroup(group)) {
-    inputs[itemId] = interaction.fields.getTextInputValue(itemId);
+    inputs[itemId] = (interaction as ModalSubmitInteraction).fields.getTextInputValue(itemId);
   }
 
   const result = await warehouseSettingsService.updatePerTakeMax(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     inputs,
   });
 
@@ -462,32 +487,32 @@ async function handlePerTakeMaxSubmit(client, interaction) {
   });
 }
 
-async function handleRefresh(client, interaction) {
+async function handleRefresh(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId, payload } = parseOwner("gcw_refresh_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "倉庫畫面");
   return renderWarehouse(client, interaction, { view: payload || "home", mode: "reply" });
 }
 
-async function handleTab(client, interaction) {
+async function handleTab(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId, payload } = parseOwner("gcw_tab_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "倉庫頁籤");
   return renderWarehouse(client, interaction, { view: payload || "home", mode: "update" });
 }
 
-async function renderWarehouse(client, interaction, { view, mode }) {
+async function renderWarehouse(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { view, mode }: { view: string; mode: "reply" | "update" }) {
   if (mode === "update") {
     if (!(await deferUpdateSafe(interaction))) return;
   } else {
     if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   }
 
-  const editPayload = (components) =>
+  const editPayload = (components: ContainerBuilder[]) =>
     interaction.editReply({ components, flags: MessageFlags.IsComponentsV2 });
 
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return editPayload([
@@ -511,7 +536,7 @@ async function renderWarehouse(client, interaction, { view, mode }) {
   const daily = await warehouseEligibility.getDailyDoc(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   const isManagerNow = guildClubService.isManager(membership.role);
   const flow = isManagerNow
@@ -532,7 +557,7 @@ async function renderWarehouse(client, interaction, { view, mode }) {
   ]);
 }
 
-async function handleLog(client, interaction) {
+async function handleLog(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId } = parseOwner("gcw_log_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "倉庫紀錄按鈕");
 
@@ -541,7 +566,7 @@ async function handleLog(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.editReply({
@@ -582,7 +607,7 @@ async function handleLog(client, interaction) {
   });
 }
 
-async function handleHelp(client, interaction) {
+async function handleHelp(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId } = parseOwner("gcw_help_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "說明按鈕");
 
@@ -604,14 +629,14 @@ async function handleHelp(client, interaction) {
   });
 }
 
-async function handleSettingsOpen(client, interaction) {
+async function handleSettingsOpen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const { ownerId } = parseOwner("gcw_settings_", interaction.customId);
   if (interaction.user.id !== ownerId) return denyNotOwner(interaction, "設定按鈕");
 
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.reply({
@@ -633,21 +658,21 @@ async function handleSettingsOpen(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
 
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     warehouseView.buildSettingsModal({ userId: interaction.user.id, club })
   );
 }
 
-async function handleSettingsSubmit(client, interaction) {
+async function handleSettingsSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-  const inputs = {};
+  const inputs: Record<string, string> = {};
   for (const key of warehouseSettingsService.SETTING_KEYS) {
-    inputs[key] = interaction.fields.getTextInputValue(key);
+    inputs[key] = (interaction as ModalSubmitInteraction).fields.getTextInputValue(key);
   }
 
   const result = await warehouseSettingsService.updateSettings(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     inputs,
   });
 
@@ -670,7 +695,7 @@ async function handleSettingsSubmit(client, interaction) {
   });
 }
 
-function settingsErrorView(result) {
+function settingsErrorView(result: SettingsFail) {
   if (result.reason === "not_manager")
     return warehouseView.buildErrorContainer({
       title: "🚫 僅會長 / 副會長可調設定",
@@ -706,7 +731,7 @@ function settingsErrorView(result) {
   });
 }
 
-function withdrawButtonErrorView(result, itemId) {
+function withdrawButtonErrorView(result: WithdrawFail, itemId: string) {
   const name = warehouseSettings.itemDef(itemId)?.name || itemId;
   const { reason } = result;
   if (reason === "tenure_not_enough")

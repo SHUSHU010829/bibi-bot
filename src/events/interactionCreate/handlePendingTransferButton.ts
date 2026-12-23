@@ -3,7 +3,7 @@ import { MessageFlags } from "discord.js";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import * as pendingTransferService from "../../features/economy/pendingTransferService";
 import {
-ACCEPT_PREFIX,
+  ACCEPT_PREFIX,
   REJECT_PREFIX,
   CANCEL_PREFIX,
   buildAcceptedContainer,
@@ -12,20 +12,22 @@ ACCEPT_PREFIX,
   FAIL_COLOR
 } from "../../features/economy/pendingTransferView";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ContainerBuilder } from "discord.js";
+import type { MessageCreateOptions } from "discord.js";
 
 // 待收轉帳 / 贈送按鈕：
 //   ptx_accept_<recipientId>_<offerId>  → 收下（限收件方）
 //   ptx_reject_<recipientId>_<offerId>  → 拒收（限收件方）
 //   ptx_cancel_<senderId>_<offerId>     → 取消（限寄件方）
 
-function parse(cid, prefix) {
+function parse(cid: string, prefix: string) {
   const rest = cid.slice(prefix.length);
   const i = rest.indexOf("_");
   if (i < 0) return null;
   return { authorizedId: rest.slice(0, i), offerId: rest.slice(i + 1) };
 }
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -37,14 +39,14 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-function dm(client, userId, payload) {
+function dm(client: Client, userId: string, payload: MessageCreateOptions) {
   client.users
     .fetch(userId)
     .then((u) => u.send(payload))
     .catch(() => {});
 }
 
-async function editSettled(interaction, container) {
+async function editSettled(interaction: ButtonInteraction, container: ContainerBuilder) {
   await interaction
     .editReply({
       components: [container],
@@ -54,7 +56,7 @@ async function editSettled(interaction, container) {
     .catch(() => {});
 }
 
-async function handlePendingTransferButton(client, interaction) {
+async function handlePendingTransferButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
 

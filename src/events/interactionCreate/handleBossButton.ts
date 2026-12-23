@@ -10,6 +10,7 @@
 //
 // owner 驗證：customId 含 userId，只有本人能按。
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import { boss } from "../../config";
 import attackCmd = require("../../commands/boss/attack");
@@ -24,6 +25,7 @@ import { getOrCreate } from "../../features/mining/miningProfile";
 import * as dungeonService from "../../features/mining/dungeonService";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const PREFIX_ATTACK = "boss_attack_";
 const PREFIX_INFO = "boss_info_";
@@ -32,33 +34,33 @@ const PREFIX_AMMO = "boss_ammo_";
 const PREFIX_ITEMS = "boss_items_";
 const PREFIX_ITEM_USE = "boss_item_";
 
-function parseOwner(customId) {
+function parseOwner(customId: string) {
   if (customId.startsWith(PREFIX_ATTACK)) {
-    return { action: "attack", ownerId: customId.slice(PREFIX_ATTACK.length) };
+    return { action: "attack" as const, ownerId: customId.slice(PREFIX_ATTACK.length) };
   }
   if (customId.startsWith(PREFIX_INFO)) {
-    return { action: "info", ownerId: customId.slice(PREFIX_INFO.length) };
+    return { action: "info" as const, ownerId: customId.slice(PREFIX_INFO.length) };
   }
   if (customId.startsWith(PREFIX_POTION)) {
-    return { action: "potion", ownerId: customId.slice(PREFIX_POTION.length) };
+    return { action: "potion" as const, ownerId: customId.slice(PREFIX_POTION.length) };
   }
   if (customId.startsWith(PREFIX_AMMO)) {
-    return { action: "ammo", ownerId: customId.slice(PREFIX_AMMO.length) };
+    return { action: "ammo" as const, ownerId: customId.slice(PREFIX_AMMO.length) };
   }
   // boss_items_ 必須排在 boss_item_ 前面：後者是前者的前綴，順序反了會把面板鈕當成道具鈕。
   if (customId.startsWith(PREFIX_ITEMS)) {
-    return { action: "items", ownerId: customId.slice(PREFIX_ITEMS.length) };
+    return { action: "items" as const, ownerId: customId.slice(PREFIX_ITEMS.length) };
   }
   if (customId.startsWith(PREFIX_ITEM_USE)) {
     const rest = customId.slice(PREFIX_ITEM_USE.length);
     const sep = rest.indexOf("_");
     if (sep < 0) return null;
-    return { action: "item_use", ownerId: rest.slice(0, sep), itemKey: rest.slice(sep + 1) };
+    return { action: "item_use" as const, ownerId: rest.slice(0, sep), itemKey: rest.slice(sep + 1) };
   }
   return null;
 }
 
-async function ephemeralError(interaction, body) {
+async function ephemeralError(interaction: ButtonInteraction, body: string) {
   const container = bossView.buildErrorContainer({
     title: "🚫 不是你的按鈕",
     body,
@@ -69,7 +71,7 @@ async function ephemeralError(interaction, body) {
   });
 }
 
-async function handleBossButton(client, interaction) {
+async function handleBossButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
 
   // 置頂看板的共用攻擊鈕（無 owner 鎖，任何人都能點）
@@ -105,7 +107,7 @@ async function handleBossButton(client, interaction) {
     }
     if (parsed.action === "ammo") {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const params = { userId: interaction.user.id, guildId: interaction.guildId };
+      const params = { userId: interaction.user.id, guildId: interaction.guildId as string };
       const result = await bossEngine.useSealingAmmo(client, params);
       if (!result.ok) {
         const ammo = await bossEngine.sealingAmmoState(client, params);
@@ -118,7 +120,7 @@ async function handleBossButton(client, interaction) {
         components: [
           bossView.buildSealingAmmoUsedContainer({
             userId: interaction.user.id,
-            displayName: interaction.member?.displayName || interaction.user.username,
+            displayName: displayNameOf(interaction.member, interaction.user.username),
             result,
           }),
         ],
@@ -131,7 +133,7 @@ async function handleBossButton(client, interaction) {
     }
     if (parsed.action === "item_use") {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const params = { userId: interaction.user.id, guildId: interaction.guildId };
+      const params = { userId: interaction.user.id, guildId: interaction.guildId as string };
       const result = await bossItems.useItem(client, { ...params, username: interaction.user.username, itemKey: parsed.itemKey });
       if (!result.ok) {
         const inv = await bossItems.inventory(client, params);
@@ -141,7 +143,7 @@ async function handleBossButton(client, interaction) {
         });
       }
 
-      const displayName = interaction.member?.displayName || interaction.user.username;
+      const displayName = displayNameOf(interaction.member, interaction.user.username);
       if (result.announcement) {
         bossAnnouncer
           .announceSkillEvents(client, [{
@@ -158,7 +160,7 @@ async function handleBossButton(client, interaction) {
           console.log(`[BOSS] settle on item kill failed: ${e.message}`.red),
         );
       } else {
-        bossBoard.scheduleRefresh(client, interaction.guildId, result.phaseChanged);
+        bossBoard.scheduleRefresh(client, interaction.guildId as string, result.phaseChanged);
         if (result.phaseChanged) {
           bossAnnouncer.announcePhase(client, result.boss, result.phaseAfter).catch(() => {});
         }
@@ -172,11 +174,11 @@ async function handleBossButton(client, interaction) {
     }
     if (parsed.action === "potion") {
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
       const club = await dungeonService.getMemberClub(
         client,
         interaction.user.id,
-        interaction.guildId,
+        interaction.guildId as string,
       );
       const max = dungeonService.staminaMax(interaction.member, club);
       const st = dungeonService.resolveStamina(profile, max);
@@ -184,7 +186,7 @@ async function handleBossButton(client, interaction) {
         components: [
           bossView.buildStaminaPotionPickerContainer({
             userId: interaction.user.id,
-            displayName: interaction.member?.displayName || interaction.user.username,
+            displayName: displayNameOf(interaction.member, interaction.user.username),
             profile,
             stamina: st.stamina,
             staminaMax: max,

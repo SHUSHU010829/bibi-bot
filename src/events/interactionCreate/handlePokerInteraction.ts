@@ -1,5 +1,5 @@
 import {
-ActionRowBuilder,
+  ActionRowBuilder,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -11,7 +11,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 
 import {
-findActiveGameInChannel,
+  findActiveGameInChannel,
   joinTable,
   leaveDuringWaiting,
   startNextHand,
@@ -24,16 +24,26 @@ findActiveGameInChannel,
   postThreadAnnouncement
 } from "../../features/casino/poker/service";
 import * as engine from "../../features/casino/poker/engine";
+import type { PokerAction } from "../../features/casino/poker/engine";
 import {
-renderEphemeralHand,
+  renderEphemeralHand,
   renderHelp
 } from "../../features/casino/poker/renderer";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
+import { displayNameOf } from "../../utils/memberRoles";
+import type { WithId } from "mongodb";
+import type { PokerGameDoc } from "../../types/db/casino";
+
+type PokerDoc = WithId<PokerGameDoc>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 // 抑制未使用警告
 void findActiveGameInChannel;
 
-function parseId(customId, prefix) {
+function parseId(customId: string, prefix: string) {
   if (!customId.startsWith(prefix)) return null;
   const rest = customId.slice(prefix.length);
   const splitIdx = rest.indexOf("_");
@@ -41,13 +51,21 @@ function parseId(customId, prefix) {
   return { action: rest.slice(0, splitIdx), gameId: rest.slice(splitIdx + 1) };
 }
 
-async function fetchByGameId(client, gameId) {
+async function fetchByGameId(client: Client, gameId: string): Promise<PokerDoc | null> {
   return client.pokerGamesCollection.findOne({ gameId });
+}
+
+// 動作剛寫入成功後重讀：結算只改 status、不刪文件，所以必定讀得到。
+async function reloadAfterAction(client: Client, gameId: string): Promise<PokerDoc> {
+  return (await fetchByGameId(client, gameId)) as PokerDoc;
 }
 
 // embed 身分以「開桌者」為準；只有當按按鈕的人就是開桌者時，
 // 才把他的頭像帶給 renderer（避免拿到別人的頭像配開桌者名字）。
-function hostAvatarFor(interaction, doc) {
+function hostAvatarFor(
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+  doc: PokerDoc | null,
+) {
   return doc && interaction.user.id === doc.creatorId
     ? { avatarURL: interaction.user.displayAvatarURL() }
     : {};
@@ -72,7 +90,7 @@ const POKER_ACTIONS_DEFER_REPLY = new Set([
 ]);
 // "raise" 會 showModal，不能事先 defer
 
-async function handleButton(client, interaction) {
+async function handleButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   if (!interaction.customId?.startsWith("pk_")) return false;
   if (!client.pokerGamesCollection) return true;
 
@@ -132,12 +150,15 @@ async function handleButton(client, interaction) {
 
   // 玩法說明：所有狀態都允許
   if (action === "help") {
-    return interaction.editReply(renderHelp());
+    // 上面已經 ephemeral defer 過，editReply 不吃 flags
+    const { flags: _helpFlags, ...help } = renderHelp();
+    return interaction.editReply(help);
   }
 
   // 查看手牌：所有狀態都允許
   if (action === "hand") {
-    return interaction.editReply(renderEphemeralHand(doc, interaction.user.id));
+    const { flags: _handFlags, ...hand } = renderEphemeralHand(doc, interaction.user.id);
+    return interaction.editReply(hand);
   }
 
   // 快速加注：pk_raiseto_<amount>_<gameId>
@@ -170,7 +191,7 @@ async function handleButton(client, interaction) {
       await pokerFollowUpEphemeral(interaction, `❌ 加注失敗：${r.error}`);
       return true;
     }
-    const updated = await fetchByGameId(client, gameId);
+    const updated = await reloadAfterAction(client, gameId);
     await refreshTableMessage(client, updated, hostAvatarFor(interaction, updated));
     return true;
   }
@@ -187,7 +208,7 @@ async function handleButton(client, interaction) {
     const r = await joinTable(client, interaction);
     if ("error" in r) return interaction.editReply(r.error);
     const username =
-      interaction.member?.displayName || interaction.user.username;
+      displayNameOf(interaction.member, interaction.user.username);
     await postThreadAnnouncement(
       client,
       r.doc,
@@ -219,7 +240,7 @@ async function handleButton(client, interaction) {
     }
     const next = engine.startHand(doc);
     await persistEngineState(client, doc, next);
-    const updated = await fetchByGameId(client, gameId);
+    const updated = await reloadAfterAction(client, gameId);
     await refreshTableMessage(client, updated, hostAvatarFor(interaction, updated));
     await announceHandStart(client, updated);
     return true;
@@ -240,7 +261,7 @@ async function handleButton(client, interaction) {
       await closeTable(client, doc, { reason: "underpopulated" });
       return true;
     }
-    const updated = await fetchByGameId(client, gameId);
+    const updated = await reloadAfterAction(client, gameId);
     await refreshTableMessage(client, updated, hostAvatarFor(interaction, updated));
     await announceHandStart(client, updated);
     return true;
@@ -294,7 +315,7 @@ async function handleButton(client, interaction) {
           }
         );
       }
-      const refreshed = await fetchByGameId(client, gameId);
+      const refreshed = await reloadAfterAction(client, gameId);
       await refreshTableMessage(client, refreshed, hostAvatarFor(interaction, refreshed));
     }
     return interaction.editReply("👋 已標記離桌，本局結束後退回剩餘籌碼。");
@@ -346,11 +367,11 @@ async function handleButton(client, interaction) {
         .setMinLength(1)
         .setMaxLength(10);
       modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
-      await interaction.showModal(modal);
+      await (interaction as ButtonInteraction).showModal(modal);
       return true;
     }
 
-    let actEngine;
+    let actEngine: PokerAction;
     if (action === "fold") actEngine = "fold";
     else if (action === "allin") actEngine = "allin";
     else {
@@ -363,7 +384,7 @@ async function handleButton(client, interaction) {
       await pokerFollowUpEphemeral(interaction, r.error);
       return true;
     }
-    const updated = await fetchByGameId(client, gameId);
+    const updated = await reloadAfterAction(client, gameId);
     if (updated.status === "settled") {
       await onSettled(client, updated);
     }
@@ -374,13 +395,13 @@ async function handleButton(client, interaction) {
   return true;
 }
 
-async function pokerFollowUpEphemeral(interaction, content) {
+async function pokerFollowUpEphemeral(interaction: ButtonInteraction | ModalSubmitInteraction, content: string) {
   try {
     await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
   } catch (_) { /* noop */ }
 }
 
-async function pokerSafeReply(interaction, content) {
+async function pokerSafeReply(interaction: ButtonInteraction | ModalSubmitInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -390,7 +411,7 @@ async function pokerSafeReply(interaction, content) {
   } catch (_) { /* noop */ }
 }
 
-async function handleModal(client, interaction) {
+async function handleModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   if (!interaction.customId?.startsWith("pk_raisemodal_")) return false;
   if (!client.pokerGamesCollection) return true;
   const gameId = interaction.customId.slice("pk_raisemodal_".length);
@@ -419,7 +440,7 @@ async function handleModal(client, interaction) {
     await pokerFollowUpEphemeral(interaction, "🕒 還沒輪到你。");
     return true;
   }
-  const raw = interaction.fields.getTextInputValue("amount");
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("amount");
   const raiseTo = parseInt(raw, 10);
   if (!Number.isFinite(raiseTo) || raiseTo <= 0) {
     await pokerFollowUpEphemeral(interaction, "❌ 請輸入正整數。");
@@ -430,7 +451,7 @@ async function handleModal(client, interaction) {
     await pokerFollowUpEphemeral(interaction, `❌ 加注失敗：${r.error}`);
     return true;
   }
-  const updated = await fetchByGameId(client, gameId);
+  const updated = await reloadAfterAction(client, gameId);
   if (updated.status === "settled") {
     await onSettled(client, updated);
   }
@@ -439,13 +460,13 @@ async function handleModal(client, interaction) {
 }
 
 // 攤牌結算後處理：把 leaving 玩家在下一局開始前就退完？這裡不處理，留給 startNextHand。
-async function onSettled(client, doc) {
+async function onSettled(client: Client, doc: PokerDoc) {
   // hook: 之後可加自動下一局倒數、busted 玩家自動退款等。MVP 不做。
   void client;
   void doc;
 }
 
-async function handlePokerInteraction(client, interaction) {
+async function handlePokerInteraction(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (interaction.isButton()) {
       if (!interaction.customId?.startsWith("pk_")) return;

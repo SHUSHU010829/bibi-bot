@@ -3,14 +3,16 @@
 // customId 格式：backpack_cat_<userId>（StringSelectMenu）
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import { buildBackpackView, BACKPACK_CATEGORIES } from "../../features/shop/backpackView";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
+import type { Client, StringSelectMenuInteraction } from "discord.js";
 
 const PREFIX = "backpack_cat_";
 
-async function handleBackpackFilter(client, interaction) {
+async function handleBackpackFilter(client: Client, interaction: StringSelectMenuInteraction) {
   if (!interaction.isStringSelectMenu()) return;
   const { customId } = interaction;
   if (!customId.startsWith(PREFIX)) return;
@@ -32,12 +34,13 @@ async function handleBackpackFilter(client, interaction) {
   try {
     const view = await buildBackpackView(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
       category,
     });
 

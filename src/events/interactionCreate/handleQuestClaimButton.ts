@@ -17,8 +17,9 @@ import { buildQuestContainer } from "../../features/quests/questView";
 import * as questRewards from "../../features/quests/questRewards";
 import { COIN_EMOJI } from "../../constants/coin";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -30,7 +31,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleQuestClaimButton(client, interaction) {
+async function handleQuestClaimButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = questClaimButton.parseCustomId(interaction.customId);
@@ -69,7 +70,7 @@ async function handleQuestClaimButton(client, interaction) {
     const result = await questService.claimAll(
       client,
       interaction.user.id,
-      interaction.guildId,
+      interaction.guildId as string,
       interaction.member,
       interaction.user.username
     );
@@ -78,7 +79,7 @@ async function handleQuestClaimButton(client, interaction) {
     const container = await buildQuestContainer(
       client,
       interaction.user.id,
-      interaction.guildId
+      interaction.guildId as string
     );
     await interaction.editReply({
       components: [container],
