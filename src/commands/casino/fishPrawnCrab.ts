@@ -19,6 +19,7 @@ import {
 import generateFishPrawnCrabCard = require("../../utils/generateFishPrawnCrabCard");
 import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
 import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type { SlashCommandStringOption } from "discord.js";
 import type { FpcBet } from "../../features/casino/fishPrawnCrab/engine";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
@@ -31,17 +32,17 @@ const BET_CHOICES = SYMBOLS.map((s) => ({
 
 const MAX_BETS = 3;
 
-function buildBetOptionGroup(builder, idx) {
+function buildBetOptionGroup(builder: SlashCommandBuilder, idx: number) {
   const suffix = idx === 1 ? "" : String(idx);
   builder
-    .addStringOption((opt) =>
+    .addStringOption((opt: SlashCommandStringOption) =>
       opt
         .setName(`押法${suffix}`)
         .setDescription(idx === 1 ? "選擇要押的符號（第 1 注）" : `第 ${idx} 注押的符號（選填）`)
         .setRequired(false)
         .addChoices(...BET_CHOICES)
     )
-    .addStringOption((opt) =>
+    .addStringOption((opt: SlashCommandStringOption) =>
       opt
         .setName(`金額${suffix}`)
         .setDescription(idx === 1 ? "第 1 注金額（可打 all、1.5k、50%）" : `第 ${idx} 注金額（可打 all）`)
@@ -212,7 +213,7 @@ const command: BibiCommand = {
           ? `🚨 **你破產了！** 餘額歸零，去發言、聊天賺金幣再來吧！`
           : "";
 
-      const replayOptions = {};
+      const replayOptions: Record<string, string | number> = {};
       bets.forEach((b, i) => {
         const suffix = i === 0 ? "" : String(i + 1);
         replayOptions[`押法${suffix}`] = b.symbol;

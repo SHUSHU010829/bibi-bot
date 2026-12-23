@@ -12,6 +12,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { GameTitleMeta } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -27,7 +28,7 @@ function titleChoices() {
 }
 
 // 選單顯示「emoji 中文名 (id)」，貼整行回來也要吃得下
-async function pickTitle(interaction) {
+async function pickTitle(interaction: ChatInputCommandInteraction) {
   const picked = resolveChoice(interaction.options.getString("稱號"), titleChoices());
   if (picked.ok) return picked.value;
   await interaction.reply({
@@ -128,8 +129,8 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runGrant(client, interaction) {
-  const target = interaction.options.getUser("玩家");
+async function runGrant(client: Client, interaction: ChatInputCommandInteraction) {
+  const target = interaction.options.getUser("玩家", true);
   const titleId = await pickTitle(interaction);
   if (!titleId) return;
   const days = interaction.options.getInteger("天數");
@@ -137,7 +138,7 @@ async function runGrant(client, interaction) {
   const expiresAt = days ? Date.now() + days * DAY_MS : null;
   await gameTitleService.grant(client, {
     userId: target.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     member: null,
     titleId,
     announce: false,
@@ -155,12 +156,12 @@ async function runGrant(client, interaction) {
   });
 }
 
-async function runRevoke(client, interaction) {
-  const target = interaction.options.getUser("玩家");
+async function runRevoke(client: Client, interaction: ChatInputCommandInteraction) {
+  const target = interaction.options.getUser("玩家", true);
   const titleId = await pickTitle(interaction);
   if (!titleId) return;
 
-  const unlocked = await gameTitleService.getUnlocked(client, target.id, interaction.guildId);
+  const unlocked = await gameTitleService.getUnlocked(client, target.id, interaction.guildId as string);
   if (!unlocked.has(titleId)) {
     return interaction.reply({
       content: `❌ ${target} 目前沒有 **${gameTitleService.label(titleId)}**`,
@@ -171,7 +172,7 @@ async function runRevoke(client, interaction) {
 
   await gameTitleService.revoke(client, {
     userId: target.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     titleId,
     status: "revoked",
   });
@@ -183,11 +184,11 @@ async function runRevoke(client, interaction) {
   });
 }
 
-async function runList(client, interaction) {
-  const target = interaction.options.getUser("玩家");
+async function runList(client: Client, interaction: ChatInputCommandInteraction) {
+  const target = interaction.options.getUser("玩家", true);
   const [unlocked, meta] = await Promise.all([
-    gameTitleService.getUnlocked(client, target.id, interaction.guildId),
-    gameTitleService.getTitleMeta(client, target.id, interaction.guildId),
+    gameTitleService.getUnlocked(client, target.id, interaction.guildId as string),
+    gameTitleService.getTitleMeta(client, target.id, interaction.guildId as string),
   ]);
 
   const metaById = new Map(meta.map((m) => [m.titleId, m]));

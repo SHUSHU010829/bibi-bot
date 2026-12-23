@@ -41,7 +41,7 @@ const VALID_LOCATIONS = [
 ];
 
 // 縣市暱稱 / 簡寫對應，輸入這些字也能命中（僅放跟正式名不同的別名）
-const LOCATION_ALIASES = {
+const LOCATION_ALIASES: Record<string, string> = {
   台北: "臺北市",
   北市: "臺北市",
   新北: "新北市",
@@ -66,7 +66,7 @@ const LOCATION_ALIASES = {
   馬祖: "連江縣",
 };
 
-function normalizeLocation(input) {
+function normalizeLocation(input: string | null | undefined) {
   if (!input) return "";
   const trimmed = input.trim().replace(/^台/, "臺");
   if (VALID_LOCATIONS.includes(trimmed)) return trimmed;

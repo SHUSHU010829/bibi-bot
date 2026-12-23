@@ -53,7 +53,7 @@ function reqLines(event: WorldEventDoc) {
     .join("\n");
 }
 
-const ok = (title, body, hint) => {
+const ok = (title: string, body: string, hint?: string) => {
   const c = new ContainerBuilder()
     .setAccentColor(0x2ecc71)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))

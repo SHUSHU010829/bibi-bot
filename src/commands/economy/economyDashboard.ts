@@ -33,6 +33,7 @@ import {
   getMarketPricesForDate,
   getUnclassifiedFlow,
 } from "../../features/economy/economyDashboard";
+import type { MarketGroupStat } from "../../features/economy/economyDashboard";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
@@ -42,33 +43,47 @@ const RANGE_CHOICES = [
   { name: "近 30 天", value: 30 },
 ];
 
-const SENTIMENT_LABELS = {
+const SENTIMENT_LABELS: Record<string, string> = {
   bull: "🐂 多頭",
   bear: "🐻 空頭",
   sideways: "➡️ 盤整",
 };
 
-const STOCK_TYPE_LABELS = {
+const STOCK_TYPE_LABELS: Record<string, string> = {
   tech: "科技",
   blue: "權值",
   meme: "迷因",
   finance: "金融",
 };
 
-function fmt(n) {
+// 各區塊的資料形狀都從 service 的回傳推出來，不另外手抄一份 interface
+type Holder = Awaited<ReturnType<typeof getTopHolders>>["rows"][number];
+type Snapshot = Awaited<ReturnType<typeof getRecentSnapshots>>[number];
+type FlowDay = Awaited<ReturnType<typeof aggregateFlow>>["days"][number];
+type CasinoGameStat = Awaited<ReturnType<typeof aggregateCasinoEdge>>["games"][number];
+type OreStat = Awaited<ReturnType<typeof aggregateOreCirculation>>["ores"][number];
+type FishStat = Awaited<ReturnType<typeof aggregateFishCirculation>>["fish"][number];
+type CropStat = Awaited<ReturnType<typeof aggregateCropFlow>>["crops"][number];
+type StockStat = Awaited<ReturnType<typeof aggregateStockMarket>>["stocks"][number];
+type MarketSection = MarketGroupStat;
+
+function fmt(n: number | null | undefined) {
   return Number(n || 0).toLocaleString();
 }
-function pct(x, digits = 1) {
+function pct(x: number | null | undefined, digits = 1) {
   if (x === null || x === undefined || Number.isNaN(x)) return "—";
   return `${(x * 100).toFixed(digits)}%`;
 }
-function signed(n) {
+function signed(n: number) {
   if (n > 0) return `+${fmt(n)}`;
   if (n < 0) return `−${fmt(-n)}`;
   return "0";
 }
 function sourceLabel(source: string) {
-  return coinHistory?.sourceLabels?.[source] || `❓ ${source}`;
+  return (
+    (coinHistory?.sourceLabels as Record<string, string | undefined>)?.[source] ||
+    `❓ ${source}`
+  );
 }
 
 function topNSources(bySource: Record<string, number>, n = 5) {
@@ -88,13 +103,13 @@ function formatSourceList(bySource: Record<string, number>, totalForPct: number,
     .join("\n");
 }
 
-function formatHolder(h) {
+function formatHolder(h: Holder) {
   const tag = `<@${h.userId}>`;
   const fallback = h.username ? ` (${h.username})` : "";
   return `${tag}${fallback}`;
 }
 
-function trendLine(snapshots) {
+function trendLine(snapshots: Snapshot[]) {
   if (!snapshots || snapshots.length === 0) return "（暫無快照資料）";
   const first = snapshots[0];
   const last = snapshots[snapshots.length - 1];
@@ -104,7 +119,7 @@ function trendLine(snapshots) {
   return `${arrow} ${first.date} → ${last.date}：${fmt(first.totalCirculation)} → ${fmt(last.totalCirculation)}（${signed(delta)} ・ ${pct(ratio)}）`;
 }
 
-function formatDailyFlow(days, max = 10) {
+function formatDailyFlow(days: FlowDay[], max = 10) {
   if (!days || days.length === 0) return "（暫無逐日資料）";
   const shown = days.slice(-max);
   const peak = Math.max(1, ...shown.map((d) => Math.max(d.mintedTotal, d.burnedTotal)));
@@ -119,7 +134,7 @@ function formatDailyFlow(days, max = 10) {
     .join("\n");
 }
 
-function formatCasinoGame(g, days) {
+function formatCasinoGame(g: CasinoGameStat, days: number) {
   const label = gameLabel(g.game);
   const theo = g.theoreticalEdge !== null
     ? pct(g.theoreticalEdge, 2)
@@ -136,7 +151,7 @@ function formatCasinoGame(g, days) {
   );
 }
 
-function formatOreLine(o, days) {
+function formatOreLine(o: OreStat, days: number) {
   const name = `${o.emoji || ""} ${o.name}`.trim();
   return (
     `${name}　**${fmt(o.qty)}** 顆　・日均 ${fmt(Math.round(o.dailyAvgQty))}\n` +
@@ -144,7 +159,7 @@ function formatOreLine(o, days) {
   );
 }
 
-function formatFishLine(f, days) {
+function formatFishLine(f: FishStat, days: number) {
   const name = `${f.emoji || ""} ${f.name}`.trim();
   return (
     `${name}　**${fmt(f.count)}** 尾　・日均 ${(f.dailyAvg).toFixed(1)}\n` +
@@ -152,7 +167,7 @@ function formatFishLine(f, days) {
   );
 }
 
-function formatCropLine(c, days) {
+function formatCropLine(c: CropStat, days: number) {
   const name = `${c.emoji || ""} ${c.name}`.trim();
   const success = c.successRate !== null ? pct(c.successRate, 0) : "—";
   const net = c.harvestPayout + c.sellValue - c.plantCost;
@@ -163,7 +178,7 @@ function formatCropLine(c, days) {
   );
 }
 
-function formatStockLine(s) {
+function formatStockLine(s: StockStat) {
   const typeTag = s.type && STOCK_TYPE_LABELS[s.type] ? `〔${STOCK_TYPE_LABELS[s.type]}〕` : "";
   const disabled = s.enabled ? "" : "（停牌）";
   const unrealArrow = s.unrealizedPnl >= 0 ? "📈" : "📉";
@@ -181,7 +196,7 @@ function formatStockLine(s) {
   );
 }
 
-function formatMarketLine(label, m) {
+function formatMarketLine(label: string, m: MarketSection | null | undefined) {
   if (!m || m.count === 0) return null;
   return `${label}　筆數 ${fmt(m.count)}　・流入 +${fmt(m.inflow)}　・流出 −${fmt(m.outflow)}　・總量 ${fmt(m.volume)}`;
 }
@@ -513,7 +528,7 @@ const command: BibiCommand = {
         ["💖 抖內贊助", market.donation],
         ["📋 問卷", market.survey],
       ]
-        .map(([label, m]) => formatMarketLine(label, m))
+        .map(([label, m]) => formatMarketLine(label as string, m as MarketGroupStat | undefined))
         .filter(Boolean);
 
       const half = Math.ceil(marketBlocks.length / 2);

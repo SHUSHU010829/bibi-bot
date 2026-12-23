@@ -24,7 +24,7 @@ import {
 import theftBoard = require("../../features/theft/theftBoard");
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import { displayNameOf } from "../../utils/memberRoles";
-import type { SendableChannels } from "discord.js";
+import type { SendableChannels, User } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
@@ -160,7 +160,10 @@ const command: BibiCommand = {
 
 export = command;
 
-function stealErrorContainer(result, target) {
+function stealErrorContainer(
+  result: Extract<Awaited<ReturnType<typeof theftService.steal>>, { ok: false }>,
+  target: User,
+) {
   switch (result.reason) {
     case "self_wanted":
       return errorContainer(

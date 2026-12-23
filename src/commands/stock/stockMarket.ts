@@ -46,7 +46,9 @@ import {
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { buildChartContainer } from "../../features/stock/chartView";
 import { respondSymbolOptions } from "../../features/stock/symbolOptions";
+import type { SymbolMode } from "../../features/stock/symbolOptions";
 import { resolveSymbol } from "../../features/stock/symbolInput";
+import type { StockBrief } from "../../features/stock/symbolInput";
 import { getDailyVolume, invalidate as invalidateVolume } from "../../features/stock/volumeService";
 import {
   buildStockHoldingsView,
@@ -57,19 +59,20 @@ import type { Filter } from "mongodb";
 import type { StockTransactionDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-const DIVIDEND_PERIOD_MS = {
+const DIVIDEND_PERIOD_MS: Record<string, number> = {
   "1m": 30 * 24 * 60 * 60 * 1000,
   "3m": 90 * 24 * 60 * 60 * 1000,
 };
 
-const TRADE_PERIOD_MS = {
+const TRADE_PERIOD_MS: Record<string, number> = {
   "1w": 7 * 24 * 60 * 60 * 1000,
   "1m": 30 * 24 * 60 * 60 * 1000,
   "3m": 90 * 24 * 60 * 60 * 1000,
 };
 
-const TRADE_PERIOD_LABEL = {
+const TRADE_PERIOD_LABEL: Record<string, string> = {
   "1w": "近 7 天",
   "1m": "近 30 天",
   "3m": "近 90 天",
@@ -80,7 +83,7 @@ const QUOTE_SELECT_LIMIT = 25;
 
 // 股票代號選單走 autocomplete 讀 DB(見 features/stock/symbolOptions.js);
 // 各子指令要列的清單不同,這裡只做 子指令 → 清單來源 的對應。
-const SYMBOL_AUTOCOMPLETE_MODE = {
+const SYMBOL_AUTOCOMPLETE_MODE: Record<string, SymbolMode> = {
   買: "tradable",
   賣: "holding",
   走勢: "all",
@@ -340,7 +343,11 @@ export = command;
 
 // ─────────────────────── 股票代號輸入（含貼上整行） ───────────────────────
 // 已 defer 的互動才可呼叫；解析失敗會直接回覆錯誤 Container 並回傳 null。
-async function resolveSymbolOrReply(client, interaction, raw) {
+async function resolveSymbolOrReply(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  raw: string | null,
+) {
   const result = await resolveSymbol(client, interaction.guildId as string, raw);
   if (result.ok) return result.symbol;
   await interaction.editReply({
@@ -350,7 +357,12 @@ async function resolveSymbolOrReply(client, interaction, raw) {
   return null;
 }
 
-function buildSymbolErrorContainer(result) {
+type SymbolFailure = Extract<
+  Awaited<ReturnType<typeof resolveSymbol>>,
+  { ok: false }
+>;
+
+function buildSymbolErrorContainer(result: SymbolFailure) {
   const container = new ContainerBuilder().setAccentColor(0xe74c3c);
 
   if (result.reason === "ambiguous") {
@@ -388,12 +400,12 @@ function buildSymbolErrorContainer(result) {
   );
 }
 
-function symbolLines(stocks) {
+function symbolLines(stocks: StockBrief[]) {
   return stocks.map((s) => `・\`${s.symbol}\` ${s.name}`);
 }
 
 // ──────────────────────────── /股市 排行 ────────────────────────────
-async function runLeaderboard(client, interaction) {
+async function runLeaderboard(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -472,7 +484,7 @@ async function runLeaderboard(client, interaction) {
 }
 
 // ─────────────────────────── /股市 名人堂 ───────────────────────────
-async function runHallOfFame(client, interaction) {
+async function runHallOfFame(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -495,7 +507,7 @@ async function runHallOfFame(client, interaction) {
 }
 
 // ──────────────────────────── /股市 內線 ────────────────────────────
-async function runInsider(client, interaction) {
+async function runInsider(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -505,7 +517,7 @@ async function runInsider(client, interaction) {
     const tenure = checkServerTenure(interaction.member);
     if (!tenure.ok) return interaction.editReply(tenure.message);
 
-    const grade = interaction.options.getString("等級");
+    const grade = interaction.options.getString("等級", true);
     const symbolOpt = interaction.options.getString("股票代號");
     let symbol: string | null = null;
     if (symbolOpt) {
@@ -558,8 +570,20 @@ async function runInsider(client, interaction) {
 
 // ──────────────────────────── /股市 停損停利 ────────────────────────────
 // 停損 / 停利填錯的錯誤訊息：現價、你填的價、可接受區間、以及「其實該填哪一欄」都要寫出來。
-const TRIGGER_ERROR_TEXT = {
-  stop_above_price: (i) => ({
+/** 錯誤文案要用到的欄位；每個 reason 只會用到其中幾個 */
+interface TriggerErrorInfo {
+  stockLabel: string;
+  price: string;
+  value: string;
+  maxStop: string;
+  minTake: string;
+}
+
+const TRIGGER_ERROR_TEXT: Record<
+  string,
+  (i: TriggerErrorInfo) => { title: string; body: string[]; hint: string }
+> = {
+  stop_above_price: (i: TriggerErrorInfo) => ({
     title: "❌ 停損價不能高於現價",
     body: [
       `${i.stockLabel}　現價 **${i.price}**`,
@@ -568,7 +592,7 @@ const TRIGGER_ERROR_TEXT = {
     ],
     hint: `-# 想在「漲到 ${i.value}」時賣出的話，這個數字要填在 **停利價** 欄位。`,
   }),
-  stop_too_close: (i) => ({
+  stop_too_close: (i: TriggerErrorInfo) => ({
     title: "❌ 停損價太靠近現價",
     body: [
       `${i.stockLabel}　現價 **${i.price}**`,
@@ -577,7 +601,7 @@ const TRIGGER_ERROR_TEXT = {
     ],
     hint: "-# 留 1% 緩衝，才不會被正常抖動立刻掃出場。",
   }),
-  take_below_price: (i) => ({
+  take_below_price: (i: TriggerErrorInfo) => ({
     title: "❌ 停利價不能低於現價",
     body: [
       `${i.stockLabel}　現價 **${i.price}**`,
@@ -586,7 +610,7 @@ const TRIGGER_ERROR_TEXT = {
     ],
     hint: `-# 想在「跌到 ${i.value}」時停損的話，這個數字要填在 **停損價** 欄位。`,
   }),
-  take_too_close: (i) => ({
+  take_too_close: (i: TriggerErrorInfo) => ({
     title: "❌ 停利價太靠近現價",
     body: [
       `${i.stockLabel}　現價 **${i.price}**`,
@@ -605,19 +629,30 @@ const TRIGGER_ERROR_TEXT = {
     body: ["停利價要填大於 0 的數字。"],
     hint: "-# 填 `0` 代表取消原本的停利設定。",
   }),
-  no_position: (i) => ({
+  no_position: (i: TriggerErrorInfo) => ({
     title: "❌ 你沒有持有這支股票",
     body: [`${i.stockLabel}　目前持股 **0 股**`, "沒有持股就沒有東西可以自動賣出，設定不了停損 / 停利。"],
     hint: "-# 先用 `/股市 買` 建倉，或用 `/股市 持股` 看看自己手上有哪些股票。",
   }),
-  no_symbol: (i) => ({
+  no_symbol: (i: TriggerErrorInfo) => ({
     title: "❌ 這支股票已下市",
     body: [`${i.stockLabel} 目前不在上市清單中，無法設定停損 / 停利。`],
     hint: "-# 用 `/股市 報價` 看目前還在交易的股票。",
   }),
 };
 
-function buildTriggerErrorContainer(symbol, result) {
+// 兩處「沒有持股」只帶 reason + name，其餘欄位由 setTriggers 的失敗回傳補齊，
+// 所以除了 reason 以外都是選填
+interface TriggerFailure {
+  reason: string;
+  name?: string | null;
+  currentPrice?: number | null;
+  value?: number | null;
+  maxStop?: number | null;
+  minTake?: number | null;
+}
+
+function buildTriggerErrorContainer(symbol: string, result: TriggerFailure) {
   const price = result.currentPrice;
   const info = {
     stockLabel: result.name ? `**${result.name}（${symbol}）**` : `\`${symbol}\``,
@@ -640,7 +675,7 @@ function buildTriggerErrorContainer(symbol, result) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text.hint));
 }
 
-async function runSetTriggers(client, interaction) {
+async function runSetTriggers(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -754,7 +789,7 @@ async function runSetTriggers(client, interaction) {
 }
 
 // ──────────────────────────── /股市 買 ────────────────────────────
-async function runBuy(client, interaction) {
+async function runBuy(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -774,7 +809,7 @@ async function runBuy(client, interaction) {
       interaction.options.getString("股票代號")
     );
     if (!symbol) return;
-    const shares = interaction.options.getInteger("數量");
+    const shares = interaction.options.getInteger("數量", true);
 
     const result = await buyMarket(client, {
       userId: interaction.user.id,
@@ -797,7 +832,12 @@ async function runBuy(client, interaction) {
   }
 }
 
-function buildBuyResultContainer(result) {
+type BuyResult = Extract<Awaited<ReturnType<typeof buyMarket>>, { ok: true }>;
+type SellResult = Extract<Awaited<ReturnType<typeof sellMarket>>, { ok: true }>;
+type ShortResult = Extract<Awaited<ReturnType<typeof shortService.openShort>>, { ok: true }>;
+type CoverResult = Extract<Awaited<ReturnType<typeof shortService.coverShort>>, { ok: true }>;
+
+function buildBuyResultContainer(result: BuyResult) {
   const c = new ContainerBuilder()
     .setAccentColor(0x2ecc71)
     .addTextDisplayComponents(
@@ -853,7 +893,7 @@ function buildBuyResultContainer(result) {
 }
 
 // ──────────────────────────── /股市 賣 ────────────────────────────
-async function runSell(client, interaction) {
+async function runSell(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -873,8 +913,8 @@ async function runSell(client, interaction) {
       interaction.options.getString("股票代號")
     );
     if (!symbol) return;
-    const rawAmount = interaction.options.getString("數量").trim().toLowerCase();
-    let shares;
+    const rawAmount = interaction.options.getString("數量", true).trim().toLowerCase();
+    let shares: number | "all";
     if (rawAmount === "all") {
       shares = "all";
     } else {
@@ -904,7 +944,7 @@ async function runSell(client, interaction) {
   }
 }
 
-function buildSellResultContainer(result) {
+function buildSellResultContainer(result: SellResult) {
   const pnlSign = result.pnl >= 0 ? "+" : "";
   const pnlPct =
     result.avgCost > 0 ? ((result.price - result.avgCost) / result.avgCost) * 100 : 0;
@@ -974,7 +1014,7 @@ function buildSellResultContainer(result) {
 }
 
 // ──────────────────────────── /股市 融券 ────────────────────────────
-async function runOpenShort(client, interaction) {
+async function runOpenShort(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -994,7 +1034,7 @@ async function runOpenShort(client, interaction) {
       interaction.options.getString("股票代號")
     );
     if (!symbol) return;
-    const shares = interaction.options.getInteger("數量");
+    const shares = interaction.options.getInteger("數量", true);
 
     const result = await shortService.openShort(client, {
       userId: interaction.user.id,
@@ -1016,7 +1056,7 @@ async function runOpenShort(client, interaction) {
   }
 }
 
-function buildShortOpenContainer(result) {
+function buildShortOpenContainer(result: ShortResult) {
   const lossPct = stockSystem?.short?.forceCloseLossPct ?? 0.8;
   const callPrice = result.newAvgShort * (1 + lossPct);
   const c = new ContainerBuilder()
@@ -1067,7 +1107,7 @@ function buildShortOpenContainer(result) {
 }
 
 // ──────────────────────────── /股市 回補 ────────────────────────────
-async function runCoverShort(client, interaction) {
+async function runCoverShort(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1084,8 +1124,8 @@ async function runCoverShort(client, interaction) {
       interaction.options.getString("股票代號")
     );
     if (!symbol) return;
-    const rawAmount = interaction.options.getString("數量").trim().toLowerCase();
-    let shares;
+    const rawAmount = interaction.options.getString("數量", true).trim().toLowerCase();
+    let shares: number | "all";
     if (rawAmount === "all") {
       shares = "all";
     } else {
@@ -1115,7 +1155,7 @@ async function runCoverShort(client, interaction) {
   }
 }
 
-function buildShortCoverContainer(result) {
+function buildShortCoverContainer(result: CoverResult) {
   const pnlSign = result.pnl >= 0 ? "+" : "";
   const pnlPct =
     result.avgShort > 0 ? ((result.avgShort - result.coverPrice) / result.avgShort) * 100 : 0;
@@ -1160,7 +1200,7 @@ function buildShortCoverContainer(result) {
 }
 
 // ──────────────────────────── /股市 走勢 ────────────────────────────
-async function runHistory(client, interaction) {
+async function runHistory(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1197,7 +1237,7 @@ async function runHistory(client, interaction) {
 }
 
 // ──────────────────────────── /股市 配息 ────────────────────────────
-async function runDividends(client, interaction) {
+async function runDividends(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ ephemeral: true });
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1305,7 +1345,7 @@ async function runDividends(client, interaction) {
 }
 
 // ──────────────────────────── /股市 紀錄 ────────────────────────────
-async function runTradeHistory(client, interaction) {
+async function runTradeHistory(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ ephemeral: true });
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1453,7 +1493,7 @@ async function runTradeHistory(client, interaction) {
 }
 
 // ──────────────────────────── /股市 持股 ────────────────────────────
-async function runHoldings(client, interaction) {
+async function runHoldings(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1483,7 +1523,7 @@ async function runHoldings(client, interaction) {
 
 // ──────────────────────────── /股市 報價 ────────────────────────────
 // 互動式報價面板:用下拉選單 + 按鈕操作買 / 賣 / 看走勢,不需要再手動輸入股票代號。
-async function runQuotePanel(client, interaction) {
+async function runQuotePanel(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     if (!stockSystem?.enabled) return interaction.editReply("🔧 股市系統未啟用。");
@@ -1582,7 +1622,7 @@ async function runQuotePanel(client, interaction) {
 
       try {
         if (i.customId === "stkq_pick" || i.customId === "stkq_refresh") {
-          if (i.customId === "stkq_pick") selected = i.values[0];
+          if (i.customId === "stkq_pick" && i.isStringSelectMenu()) selected = i.values[0];
           await i.deferUpdate();
           await refresh();
           await i.editReply({
@@ -1689,7 +1729,7 @@ async function runQuotePanel(client, interaction) {
               flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
             });
           } else {
-            let shares;
+            let shares: number | "all";
             const low = rawShares.toLowerCase();
             if (low === "all") {
               shares = "all";
@@ -1758,9 +1798,11 @@ async function runQuotePanel(client, interaction) {
   }
 }
 
+type ListedStock = Awaited<ReturnType<typeof fetchListedStocks>>[number];
+
 function buildPanelEmbed(
-  stocks,
-  selected,
+  stocks: ListedStock[],
+  selected: string | null,
   { expired = false, volumeBySymbol }: { expired?: boolean; volumeBySymbol?: Map<string, DailyVolume> } = {},
 ) {
   const open = isMarketOpen();
@@ -1769,7 +1811,7 @@ function buildPanelEmbed(
 
   // 等寬欄位:代號|名稱|報價|今日量
   const maxName = Math.max(...stocks.map((s) => [...s.name].length), 4);
-  const padName = (name) => {
+  const padName = (name: string) => {
     const w = [...name].length;
     return name + "　".repeat(Math.max(0, maxName - w));
   };
@@ -1825,14 +1867,18 @@ function buildPanelEmbed(
 // 報價面板只呈現「現在還在交易」的股票:下市股（enabled:false）留在同一個
 // collection 裡當歷史資料,不過濾掉的話面板會列出買不到的殭屍股,補位上市的
 // 新股還可能被 25 檔上限擠掉。
-async function fetchListedStocks(client, guildId) {
+async function fetchListedStocks(client: Client, guildId: string) {
   return client.stockMarketCollection
     .find({ guildId, enabled: { $ne: false } })
     .sort({ symbol: 1 })
     .toArray();
 }
 
-async function fetchDailyVolumeMap(client, guildId, stocks) {
+async function fetchDailyVolumeMap(
+  client: Client,
+  guildId: string,
+  stocks: ListedStock[],
+) {
   const map = new Map<string, DailyVolume>();
   await Promise.all(
     stocks.map(async (s) => {

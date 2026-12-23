@@ -16,15 +16,16 @@ import {
 } from "../../features/barter/barterView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-function channelGuard(interaction) {
+function channelGuard(interaction: ChatInputCommandInteraction) {
   const allowed = barter?.allowedChannelId;
   if (!allowed) return true;
   if (isGameRoom(interaction.channelId)) return true;
   return interaction.channelId === allowed;
 }
 
-function notAllowedHere(allowedId) {
+function notAllowedHere(allowedId: string) {
   return errorContainer(
     "🚫 這裡不能用交易所",
     `請到 <#${allowedId}> 使用 \`/交易所\` 指令。`,
@@ -94,14 +95,14 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runList(client, interaction) {
+async function runList(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.reply({
     components: [movedNotice()],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   });
 }
 
-async function runMine(client, interaction) {
+async function runMine(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const listings = await barterService.listByOwner(client, interaction.guildId as string, interaction.user.id);
   if (!listings.length) {
@@ -117,16 +118,16 @@ async function runMine(client, interaction) {
   });
 }
 
-async function runCancel(client, interaction) {
+async function runCancel(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
-  const listingId = interaction.options.getInteger("編號");
+  const listingId = interaction.options.getInteger("編號", true);
   const result = await barterService.cancelListing(client, {
     listingId,
     guildId: interaction.guildId as string,
     userId: interaction.user.id,
   });
   if (!result.ok) {
-    const map = {
+    const map: Record<string, [string, string, string]> = {
       not_found: ["❌ 找不到掛單", `編號 #${listingId} 不存在。`, "用 `/交易所 我的` 看你的掛單"],
       not_owner: ["❌ 不是你的掛單", "你只能下架自己的掛單。", ""],
       not_active: ["❌ 已不在售", "這筆掛單已經成交、過期或取消。", ""],

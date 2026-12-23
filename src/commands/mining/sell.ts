@@ -26,10 +26,18 @@ import {
   SELL_MODAL_OPEN_PREFIX,
   SELL_MODAL_QTY_PREFIX,
 } from "../../features/shop/sellableItems";
+import type { SellItemType } from "../../features/shop/sellableItems";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type {
+  ChatInputCommandInteraction,
+  Client,
+  ModalSubmitInteraction,
+} from "discord.js";
+import type { UpdateFilter } from "mongodb";
+import type { MiningProfileDoc } from "../../types/db";
 
 const SELL_CONFIRM_PREFIX = "sellc_ok_";
 const SELL_CANCEL_PREFIX = "sellc_no_";
@@ -52,13 +60,34 @@ function sellChoices() {
   return choices.slice(0, 25);
 }
 
-function trendLabel(price, base) {
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這裡的 key 來自選單 value，
+// 所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+type OreDef = (typeof mining.ores)[keyof typeof mining.ores];
+type FishDef = NonNullable<typeof fishing.fish>[keyof NonNullable<typeof fishing.fish>];
+type CropDef = NonNullable<typeof farming.crops>[keyof NonNullable<typeof farming.crops>];
+
+/** 一筆待賣的指定：數量 null 代表「全部」 */
+interface SellTarget {
+  userId: string;
+  guildId: string;
+  itemType: SellItemType;
+  itemKey: string;
+  qtyArg?: number | null;
+}
+
+/** previewSell 成功時的那一支（含金額、數量與要顯示的字串） */
+type SellPreview = Extract<Awaited<ReturnType<typeof previewSell>>, { ok: true }>;
+
+/** 道具分支專屬：只有它會帶要扣的 profile 欄位名 */
+type ItemSellPreview = Extract<SellPreview, { sellField: string }>;
+
+function trendLabel(price: number, base: number) {
   if (!base) return "";
   const pct = Math.round((price / base - 1) * 100);
   return pct > 0 ? ` ▲+${pct}%` : pct < 0 ? ` ▼${pct}%` : " ▬";
 }
 
-function errorContainer(title, detail, hint?: string) {
+function errorContainer(title: string, detail: string | null, hint?: string) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -72,12 +101,17 @@ function errorContainer(title, detail, hint?: string) {
   return c;
 }
 
-async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg }) {
+async function previewSell(
+  client: Client,
+  { userId, guildId, itemType, itemKey, qtyArg }: SellTarget,
+) {
   if (itemType === "ore") {
     if (!mining?.enabled) {
       return { ok: false as const, error: errorContainer("🔧 挖礦系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
-    const def = eventEngine.resolveOreDef(itemKey) || mining.ores[itemKey];
+    const def =
+      eventEngine.resolveOreDef(itemKey) ||
+      (mining.ores as Record<string, OreDef | undefined>)[itemKey];
     if (!def) {
       return { ok: false as const, error: errorContainer("❌ 找不到這種礦石", `key=${itemKey}`, "請從選單重新選擇") };
     }
@@ -105,12 +139,14 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     const qty = qtyArg ? Math.min(qtyArg, have) : have;
     const market = await orePriceEngine.getDailyPrices(client);
-    const price = typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price;
+    // 活動礦／魚的定義允許沒有 price（目前 config 都有），走不到的 fallback 給 0
+    const price =
+      typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price ?? 0;
     return {
       ok: true as const,
       def, qty, have, price,
       total: price * qty,
-      trend: trendLabel(price, def.price),
+      trend: trendLabel(price, def.price ?? 0),
       emoji: def.emoji || "⛏️",
       unit: TYPE_UNIT.ore,
     };
@@ -120,12 +156,14 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     if (!fishing?.enabled) {
       return { ok: false as const, error: errorContainer("🔧 釣魚系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
-    const def = eventEngine.resolveFishDef(itemKey) || fishing.fish?.[itemKey];
+    const def =
+      eventEngine.resolveFishDef(itemKey) ||
+      (fishing.fish as Record<string, FishDef | undefined>)?.[itemKey];
     if (!def) {
       return { ok: false as const, error: errorContainer("❌ 找不到這種魚", `key=${itemKey}`, "請從選單重新選擇") };
     }
     const profile = await getOrCreate(client, userId, guildId);
-    const have = (profile.fish_bag || {})[itemKey] || 0;
+    const have = ((profile.fish_bag || {}) as Record<string, number | undefined>)[itemKey] || 0;
     if (have <= 0) {
       return {
         ok: false as const,
@@ -148,12 +186,13 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     }
     const qty = qtyArg ? Math.min(qtyArg, have) : have;
     const market = await orePriceEngine.getDailyFishPrices(client);
-    const price = typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price;
+    const price =
+      typeof market.prices?.[itemKey] === "number" ? market.prices[itemKey] : def.price ?? 0;
     return {
       ok: true as const,
       def, qty, have, price,
       total: price * qty,
-      trend: trendLabel(price, def.price),
+      trend: trendLabel(price, def.price ?? 0),
       emoji: def.emoji || "🐟",
       unit: TYPE_UNIT.fish,
     };
@@ -163,12 +202,12 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
     if (!farming?.enabled) {
       return { ok: false as const, error: errorContainer("🔧 農場系統尚未啟動", null, "請稍後再試或聯絡管理員") };
     }
-    const def = farming.crops?.[itemKey];
+    const def = (farming.crops as Record<string, CropDef | undefined>)?.[itemKey];
     if (!def) {
       return { ok: false as const, error: errorContainer("❌ 找不到這種農產品", `key=${itemKey}`, "請從選單重新選擇") };
     }
     const profile = await getOrCreate(client, userId, guildId);
-    const have = (profile.veggie_bag || {})[itemKey] || 0;
+    const have = ((profile.veggie_bag || {}) as Record<string, number | undefined>)[itemKey] || 0;
     if (have <= 0) {
       return {
         ok: false as const,
@@ -247,7 +286,13 @@ async function previewSell(client, { userId, guildId, itemType, itemKey, qtyArg 
   return { ok: false as const, error: errorContainer("❌ 未知物品類型", `itemType=${itemType}`, "請從選單重新選擇") };
 }
 
-function buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg }) {
+function buildConfirmContainer({
+  userId,
+  itemType,
+  itemKey,
+  preview,
+  qtyArg,
+}: Omit<SellTarget, "guildId"> & { preview: SellPreview }) {
   const { def, qty, have, price, total, trend, emoji, unit } = preview;
   const qtyToken = qtyArg ? String(qty) : "all";
 
@@ -293,7 +338,11 @@ function buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg }) {
     );
 }
 
-async function executeSell(client, interaction, { userId, guildId, itemType, itemKey, qtyArg }) {
+async function executeSell(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  { userId, guildId, itemType, itemKey, qtyArg }: SellTarget,
+) {
   const preview = await previewSell(client, { userId, guildId, itemType, itemKey, qtyArg });
   if (!preview.ok) {
     return interaction.editReply({ components: [preview.error], flags: MessageFlags.IsComponentsV2 });
@@ -309,12 +358,29 @@ async function executeSell(client, interaction, { userId, guildId, itemType, ite
     return finalizeVeggieSell(client, interaction, { userId, guildId, itemKey, preview });
   }
   if (itemType === "item") {
-    return finalizeItemSell(client, interaction, { userId, guildId, itemKey, preview });
+    // itemType 與 preview 的分支一致（都由 previewSell 依同一個 itemType 產生），
+    // 但型別上關聯不起來
+    return finalizeItemSell(client, interaction, {
+      userId,
+      guildId,
+      itemKey,
+      preview: preview as ItemSellPreview,
+    });
   }
 }
 
 // 從 /背包 的「賣出」按鈕：先跳彈窗輸入數量（帶入目前持有量），送出後才進確認框。
-function buildSellQtyModal({ ownerId, itemType, itemKey, preview }) {
+function buildSellQtyModal({
+  ownerId,
+  itemType,
+  itemKey,
+  preview,
+}: {
+  ownerId: string;
+  itemType: SellItemType;
+  itemKey: string;
+  preview: SellPreview;
+}) {
   const { def, have, unit } = preview;
   const modal = new ModalBuilder()
     .setCustomId(`${SELL_MODAL_QTY_PREFIX}${ownerId}_${itemType}_${itemKey}`)
@@ -332,7 +398,11 @@ function buildSellQtyModal({ ownerId, itemType, itemKey, preview }) {
   return modal;
 }
 
-async function openSellQtyModal(client, interaction, { userId, guildId, itemType, itemKey }) {
+async function openSellQtyModal(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  { userId, guildId, itemType, itemKey }: Omit<SellTarget, "qtyArg">,
+) {
   const preview = await previewSell(client, { userId, guildId, itemType, itemKey, qtyArg: null });
   if (!preview.ok) {
     return interaction.reply({
@@ -344,7 +414,11 @@ async function openSellQtyModal(client, interaction, { userId, guildId, itemType
 }
 
 // 彈窗送出：解析數量 → previewSell → 顯示確認框（沿用 buildConfirmContainer / SELL_CONFIRM_PREFIX）。
-async function handleSellModalSubmit(client, interaction, { userId, guildId, itemType, itemKey }) {
+async function handleSellModalSubmit(
+  client: Client,
+  interaction: ModalSubmitInteraction,
+  { userId, guildId, itemType, itemKey }: Omit<SellTarget, "qtyArg">,
+) {
   const raw = (interaction.fields.getTextInputValue("qty") || "").trim();
   let qtyArg;
   if (/^(all|全部|max|最大)$/i.test(raw)) {
@@ -375,12 +449,25 @@ async function handleSellModalSubmit(client, interaction, { userId, guildId, ite
   });
 }
 
-async function finalizeItemSell(client, interaction, { userId, guildId, itemKey, preview }) {
+async function finalizeItemSell(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  {
+    userId,
+    guildId,
+    itemKey,
+    preview,
+  }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: ItemSellPreview },
+) {
   const { def, qty, price, total, emoji, unit, sellField } = preview;
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
-    { $inc: { [sellField]: -qty }, $set: { updatedAt: new Date() } }
+    {
+      // sellField 是 config 決定的欄位名（backpack.* / fish_bag.* …），動態 key
+      $inc: { [sellField]: -qty } as UpdateFilter<MiningProfileDoc>["$inc"],
+      $set: { updatedAt: new Date() },
+    }
   );
 
   const grant = await grantCoins(client, {
@@ -412,7 +499,16 @@ async function finalizeItemSell(client, interaction, { userId, guildId, itemKey,
   await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
 }
 
-async function finalizeOreSell(client, interaction, { userId, guildId, itemKey, preview }) {
+async function finalizeOreSell(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  {
+    userId,
+    guildId,
+    itemKey,
+    preview,
+  }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
+) {
   const { def, qty, price, total, trend } = preview;
 
   await client.miningProfilesCollection.updateOne(
@@ -463,7 +559,16 @@ async function finalizeOreSell(client, interaction, { userId, guildId, itemKey, 
   );
 }
 
-async function finalizeFishSell(client, interaction, { userId, guildId, itemKey, preview }) {
+async function finalizeFishSell(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  {
+    userId,
+    guildId,
+    itemKey,
+    preview,
+  }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
+) {
   const { def, qty, price, total, trend } = preview;
 
   await client.miningProfilesCollection.updateOne(
@@ -505,7 +610,16 @@ async function finalizeFishSell(client, interaction, { userId, guildId, itemKey,
   await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
 }
 
-async function finalizeVeggieSell(client, interaction, { userId, guildId, itemKey, preview }) {
+async function finalizeVeggieSell(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  {
+    userId,
+    guildId,
+    itemKey,
+    preview,
+  }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
+) {
   const { def, qty, price, total, trend } = preview;
 
   await client.miningProfilesCollection.updateOne(
@@ -580,7 +694,8 @@ const command: BibiCommand = {
       const itemArg = interaction.options.getString("物品", true);
       const qtyArg = interaction.options.getInteger("數量");
 
-      const [itemType, itemKey] = itemArg.split(":");
+      // 選單的 value 固定是 `<itemType>:<itemKey>`，previewSell 自己會擋掉未知類別
+      const [itemType, itemKey] = itemArg.split(":") as [SellItemType, string];
 
       const preview = await previewSell(client, { userId, guildId, itemType, itemKey, qtyArg });
       if (!preview.ok) {

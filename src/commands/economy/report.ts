@@ -25,7 +25,7 @@ import {
 } from "../../features/theft/theftView";
 
 // 抓錯人事件：從公會成員裡挑一個無辜路人當代罪羔羊（純呈現，不對他做任何事）
-function pickInnocent(interaction) {
+function pickInnocent(interaction: ChatInputCommandInteraction) {
   try {
     const me = interaction.user.id;
     const pool = interaction.guild?.members?.cache?.filter((m) => !m.user.bot && m.id !== me);
@@ -40,6 +40,7 @@ import { COIN_EMOJI } from "../../constants/coin";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction } from "discord.js";
 
 const command: BibiCommand = {
   ephemeral: true,

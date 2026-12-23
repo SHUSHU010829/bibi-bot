@@ -9,9 +9,12 @@ export const SELL_MODAL_QTY_PREFIX = "sellm_qty_";
 // 品項太多改用下拉選單：sellm_pick_<ownerId>_<itemType>，選項 value 為 itemKey。
 export const SELL_PICK_PREFIX = "sellm_pick_";
 
+/** /賣出 與背包賣出按鈕共用的物品類別 */
+export type SellItemType = "ore" | "fish" | "veggie" | "item";
+
 export interface SellTarget {
   ownerId: string;
-  itemType: string;
+  itemType: SellItemType;
   itemKey: string;
 }
 
@@ -22,7 +25,8 @@ export function parseSellTarget(rest: string | null | undefined): SellTarget | n
   const [ownerId, itemType, ...keyParts] = parts;
   const itemKey = keyParts.join("_");
   if (!ownerId || !itemType || !itemKey) return null;
-  return { ownerId, itemType, itemKey };
+  // 類別字串不在這裡驗；不認得的類別由 previewSell 回「未知物品類型」的錯誤卡片
+  return { ownerId, itemType: itemType as SellItemType, itemKey };
 }
 
 /** 持有量欄位一定是數字計數欄位；限制在這個集合，新增道具時填錯欄位會當場被擋下 */

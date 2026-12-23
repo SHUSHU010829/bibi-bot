@@ -16,6 +16,7 @@ import "colors";
 import { loadPanels, savePanels } from "../../utils/rolePanelsStore";
 import type { BibiCommand } from "../../types/command";
 import { errMessage } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client, TextChannel } from "discord.js";
 
 // 面板是靜態按鈕：按下後 bot 會即時讀取資料庫並回傳個人化選單，
 // 所以新增 / 移除遊戲時不需要編輯這則訊息。
@@ -138,9 +139,9 @@ const command: BibiCommand = {
 
 export = command;
 
-async function handleSend(client, interaction) {
+async function handleSend(client: Client, interaction: ChatInputCommandInteraction) {
   // 檢查管理員權限
-  if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
       content: "❌ 此功能僅限管理員使用！",
       flags: 64, // MessageFlags.Ephemeral
@@ -166,13 +167,16 @@ async function handleSend(client, interaction) {
   }
 
   try {
-    const channel = await client.channels.fetch(data.targetChannelId);
-    if (!channel) {
+    const fetched = await client.channels.fetch(data.targetChannelId);
+    if (!fetched) {
       return interaction.reply({
         content: "❌ 找不到目標頻道！請確認頻道 ID 正確。",
         flags: 64, // MessageFlags.Ephemeral
       });
     }
+
+    // 面板頻道一定是文字頻道（設定檔寫的），narrow 後還是要轉成有 send 的型別
+    const channel = fetched as TextChannel;
 
     // 刪除舊的面板訊息（包含舊版多頁選單）
     const oldMessageIds = Object.keys(data.panels || {});
@@ -217,17 +221,17 @@ async function handleSend(client, interaction) {
   }
 }
 
-async function handleAdd(client, interaction) {
+async function handleAdd(client: Client, interaction: ChatInputCommandInteraction) {
   // 檢查管理員權限
-  if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
       content: "❌ 此功能僅限管理員使用！",
       flags: 64, // MessageFlags.Ephemeral
     });
   }
 
-  const name = interaction.options.getString("name").toUpperCase();
-  const role = interaction.options.getRole("role");
+  const name = interaction.options.getString("name", true).toUpperCase();
+  const role = interaction.options.getRole("role", true);
   const emoji = interaction.options.getString("emoji");
 
   const data = await loadPanels(client);
@@ -262,16 +266,16 @@ async function handleAdd(client, interaction) {
   });
 }
 
-async function handleRemove(client, interaction) {
+async function handleRemove(client: Client, interaction: ChatInputCommandInteraction) {
   // 檢查管理員權限
-  if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
+  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
     return interaction.reply({
       content: "❌ 此功能僅限管理員使用！",
       flags: 64, // MessageFlags.Ephemeral
     });
   }
 
-  const name = interaction.options.getString("name").toUpperCase();
+  const name = interaction.options.getString("name", true).toUpperCase();
   const data = await loadPanels(client);
 
   const index = data.roles.findIndex((r) => r.name === name);
@@ -292,7 +296,7 @@ async function handleRemove(client, interaction) {
   });
 }
 
-async function handleList(client, interaction) {
+async function handleList(client: Client, interaction: ChatInputCommandInteraction) {
   const data = await loadPanels(client);
 
   if (data.roles.length === 0) {

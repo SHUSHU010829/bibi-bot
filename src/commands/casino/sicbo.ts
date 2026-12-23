@@ -19,6 +19,10 @@ import {
 import generateSicboCard = require("../../utils/generateSicboCard");
 import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
 import { buildCasinoEmbed } from "../../features/casino/casinoEmbed";
+import type {
+  SlashCommandStringOption,
+  SlashCommandIntegerOption,
+} from "discord.js";
 import type { SicboBet } from "../../features/casino/sicbo/engine";
 import type { SicboBetType } from "../../features/casino/sicbo/paytable";
 import { displayNameOf } from "../../utils/memberRoles";
@@ -37,24 +41,24 @@ const BET_CHOICES = [
 
 const MAX_BETS = 3;
 
-function buildBetOptionGroup(builder, idx) {
+function buildBetOptionGroup(builder: SlashCommandBuilder, idx: number) {
   const required = false;
   const suffix = idx === 1 ? "" : String(idx);
   builder
-    .addStringOption((opt) =>
+    .addStringOption((opt: SlashCommandStringOption) =>
       opt
         .setName(`押法${suffix}`)
         .setDescription(idx === 1 ? "選擇下注類型（第 1 注）" : `第 ${idx} 注的押法（選填）`)
         .setRequired(required)
         .addChoices(...BET_CHOICES)
     )
-    .addStringOption((opt) =>
+    .addStringOption((opt: SlashCommandStringOption) =>
       opt
         .setName(`金額${suffix}`)
         .setDescription(idx === 1 ? "第 1 注金額（可打 all、1.5k、50%）" : `第 ${idx} 注金額（可打 all）`)
         .setRequired(required)
     )
-    .addIntegerOption((opt) =>
+    .addIntegerOption((opt: SlashCommandIntegerOption) =>
       opt
         .setName(`數值${suffix}`)
         .setDescription("單骰/對子/圍骰需要 1-6；總點數需要 4-17")
@@ -263,12 +267,12 @@ const command: BibiCommand = {
           : "";
 
       // 紀錄上一注（押法/金額/數值），供「再來一局」用相同押注重跑
-      const replayOptions = {};
+      const replayOptions: Record<string, string | number | null> = {};
       bets.forEach((b, i) => {
         const suffix = i === 0 ? "" : String(i + 1);
         replayOptions[`押法${suffix}`] = b.type;
         replayOptions[`金額${suffix}`] = b.amount;
-        replayOptions[`數值${suffix}`] = b.value;
+        replayOptions[`數值${suffix}`] = b.value ?? null;
       });
       await saveLastBet(client, {
         userId,

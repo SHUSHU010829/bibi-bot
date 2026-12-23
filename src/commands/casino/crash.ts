@@ -23,7 +23,7 @@ function getCrashConfig() {
   return casino?.crash || {};
 }
 
-function formatRemaining(sec) {
+function formatRemaining(sec: number) {
   const s = Math.max(0, Math.ceil(sec));
   if (s < 60) return `${s} 秒`;
   const m = Math.floor(s / 60);

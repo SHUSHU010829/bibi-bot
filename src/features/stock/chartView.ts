@@ -68,10 +68,9 @@ function buildCandles(
 }
 
 /** 走勢圖訊息的素材；畫不出圖時 container 為 null，attachment 改成給玩家看的文字。 */
-export interface ChartContainerResult {
-  container: ContainerBuilder | null;
-  attachment: AttachmentBuilder | string | null;
-}
+export type ChartContainerResult =
+  | { container: null; attachment: string }
+  | { container: ContainerBuilder; attachment: AttachmentBuilder | null };
 
 async function buildChartContainer(
   client: Client,

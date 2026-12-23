@@ -12,7 +12,7 @@ import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 
-function pickOneName(name) {
+function pickOneName(name: string) {
   if (typeof name !== "string") return name;
   const parts = name
     .split(/[、,，;；]+/)

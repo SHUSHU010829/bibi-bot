@@ -25,6 +25,18 @@ interface FertilizerDef {
   yieldBonusPct?: number;
 }
 
+
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
+// 欄位，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const cropDefs = (farming?.crops || {}) as Record<
+  string,
+  Partial<NonNullable<typeof farming.crops>[keyof NonNullable<typeof farming.crops>]>
+>;
+const fertilizerDefs = (farming?.fertilizers || {}) as Record<
+  string,
+  Partial<NonNullable<typeof farming.fertilizers>[keyof NonNullable<typeof farming.fertilizers>]>
+>;
+
 function fertChoices() {
   const defs = (farming?.fertilizers || {}) as Record<string, FertilizerDef>;
   return Object.entries(defs).map(([key, def]) => {
@@ -38,7 +50,7 @@ function fertChoices() {
   });
 }
 
-function errorContainer(title, body, hint?: string) {
+function errorContainer(title: string, body: string, hint?: string) {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -84,7 +96,7 @@ const command: BibiCommand = {
       const fertilizerKey = interaction.options.getString("肥料", true);
       const plotIndex = (interaction.options.getInteger("地塊") || 1) - 1;
       const count = interaction.options.getInteger("次數") || 1;
-      const fertDef = farming.fertilizers?.[fertilizerKey] || {};
+      const fertDef = fertilizerDefs[fertilizerKey] || {};
 
       const result = await farmService.fertilize(client, {
         userId: interaction.user.id,
@@ -138,7 +150,7 @@ const command: BibiCommand = {
           });
         }
         if (result.reason === "fertilizer_not_applicable") {
-          const crop = farming.crops?.[result.crop] || {};
+          const crop = cropDefs[result.crop] || {};
           return interaction.editReply({
             components: [errorContainer(
               "❌ 肥料不適用",

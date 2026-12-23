@@ -24,6 +24,7 @@ import * as battleEngine from "../dungeon/battleEngine";
 import { POTION_TIER_PREFS } from "../dungeon/battleEngine";
 import * as floorService from "../dungeon/floorService";
 import * as hpService from "../dungeon/hpService";
+import type { ChoiceEventView } from "../dungeon/choiceEventService";
 import type { StatusKey } from "../dungeon/battleEngine";
 import * as swordBreakService from "../dungeon/swordBreakService";
 import { getFoodDefBonus, getFoodHpMaxBonus } from "../fishing/cookService";
@@ -68,7 +69,7 @@ interface ResultExtras {
     outcome: unknown;
   };
   encounterDiamond?: number;
-  choiceEvent?: unknown;
+  choiceEvent?: ChoiceEventView | null;
   xpGained?: number;
 }
 

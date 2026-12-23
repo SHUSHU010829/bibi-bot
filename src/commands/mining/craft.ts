@@ -62,28 +62,36 @@ function recipeChoices(recipes: CraftRecipe[] = craftService.craftRecipes()) {
   return buildChoices(recipes, (r) => ({ name: r.name, value: r.id }));
 }
 
-function recipeMatches(query) {
+function recipeMatches(query: string | null | undefined) {
   const q = (query || "").trim();
   if (!q) return recipeChoices(balancedSample(craftService.craftRecipes(), MAX_OPTIONS));
   return filterChoices(recipeChoices(), q).slice(0, MAX_OPTIONS);
 }
 
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自配方的 resultId，
+// 所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const weaponDefs = (dungeon?.weapons || {}) as Record<string, { emoji?: string; name?: string }>;
+const shieldDefs = (dungeon?.shields || {}) as Record<string, { emoji?: string; name?: string }>;
+const rodDefs = (fishing?.rods || {}) as Record<string, { emoji?: string; name?: string }>;
+const pickaxeDefs = (mining?.pickaxes || {}) as Record<string, { emoji?: string; name?: string }>;
+
 // 裝備標籤：依類型取鎬子 / 武器 / 釣竿 / 盾定義。
-function gearLabel(type, id) {
+function gearLabel(type: string, id: string | null) {
+  const key = id || "";
   if (type === "weapon") {
-    const d = (dungeon?.weapons || {})[id] || {};
+    const d = weaponDefs[key] || {};
     return `${d.emoji || "👊"} ${d.name || id}`;
   }
   if (type === "rod") {
-    const d = (fishing?.rods || {})[id] || {};
+    const d = rodDefs[key] || {};
     return `${d.emoji || "🎣"} ${d.name || id}`;
   }
   if (type === "shield") {
     if (!id) return "🛡️ （未裝盾）";
-    const d = (dungeon?.shields || {})[id] || {};
+    const d = shieldDefs[key] || {};
     return `${d.emoji || "🛡️"} ${d.name || id}`;
   }
-  const d = (mining?.pickaxes || {})[id] || {};
+  const d = pickaxeDefs[key] || {};
   return `${d.emoji || "⛏️"} ${d.name || id}`;
 }
 

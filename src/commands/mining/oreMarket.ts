@@ -13,6 +13,7 @@ import orePriceEngine = require("../../features/market/orePriceEngine");
 import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
 // 礦石 + 魚類 + 農產品選項，value 格式 "ore:<key>" / "fish:<key>" / "crop:<key>"
 function itemChoices() {
@@ -30,12 +31,27 @@ function itemChoices() {
   return choices.slice(0, 25);
 }
 
-function fmtDate(dateStr) {
+// config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自 autocomplete
+// 的選項值，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
+const oreDefs = (mining?.ores || {}) as Record<
+  string,
+  NonNullable<typeof mining.ores>[keyof NonNullable<typeof mining.ores>] | undefined
+>;
+const fishDefs = (fishing?.fish || {}) as Record<
+  string,
+  NonNullable<typeof fishing.fish>[keyof NonNullable<typeof fishing.fish>] | undefined
+>;
+const cropDefs = (farming?.crops || {}) as Record<
+  string,
+  NonNullable<typeof farming.crops>[keyof NonNullable<typeof farming.crops>] | undefined
+>;
+
+function fmtDate(dateStr: string | null | undefined) {
   if (!dateStr || dateStr.length !== 8) return dateStr || "";
   return `${dateStr.slice(0, 4)}-${dateStr.slice(4, 6)}-${dateStr.slice(6, 8)}`;
 }
 
-function trendLabel(cur, base) {
+function trendLabel(cur: number, base: number) {
   if (!base) return "▬";
   const pct = Math.round((cur / base - 1) * 100);
   if (pct > 0) return `▲ +${pct}%`;
@@ -45,7 +61,7 @@ function trendLabel(cur, base) {
 
 const SPARK = "▁▂▃▄▅▆▇█";
 
-function sparkline(values) {
+function sparkline(values: number[]) {
   if (!values.length) return "";
   const min = Math.min(...values);
   const max = Math.max(...values);
@@ -56,8 +72,10 @@ function sparkline(values) {
 }
 
 // ── 單一礦石近 7 天走勢 ──────────────────────────────────────────────────────
-async function renderOreTrend(client, oreKey) {
-  const def = mining.ores[oreKey];
+async function renderOreTrend(client: Client, oreKey: string) {
+  const def = oreDefs[oreKey];
+  // 比照魚／農產品那兩支：沒有定義就回 null，由呼叫端給「找不到」訊息
+  if (!def) return null;
   const history = await orePriceEngine.getPriceHistory(client, oreKey, 7);
 
   const today = await orePriceEngine.getDailyPrices(client);
@@ -100,8 +118,8 @@ async function renderOreTrend(client, oreKey) {
 }
 
 // ── 單一魚類近 7 天走勢 ──────────────────────────────────────────────────────
-async function renderFishTrend(client, fishKey) {
-  const def = fishing?.fish?.[fishKey];
+async function renderFishTrend(client: Client, fishKey: string) {
+  const def = fishDefs[fishKey];
   if (!def) return null;
 
   const history = await orePriceEngine.getFishPriceHistory(client, fishKey, 7);
@@ -146,8 +164,8 @@ async function renderFishTrend(client, fishKey) {
 }
 
 // ── 單一農產品近 7 天走勢 ────────────────────────────────────────────────────
-async function renderCropTrend(client, cropKey) {
-  const def = farming?.crops?.[cropKey];
+async function renderCropTrend(client: Client, cropKey: string) {
+  const def = cropDefs[cropKey];
   if (!def) return null;
 
   const history = await orePriceEngine.getCropPriceHistory(client, cropKey, 7);
@@ -192,7 +210,7 @@ async function renderCropTrend(client, cropKey) {
 }
 
 // ── 今日全礦石 + 全魚類 + 全農產品行情 ───────────────────────────────────────
-async function renderToday(client) {
+async function renderToday(client: Client) {
   const [oreMarket, fishMarket, cropMarket] = await Promise.all([
     orePriceEngine.getDailyPrices(client),
     orePriceEngine.getDailyFishPrices(client),
@@ -286,6 +304,7 @@ const command: BibiCommand = {
           if (!container) return interaction.editReply("❌ 找不到這種農產品。");
         } else {
           container = await renderOreTrend(client, itemKey);
+          if (!container) return interaction.editReply("❌ 找不到這種礦石。");
         }
       }
 

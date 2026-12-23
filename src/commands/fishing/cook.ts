@@ -76,7 +76,7 @@ const command: BibiCommand = {
       const useCoal = interaction.options.getBoolean("煤炭烤製") ?? false;
       const qty = interaction.options.getInteger("份數") ?? 1;
 
-      const recipe = fishing.recipes?.[recipeId];
+      const recipe = cookService.recipeOf(recipeId);
       if (!recipe) {
         return interaction.editReply("❌ 找不到這個食譜！");
       }

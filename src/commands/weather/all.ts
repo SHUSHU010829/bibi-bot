@@ -12,7 +12,7 @@ import {
 } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 
-const LOCATION_TO_REGION = {
+const LOCATION_TO_REGION: Record<string, string> = {
   基隆市: "北部地區",
   臺北市: "北部地區",
   新北市: "北部地區",
@@ -37,7 +37,7 @@ const LOCATION_TO_REGION = {
   連江縣: "離島地區",
 };
 
-const REGION_META = {
+const REGION_META: Record<string, { emoji: string; order: number }> = {
   北部地區: { emoji: "🏙️", order: 1 },
   中部地區: { emoji: "🌾", order: 2 },
   南部地區: { emoji: "🌴", order: 3 },
@@ -46,7 +46,7 @@ const REGION_META = {
 };
 
 // 將 CWA 天氣描述對應到 emoji（找不到就用 🌤️）
-function weatherEmoji(desc) {
+function weatherEmoji(desc: string | null | undefined) {
   if (!desc) return "🌤️";
   if (/雷/.test(desc)) return "⛈️";
   if (/雪/.test(desc)) return "❄️";
@@ -75,7 +75,14 @@ const command: BibiCommand = {
         return;
       }
 
-      const regionWeather = {
+      interface CityWeather {
+        name: string;
+        weather: string;
+        tempMin: string;
+        tempMax: string;
+        precipitation: string;
+      }
+      const regionWeather: Record<string, CityWeather[]> = {
         北部地區: [],
         中部地區: [],
         南部地區: [],

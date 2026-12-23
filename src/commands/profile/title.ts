@@ -14,6 +14,12 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type {
+  AutocompleteFocusedOption,
+  AutocompleteInteraction,
+  ChatInputCommandInteraction,
+  Client,
+} from "discord.js";
 
 // /稱號 = 等級卡上的稱號與展示徽章管理（合併原 /level title + /level displaybadges）
 //   - 設定：選一個已解鎖徽章 / 等級 tier / 遊戲稱號當稱號
@@ -116,18 +122,24 @@ export = command;
 
 // ───────── 設定稱號（合併原 /level title 設定）─────────
 
-function levelDoc(client, interaction) {
+function levelDoc(
+  client: Client,
+  interaction: ChatInputCommandInteraction | AutocompleteInteraction,
+) {
   return client.userLevelsCollection?.findOne({
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
 }
 
-function badgeChoice(b) {
+type BadgeDef = (typeof BADGES)[number];
+type LevelDoc = Awaited<ReturnType<typeof levelDoc>>;
+
+function badgeChoice(b: BadgeDef) {
   return { name: `${b.emoji} ${b.name}`, value: b.id, search: b.id };
 }
 
-function gameTitleChoice(id) {
+function gameTitleChoice(id: string) {
   const d = gameTitleService.def(id);
   const category = gameTitleService.categoryLabel(d?.category || "");
   return {
@@ -137,7 +149,7 @@ function gameTitleChoice(id) {
   };
 }
 
-function tierChoice(doc) {
+function tierChoice(doc: LevelDoc) {
   const tier = getTier(getLevelProgress(doc?.totalXp || 0).level);
   return {
     name: `${tier.emoji} 等級稱號 ・ ${tier.label}`,
@@ -148,7 +160,7 @@ function tierChoice(doc) {
 
 // ownedOnly：下拉選單只列已解鎖的；解析玩家輸入時要用完整清單，
 // 未解鎖的才走得到「你還沒解鎖 XXX」而不是「找不到」。
-function badgeChoices(doc, { ownedOnly }) {
+function badgeChoices(doc: LevelDoc, { ownedOnly }: { ownedOnly: boolean }) {
   const owned = new Set<string>(doc?.badges || []);
   return buildChoices(
     BADGES.filter((b) => !ownedOnly || owned.has(b.id)),
@@ -156,7 +168,7 @@ function badgeChoices(doc, { ownedOnly }) {
   );
 }
 
-function titleChoices(doc, { ownedOnly }) {
+function titleChoices(doc: LevelDoc, { ownedOnly }: { ownedOnly: boolean }) {
   const unlocked = new Set(doc?.gameTitles || []);
   const gameTitles = gameTitleService
     .order()
@@ -165,12 +177,16 @@ function titleChoices(doc, { ownedOnly }) {
   return buildChoices([tierChoice(doc), ...badgeChoices(doc, { ownedOnly }), ...gameTitles], (o) => o);
 }
 
-async function autocompleteTitle(client, interaction, focused) {
+async function autocompleteTitle(
+  client: Client,
+  interaction: AutocompleteInteraction,
+  focused: AutocompleteFocusedOption,
+) {
   const doc = await levelDoc(client, interaction);
   await respondChoices(interaction, titleChoices(doc, { ownedOnly: true }), focused.value);
 }
 
-async function runSetTitle(client, interaction) {
+async function runSetTitle(client: Client, interaction: ChatInputCommandInteraction) {
   const levelData = await levelDoc(client, interaction);
   const picked = resolveChoice(
     interaction.options.getString("徽章"),
@@ -192,11 +208,11 @@ async function runSetTitle(client, interaction) {
   if (badgeId === TIER_TITLE_VALUE) {
     const doc = await client.userLevelsCollection.findOne({
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     const tier = getTier(getLevelProgress(doc?.totalXp || 0).level);
     await client.userLevelsCollection.updateOne(
-      { userId: interaction.user.id, guildId: interaction.guildId },
+      { userId: interaction.user.id, guildId: interaction.guildId as string },
       { $set: { title: null, updatedAt: new Date() } },
       { upsert: true }
     );
@@ -217,7 +233,7 @@ async function runSetTitle(client, interaction) {
     }
     const result = await gameTitleService.setActive(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       titleId,
     });
     if (!result.ok) {
@@ -245,7 +261,7 @@ async function runSetTitle(client, interaction) {
 
   const doc = await client.userLevelsCollection.findOne({
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   if (!doc?.badges?.includes(badgeId)) {
     return interaction.reply({
@@ -272,7 +288,11 @@ async function runSetTitle(client, interaction) {
 
 // ───────── 展示徽章（合併原 /level displaybadges 設定 / 重置）─────────
 
-async function autocompleteDisplayBadges(client, interaction, focused) {
+async function autocompleteDisplayBadges(
+  client: Client,
+  interaction: AutocompleteInteraction,
+  focused: AutocompleteFocusedOption,
+) {
   const doc = await levelDoc(client, interaction);
   const all = badgeChoices(doc, { ownedOnly: false });
 
@@ -294,7 +314,7 @@ async function autocompleteDisplayBadges(client, interaction, focused) {
   await respondChoices(interaction, options, focused.value);
 }
 
-async function runSetDisplayBadges(client, interaction) {
+async function runSetDisplayBadges(client: Client, interaction: ChatInputCommandInteraction) {
   const levelData = await levelDoc(client, interaction);
   const all = badgeChoices(levelData, { ownedOnly: false });
   const picks: string[] = [];
@@ -330,7 +350,7 @@ async function runSetDisplayBadges(client, interaction) {
 
   const doc = await client.userLevelsCollection.findOne({
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   const owned = new Set<string>(doc?.badges || []);
 
@@ -353,7 +373,7 @@ async function runSetDisplayBadges(client, interaction) {
   }
 
   await client.userLevelsCollection.updateOne(
-    { userId: interaction.user.id, guildId: interaction.guildId },
+    { userId: interaction.user.id, guildId: interaction.guildId as string },
     { $set: { displayBadges: picks, updatedAt: new Date() } },
     { upsert: true }
   );
@@ -366,9 +386,9 @@ async function runSetDisplayBadges(client, interaction) {
   });
 }
 
-async function runResetDisplayBadges(client, interaction) {
+async function runResetDisplayBadges(client: Client, interaction: ChatInputCommandInteraction) {
   await client.userLevelsCollection.updateOne(
-    { userId: interaction.user.id, guildId: interaction.guildId },
+    { userId: interaction.user.id, guildId: interaction.guildId as string },
     { $unset: { displayBadges: "" }, $set: { updatedAt: new Date() } }
   );
   return interaction.reply({

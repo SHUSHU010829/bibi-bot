@@ -36,6 +36,12 @@ import { flush as flushCommandStats } from "../../utils/commandUsageTracker";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type {
+  ChatInputCommandInteraction,
+  Client,
+  Guild,
+  SendableChannels,
+} from "discord.js";
 
 const SLOT_PREVIEW_CHOICES = [
   { name: "JACKPOT (七七七)", value: "jackpot" },
@@ -240,7 +246,7 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runUploadTest(interaction) {
+async function runUploadTest(interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const renderStart = Date.now();
@@ -307,23 +313,23 @@ async function runUploadTest(interaction) {
 }
 
 // ─────────────────────────── /dev level ───────────────────────────
-async function runGrantXp(client, interaction) {
+async function runGrantXp(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   try {
     const target = interaction.options.getUser("user") || interaction.user;
-    const amount = interaction.options.getInteger("amount");
-    const member = await interaction.guild.members.fetch(target.id).catch(() => null);
+    const amount = interaction.options.getInteger("amount", true);
+    const member = await (interaction.guild as Guild).members.fetch(target.id).catch(() => null);
 
     const result = await grantXp(client, {
       userId: target.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       username: target.username,
       avatarHash: target.avatar,
       amount,
       source: "admin",
       counterField: "xpFromAdmin",
       member,
-      channel: interaction.channel,
+      channel: interaction.channel as SendableChannels,
     });
 
     if (!result) {
@@ -340,11 +346,11 @@ async function runGrantXp(client, interaction) {
   }
 }
 
-async function runPreviewLevelUp(client, interaction) {
+async function runPreviewLevelUp(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const beforeLevel = interaction.options.getInteger("from");
-    const afterLevel = interaction.options.getInteger("to");
+    const beforeLevel = interaction.options.getInteger("from", true);
+    const afterLevel = interaction.options.getInteger("to", true);
 
     if (afterLevel <= beforeLevel) {
       return interaction.editReply("升級後等級必須大於升級前");
@@ -387,14 +393,14 @@ async function runPreviewLevelUp(client, interaction) {
   }
 }
 
-async function runLevelReset(client, interaction) {
+async function runLevelReset(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     const target = interaction.options.getUser("user") || interaction.user;
 
     const before = await client.userLevelsCollection.findOne({
       userId: target.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     if (!before) {
       return interaction.editReply(`${target.username} 沒有等級資料`);
@@ -436,7 +442,7 @@ async function runLevelReset(client, interaction) {
 }
 
 // ─────────────────────────── /dev daily ───────────────────────────
-async function runCheckinPreview(client, interaction) {
+async function runCheckinPreview(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -465,7 +471,7 @@ async function runCheckinPreview(client, interaction) {
 
     const userDoc = await client.userLevelsCollection?.findOne({
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     const fakeAfterLevel = userDoc
       ? getLevelProgress(userDoc.totalXp + xp).level
@@ -517,7 +523,7 @@ async function runCheckinPreview(client, interaction) {
   }
 }
 
-async function runCheckinReset(client, interaction) {
+async function runCheckinReset(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -601,10 +607,10 @@ async function runCheckinReset(client, interaction) {
 }
 
 // ─────────────────────────── /dev slot ───────────────────────────
-async function runSlotSpin(interaction) {
+async function runSlotSpin(interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const bet = interaction.options.getInteger("bet");
+    const bet = interaction.options.getInteger("bet", true);
     const result = spin({ bet });
     const json = JSON.stringify(result, null, 2);
     await interaction.editReply(`\`\`\`json\n${json}\n\`\`\``);
@@ -616,8 +622,8 @@ async function runSlotSpin(interaction) {
 
 // 給 /dev slot preview 用：產一個指定中獎類型的 3x3 grid，
 // 並用真正的 evaluateLine 套到 5 條 payline 上算出各線結果。
-function buildSlotPreviewGrid(kind) {
-  const sym = (id) => ({ id, emoji: SYMBOL_BY_ID[id].emoji });
+function buildSlotPreviewGrid(kind: string) {
+  const sym = (id: string) => ({ id, emoji: SYMBOL_BY_ID[id].emoji });
   // 預設背景：每格都不同，確保不會誤觸其他線
   const base = [
     [sym("lemon"), sym("watermelon"), sym("bell")],
@@ -646,7 +652,7 @@ function buildSlotPreviewGrid(kind) {
   return base;
 }
 
-function buildSlotPreviewResult(kind, bet) {
+function buildSlotPreviewResult(kind: string, bet: number) {
   const grid = buildSlotPreviewGrid(kind);
   const lineCount = PAYLINES.length;
   const perLineBet = Math.max(1, Math.floor(bet / lineCount));
@@ -687,7 +693,7 @@ function buildSlotPreviewResult(kind, bet) {
 }
 
 // ─────────────────────────── /dev cmdstats ───────────────────────────
-async function runCmdStats(client, interaction) {
+async function runCmdStats(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
     if (!client.commandStatsCollection) {
@@ -743,10 +749,10 @@ async function runCmdStats(client, interaction) {
   }
 }
 
-async function runSlotPreview(interaction) {
+async function runSlotPreview(interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   try {
-    const kind = interaction.options.getString("kind");
+    const kind = interaction.options.getString("kind", true);
     const bet = interaction.options.getInteger("bet") ?? 100;
     const preview = buildSlotPreviewResult(kind, bet);
 

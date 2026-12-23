@@ -54,6 +54,8 @@ export interface DonationRecordDoc {
   themeGranted: boolean;
   titleGranted: boolean;
   announced: boolean;
+  /** 人工補發時選擇不公告，查詢面板據此把 announced 顯示為「不適用」 */
+  announceSkipped?: boolean;
   dmSent: boolean;
   /** 限時身分組：donationRoleExpiryScheduler 靠這三個欄位掃到期 */
   roleId?: string;

@@ -9,6 +9,7 @@ import { coinSystem, casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import parseBetAmount = require("../../utils/parseBetAmount");
 import { play } from "../../features/casino/plinko/engine";
+import type { PlinkoRisk, PlinkoTable } from "../../features/casino/plinko/engine";
 import { renderMessage, RISK_LABEL } from "../../features/casino/plinko/renderer";
 import { saveLastBet } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
@@ -51,12 +52,12 @@ const command: BibiCommand = {
       }
 
       const minBet = cfg.minBet ?? 10;
-      const multipliers = cfg.multipliers;
+      const multipliers = cfg.multipliers as PlinkoTable | undefined;
       // 風險 / 排數固定（綁定圖形板面）：中風險、8 排（9 格）。
       const risk = cfg.defaultRisk ?? "medium";
       const rows = cfg.defaultRows ?? 8;
 
-      if (!RISK_LABEL[risk] || !multipliers?.[risk]?.[String(rows)]) {
+      if (!RISK_LABEL[risk] || !multipliers?.[risk as PlinkoRisk]?.[String(rows)]) {
         return interaction.editReply("🔧 彈珠台板面設定有誤，請聯絡舒舒！");
       }
 

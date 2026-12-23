@@ -14,6 +14,7 @@ import { checkAccountAge } from "../../features/economy/eligibility";
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -77,7 +78,10 @@ const command: BibiCommand = {
 
 export = command;
 
-function replyClaimSuccess(interaction, result) {
+function replyClaimSuccess(
+  interaction: ChatInputCommandInteraction,
+  result: Extract<Awaited<ReturnType<typeof welfareService.claim>>, { ok: true }>,
+) {
   const container = new ContainerBuilder()
     .setAccentColor(0xc9302c)
     .addTextDisplayComponents(
@@ -103,7 +107,7 @@ function replyClaimSuccess(interaction, result) {
   });
 }
 
-async function showStatus(client, interaction, userId, guildId) {
+async function showStatus(client: Client, interaction: ChatInputCommandInteraction, userId: string, guildId: string) {
   const status = await welfareService.getStatus(client, userId, guildId);
   const eligible =
     status.eligibleByBalance && !status.claimedToday && !status.hasStocks;

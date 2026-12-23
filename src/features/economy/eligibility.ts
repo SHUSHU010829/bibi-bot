@@ -1,4 +1,5 @@
-import type { GuildMember, User } from "discord.js";
+import type { User } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import { coinSystem, welfareSystem } from "../../config";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -30,12 +31,20 @@ export type EligibilityResult =
       message: string;
     };
 
-export const checkServerTenure = (
-  member: Pick<GuildMember, "joinedTimestamp"> | null | undefined,
-): EligibilityResult => {
+/**
+ * 成員快取沒命中時 interaction.member 是 APIInteractionGuildMember：
+ * 沒有 joinedTimestamp，入伺時間在 joined_at（ISO 字串）。
+ */
+const joinedTimestampOf = (member: MemberLike): number | null => {
+  if (!member) return null;
+  if ("joinedTimestamp" in member) return member.joinedTimestamp;
+  return member.joined_at ? Date.parse(member.joined_at) : null;
+};
+
+export const checkServerTenure = (member: MemberLike): EligibilityResult => {
   const minDays = getMinServerTenureDays();
   if (!minDays || minDays <= 0) return { ok: true };
-  const joinedAt = member?.joinedTimestamp;
+  const joinedAt = joinedTimestampOf(member);
   if (!joinedAt) {
     return {
       ok: false,

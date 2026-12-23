@@ -1,5 +1,6 @@
 import "colors";
-import type { Client, GuildMember } from "discord.js";
+import type { Client } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 import type { Filter, UpdateFilter, WithId } from "mongodb";
 import { resultDoc } from "../../utils/mongoDoc";
 import { boss, serverId } from "../../config";
@@ -683,7 +684,7 @@ export async function getBossInfo(client: Client, guildId: string) {
   };
 }
 
-export async function applyAttack(client: Client, { userId, guildId, username, member }: { userId: string; guildId: string; username?: string; member?: GuildMember | null }) {
+export async function applyAttack(client: Client, { userId, guildId, username, member }: { userId: string; guildId: string; username?: string; member?: MemberLike }) {
   if (!cfg().enabled) return { ok: false as const, reason: "disabled" as const };
 
   const bossDoc = await getActiveBoss(client, guildId);

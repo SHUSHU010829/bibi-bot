@@ -22,7 +22,7 @@ import expansionView = require("../../features/guild_club/expansionView");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import { displayNameOf } from "../../utils/memberRoles";
-import type { InteractionEditReplyOptions, InteractionReplyOptions } from "discord.js";
+import type { ChatInputCommandInteraction, Client, InteractionEditReplyOptions, InteractionReplyOptions, TextBasedChannel, GuildBasedChannel } from "discord.js";
 import type { WithId } from "mongodb";
 import type { GuildClub } from "../../types/db";
 import type {
@@ -50,7 +50,7 @@ function warehouseItemChoices(availableMap: Record<string, number> | null = null
   }));
 }
 
-async function pickWarehouseItem(interaction) {
+async function pickWarehouseItem(interaction: ChatInputCommandInteraction) {
   const picked = resolveChoice(
     interaction.options.getString("物品", true),
     warehouseItemChoices(),
@@ -71,13 +71,14 @@ async function pickWarehouseItem(interaction) {
 
 // 公會指令類別白名單。Thread 走 parent channel 的 parentId（祖父類別）。
 // 空 / 未設定 → 不限制。
-function isChannelInAllowedCategory(channel) {
+function isChannelInAllowedCategory(channel: TextBasedChannel | null) {
   const ids = guildClub?.allowedCategoryIds || [];
   if (ids.length === 0) return true;
   if (!channel) return false;
-  const categoryId = channel.isThread?.()
-    ? channel.parent?.parentId
-    : channel.parentId;
+  const guildChannel = channel as GuildBasedChannel;
+  const categoryId = guildChannel.isThread?.()
+    ? guildChannel.parent?.parentId
+    : (guildChannel as { parentId?: string | null }).parentId;
   return !!categoryId && ids.includes(categoryId);
 }
 
@@ -342,7 +343,11 @@ const command: BibiCommand = {
 
 export = command;
 
-function createErrorView(result) {
+type Failure<T> = Extract<Awaited<T>, { ok: false }>;
+
+function createErrorView(
+  result: Failure<ReturnType<typeof guildClubService.create>>,
+) {
   const { reason } = result;
   if (reason === "name_too_short") {
     return guildClubView.buildErrorContainer({
@@ -396,7 +401,7 @@ function createErrorView(result) {
   });
 }
 
-async function runCreate(client, interaction) {
+async function runCreate(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const name = interaction.options.getString("名稱", true);
 
@@ -426,7 +431,7 @@ async function runCreate(client, interaction) {
   });
 }
 
-async function runInfo(client, interaction) {
+async function runInfo(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const queryName = interaction.options.getString("名稱");
 
@@ -453,7 +458,7 @@ async function runInfo(client, interaction) {
     const membership = await guildClubService.getMembership(
       client,
       interaction.user.id,
-      interaction.guildId
+      interaction.guildId as string
     );
     if (!membership) {
       return interaction.editReply({
@@ -485,7 +490,7 @@ async function runInfo(client, interaction) {
   const viewerMembership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   const isMember =
     !!viewerMembership && viewerMembership.guild_club_id === club.guild_club_id;
@@ -531,7 +536,7 @@ async function runInfo(client, interaction) {
 
 // ───────── 邀請 ─────────
 
-async function runInvite(client, interaction) {
+async function runInvite(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const invitee = interaction.options.getUser("使用者", true);
 
@@ -576,7 +581,7 @@ async function runInvite(client, interaction) {
 
 // ───────── 申請 ─────────
 
-async function runApply(client, interaction) {
+async function runApply(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const name = interaction.options.getString("名稱", true);
   const message = interaction.options.getString("理由") || null;
@@ -603,7 +608,7 @@ async function runApply(client, interaction) {
 
 // ───────── 退會 ─────────
 
-async function runLeave(client, interaction) {
+async function runLeave(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const result = await guildClubMembership.leave(client, {
@@ -649,7 +654,7 @@ async function runLeave(client, interaction) {
 
 // ───────── 捐款 ─────────
 
-async function runDonate(client, interaction) {
+async function runDonate(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const amount = interaction.options.getInteger("金額", true);
 
@@ -687,7 +692,7 @@ async function runDonate(client, interaction) {
 
 // ───────── 任務 ─────────
 
-async function runQuest(client, interaction) {
+async function runQuest(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const status = await guildClubQuest.getQuestStatus(client, {
@@ -717,7 +722,7 @@ async function runQuest(client, interaction) {
 
 // ───────── 排行 ─────────
 
-async function runRank(client, interaction) {
+async function runRank(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const clubs = await guildClubQuest.getLeaderboard(client, {
@@ -728,7 +733,7 @@ async function runRank(client, interaction) {
   const myMembership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
 
   return interaction.editReply({
@@ -747,7 +752,9 @@ async function runRank(client, interaction) {
 
 // ───────── 錯誤 view helpers ─────────
 
-function questStatusErrorView(result) {
+function questStatusErrorView(
+  result: Failure<ReturnType<typeof guildClubQuest.getQuestStatus>>,
+) {
   if (result.reason === "not_in_club")
     return guildClubView.buildErrorContainer({
       title: "🏰 你還沒加入公會",
@@ -758,13 +765,16 @@ function questStatusErrorView(result) {
       title: "❌ 公會資料異常",
       body: "公會已不存在。",
     });
+  // 兩種 reason 都處理完了，這裡是防 service 之後新增 reason 的保底分支
   return guildClubView.buildErrorContainer({
     title: "❌ 查詢失敗",
-    body: `原因：${result.reason}`,
+    body: `原因：${(result as { reason: string }).reason}`,
   });
 }
 
-function donateErrorView(result) {
+function donateErrorView(
+  result: Failure<ReturnType<typeof guildClubService.donate>>,
+) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -794,9 +804,12 @@ function donateErrorView(result) {
   });
 }
 
-function inviteErrorView(result) {
+function inviteErrorView(
+  result: Failure<ReturnType<typeof guildClubMembership.invite>>,
+) {
   const { reason } = result;
-  if (reason === "leader_not_in_club" || reason === "not_in_club")
+  // not_in_club 是舊版 service 的 reason，保留以防回歸
+  if (reason === "leader_not_in_club" || (reason as string) === "not_in_club")
     return guildClubView.buildErrorContainer({
       title: "🏰 你還沒加入公會",
       body: "請先 /公會 建立 一個公會。",
@@ -844,7 +857,10 @@ function inviteErrorView(result) {
   });
 }
 
-function applyErrorView(result, name) {
+function applyErrorView(
+  result: Failure<ReturnType<typeof guildClubMembership.apply>>,
+  name: string,
+) {
   const { reason } = result;
   if (reason === "already_in_club")
     return guildClubView.buildErrorContainer({
@@ -891,7 +907,9 @@ function applyErrorView(result, name) {
   });
 }
 
-function leaveErrorView(result) {
+function leaveErrorView(
+  result: Failure<ReturnType<typeof guildClubMembership.leave>>,
+) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -917,13 +935,13 @@ function leaveErrorView(result) {
 
 // ───────── 倉庫 ─────────
 
-async function runWarehouse(client, interaction) {
+async function runWarehouse(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return interaction.editReply({
@@ -966,7 +984,7 @@ async function runWarehouse(client, interaction) {
   const daily = await warehouseEligibility.getDailyDoc(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   const isManagerNow = guildClubService.isManager(membership.role);
   const flow = isManagerNow
@@ -989,7 +1007,7 @@ async function runWarehouse(client, interaction) {
   });
 }
 
-async function runDeposit(client, interaction) {
+async function runDeposit(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const itemId = await pickWarehouseItem(interaction);
   if (!itemId) return;
@@ -1040,7 +1058,7 @@ async function runDeposit(client, interaction) {
   });
 }
 
-async function runWithdraw(client, interaction) {
+async function runWithdraw(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const itemId = await pickWarehouseItem(interaction);
   if (!itemId) return;
@@ -1078,7 +1096,10 @@ async function runWithdraw(client, interaction) {
   });
 }
 
-function depositErrorView(result, itemId) {
+function depositErrorView(
+  result: Failure<ReturnType<typeof warehouseService.deposit>>,
+  itemId: string,
+) {
   const name = warehouseSettings.itemDef(itemId)?.name || itemId;
   const { reason } = result;
   if (reason === "not_in_club")
@@ -1143,7 +1164,10 @@ function depositErrorView(result, itemId) {
   });
 }
 
-function withdrawErrorView(result, itemId) {
+function withdrawErrorView(
+  result: Failure<ReturnType<typeof warehouseService.withdraw>>,
+  itemId: string,
+) {
   const name = warehouseSettings.itemDef(itemId)?.name || itemId;
   const { reason } = result;
   if (reason === "not_in_club")
@@ -1233,7 +1257,7 @@ function withdrawErrorView(result, itemId) {
 
 // ───────── 寄售 ─────────
 
-async function runConsign(client, interaction) {
+async function runConsign(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
   const itemId = await pickWarehouseItem(interaction);
   if (!itemId) return;
@@ -1271,11 +1295,11 @@ async function runConsign(client, interaction) {
 
 // ───────── 熔爐 / 建築 ─────────
 
-async function loadClubForViewer(client, interaction) {
+async function loadClubForViewer(client: Client, interaction: ChatInputCommandInteraction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) return { ok: false as const, reason: "not_in_club" as const };
   const club = await guildClubService.getClubById(client, membership.guild_club_id);
@@ -1288,7 +1312,7 @@ async function loadClubForViewer(client, interaction) {
   };
 }
 
-async function runForge(client, interaction) {
+async function runForge(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const ctx = await loadClubForViewer(client, interaction);
   if (!ctx.ok) {
@@ -1318,7 +1342,7 @@ async function runForge(client, interaction) {
   });
 }
 
-async function runBuildings(client, interaction) {
+async function runBuildings(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const ctx = await loadClubForViewer(client, interaction);
   if (!ctx.ok) {

@@ -16,11 +16,12 @@ import deepMineService = require("../../features/mining/deepMineService");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const COLOR_OK = 0x8e44ad;
 const COLOR_ERR = 0xe74c3c;
 
-const err = (title, body, hint) => {
+const err = (title: string, body: string, hint?: string) => {
   const c = new ContainerBuilder()
     .setAccentColor(COLOR_ERR)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -30,7 +31,7 @@ const err = (title, body, hint) => {
   return c;
 };
 
-function errorView(r) {
+function errorView(r: Extract<Awaited<ReturnType<typeof deepMineService.deepMine>>, { ok: false }>) {
   const dv = mining?.deepVein || {};
   if (r.reason === "locked_server") {
     return err(
@@ -91,7 +92,7 @@ export = Object.assign(command, {
 });
 
 // 已 deferReply 的互動共用這段（指令與「再挖一次」按鈕都各自產生一則新訊息）
-async function execute(client, interaction) {
+async function execute(client: Client, interaction: ChatInputCommandInteraction) {
   const result = await deepMineService.deepMine(client, {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,

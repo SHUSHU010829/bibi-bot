@@ -15,12 +15,11 @@ import type { CoinTransaction } from "../../types/db";
 /** grantCoins 的回傳（`export =` 不能併 export 型別，所以在這裡用簽章取回來） */
 type GrantResult = Awaited<ReturnType<typeof grantCoins>>;
 
-/** 轉帳額度上限：開信用分時走 creditService 算出的動態額度，否則走 config 的靜態值 */
-export interface TransferLimits {
-  transferMax: number;
-  dailyCap: number;
-  dailyCount: number;
-}
+/**
+ * 轉帳額度上限：開信用分時走 creditService 算出的動態額度，否則走 config 的靜態值。
+ * 直接取 getLimits 的回傳——錯誤卡片會印 tier / score，手抄一份會漏掉它們。
+ */
+export type TransferLimits = Awaited<ReturnType<typeof creditService.getLimits>>;
 
 export interface TransferFeeConfig {
   feeRate?: number;

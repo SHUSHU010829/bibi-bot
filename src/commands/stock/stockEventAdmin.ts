@@ -18,16 +18,23 @@ import {
 import type { StockEventDir } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
 const TARGET_ALL = "ALL";
 
-function normalizeSymbol(input) {
+// 產業分類表（key 是 SEMI / EV 這類大寫代碼），玩家輸入的字串查得進去
+const sectorDefs = (stockSystem?.sectors || {}) as Record<
+  string,
+  { name?: string; symbols?: string[] } | undefined
+>;
+
+function normalizeSymbol(input: string | null | undefined) {
   if (!input) return TARGET_ALL;
   const v = String(input).trim().toUpperCase();
   return v === "" || v === "ALL" || v === "全部" ? TARGET_ALL : v;
 }
 
-function slugifyId(name) {
+function slugifyId(name: string | null | undefined) {
   // 將事件名稱壓成簡短英數 id，失敗則回傳 time-based fallback
   const cleaned = String(name || "")
     .toLowerCase()
@@ -37,17 +44,17 @@ function slugifyId(name) {
   return `custom_${Date.now().toString(36)}`;
 }
 
-async function ensureSymbolExists(client, guildId, symbol) {
+async function ensureSymbolExists(client: Client, guildId: string, symbol: string) {
   if (symbol === TARGET_ALL) return true;
-  if (stockSystem?.sectors?.[symbol]) return true;
+  if (sectorDefs[symbol]) return true;
   if (!client.stockMarketCollection) return false;
   const found = await client.stockMarketCollection.findOne({ guildId, symbol });
   return !!found;
 }
 
-function targetLabel(target) {
+function targetLabel(target: string) {
   if (target === TARGET_ALL) return "全市場";
-  return stockSystem?.sectors?.[target]?.name || target;
+  return sectorDefs[target]?.name || target;
 }
 
 const command: BibiCommand = {
@@ -293,12 +300,13 @@ const command: BibiCommand = {
         const staticDefs = defs.filter((d) => d.source !== "dynamic");
         const dynamicDefs = defs.filter((d) => d.source === "dynamic");
 
-        const fmt = (d) => {
+        type EventDef = (typeof defs)[number];
+        const fmt = (d: EventDef) => {
           const sign = d.effect >= 0 ? "+" : "";
           return `\`${d.id}\` ${d.name}｜\`${targetLabel(d.stock)}\`｜${sign}${(d.effect * 100).toFixed(1)}%`;
         };
         // 事件量已破 60，單一 TextDisplay 會頂到 4000 字上限，分段每 20 筆一塊
-        const addChunkedSection = (heading, defs) => {
+        const addChunkedSection = (heading: string, defs: EventDef[]) => {
           if (!defs.length) return;
           const chunkSize = 20;
           for (let i = 0; i < defs.length; i += chunkSize) {
