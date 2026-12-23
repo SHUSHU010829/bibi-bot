@@ -24,7 +24,7 @@ import { toolEffectText } from "../../features/mining/repairTools";
 import { bagStatusLine } from "../../features/mining/bagStatus";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import eventEngine = require("../../features/event/eventEngine");
-import reminder = require("../../features/reminders/cooldownReminderService");
+import reminder = require("../../features/notify/cooldownReminderService");
 import type { QuestHook } from "../../features/quests/types";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";

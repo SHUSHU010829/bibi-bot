@@ -3,8 +3,8 @@ import type { Client } from "discord.js";
 import { fishing } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
 import * as foodBag from "./foodBag";
-import * as buildingService from "../guild_club/buildingService";
-import type { BuildingBuffs } from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
+import type { BuildingBuffs } from "../guildClub/buildingService";
 import type {
   ActiveFoodBuff,
   FoodBuffCharge,

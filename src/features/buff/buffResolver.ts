@@ -32,9 +32,9 @@ import {
   boosterPerks,
   worldEvents,
 } from "../../config";
-import * as buildingService from "../guild_club/buildingService";
-import type { BuildingBuffs } from "../guild_club/buildingService";
-import * as worldEventBuffs from "../world_event/worldEventBuffs";
+import * as buildingService from "../guildClub/buildingService";
+import type { BuildingBuffs } from "../guildClub/buildingService";
+import * as worldEventBuffs from "../worldEvent/worldEventBuffs";
 import * as roleCdPerks from "./roleCdPerks";
 import { hasRole, hasRoleCache, type MemberLike } from "../../utils/memberRoles";
 import type { GuildClubBanquet, GuildClubBuildings, MiningProfile } from "../../types/db";

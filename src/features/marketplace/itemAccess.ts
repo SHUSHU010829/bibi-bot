@@ -1,5 +1,5 @@
 import { mining, fishing, farming } from "../../config";
-import orePriceEngine = require("../market/orePriceEngine");
+import orePriceEngine = require("../oreMarket/orePriceEngine");
 import type { MarketItemType, MarketListing } from "../../types/db";
 import type { MiningProfileDoc } from "../../types/db";
 

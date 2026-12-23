@@ -1,4 +1,4 @@
-// 世界事件（features/world_event/*）與全服旗標（features/serverFlags）的文件型別。
+// 世界事件（features/worldEvent/*）與全服旗標（features/serverFlags）的文件型別。
 // 欄位是拿 worldEventService 的 tryOpenEvent insertOne、每一處 $set / $inc、
 // worldEventScheduler 與 worldEventView 的讀取端逐一對過寫的。
 

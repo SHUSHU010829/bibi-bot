@@ -594,7 +594,7 @@ BOSS 結算（擊殺或時間到）後，自動在公告頻道發送 Container �
 ## Phase F — 每日市價波動系統
 
 > ✅ **已實作（2026-05-29）**
-> - 引擎：`src/features/market/orePriceEngine.js`（seeded random、freeze 當日價、走勢查詢、過期清理）
+> - 引擎：`src/features/oreMarket/orePriceEngine.js`（seeded random、freeze 當日價、走勢查詢、過期清理）
 > - 指令：`/行情`（無參數＝今日全礦石；指定礦石＝近 7 天走勢 + sparkline）→ `src/commands/mining/oreMarket.js`
 > - 每日 cron：`src/events/ready/oreMarketScheduler.js`（00:00 freeze + 公告 + 清理）
 > - DB：`OreMarketPrices`（date unique，保留 90 天），於 `connectDb.js` 註冊
@@ -1063,9 +1063,9 @@ for (const event of activeEvents) {
 | `src/services/httpServer/donationRoutes.js` | 贊助相關 API 路由 | 8, G |
 | `src/commands/donation/donate.js` | `/贊助`、`/我的贊助` | 8 |
 | `src/commands/donation/donationAdmin.js` | `/donation-admin` | 8 |
-| `src/features/guild_club/guildClubService.js` | 公會核心邏輯 | A |
-| `src/features/guild_club/guildClubQuest.js` | 公會每週任務 | A |
-| `src/commands/guild_club/guild.js` | `/公會` 指令群 | A |
+| `src/features/guildClub/guildClubService.js` | 公會核心邏輯 | A |
+| `src/features/guildClub/guildClubQuest.js` | 公會每週任務 | A |
+| `src/commands/guildClub/guild.js` | `/公會` 指令群 | A |
 | `src/features/boss/bossEngine.js` | BOSS 血量 / 攻擊 / 獎勵 | C |
 | `src/events/ready/bossScheduler.js` | BOSS 定時刷新 | C |
 | `src/commands/boss/attack.js` | `/攻擊` `/boss 資訊` | C |
@@ -1073,9 +1073,9 @@ for (const event of activeEvents) {
 | `src/features/farm/farmService.js` | 農場種植 / 收成 / 施肥 | D |
 | `src/events/ready/farmDecayChecker.js` | 爛掉檢查 cron | D |
 | `src/commands/farm/farm.js` | 農場指令群 | D |
-| `src/features/market/orePriceEngine.js` | 礦石每日市價計算 | F |
+| `src/features/oreMarket/orePriceEngine.js` | 礦石每日市價計算 | F |
 | `src/events/ready/marketAnnouncer.js` | 每日行情公告 cron | F |
-| `src/commands/market/marketPrice.js` | `/行情` 指令 | F |
+| `src/commands/oreMarket/marketPrice.js` | `/行情` 指令 | F |
 | `src/config/skill_tree.json` | 技能樹定義 | S3 |
 | `src/features/skill/skillService.js` | 技能點管理 | S3 |
 | `src/features/skill/skillResolver.js` | 技能效果整合進 buffResolver | S3 |

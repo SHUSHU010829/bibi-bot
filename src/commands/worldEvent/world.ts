@@ -4,8 +4,8 @@ import {
   MessageFlags,
 } from "discord.js";
 
-import worldEventService = require("../../features/world_event/worldEventService");
-import worldEventView = require("../../features/world_event/worldEventView");
+import worldEventService = require("../../features/worldEvent/worldEventService");
+import worldEventView = require("../../features/worldEvent/worldEventView");
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 

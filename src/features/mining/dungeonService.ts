@@ -216,19 +216,19 @@ export function staminaGuildBonus(club: ClubLike | null): number {
 // 公會建築（訓練場）+ 世界事件 的整數百分比加成。
 function clubBuildingPct(club: ClubLike | null, type: string): number {
   if (!club) return 0;
-  const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
+  const buildingService = require("../guildClub/buildingService") as typeof import("../guildClub/buildingService");
   const buffs = buildingService.buildingsBuffs(club);
   return (buffs as Record<string, number | undefined>)[type] || 0;
 }
 function worldEventPct(type: string): number {
-  const worldEventBuffs = require("../world_event/worldEventBuffs") as typeof import("../world_event/worldEventBuffs");
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
   return worldEventBuffs.getCachedBuffs()[type] || 0;
 }
 
 export function staminaMax(member?: MemberLike, club: ClubLike | null = null): number {
   const base = dungeon?.staminaMax ?? 10;
   // 世界事件「聖光降臨」等事件可給 dungeon_stamina_max
-  const worldEventBuffs = require("../world_event/worldEventBuffs") as typeof import("../world_event/worldEventBuffs");
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
   const worldStamina = worldEventBuffs.getCachedBuffs().dungeon_stamina_max || 0;
   return base + staminaBonus(member) + staminaGuildBonus(club) + worldStamina;
 }
@@ -784,7 +784,7 @@ export async function enterDungeon(
 
   // 世界事件觸發 roll（僅勝利時觸發）：fire-and-forget
   if (won) {
-    (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
+    (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
       .rollTrigger(client, "dungeon_clear", {})
       .catch(() => {});
   }
@@ -1533,7 +1533,7 @@ export async function enterDungeonHp(
 
   // 事件 / 世界事件
   if (won) {
-    (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
+    (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
       .rollTrigger(client, "dungeon_clear", { theme: themeId, floor })
       .catch(() => {});
   }

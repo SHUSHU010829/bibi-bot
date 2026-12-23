@@ -17,8 +17,8 @@ import { consumeMineLuckUse, formatFoodBuffLines } from "../fishing/cookService"
 import grantCoins = require("../economy/grantCoins");
 import grantActivityXp = require("../leveling/grantActivityXp");
 import { priceOf } from "./overflowConfirm";
-import * as buildingService from "../guild_club/buildingService";
-import type { BuildingBuffs } from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
+import type { BuildingBuffs } from "../guildClub/buildingService";
 import {
   EQUIP_SLOTS,
   MIN_BASE_WITH_BONUS,
@@ -404,7 +404,7 @@ export async function mine(
   }
 
   // 世界事件觸發 roll：fire-and-forget，不阻塞主流程
-  require("../world_event/worldEventService")
+  require("../worldEvent/worldEventService")
     .rollTrigger(client, "mining_drop", { ore })
     .catch(() => {});
 

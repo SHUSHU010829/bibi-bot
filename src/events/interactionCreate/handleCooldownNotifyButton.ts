@@ -7,7 +7,7 @@
 // embed 洗掉（少了 IsComponentsV2 + 只剩一顆按鈕）。這裡改成「只切換訂閱 + ephemeral
 // 回覆」，不再去動原訊息，從根本避開 embed 消失的問題。
 //
-// 按鈕 customId = cdnotify_<type>_<ownerId>（見 features/reminders/cooldownReminderService.js）。
+// 按鈕 customId = cdnotify_<type>_<ownerId>（見 features/notify/cooldownReminderService.js）。
 
 import { MessageFlags } from "discord.js";
 
@@ -15,7 +15,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 

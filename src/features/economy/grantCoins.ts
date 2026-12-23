@@ -10,7 +10,7 @@ import { getTodayCoinsBySources } from "./dailyCoinCap";
 import { getActiveBuffMultiplier } from "../shop/activeBuff";
 import * as chatRewardBuffer from "./chatRewardBuffer";
 import type { AddToBufferResult } from "./chatRewardBuffer";
-import * as worldEventBuffs from "../world_event/worldEventBuffs";
+import * as worldEventBuffs from "../worldEvent/worldEventBuffs";
 import * as bus from "../eventBus";
 import { fields, type Fields } from "../../types/mongo";
 import { requireIsoDate } from "../../utils/isoDate";

@@ -18,7 +18,7 @@ import * as dungeonService from "../../features/mining/dungeonService";
 import * as hpService from "../../features/dungeon/hpService";
 import * as floorService from "../../features/dungeon/floorService";
 import * as choiceEventService from "../../features/dungeon/choiceEventService";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { isGameRoom } from "../../features/gameRoom/service";
 import { dungeon } from "../../config";
 import { consume } from "../../utils/rateLimiter";

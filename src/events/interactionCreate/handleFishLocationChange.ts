@@ -18,7 +18,7 @@ import { fishing } from "../../config";
 import fishCmd = require("../../commands/fishing/fish");
 import { getFishingProfile, isLocationUnlocked } from "../../features/fishing/fishService";
 import { effectiveMaxOf, equipMaxPct } from "../../features/mining/equipDurability";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client, StringSelectMenuInteraction } from "discord.js";
 

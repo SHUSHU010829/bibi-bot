@@ -12,8 +12,8 @@ import {
   consumeFarmYieldUse,
   consumeFarmYieldUses,
 } from "../fishing/cookService";
-import * as buildingService from "../guild_club/buildingService";
-import type { BuildingBuffs } from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
+import type { BuildingBuffs } from "../guildClub/buildingService";
 import * as swordBreakService from "../dungeon/swordBreakService";
 import * as bus from "../eventBus";
 import type {
@@ -503,7 +503,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   const fertBonus = plot.yield_bonus_pct || 0;
   const foodBonus = getFoodFarmYieldBonus(profileForBuff);
   // 世界事件「草莓教祭典」buff：farm_yield_pct（整數百分比） + farm_yield_count_bonus（+N 個）
-  const worldEventBuffs = require("../world_event/worldEventBuffs");
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs");
   const worldBuffs = worldEventBuffs.getCachedBuffs();
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
@@ -566,7 +566,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   }
 
   // 世界事件觸發 roll：fire-and-forget
-  require("../world_event/worldEventService")
+  require("../worldEvent/worldEventService")
     .rollTrigger(client, "farm_harvest", { crop: plot.crop })
     .catch(() => {});
 
@@ -637,7 +637,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
   }
 
   const foodBonus = getFoodFarmYieldBonus(profile);
-  const worldEventBuffs = require("../world_event/worldEventBuffs");
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs");
   const worldBuffs = worldEventBuffs.getCachedBuffs();
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
@@ -751,7 +751,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
     consumeFarmYieldUses(client, userId, guildId, profile, results.length).catch(() => {});
   }
 
-  const worldEventService = require("../world_event/worldEventService");
+  const worldEventService = require("../worldEvent/worldEventService");
   for (const r of results) {
     worldEventService.rollTrigger(client, "farm_harvest", { crop: r.crop }).catch(() => {});
     bus.emit("harvest.done", { userId, guildId, crop: r.crop, coins: r.coins, plotIndex: r.plotIndex });

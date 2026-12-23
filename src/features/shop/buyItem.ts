@@ -325,7 +325,7 @@ async function buyItem(
     let rodBonus: number | null = null;
     let rodDura: number | null = dura;
     if (typeof dura === "number") {
-      const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
+      const buildingService = require("../guildClub/buildingService") as typeof import("../guildClub/buildingService");
       const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
       rodBonus = 0;
       rodDura = buildingService.effectiveMaxDurability(dura, pct);

@@ -560,7 +560,7 @@ export async function trigger(client: Client, ctx: EncounterCtx): Promise<Encoun
         const profile = await getOrCreate(client, userId, guildId);
         const wdef = weaponDefOf(profile);
         if (profile.weapon !== "fist" && wdef.durability) {
-          const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
+          const buildingService = require("../guildClub/buildingService") as typeof import("../guildClub/buildingService");
           const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
           // 儲存的是「原始上限」；補耐久補到「有效上限」（原始 × 鐵匠鋪加成 + 維修工具 bonus）。
           const { effectiveMaxOf } = require("./equipDurability") as typeof import("./equipDurability");

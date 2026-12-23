@@ -5,7 +5,7 @@ import {
   InteractionContextType,
 } from "discord.js";
 
-import notifySettingsView = require("../../features/reminders/notifySettingsView");
+import notifySettingsView = require("../../features/notify/notifySettingsView");
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 

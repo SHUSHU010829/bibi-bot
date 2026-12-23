@@ -11,7 +11,7 @@ import * as mailbox from "./marketplaceMailbox";
 import * as itemAccess from "./itemAccess";
 import * as marketSaleMonitor from "../economy/marketSaleMonitor";
 import { buildLiveListingCard } from "./marketplaceView";
-import * as guildWarehouseListingService from "../guild_club/warehouse/guildWarehouseListingService";
+import * as guildWarehouseListingService from "../guildClub/warehouse/guildWarehouseListingService";
 import type { MarketItemType, MarketListing } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 

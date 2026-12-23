@@ -14,7 +14,7 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { fishing } from "../../config";
 import fishCmd = require("../../commands/fishing/fish");
 import * as fishService from "../../features/fishing/fishService";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 

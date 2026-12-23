@@ -268,7 +268,7 @@ async function announceBanquetStart(client, { club, menu, banquet, starterTag })
 
 1. **config**：`guild_buildings.json` 新增 `farm_kitchen.banquet_menus` 區塊（菜單材料/效果寫成 config）
 2. **collection**：`guildsClub` doc 加 `active_banquet` / `last_banquet_at` 欄位（schema-less，無需 migration）
-3. **service**：`src/features/guild_club/banquetService.js`
+3. **service**：`src/features/guildClub/banquetService.js`
    - `startBanquet(client, { userId, guildId, menuId })`
    - `getActiveBanquet(club)`
 4. **buff 接點**：`buffResolver.js` `getGuildClubBuffs` 多讀 active_banquet

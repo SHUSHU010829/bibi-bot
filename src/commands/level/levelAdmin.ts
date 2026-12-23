@@ -5,8 +5,8 @@ import {
   InteractionContextType,
 } from "discord.js";
 
-import giveRoleXpHandler = require("../../features/level/handlers/giveRoleXp");
-import levelRolesHandler = require("../../features/level/handlers/levelRoles");
+import giveRoleXpHandler = require("../../features/leveling/handlers/giveRoleXp");
+import levelRolesHandler = require("../../features/leveling/handlers/levelRoles");
 import type { BibiCommand } from "../../types/command";
 
 const command: BibiCommand = {

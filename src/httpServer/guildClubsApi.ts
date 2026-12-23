@@ -1,7 +1,7 @@
 import express, { type Request, type Response, type Router } from "express";
 import type { Client } from "discord.js";
 
-import * as guildClubQuest from "../features/guild_club/guildClubQuest";
+import * as guildClubQuest from "../features/guildClub/guildClubQuest";
 
 // 公開公會排行 API（Dashboard / 公開頁面讀取）。
 // 不需要 auth；資料皆為各伺服器內公會的彙整資料。

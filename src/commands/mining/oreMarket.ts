@@ -9,7 +9,7 @@ import {
 } from "discord.js";
 
 import { mining, fishing, farming } from "../../config";
-import orePriceEngine = require("../../features/market/orePriceEngine");
+import orePriceEngine = require("../../features/oreMarket/orePriceEngine");
 import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";

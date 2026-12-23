@@ -20,7 +20,7 @@ import mineService = require("../../features/mining/mineService");
 import diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
 import gameTitleService = require("../../features/gameTitles/gameTitleService");
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
-import reminder = require("../../features/reminders/cooldownReminderService");
+import reminder = require("../../features/notify/cooldownReminderService");
 import eventEngine = require("../../features/event/eventEngine");
 import type { OreDefLike } from "../../features/event/eventEngine";
 import { oreLabel } from "../../features/mining/oreLabel";

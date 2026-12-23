@@ -9,13 +9,13 @@ import {
   SeparatorBuilder,
 } from "discord.js";
 
-import worldEventService = require("../../features/world_event/worldEventService");
-import worldEventView = require("../../features/world_event/worldEventView");
-import { itemLabel, itemEmoji } from "../../features/world_event/worldEventItems";
+import worldEventService = require("../../features/worldEvent/worldEventService");
+import worldEventView = require("../../features/worldEvent/worldEventView");
+import { itemLabel, itemEmoji } from "../../features/worldEvent/worldEventItems";
 import worldEventScheduler = require("../../events/ready/worldEventScheduler");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
-import type { WorldEventDefConfig } from "../../features/world_event/worldEventService";
+import type { WorldEventDefConfig } from "../../features/worldEvent/worldEventService";
 import type { WorldEventDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";

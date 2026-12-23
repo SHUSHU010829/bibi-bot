@@ -24,10 +24,10 @@ import {
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import { DONOR_THEME_ITEM_ID, CARDNO_OPEN_ID } from "../donation/customCardNumber";
 import { getPickaxeRepairCost, applyRepairDiscount } from "../mining/mineService";
-import * as buildingService from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
 import { effectiveMaxOf, baseWithBonus, bonusSuffix } from "../mining/equipDurability";
 import * as dungeonService from "../mining/dungeonService";
-import * as orePriceEngine from "../market/orePriceEngine";
+import * as orePriceEngine from "../oreMarket/orePriceEngine";
 import * as eventEngine from "../event/eventEngine";
 import * as bossView from "../boss/bossView";
 import * as bossItems from "../boss/bossItems";

@@ -1,4 +1,4 @@
-// 每日行情（features/market/orePriceEngine）的文件型別。
+// 每日行情（features/oreMarket/orePriceEngine）的文件型別。
 // 礦石 / 魚 / 作物三種行情共用同一份 document，date 是 unique index。
 
 /** 物品 key → 當日價格或浮動係數 */

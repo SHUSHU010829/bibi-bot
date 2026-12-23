@@ -1,4 +1,4 @@
-// 公會系統（features/guild_club/*）的 collection 文件型別。
+// 公會系統（features/guildClub/*）的 collection 文件型別。
 // 命名混用 snake_case 與 camelCase 是照 DB 原樣：公會本體與 log 多為 snake_case，
 // 成員 / 申請 / 邀請的 userId / guildId / createdAt 則是 camelCase。
 

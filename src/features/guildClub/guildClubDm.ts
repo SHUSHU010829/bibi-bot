@@ -1,7 +1,7 @@
 import "colors";
 import { EmbedBuilder } from "discord.js";
 import type { Client } from "discord.js";
-import * as notifyPrefs from "../reminders/notifyPrefs";
+import * as notifyPrefs from "../notify/notifyPrefs";
 
 export async function notifyNewApplication(
   client: Client,

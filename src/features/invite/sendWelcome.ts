@@ -9,7 +9,7 @@ import {
 } from "discord.js";
 import { welcomeSystem } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
-import * as notifyPrefs from "../reminders/notifyPrefs";
+import * as notifyPrefs from "../notify/notifyPrefs";
 import type {
   Client,
   Guild,

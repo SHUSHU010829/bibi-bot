@@ -169,7 +169,7 @@ smoke 擋「載不起來」**。第 2 點的單元測試仍未動。
 | `\|\| {}` / `?? {}` 防禦性空物件 | **770 處**（236 檔） | 違反 CLAUDE.md「不做防禦性空轉」；也是 TS 非 strict 模式下 **1,029 個錯誤的主因**（`{}` union 成員上沒有該屬性）。轉檔時一併移除 |
 | `\|\| []` | 352 處 | 同上，但危害較小（array 存取不報錯） |
 | `console.log` vs 統一 logger | 1,121 處 console.log，只有 57 檔用 `utils/logger` | 不在本計畫範圍，但轉檔時可順手換 |
-| 目錄命名疑似重複 | `features/level` vs `features/leveling`、`features/reminder` vs `features/reminders`、`features/market` vs `features/marketplace` | 各自內容不同（例：`reminder` 是倒數提醒、`reminders` 是冷卻通知設定），但命名會誤導。Phase 7 統一改名 |
+| 目錄命名疑似重複 | `features/level` vs `features/leveling`、`features/reminder` vs `features/reminders`、`features/market` vs `features/marketplace` | 各自內容不同（例：`reminder` 是倒數提醒、`reminders` 是冷卻通知設定），但命名會誤導。**已於 Phase 7 統一改名，見 §10.3。** |
 | `src/utils/cardRenderer.js` 硬寫 Worker 檔名 | `new Worker(path.join(__dirname, "cardRenderWorker.js"))` | 轉 `.ts` 後路徑仍指向編譯後的 `.js`，**只有在編譯到 dist 的方案下才正確**（又一個支持 §4.1 的理由） |
 | `src/config/survey/index.js` 動態 require JSON | `require(path.join(templatesDir, file))` | tsc **不會**把這些 JSON 複製到 dist，必須加 copy 步驟（§7.1） |
 | `findOneAndUpdate` 的 `res.value \|\| res` 死碼 | **135 處 / 61 檔**（marketplaceService 單檔 14 處；`.value \|\| upd` 41、`.value \|\| res` 28、`.value \|\| locked` 19、`.value \|\| updated` 17、`.value \|\| result` 6） | **Phase 1 由 tsc 抓出來的真實發現**。mongodb v6 的 `findOneAndUpdate` 預設回傳 `WithId<T> \| null`（文件本身），沒有 v5 的 `{ value }` 包裝，所以 `.value` 永遠是 undefined、`\|\| x` 那半邊永遠成立。**兩種下場**：`upsert` + `returnDocument: "after"` 時 `res` 必不為 null，行為正確；但**沒有 upsert 時 `res` 會是 null，`res.value` 直接丟 TypeError**（economy 轉換時實際踩到，見 §10 第二批）。各模組轉換時順手清掉（`miningProfile.js` 與 `features/economy/` 已清） |
@@ -200,7 +200,7 @@ smoke 擋「載不起來」**。第 2 點的單元測試仍未動。
  54  src/features/theft/theftService.js
  51  src/features/fishing/fishService.js
  43  src/commands/mining/dungeon.js
- 43  src/commands/guild_club/guild.js
+ 43  src/commands/guildClub/guild.js
  39  src/features/boss/bossEngine.js
  38  src/features/marketplace/marketplaceService.js
 ```
@@ -442,7 +442,7 @@ async function h() {}; export = h;     →  typeof = function                   
 2. features/economy/*       ✅ 第二批（#827 解循環 + #829 轉 15 檔）
 3. features/mining/*        ✅ 第三批（上半 17 檔資料層 + 下半 dungeonService / mineService）
 4. features/fishing/*       ✅ 第四批（6 檔）
-5. features/guild_club/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
+5. features/guildClub/*  ✅ 第五批（#838 service 15 檔 + #839 view 3 檔）
 6. features/stock/*        ✅ 第六批（#841 service 17 檔 + view 3 檔）
 7. features/boss/*、features/dungeon/*  ✅ 第七批（#843 dungeon 6 檔 + #844 boss service 10 檔 + #845 boss view 4 檔）
 8. features/marketplace/*、features/theft/*  ✅ 第八批（#847 marketplace 5 檔 + #848 theft 4 檔）
@@ -525,7 +525,7 @@ async function h() {}; export = h;     →  typeof = function                   
 
 - ✅ interactionCreate 的 handler 註冊表（#888 / #889，2026-12-23）。
 - ✅ 拆 `connectDb.ts`（2,091 行）→ `db/collections.ts` + `db/indexes.ts`（#890，2026-12-23）。
-- 統一目錄命名（`level`/`leveling`、`reminder`/`reminders`、`market`/`marketplace`）。
+- ✅ 統一目錄命名（`level`/`leveling`、`reminder`/`reminders`、`market`/`marketplace`，外加兩個 snake_case 目錄，2026-12-23）。
 - `console.log`（1,131 處）→ 統一 logger。
 - `client` 服務定位器 → `db` 物件注入（移除 125 個掛在 Client 上的屬性）。
 
@@ -2037,7 +2037,7 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 |---|---|---|
 | interactionCreate 的 handler 註冊表 | ✅ 2026-12-23 完成並部署 | #888（派發機制）、#889（89 支 handler 標 `customIdPrefixes`） |
 | 拆 `connectDb.ts` | ✅ 2026-12-23 完成並部署 | #890 |
-| 統一目錄命名（`level`/`leveling` 等） | 未開始 | |
+| 統一目錄命名（`level`/`leveling` 等） | ✅ 2026-12-23 完成並部署 | #PRNUM |
 | `console.log` → 統一 logger | 未開始 | 1,131 處 |
 | `client` 服務定位器 → `db` 物件注入 | 未開始（風險最高，約 2,200 處 / 341 檔） | |
 
@@ -2081,3 +2081,26 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 10. **`findOneAndUpdate` 不要再寫 `res.value || res`**：mongodb v6 直接回傳文件，`.value` 是 v5 殘留的死碼。沒有 `upsert` 時它會回 `null`，`res.value` 是會真的丟 TypeError 的（§2.8）。
 11. **不要用「函式內 lazy require」繞過循環依賴**。那個寫法通常還會配一個吞掉載入錯誤的 `try/catch`，把「模組還沒載好」偽裝成業務錯誤。正解是把被繞的那一側改成既有事件的訂閱者（`events/ready/*Listener.js` + eventBus），模式見 §10 的 #827。
 12. **原始碼裡不要寫原始控制位元組**，要用跳脫字元（`\0`、`\x1b`）。寫成原始位元組會讓 `grep` 與 `git diff` 把整個檔案當 binary 而預設不顯示內容，之後在那個檔裡搜任何東西都會落空（§2.8）。
+
+### 統一目錄命名（#PRNUM）
+
+純搬移，**行為零變化**：沒有任何載入器依賴這些目錄名（`eventHandler` 只掃 `src/events/`，
+指令載入器只掃 `src/commands/`，兩者都是逐檔 require，不看分類資料夾叫什麼），
+所以改名只牽涉 import 路徑與文件。
+
+| 舊 | 新 | 理由 |
+|---|---|---|
+| `features/level/handlers/{giveRoleXp,levelRoles}.ts` | `features/leveling/handlers/` | `level` 整個目錄只有這兩支指令 handler，核心邏輯一直都在 `leveling`。併過去之後 `features/level` 消失，不再有「兩個等級目錄」。 |
+| `features/reminders/` | `features/notify/` | 裡面是冷卻到點 DM（`cooldownReminderService`）＋通知總開關（`notifyPrefs` / `notifySettingsView`），本質是「通知」而不是 `/提醒`。改名之後跟 `features/reminder`（`/提醒` 指令的服務）不會再混。 |
+| `features/market/` | `features/oreMarket/` | 只有 `orePriceEngine`（每日礦石市價），呼叫端早就叫 `oreMarketScheduler` / `commands/mining/oreMarket`。 |
+| `features/guild_club/`、`commands/guild_club/` | `features/guildClub/`、`commands/guildClub/` | 全專案唯二的 snake_case 目錄之一；其餘 48 個 feature 目錄都是 camelCase。 |
+| `features/world_event/`、`commands/world_event/` | `features/worldEvent/`、`commands/worldEvent/` | 同上。 |
+
+保持不變（**不是**資料夾名稱，改了會壞）：DB 欄位 `guild_club_id` / `guild_club_name`、
+config 檔 `src/config/guild_club.json`、HTTP 路由 `/api/v1/guild_clubs`、
+collection 名稱、customId 前綴、`source: "world_event"` 這類寫進 DB 的標記。
+`features/reminder`（`/提醒`）與 `features/marketplace`（拍賣行）名稱沿用，沒有動。
+
+驗收：`tsc --noEmit` 0 錯、`npm run build`（含 clean）、`test:dist`、`smoke:dist`、
+`madge --circular src` 0 條、111 支指令的 `data` JSON 與 master 逐字相同、
+`dist/` 對 master 逐檔 diff 只有檔案路徑搬家（內容差異僅限 import 路徑字串）。

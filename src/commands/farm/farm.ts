@@ -10,7 +10,7 @@ import { getOrCreate } from "../../features/mining/miningProfile";
 import farmService = require("../../features/farm/farmService");
 import { buildFarmContainer } from "../../features/farm/farmView";
 import { resolveStamina, staminaMax, getMemberClub } from "../../features/mining/dungeonService";
-import worldEventBuffs = require("../../features/world_event/worldEventBuffs");
+import worldEventBuffs = require("../../features/worldEvent/worldEventBuffs");
 import { getFoodFarmYieldBonus } from "../../features/fishing/cookService";
 
 import toCommandJSON = require("../../utils/commandData");

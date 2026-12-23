@@ -21,7 +21,7 @@ import floorService = require("../../features/dungeon/floorService");
 import diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import dungeonQuestHooks = require("../../features/quests/dungeonQuestHooks");
-import reminder = require("../../features/reminders/cooldownReminderService");
+import reminder = require("../../features/notify/cooldownReminderService");
 import { buildOverflowConfirmView } from "../../features/mining/overflowConfirm";
 import { COIN_EMOJI } from "../../constants/coin";
 import gameTitleService = require("../../features/gameTitles/gameTitleService");
