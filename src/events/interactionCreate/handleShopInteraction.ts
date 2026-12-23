@@ -742,4 +742,13 @@ async function handleShopInteraction(client: Client, interaction: ButtonInteract
   }
 }
 
-export = handleShopInteraction;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [
+  CAT_SELECT_ID, NAV_PREFIX, BUY_PREFIX, QTY_BUY_MODAL_PREFIX, CONFIRM_PREFIX, CANCEL_ID,
+  EQUIP_BTN_PREFIX, TITLE_OPEN_PREFIX, EQUIP_SELECT_PREFIX, UNIFIED_EQUIP_ID, TITLE_SELECT_ID,
+  TITLE_MODAL_PREFIX, CARDNO_OPEN_ID, CARDNO_MODAL_ID, CUSTOM_COLOR_MODAL_ID,
+] as const;
+
+export = Object.assign(handleShopInteraction, { customIdPrefixes });

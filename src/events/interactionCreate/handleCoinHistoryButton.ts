@@ -69,4 +69,9 @@ async function handleCoinHistoryButton(client: Client, interaction: ButtonIntera
   }
 }
 
-export = handleCoinHistoryButton;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [`${BUTTON_PREFIX}_`] as const;
+
+export = Object.assign(handleCoinHistoryButton, { customIdPrefixes });

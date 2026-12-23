@@ -300,4 +300,12 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
   }
 }
 
-export = handleCookButton;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [
+  COOK_TAB_PREFIX, COOK_CONFIRM_PREFIX, COOK_GO_PREFIX, COOK_CANCEL_PREFIX,
+  COOK_CUSTOM_PREFIX, COOK_MODAL_PREFIX,
+] as const;
+
+export = Object.assign(handleCookButton, { customIdPrefixes });

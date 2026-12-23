@@ -18,7 +18,7 @@ import {
 import * as userSettings from "./userSettings";
 import type { Client } from "discord.js";
 
-const CUSTOM_ID_PREFIX = "usersettings";
+export const CUSTOM_ID_PREFIX = "usersettings";
 const ACTIONS = ["publicProfile"];
 
 function buildCustomId(userId: string, action: string) {

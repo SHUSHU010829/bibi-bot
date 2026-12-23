@@ -622,4 +622,13 @@ async function handleEventInteraction(client: Client, interaction: ButtonInterac
   }
 }
 
-export = handleEventInteraction;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [
+  "eventcreate_confirm_", "eventcreate_cancel_", "event_join_", "event_manage_",
+  "event_settle_", "event_cancel_", "event_toggleopen_", "event_pick_", "event_fundconfirm_",
+  "event_amounts_",
+] as const;
+
+export = Object.assign(handleEventInteraction, { customIdPrefixes });
