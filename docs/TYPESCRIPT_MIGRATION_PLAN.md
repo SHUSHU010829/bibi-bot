@@ -2037,7 +2037,7 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 |---|---|---|
 | interactionCreate 的 handler 註冊表 | ✅ 2026-12-23 完成並部署 | #888（派發機制）、#889（89 支 handler 標 `customIdPrefixes`） |
 | 拆 `connectDb.ts` | ✅ 2026-12-23 完成並部署 | #890 |
-| 統一目錄命名（`level`/`leveling` 等） | ✅ 2026-12-23 完成並部署 | #PRNUM |
+| 統一目錄命名（`level`/`leveling` 等） | ✅ 2026-12-23 完成並部署 | #891 |
 | `console.log` → 統一 logger | 未開始 | 1,131 處 |
 | `client` 服務定位器 → `db` 物件注入 | 未開始（風險最高，約 2,200 處 / 341 檔） | |
 
@@ -2082,7 +2082,7 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 11. **不要用「函式內 lazy require」繞過循環依賴**。那個寫法通常還會配一個吞掉載入錯誤的 `try/catch`，把「模組還沒載好」偽裝成業務錯誤。正解是把被繞的那一側改成既有事件的訂閱者（`events/ready/*Listener.js` + eventBus），模式見 §10 的 #827。
 12. **原始碼裡不要寫原始控制位元組**，要用跳脫字元（`\0`、`\x1b`）。寫成原始位元組會讓 `grep` 與 `git diff` 把整個檔案當 binary 而預設不顯示內容，之後在那個檔裡搜任何東西都會落空（§2.8）。
 
-### 統一目錄命名（#PRNUM）
+### 統一目錄命名（#891）
 
 純搬移，**行為零變化**：沒有任何載入器依賴這些目錄名（`eventHandler` 只掃 `src/events/`，
 指令載入器只掃 `src/commands/`，兩者都是逐檔 require，不看分類資料夾叫什麼），
