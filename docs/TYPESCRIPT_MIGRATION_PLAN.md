@@ -78,7 +78,7 @@ client.stockMarketCollection       79 次
 
 **對遷移的意義**：這其實是**好事**。因為存取集中在 `client` 這一個介面上，只要對 discord.js 的 `Client` 做一次模組擴充，**不用改任何一行業務程式碼**，全專案 1,000+ 處資料存取就同時有了型別與自動補全。這是整個計畫裡投入產出比最高的一步（見 §6.1）。
 
-**長期債**：`connectDb.js` 同時負責「建連線 / 宣告 collection / 掛 client / 建索引」四件事，2,071 行無法 review。建議在 Phase 1 順手拆成 `src/db/collections.ts`（宣告 + 型別）與 `src/db/indexes.ts`（建索引），但**不要**在同一個 PR 裡做（見 §8 的單軸原則）。
+**長期債**：`connectDb.js` 同時負責「建連線 / 宣告 collection / 掛 client / 建索引」四件事，2,071 行無法 review。建議在 Phase 1 順手拆成 `src/db/collections.ts`（宣告 + 型別）與 `src/db/indexes.ts`（建索引），但**不要**在同一個 PR 裡做（見 §8 的單軸原則）。**已於 Phase 7 完成（#890），見 §10.3。**
 
 ### 2.2 `config` 是單一扁平命名空間
 
@@ -523,11 +523,13 @@ async function h() {}; export = h;     →  typeof = function                   
 
 這些**不屬於**TS 遷移，但遷移完成後做起來會安全很多：
 
-- 拆 `connectDb.ts`（2,071 行）→ `db/collections.ts` + `db/indexes.ts`。
-- `client` 服務定位器 → `db` 物件注入（移除 125 個掛在 Client 上的屬性）。
+- ✅ interactionCreate 的 handler 註冊表（#888 / #889，2026-12-23）。
+- ✅ 拆 `connectDb.ts`（2,091 行）→ `db/collections.ts` + `db/indexes.ts`（#890，2026-12-23）。
 - 統一目錄命名（`level`/`leveling`、`reminder`/`reminders`、`market`/`marketplace`）。
-- `console.log`（1,121 處）→ 統一 logger。
-- interactionCreate 的 handler 註冊表（若 Phase 5 未做）。
+- `console.log`（1,131 處）→ 統一 logger。
+- `client` 服務定位器 → `db` 物件注入（移除 125 個掛在 Client 上的屬性）。
+
+進度明細見 §10.3。
 
 ---
 
@@ -2025,9 +2027,41 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 
 **接下來可以考慮的**（都不在 `strict` 裡，§10.1 已盤點）：
 `noUncheckedIndexedAccess` 910、`exactOptionalPropertyTypes` 289、
-`noImplicitReturns` 83、`noUnusedLocals` 59。Phase 7（結構重構）是另一個專案。
+`noImplicitReturns` 83、`noUnusedLocals` 59。
 
 ---
+
+## 10.3 Phase 7（結構重構）進度
+
+| 項目 | 狀態 | PR |
+|---|---|---|
+| interactionCreate 的 handler 註冊表 | ✅ 2026-12-23 完成並部署 | #888（派發機制）、#889（89 支 handler 標 `customIdPrefixes`） |
+| 拆 `connectDb.ts` | ✅ 2026-12-23 完成並部署 | #890 |
+| 統一目錄命名（`level`/`leveling` 等） | 未開始 | |
+| `console.log` → 統一 logger | 未開始 | 1,131 處 |
+| `client` 服務定位器 → `db` 物件注入 | 未開始（風險最高，約 2,200 處 / 341 檔） | |
+
+### 拆 `connectDb.ts`（#890）
+
+2,091 行拆成三塊，**行為零變化**：
+
+| 檔案 | 行數 | 職責 |
+|---|---:|---|
+| `src/events/ready/connectDb.ts` | 45 | 重入防護、`MONGO_URI` fail fast、建連線、外層 try/catch |
+| `src/db/collections.ts` | 458 | 宣告 126 個 collection（含文件型別）＋掛上 `client` 的 135 個屬性 |
+| `src/db/indexes.ts` | 1,700 | 建索引、移除孤兒 collection 與冗餘索引、幾段 idempotent 的一次性資料修補 |
+
+`declareCollections()` 回傳所有 collection，型別 `DbCollections = ReturnType<typeof declareCollections>`
+再餵給 `ensureIndexes(database, collections)`，所以新增 collection 只要改一個檔，型別自動流到索引那邊。
+
+**不要重排 `indexes.ts` 的內容**：索引之間夾著一次性資料修補，有幾段必須先於它依賴的唯一索引執行
+（例：FoodList 補 `category` 要在 `uniq_food_identity` 之前，否則重複資料會讓建索引失敗）。
+照職責再拆成 indexes / migrations 兩檔就會打亂這個順序。
+
+**驗證方式（這種「搬家型」重構沒辦法逐檔 diff dist）**：用假的 mongodb driver 攔 `MongoClient`，
+把 `collection()` / `createIndex()` / `dropIndex()` / `dropCollection()` / `updateMany()` …
+依序記下來，對 master 與本分支各跑一次 `connectDb`，逐行 diff。實測兩邊都是
+**437 個操作、順序與參數完全相同**，掛到 `client` 的也都是同樣 135 個屬性。
 
 ---
 
