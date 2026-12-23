@@ -1,12 +1,12 @@
 import "colors";
-import type { RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
+import type { Client, RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
 
 import { serverId } from "../../config";
 import getApplicationCommands = require("../../utils/getApplicationCommands");
 import getLocalCommands = require("../../utils/getLocalCommands");
 import toCommandJSON = require("../../utils/commandData");
 
-async function registerCommands(client) {
+async function registerCommands(client: Client) {
   try {
     console.log("🔄 [COMMAND REGISTRY] Starting command registration...".cyan);
     const localCommands = await getLocalCommands();

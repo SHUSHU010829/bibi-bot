@@ -1,10 +1,11 @@
 import "colors";
 import { DateTime } from "luxon";
+import type { Client, VoiceBasedChannel, VoiceState } from "discord.js";
 
 // 儲存用戶進入語音頻道的時間
 const voiceJoinTimes = new Map();
 
-async function voiceStats(client, oldState, newState) {
+async function voiceStats(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
     const voiceStatsCollection = client.voiceStatsCollection;
 
@@ -15,24 +16,29 @@ async function voiceStats(client, oldState, newState) {
 
     const member = newState.member || oldState.member;
     const guild = newState.guild || oldState.guild;
+    // 成員已離開伺服器時兩邊的 member 都可能是 null
+    if (!member) return;
 
     // 忽略機器人
     if (member.user.bot) return;
 
     const userId = member.id;
     const guildId = guild.id;
-    const today = DateTime.now().setZone("Asia/Taipei").toISODate();
+    // DateTime.now() 一定有效，toISODate() 不會回 null
+    const today = DateTime.now().setZone("Asia/Taipei").toISODate() as string;
 
     // 用戶加入語音頻道
     if (!oldState.channelId && newState.channelId) {
+      // channelId 有值代表 channel 也在
+      const joinedChannel = newState.channel as VoiceBasedChannel;
       voiceJoinTimes.set(`${userId}-${guildId}`, {
         channelId: newState.channelId,
-        channelName: newState.channel.name,
+        channelName: joinedChannel.name,
         joinedAt: new Date(),
       });
 
       console.log(
-        `[VOICE STATS] ${member.user.tag} joined ${newState.channel.name}`.cyan
+        `[VOICE STATS] ${member.user.tag} joined ${joinedChannel.name}`.cyan
       );
     }
 
@@ -72,14 +78,15 @@ async function voiceStats(client, oldState, newState) {
 
     // 用戶切換到新頻道時更新加入時間
     if (oldState.channelId && newState.channelId && oldState.channelId !== newState.channelId) {
+      const movedChannel = newState.channel as VoiceBasedChannel;
       voiceJoinTimes.set(`${userId}-${guildId}`, {
         channelId: newState.channelId,
-        channelName: newState.channel.name,
+        channelName: movedChannel.name,
         joinedAt: new Date(),
       });
 
       console.log(
-        `[VOICE STATS] ${member.user.tag} switched to ${newState.channel.name}`.cyan
+        `[VOICE STATS] ${member.user.tag} switched to ${movedChannel.name}`.cyan
       );
     }
   } catch (error) {

@@ -1,8 +1,9 @@
 import "colors";
 import { levelSystem } from "../../config";
 import * as voiceSessionStore from "../../utils/voiceSessionStore";
+import type { Client, VoiceState } from "discord.js";
 
-async function voiceXp(client, oldState, newState) {
+async function voiceXp(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
     if (!levelSystem?.enabled) return;
     if (!client.voiceXpSessions) client.voiceXpSessions = new Map();

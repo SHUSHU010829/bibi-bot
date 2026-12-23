@@ -14,6 +14,7 @@ import * as treasuryService from "../../features/stock/treasuryService";
 import { rollingWindow } from "../../features/stock/leaderboardService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 function treasuryCfg() {
   return stockSystem?.treasury || {};
@@ -41,11 +42,12 @@ function weightedSampleDistinct<T>(items: T[], k: number, weightFn: (x: T) => nu
 }
 
 // 交易抽獎：本週成交額當抽獎券，加權抽 N 名平分彩池。無交易則不動用（rollover）。
-async function runRaffle(client, guildId, pot) {
+async function runRaffle(client: Client, guildId: string, pot: number) {
   if (pot <= 0) return { paid: 0, winners: [] };
   const window = rollingWindow(7);
-  const rows: { _id: string; turnover: number }[] = await client.stockTransactionsCollection
-    .aggregate([
+  type TurnoverRow = { _id: string; turnover: number };
+  const rows: TurnoverRow[] = await client.stockTransactionsCollection
+    .aggregate<TurnoverRow>([
       {
         $match: {
           guildId,
@@ -66,7 +68,7 @@ async function runRaffle(client, guildId, pot) {
       { $match: { turnover: { $gt: 0 } } },
     ])
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as TurnoverRow[]);
   if (!rows.length) return { paid: 0, winners: [] };
 
   const winnersCount = Math.min(treasuryCfg().raffleWinners ?? 3, rows.length);
@@ -92,28 +94,29 @@ async function runRaffle(client, guildId, pot) {
 }
 
 // 散戶回饋：目前有持股且資產低於門檻者均分回饋池。無合格者則不動用（rollover）。
-async function runRebate(client, guildId, pot) {
-  if (pot <= 0) return { paid: 0, count: 0 };
+async function runRebate(client: Client, guildId: string, pot: number) {
+  if (pot <= 0) return { paid: 0, count: 0, per: 0 };
   const holders = await client.userPortfolioCollection
     .distinct("userId", { guildId, shares: { $gt: 0 } })
     .catch(() => [] as string[]);
-  if (!holders.length) return { paid: 0, count: 0 };
+  if (!holders.length) return { paid: 0, count: 0, per: 0 };
 
   const eligibleBelow = treasuryCfg().rebate?.eligibleBelow ?? 50000;
-  const coinsDocs: { userId: string; totalCoins?: number }[] = await client.userCoinsCollection
+  type CoinsRow = { userId: string; totalCoins?: number };
+  const coinsDocs: CoinsRow[] = await client.userCoinsCollection
     .find({ guildId, userId: { $in: holders } })
-    .project({ userId: 1, totalCoins: 1 })
+    .project<CoinsRow>({ userId: 1, totalCoins: 1 })
     .toArray()
-    .catch(() => []);
+    .catch(() => [] as CoinsRow[]);
   const coinByUser = new Map(coinsDocs.map((c) => [c.userId, c.totalCoins || 0]));
   const eligible = holders.filter((u) => (coinByUser.get(u) || 0) < eligibleBelow);
-  if (!eligible.length) return { paid: 0, count: 0 };
+  if (!eligible.length) return { paid: 0, count: 0, per: 0 };
 
   const per = Math.floor(pot / eligible.length);
-  if (per <= 0) return { paid: 0, count: 0 };
+  if (per <= 0) return { paid: 0, count: 0, per: 0 };
 
   const spent = await treasuryService.spendFromTreasury(client, guildId, per * eligible.length);
-  if (spent <= 0) return { paid: 0, count: 0 };
+  if (spent <= 0) return { paid: 0, count: 0, per: 0 };
 
   for (const userId of eligible) {
     await grantCoins(client, {
@@ -127,18 +130,26 @@ async function runRebate(client, guildId, pot) {
   return { paid: per * eligible.length, count: eligible.length, per };
 }
 
-async function announce(client, guildId, raffle, rebate, remaining) {
+type RaffleWinner = Awaited<ReturnType<typeof runRaffle>>["winners"][number];
+
+async function announce(
+  client: Client,
+  guildId: string,
+  raffle: Awaited<ReturnType<typeof runRaffle>>,
+  rebate: Awaited<ReturnType<typeof runRebate>>,
+  remaining: number,
+) {
   const channelId = stockSystem?.reportChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
 
   const guild = client.guilds.cache.get(guildId);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
 
   const raffleLine = raffle.winners.length
     ? raffle.winners
-        .map((w) => `🎟️ ${nameOf(w.userId)} — **+${w.prize.toLocaleString()}**`)
+        .map((w: RaffleWinner) => `🎟️ ${nameOf(w.userId)} — **+${w.prize.toLocaleString()}**`)
         .join("\n")
     : "本週無人交易，彩金滾入下週 🔁";
 
@@ -178,7 +189,7 @@ async function announce(client, guildId, raffle, rebate, remaining) {
     .catch(() => {});
 }
 
-async function processGuild(client, guildId) {
+async function processGuild(client: Client, guildId: string) {
   const tre = await treasuryService.getTreasury(client, guildId);
   const balance = tre.balance || 0;
   if (balance <= 0) return null;
@@ -202,7 +213,7 @@ async function processGuild(client, guildId) {
   return { guildId };
 }
 
-async function runTreasuryDraw(client) {
+async function runTreasuryDraw(client: Client) {
   if (!client.stockTreasuryCollection) return { processed: 0 };
   const guildIds = await client.stockTreasuryCollection
     .distinct("guildId", { balance: { $gt: 0 } })
@@ -219,7 +230,7 @@ async function runTreasuryDraw(client) {
   return { processed };
 }
 
-async function stockTreasuryScheduler(client) {
+async function stockTreasuryScheduler(client: Client) {
   if (!stockSystem?.enabled) return;
   const cfg = treasuryCfg();
   if (cfg.enabled === false) return;

@@ -142,6 +142,12 @@ export interface EventDef {
   quests?: EventQuestDef[];
   exchange?: EventExchangeDef[];
   announcementText?: string;
+  /**
+   * 單一活動覆寫公告頻道 / 身分組。目前 events.json 的活動條目都沒給，
+   * 實際一律走 eventSystem 頂層的設定，但讀取端保留這層覆寫。
+   */
+  announceChannelId?: string;
+  announceRoleId?: string;
 }
 
 /** getEventQuests / getEventExchanges 回傳的「帶活動資訊」版本 */

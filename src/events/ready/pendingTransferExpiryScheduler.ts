@@ -3,15 +3,19 @@ import { MessageFlags } from "discord.js";
 import { registerCron } from "../../utils/cronRegistry";
 import * as pendingTransferService from "../../features/economy/pendingTransferService";
 import { buildRefundContainer } from "../../features/economy/pendingTransferView";
+import type { PendingTransfer } from "../../types/db";
+import type { Client, GuildTextBasedChannel } from "discord.js";
 
 // 每 5 分鐘掃過期的待收轉帳 / 贈送：逾時未答覆 → 退回寄件方、編輯原訊息移除按鈕、DM 通知雙方。
 
-async function editOriginalMessage(client, offer) {
+async function editOriginalMessage(client: Client, offer: PendingTransfer) {
   if (!offer.channel_id || !offer.message_id) return;
   try {
-    const channel =
-      client.channels.cache.get(offer.channel_id) ||
-      (await client.channels.fetch(offer.channel_id).catch(() => null));
+    // 託管轉帳的卡片一定發在文字頻道（要 fetch 回原訊息改成退款畫面）
+    const channel = (client.channels.cache.get(offer.channel_id) ||
+      (await client.channels
+        .fetch(offer.channel_id)
+        .catch(() => null))) as GuildTextBasedChannel | null;
     if (!channel) return;
     const message = await channel.messages.fetch(offer.message_id).catch(() => null);
     if (!message) return;
@@ -25,14 +29,14 @@ async function editOriginalMessage(client, offer) {
   }
 }
 
-function dm(client, userId, content) {
+function dm(client: Client, userId: string, content: string) {
   client.users
     .fetch(userId)
     .then((u) => u.send({ content }))
     .catch(() => {});
 }
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   const expired = await pendingTransferService.sweepExpired(client);
   for (const offer of expired) {
     await editOriginalMessage(client, offer);
@@ -43,7 +47,7 @@ async function sweepOnce(client) {
   return { expired: expired.length, reminded };
 }
 
-async function pendingTransferExpiryScheduler(client) {
+async function pendingTransferExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "pendingTransfer.expiry",
     label: "待收轉帳／贈送逾時退回＋提醒",

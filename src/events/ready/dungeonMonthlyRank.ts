@@ -23,10 +23,13 @@ import { dungeon } from "../../config";
 import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 const TITLE_ID = "dungeon_conqueror";
 const MEDALS = ["🥇", "🥈", "🥉"];
 const TZ = "Asia/Taipei";
+type MonthWindow = ReturnType<typeof previousMonthWindow>;
+type DungeonRanking = Awaited<ReturnType<typeof rankByMonth>>;
 
 function previousMonthWindow() {
   const monthStart = DateTime.now().setZone(TZ).startOf("month");
@@ -39,7 +42,7 @@ function previousMonthWindow() {
 }
 
 // 依 DungeonRuns 加總「上個月 5F 勝場」排名。
-async function rankByMonth(client, guildId, window, limit = 10) {
+async function rankByMonth(client: Client, guildId: string, window: MonthWindow, limit = 10) {
   if (!client?.dungeonRunsCollection) return [];
   return client.dungeonRunsCollection
     .aggregate([
@@ -60,7 +63,7 @@ async function rankByMonth(client, guildId, window, limit = 10) {
     .catch(() => []);
 }
 
-async function guildsWithRuns(client, window) {
+async function guildsWithRuns(client: Client, window: MonthWindow) {
   if (!client?.dungeonRunsCollection) return [];
   return client.dungeonRunsCollection
     .distinct("guild_id", {
@@ -71,7 +74,7 @@ async function guildsWithRuns(client, window) {
     .catch(() => []);
 }
 
-async function dethronePrevious(client, guildId, winnerId) {
+async function dethronePrevious(client: Client, guildId: string, winnerId: string) {
   if (!client.userLevelsCollection) return [];
   const prev = await client.userLevelsCollection
     .find({ guildId, gameTitles: TITLE_ID })
@@ -89,13 +92,20 @@ async function dethronePrevious(client, guildId, winnerId) {
   return dethroned;
 }
 
-async function announceConqueror(client, guildId, winnerId, ranking, window, dethroned) {
+async function announceConqueror(
+  client: Client,
+  guildId: string,
+  winnerId: string,
+  ranking: DungeonRanking,
+  window: MonthWindow,
+  dethroned: string[],
+) {
   const announceChannelId = gameTitleService.announceChannelId();
   if (!announceChannelId) return;
-  const channel = await client.channels.fetch(announceChannelId).catch((e) => {
+  const channel = (await client.channels.fetch(announceChannelId).catch((e) => {
     console.log(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
     return null;
-  });
+  })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
     console.log(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 不是文字頻道，公告未發出`.yellow);
@@ -103,13 +113,13 @@ async function announceConqueror(client, guildId, winnerId, ranking, window, det
   }
 
   const guild = client.guilds.cache.get(guildId);
-  const lines = ranking.slice(0, 3).map((r, i) => {
+  const lines = ranking.slice(0, 3).map((r: DungeonRanking[number], i: number) => {
     const medal = MEDALS[i] || "•";
     const display = plainifyUserMentions(guild, `<@${r.userId}>`);
     return `${medal} ${display}：${r.clears} 勝`;
   });
   const dethroneLine = dethroned.length
-    ? `卸任：${dethroned.map((id) => plainifyUserMentions(guild, `<@${id}>`)).join("、")}`
+    ? `卸任：${dethroned.map((id: string) => plainifyUserMentions(guild, `<@${id}>`)).join("、")}`
     : "—";
 
   const container = new ContainerBuilder()
@@ -138,7 +148,7 @@ async function announceConqueror(client, guildId, winnerId, ranking, window, det
   });
 }
 
-async function processGuild(client, guildId, window) {
+async function processGuild(client: Client, guildId: string, window: MonthWindow) {
   const ranking = await rankByMonth(client, guildId, window);
   if (!ranking.length) return null;
 
@@ -191,7 +201,7 @@ async function processGuild(client, guildId, window) {
   return { guildId, winnerId, clears: ranking[0].clears };
 }
 
-async function runMonthlyRank(client) {
+async function runMonthlyRank(client: Client) {
   const window = previousMonthWindow();
   const guildIds = await guildsWithRuns(client, window);
   if (!guildIds.length) {
@@ -210,7 +220,7 @@ async function runMonthlyRank(client) {
   return { processed };
 }
 
-async function dungeonMonthlyRank(client) {
+async function dungeonMonthlyRank(client: Client) {
   if (!dungeon?.enabled) return;
 
   registerCron(client, {

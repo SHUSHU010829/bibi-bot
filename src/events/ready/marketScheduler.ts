@@ -13,6 +13,8 @@ AttachmentBuilder,
 import { DateTime } from "luxon";
 
 import { stockSystem } from "../../config";
+import type { MarketSentiment, StockMarketDoc } from "../../types/db/stock";
+import type { WithId } from "mongodb";
 import { nextPriceAdvanced, nextFairValue, stockDrift, poolParams, poolInitialPrice, clampToLimit, limitBounds, priceImpact } from "../../features/stock/priceEngine";
 import { rollRandomEvent } from "../../features/stock/eventEngine";
 import { isMarketOpen } from "../../features/stock/tradeService";
@@ -22,6 +24,7 @@ import { runMarginScan } from "../../features/stock/shortService";
 import { backfillPoolStocks } from "../../features/stock/seedService";
 import * as treasuryService from "../../features/stock/treasuryService";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 const SENTIMENT_LABEL = {
   bull: "🐂 牛市",
@@ -32,19 +35,19 @@ const SENTIMENT_LABEL = {
 // tick 心跳計數（節流用）：每 N 次成功 tick log 一次摘要，確認排程還活著。
 let tickCount = 0;
 
-function pickWeightedSentiment(weights) {
+function pickWeightedSentiment(weights: Record<string, number> | undefined): MarketSentiment {
   const entries = Object.entries(weights || {}).filter(([, w]) => Number(w) > 0);
   if (entries.length === 0) return "sideways";
   const total = entries.reduce((s, [, w]) => s + Number(w), 0);
   let r = Math.random() * total;
   for (const [k, w] of entries) {
     r -= Number(w);
-    if (r <= 0) return k;
+    if (r <= 0) return k as MarketSentiment;
   }
-  return entries[entries.length - 1][0];
+  return entries[entries.length - 1][0] as MarketSentiment;
 }
 
-async function rotateSentimentOnce(client) {
+async function rotateSentimentOnce(client: Client) {
   const cfg = stockSystem?.sentimentRotation;
   if (!cfg?.enabled) return { rotated: 0 };
   const guildIds = await listGuildIdsWithMarket(client);
@@ -54,7 +57,10 @@ async function rotateSentimentOnce(client) {
       .find({ guildId, enabled: { $ne: false } })
       .toArray();
     if (stocks.length === 0) continue;
-    const prev = stocks[0]?.marketSentiment || stockSystem?.defaultMarketSentiment || "sideways";
+    // config 的 defaultMarketSentiment 型別上只是字串
+    const prev = (stocks[0]?.marketSentiment ||
+      stockSystem?.defaultMarketSentiment ||
+      "sideways") as MarketSentiment;
     const next = pickWeightedSentiment(cfg.weights);
     await client.stockMarketCollection.updateMany(
       { guildId, enabled: { $ne: false } },
@@ -70,10 +76,14 @@ async function rotateSentimentOnce(client) {
   return { rotated };
 }
 
-async function announceSentimentChange(client, prev, next) {
+async function announceSentimentChange(
+  client: Client,
+  prev: MarketSentiment,
+  next: MarketSentiment,
+) {
   const channelId = stockSystem?.announceChannelId || stockSystem?.broadcastChannelId || stockSystem?.reportChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
   if (prev === next) return;
   const color = next === "bull" ? 0x2ecc71 : next === "bear" ? 0xe74c3c : 0x95a5a6;
@@ -90,16 +100,16 @@ async function announceSentimentChange(client, prev, next) {
       ),
     );
   await channel
-    .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
+    .send({ components: [container], flags: MessageFlags.IsComponentsV2 as const })
     .catch(() => {});
 }
 
-async function listGuildIdsWithMarket(client) {
+async function listGuildIdsWithMarket(client: Client) {
   if (!client.stockMarketCollection) return [];
   return client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
 }
 
-async function tickOnce(client) {
+async function tickOnce(client: Client) {
   if (!isMarketOpen()) {
     return { ticked: 0, skipped: "market_closed" };
   }
@@ -201,7 +211,7 @@ async function tickOnce(client) {
 }
 
 // 突發事件 roll + 播報重繪，與價格 tick 拆開跑（較低頻，避免 Discord 編輯過於頻繁撞 rate limit）。
-async function broadcastOnce(client) {
+async function broadcastOnce(client: Client) {
   if (!isMarketOpen()) {
     return { skipped: "market_closed" };
   }
@@ -219,10 +229,10 @@ async function broadcastOnce(client) {
   return { guilds: guildIds.length };
 }
 
-async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean } = {}) {
+async function postMarketBroadcast(client: Client, guildId: string, opts: { forceNew?: boolean } = {}) {
   const channelId = stockSystem?.broadcastChannelId || stockSystem?.reportChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
 
   const stocks = await client.stockMarketCollection
@@ -251,7 +261,7 @@ async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean }
       ? `${(minutes / 60).toFixed(minutes % 60 === 0 ? 0 : 1)} 小時`
       : `${minutes} 分鐘`;
   const sentiment = stocks[0]?.marketSentiment || stockSystem?.defaultMarketSentiment || "sideways";
-  const sentimentLabel = SENTIMENT_LABEL[sentiment] || sentiment;
+  const sentimentLabel = SENTIMENT_LABEL[sentiment as MarketSentiment] || sentiment;
 
   // 每檔完整數據（現價 / 今日% / 週高低 / 成交量）放進走勢圖下方的表格，
   // 訊息文字只留漲跌停摘要，避免股票數量一多就變成一長串文字牆。
@@ -380,7 +390,7 @@ async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean }
   const payload = {
     components: [container],
     files: [attachment],
-    flags: MessageFlags.IsComponentsV2,
+    flags: MessageFlags.IsComponentsV2 as const,
   };
   const store = client.stockBroadcastCollection;
   const state = store ? await store.findOne({ guildId }).catch(() => null) : null;
@@ -417,7 +427,7 @@ async function postMarketBroadcast(client, guildId, opts: { forceNew?: boolean }
   }
 }
 
-async function runOpen(client) {
+async function runOpen(client: Client) {
   const guildIds = await listGuildIdsWithMarket(client);
   for (const guildId of guildIds) {
     // 把現價寫入今日 openPrice，並依情緒微調合理價（供均值回歸）
@@ -441,13 +451,17 @@ async function runOpen(client) {
   return { guilds: guildIds.length };
 }
 
-async function postOpenReport(client, guildId, stocks) {
+async function postOpenReport(
+  client: Client,
+  guildId: string,
+  stocks: WithId<StockMarketDoc>[],
+) {
   const channelId = stockSystem?.reportChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
   const lines = stocks.map(
-    (s) => `\`${s.symbol}\` ${s.name}：開盤 **${(s.currentPrice).toFixed(1)}**`
+    (s: WithId<StockMarketDoc>) => `\`${s.symbol}\` ${s.name}：開盤 **${(s.currentPrice).toFixed(1)}**`
   );
   const container = new ContainerBuilder()
     .setAccentColor(0x3498db)
@@ -462,11 +476,11 @@ async function postOpenReport(client, guildId, stocks) {
       ),
     );
   await channel
-    .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
+    .send({ components: [container], flags: MessageFlags.IsComponentsV2 as const })
     .catch(() => {});
 }
 
-async function runClose(client) {
+async function runClose(client: Client) {
   const guildIds = await listGuildIdsWithMarket(client);
   for (const guildId of guildIds) {
     await postCloseReport(client, guildId).catch((e) =>
@@ -476,10 +490,10 @@ async function runClose(client) {
   return { guilds: guildIds.length };
 }
 
-async function postCloseReport(client, guildId) {
+async function postCloseReport(client: Client, guildId: string) {
   const channelId = stockSystem?.reportChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
 
   const stocks = await client.stockMarketCollection
@@ -559,9 +573,12 @@ async function postCloseReport(client, guildId) {
     }
   }
 
-  const fmtList = (list) =>
+  const fmtList = (list: { symbol: string; change: number }[]) =>
     list
-      .map((r, i) => `${i + 1}. \`${r.symbol}\` ${r.change >= 0 ? "+" : ""}${r.change.toFixed(2)}%`)
+      .map(
+        (r, i: number) =>
+          `${i + 1}. \`${r.symbol}\` ${r.change >= 0 ? "+" : ""}${r.change.toFixed(2)}%`,
+      )
       .join("\n") || "—";
 
   const container = new ContainerBuilder()
@@ -606,11 +623,11 @@ async function postCloseReport(client, guildId) {
   );
 
   await channel
-    .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
+    .send({ components: [container], flags: MessageFlags.IsComponentsV2 as const })
     .catch(() => {});
 }
 
-async function marketScheduler(client) {
+async function marketScheduler(client: Client) {
   if (!stockSystem?.enabled) {
     console.log(`[STOCK] 股市系統未啟用，跳過排程`.gray);
     return;

@@ -13,12 +13,16 @@ ContainerBuilder,
 import config = require("../../config");
 import * as worldEventService from "../../features/world_event/worldEventService";
 import type { WorldEventDefConfig } from "../../features/world_event/worldEventService";
+import type { WorldEventDoc } from "../../types/db";
 import * as worldEventBuffs from "../../features/world_event/worldEventBuffs";
 import { formatBuff } from "../../features/buff/buffLabels";
 import { itemLabel } from "../../features/world_event/worldEventItems";
 import { errCode } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
-const eventDef = (id) => worldEventService.eventDef(id);
+const eventDef = (id: string) => worldEventService.eventDef(id);
+
+type WorldEvent = WorldEventDoc;
 
 const COLOR_OPEN = 0xf1c40f;
 const COLOR_BUFF = 0x2ecc71;
@@ -40,21 +44,24 @@ function resolveRoleId() {
 
 // 在 Components v2 訊息中加入 role mention：把 <@&ID> 放進 TextDisplay 並
 // 在 send 時帶 allowedMentions.roles 才會真的 ping（否則只顯示文字不通知）。
-function prependRoleMention(container, roleId) {
+function prependRoleMention(container: ContainerBuilder, roleId: string | null | undefined) {
   if (!roleId) return container;
   // 直接 mutate components 陣列：把第一個 TextDisplay 內容前面加上 ping
   const comps = container.components || [];
   for (const comp of comps) {
-    if (comp.data?.type === 10 /* TextDisplay */ || comp.constructor?.name === "TextDisplayBuilder") {
-      const current = comp.data?.content || "";
-      comp.setContent(`<@&${roleId}>\n${current}`);
+    // 就地改 builder 的 component：型別是所有 container 子元件的聯集，
+    // 這裡只動確定是 TextDisplay 的那一個
+    const node = comp as TextDisplayBuilder;
+    if (node.data?.type === 10 /* TextDisplay */ || comp.constructor?.name === "TextDisplayBuilder") {
+      const current = node.data?.content || "";
+      node.setContent(`<@&${roleId}>\n${current}`);
       return container;
     }
   }
   return container;
 }
 
-async function claimAnnounce(client, eventDbId, phase) {
+async function claimAnnounce(client: Client, eventDbId: string, phase: string) {
   if (!client.worldEventAnnouncementsCollection) return false;
   try {
     await client.worldEventAnnouncementsCollection.insertOne({
@@ -69,7 +76,7 @@ async function claimAnnounce(client, eventDbId, phase) {
   }
 }
 
-function buildOpenContainer(event) {
+function buildOpenContainer(event: WorldEvent) {
   const c = new ContainerBuilder().setAccentColor(event.color || COLOR_OPEN);
   const def: Partial<WorldEventDefConfig> = eventDef(event.event_id) || {};
   const mainline = event.kind === "mainline";
@@ -126,7 +133,7 @@ function buildOpenContainer(event) {
   return c;
 }
 
-function buildBuffStartContainer(event) {
+function buildBuffStartContainer(event: WorldEvent) {
   const c = new ContainerBuilder().setAccentColor(COLOR_BUFF);
   // 主線活動給的是永久解鎖、不是會過期的 buff，rewards.buffs 是空的。
   // 沿用一般事件的「全服 buff 啟動 / 持續至 X」會印出空白區塊而且語意也錯。
@@ -168,7 +175,7 @@ function buildBuffStartContainer(event) {
 }
 
 // 整體進度取各項需求完成率的平均：主線同時要鐵礦與逼幣，只看其中一項會誤導。
-function overallProgressPct(event) {
+function overallProgressPct(event: WorldEvent) {
   const totals = Object.entries((event.requirements_total || {}) as Record<string, number>);
   if (!totals.length) return 0;
   const sum = totals.reduce((acc, [k, total]) => {
@@ -179,7 +186,7 @@ function overallProgressPct(event) {
   return Math.floor((sum / totals.length) * 100);
 }
 
-function buildMilestoneContainer(event, milestone) {
+function buildMilestoneContainer(event: WorldEvent, milestone: number) {
   const c = new ContainerBuilder().setAccentColor(event.color || COLOR_OPEN);
   const lines = Object.entries((event.requirements_total || {}) as Record<string, number>)
     .map(([k, total]) => {
@@ -210,7 +217,7 @@ function buildMilestoneContainer(event, milestone) {
   return c;
 }
 
-function buildEndContainer(event, kind) {
+function buildEndContainer(event: WorldEvent, kind: string) {
   const c = new ContainerBuilder().setAccentColor(
     kind === "buff_ended" ? COLOR_END : COLOR_FAIL
   );
@@ -228,9 +235,9 @@ function buildEndContainer(event, kind) {
   return c;
 }
 
-async function sendAnnounce(client, channelId, container, { ping = false } = {}) {
+async function sendAnnounce(client: Client, channelId: string, container: ContainerBuilder, { ping = false } = {}) {
   if (!channelId) return;
-  const ch = await client.channels.fetch(channelId).catch(() => null);
+  const ch = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!ch?.isTextBased?.()) return;
   const roleId = ping ? resolveRoleId() : "";
   if (roleId) prependRoleMention(container, roleId);
@@ -243,7 +250,7 @@ async function sendAnnounce(client, channelId, container, { ping = false } = {})
     .catch((e) => console.log(`[WORLD_EVENT] 公告失敗：${e.message}`.yellow));
 }
 
-async function scanOnce(client) {
+async function scanOnce(client: Client) {
   if (!worldEventService.isEnabled()) return;
   if (!client?.worldEventsCollection) return;
   const channelId = resolveChannelId();
@@ -294,7 +301,7 @@ async function scanOnce(client) {
   await worldEventBuffs.refreshCache(client).catch(() => {});
 }
 
-async function worldEventScheduler(client) {
+async function worldEventScheduler(client: Client) {
   if (!worldEventService.isEnabled()) {
     console.log(`[WORLD_EVENT] 系統未啟用，跳過排程`.gray);
     return;

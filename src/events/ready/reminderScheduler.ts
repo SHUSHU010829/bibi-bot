@@ -5,8 +5,9 @@ import { reminder as cfg } from "../../config";
 import * as service from "../../features/reminder/reminderService";
 import * as notifier from "../../features/reminder/reminderNotifier";
 import { TZ } from "../../features/reminder/timeParser";
+import type { Client } from "discord.js";
 
-async function runTick(client, now = new Date()) {
+async function runTick(client: Client, now = new Date()) {
   if (!client.reminderJobsCollection) return { skipped: "no_db" };
 
   const jobs = await service.listDueJobs(client, now);
@@ -31,7 +32,7 @@ async function runTick(client, now = new Date()) {
   return { delivered, scanned: jobs.length };
 }
 
-async function reminderScheduler(client) {
+async function reminderScheduler(client: Client) {
   if (!cfg?.enabled) {
     console.log(`[REMINDER] 提醒事項未啟用，跳過排程`.gray);
     return;

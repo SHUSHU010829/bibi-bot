@@ -4,13 +4,14 @@ import { registerCron } from "../../utils/cronRegistry";
 import { stockSystem } from "../../config";
 import { payoutAll, announce, sendDmNotifications } from "../../features/stock/dividendService";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function listGuildIdsWithMarket(client) {
+async function listGuildIdsWithMarket(client: Client) {
   if (!client.stockMarketCollection) return [];
   return client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
 }
 
-async function runPayout(client) {
+async function runPayout(client: Client) {
   const guildIds = await listGuildIdsWithMarket(client);
   let totalPaid = 0;
   let totalRecipients = 0;
@@ -36,7 +37,7 @@ async function runPayout(client) {
   return { guilds: guildIds.length, totalPaid, totalRecipients };
 }
 
-async function dividendScheduler(client) {
+async function dividendScheduler(client: Client) {
   if (!stockSystem?.enabled) {
     console.log(`[DIV] 股市系統未啟用，跳過配息排程`.gray);
     return;

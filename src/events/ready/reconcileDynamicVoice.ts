@@ -8,8 +8,9 @@ import "colors";
 import { ChannelType } from "discord.js";
 import { createVoiceChannelId, voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
+import type { Client, ClientUser, VoiceBasedChannel } from "discord.js";
 
-async function reconcileDynamicVoice(client) {
+async function reconcileDynamicVoice(client: Client) {
   if (!createVoiceChannelId) return;
 
   let removed = 0;
@@ -29,7 +30,10 @@ async function reconcileDynamicVoice(client) {
         continue;
       }
 
-      const channel = await guild.channels.fetch(channelId).catch(() => null);
+      // 動態頻道一律是語音頻道（members 是語音成員集合）
+      const channel = (await guild.channels
+        .fetch(channelId)
+        .catch(() => null)) as VoiceBasedChannel | null;
       if (!channel) {
         dynamicChannels.remove(channelId);
         removed++;
@@ -65,7 +69,9 @@ async function reconcileDynamicVoice(client) {
           ch.name === voiceChannel?.defaultChannelName,
       );
 
-      for (const [, channel] of siblings) {
+      for (const [, sibling] of siblings) {
+        // filter 已經限定 GuildVoice，但 cache 的元素型別仍是所有頻道的聯集
+        const channel = sibling as VoiceBasedChannel;
         if (channel.members.size === 0) {
           await channel
             .delete(voiceChannel?.deleteReason || "啟動時清理孤兒動態頻道")
@@ -73,7 +79,8 @@ async function reconcileDynamicVoice(client) {
           deleted++;
         } else {
           dynamicChannels.set(channel.id, {
-            ownerId: client.user.id,
+            // ready 之後 client.user 必定存在
+            ownerId: (client.user as ClientUser).id,
             guildId: guild.id,
             parentId: channel.parentId,
             createdAt: Date.now(),

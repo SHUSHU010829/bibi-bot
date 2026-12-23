@@ -1,12 +1,13 @@
 import "colors";
 
 import { registerCron } from "../../utils/cronRegistry";
+import type { Client } from "discord.js";
 
 // 每 10 分鐘掃過期 inventory：
 // - role_color: 拔掉 Discord 身份組 + 標記 inventory expired
 // - 其他 type: 標記 expired
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.userInventoryCollection) return { expired: 0 };
 
   const now = new Date();
@@ -18,6 +19,8 @@ async function sweepOnce(client) {
   let expired = 0;
   while (await cursor.hasNext()) {
     const inv = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!inv) break;
     try {
       if (inv.type === "role_color" && inv.equipped && inv.payload?.hex) {
         const guild = client.guilds.cache.get(inv.guildId);
@@ -66,7 +69,7 @@ async function sweepOnce(client) {
   return { expired };
 }
 
-async function shopExpiryScheduler(client) {
+async function shopExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "shop.expiry",
     label: "商店道具過期清理",

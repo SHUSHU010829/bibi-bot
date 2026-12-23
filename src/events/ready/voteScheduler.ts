@@ -1,8 +1,9 @@
 import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { finalizeProposal } from "../../features/voting/finalizeProposal";
+import type { Client } from "discord.js";
 
-async function processExpiredVotes(client) {
+async function processExpiredVotes(client: Client) {
   if (!client.votingProposalsCollection) return { finalized: 0 };
 
   const expiredProposals = await client.votingProposalsCollection
@@ -32,7 +33,7 @@ async function processExpiredVotes(client) {
   return { finalized };
 }
 
-async function voteScheduler(client) {
+async function voteScheduler(client: Client) {
   registerCron(client, {
     name: "vote.expiry",
     label: "投票自動結算",

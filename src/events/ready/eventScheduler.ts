@@ -10,6 +10,7 @@ ContainerBuilder,
 
 import * as eventEngine from "../../features/event/eventEngine";
 import { errCode, errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 // Phase S5 — 限時活動排程：每分鐘掃描設定檔，活動開始 / 結束時發一次公告。
 //
@@ -20,16 +21,23 @@ import { errCode, errMessage } from "../../utils/errorInfo";
 
 const COLORS = { start: 0x9b59b6, end: 0x95a5a6 };
 
-function resolveChannelId(event) {
+type EventDef = eventEngine.EventDef;
+
+function resolveChannelId(event: EventDef) {
   return event.announceChannelId || eventEngine.cfg().announceChannelId || "";
 }
 
-function resolveRoleId(event) {
+function resolveRoleId(event: EventDef) {
   return event.announceRoleId || eventEngine.cfg().announceRoleId || "";
 }
 
 // 嘗試標記某活動某階段已公告；回傳 true 表示「這次才標到（可以發）」。
-async function claimAnnouncement(client, eventId, phase, occurrence) {
+async function claimAnnouncement(
+  client: Client,
+  eventId: string,
+  phase: string,
+  occurrence: number,
+) {
   const col = client.eventAnnouncementsCollection;
   if (!col) return false; // 無 DB 不發，避免重複轟炸
   try {
@@ -47,10 +55,10 @@ async function claimAnnouncement(client, eventId, phase, occurrence) {
   }
 }
 
-async function sendAnnouncement(client, event, phase) {
+async function sendAnnouncement(client: Client, event: EventDef, phase: string) {
   const channelId = resolveChannelId(event);
   if (!channelId) return false;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return false;
 
   const isStart = phase === "start";
@@ -65,7 +73,7 @@ async function sendAnnouncement(client, event, phase) {
   // TextDisplay，並在 allowedMentions 明確允許該身分組才會真的觸發通知。
   const roleId = isStart ? resolveRoleId(event) : "";
 
-  const container = new ContainerBuilder().setAccentColor(COLORS[phase] || 0x9b59b6);
+  const container = new ContainerBuilder().setAccentColor(COLORS[phase as keyof typeof COLORS] || 0x9b59b6);
   if (roleId) {
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(`<@&${roleId}>`));
   }
@@ -81,7 +89,7 @@ async function sendAnnouncement(client, event, phase) {
 
   const payload: {
     components: ContainerBuilder[];
-    flags: MessageFlags;
+    flags: MessageFlags.IsComponentsV2;
     allowedMentions?: { roles: string[] };
   } = { components: [container], flags: MessageFlags.IsComponentsV2 };
   if (roleId) payload.allowedMentions = { roles: [roleId] };
@@ -92,7 +100,12 @@ async function sendAnnouncement(client, event, phase) {
   return true;
 }
 
-async function announceOnce(client, event, phase, occurrence) {
+async function announceOnce(
+  client: Client,
+  event: EventDef,
+  phase: string,
+  occurrence: number,
+) {
   const claimed = await claimAnnouncement(client, event.id, phase, occurrence);
   if (!claimed) return false;
   await sendAnnouncement(client, event, phase);
@@ -100,7 +113,7 @@ async function announceOnce(client, event, phase, occurrence) {
   return true;
 }
 
-async function scanOnce(client) {
+async function scanOnce(client: Client) {
   if (!eventEngine.isSystemEnabled()) return { announced: 0 };
   const now = Date.now();
   const graceMs = (eventEngine.cfg().announceEndGraceMinutes || 360) * 60 * 1000;
@@ -123,7 +136,7 @@ async function scanOnce(client) {
   return { announced };
 }
 
-async function eventScheduler(client) {
+async function eventScheduler(client: Client) {
   if (!eventEngine.isSystemEnabled()) {
     console.log(`[EVENT] 限時活動系統未啟用，跳過排程`.gray);
     return;

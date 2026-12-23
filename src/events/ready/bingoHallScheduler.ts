@@ -6,11 +6,12 @@ import {
 runDueDraws,
   ensureOpenRound
 } from "../../features/casino/bingoHall/service";
+import type { Client } from "discord.js";
 
 // 賓果大廳排程：每分鐘掃 scheduledAt 到期的場次自動開球結算，並確保隨時有一場 open。
 // 開獎、開新場都有 atomic guard，重複觸發無害。
 
-async function tick(client) {
+async function tick(client: Client) {
   await ensureOpenRound(client).catch((e) =>
     console.log(`[BINGOHALL] ensureOpenRound fail: ${e}`.yellow)
   );
@@ -19,7 +20,7 @@ async function tick(client) {
   );
 }
 
-async function bingoHallScheduler(client) {
+async function bingoHallScheduler(client: Client) {
   const cfg = casino?.bingoHall || {};
   if (cfg.enabled === false) return;
 

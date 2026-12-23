@@ -2,8 +2,9 @@ import "colors";
 
 import { isGameRoom, closeRoom } from "../../features/gameRoom/service";
 import { errStack } from "../../utils/errorInfo";
+import type { Client, ThreadChannel } from "discord.js";
 
-async function handleGameRoomDeletion(client, thread) {
+async function handleGameRoomDeletion(client: Client, thread: ThreadChannel) {
   try {
     if (!thread?.id || !isGameRoom(thread.id)) return;
     await closeRoom(client, thread.id, { reason: "thread_deleted" });

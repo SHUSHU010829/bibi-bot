@@ -1,12 +1,14 @@
 import "colors";
 import { DateTime } from "luxon";
+import type { Client, Message } from "discord.js";
 
-async function messageStats(client, message) {
+async function messageStats(client: Client, message: Message) {
   // 忽略機器人的訊息
   if (message.author.bot) return;
 
   // 確保在伺服器中
   if (!message.guild) return;
+  const msg = message as Message<true>;
 
   try {
     const messageStatsCollection = client.messageStatsCollection;
@@ -17,21 +19,22 @@ async function messageStats(client, message) {
       return; // 靜默返回，避免日誌過多
     }
 
-    const today = DateTime.now().setZone("Asia/Taipei").toISODate(); // 格式: 2025-12-01
+    // DateTime.now() 一定有效，toISODate() 不會回 null
+    const today = DateTime.now().setZone("Asia/Taipei").toISODate() as string; // 格式: 2025-12-01
 
     // 更新用戶訊息統計
     await messageStatsCollection.updateOne(
       {
-        userId: message.author.id,
-        guildId: message.guild.id,
-        channelId: message.channel.id,
+        userId: msg.author.id,
+        guildId: msg.guild.id,
+        channelId: msg.channel.id,
         date: today,
       },
       {
         $inc: { messageCount: 1 },
         $set: {
-          username: message.author.username,
-          channelName: message.channel.name,
+          username: msg.author.username,
+          channelName: msg.channel.name,
           lastMessageAt: new Date(),
         },
       },
@@ -41,15 +44,15 @@ async function messageStats(client, message) {
     // 更新頻道活躍度統計
     await channelActivityCollection.updateOne(
       {
-        channelId: message.channel.id,
-        guildId: message.guild.id,
+        channelId: msg.channel.id,
+        guildId: msg.guild.id,
         date: today,
       },
       {
         $inc: { messageCount: 1 },
-        $addToSet: { activeUsers: message.author.id },
+        $addToSet: { activeUsers: msg.author.id },
         $set: {
-          channelName: message.channel.name,
+          channelName: msg.channel.name,
           lastActivityAt: new Date(),
         },
       },

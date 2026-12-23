@@ -2,10 +2,11 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { flush, pendingSize } from "../../utils/commandUsageTracker";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
 let exitHookInstalled = false;
 
-async function commandStatsFlushScheduler(client) {
+async function commandStatsFlushScheduler(client: Client) {
   registerCron(client, {
     name: "commandStats.flush",
     label: "指令使用量 每 10 分鐘 flush",

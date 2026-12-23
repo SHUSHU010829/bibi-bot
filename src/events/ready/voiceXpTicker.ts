@@ -7,8 +7,10 @@ import grantCoins = require("../../features/economy/grantCoins");
 import * as voiceSessionStore from "../../utils/voiceSessionStore";
 import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
+import type { Client, VoiceBasedChannel } from "discord.js";
+import type { VoiceXpSession } from "../../types/client";
 
-async function tickVoiceXp(client) {
+async function tickVoiceXp(client: Client) {
   if (!client.userLevelsCollection) return { ticks: 0 };
   if (!client.voiceXpSessions || client.voiceXpSessions.size === 0) {
     return { ticks: 0 };
@@ -17,18 +19,19 @@ async function tickVoiceXp(client) {
   const cfg = levelSystem.voice;
 
   // 先按 guild 分組，每個 guild 一次 fetch 全部 user，避免每個 session 各 round-trip 一次
-  const sessionsByGuild = new Map();
+  const sessionsByGuild = new Map<string, { key: string; session: VoiceXpSession }[]>();
   for (const [key, sessionCached] of client.voiceXpSessions) {
     let session = sessionCached;
     if (!session) {
       const [userId, guildId] = key.split("-");
-      session = await voiceSessionStore.get(client, userId, guildId);
-      if (!session) continue;
+      const fromDb = await voiceSessionStore.get(client, userId, guildId);
+      if (!fromDb) continue;
+      session = fromDb;
     }
     if (!sessionsByGuild.has(session.guildId)) {
       sessionsByGuild.set(session.guildId, []);
     }
-    sessionsByGuild.get(session.guildId).push({ key, session });
+    sessionsByGuild.get(session.guildId)!.push({ key, session });
   }
 
   for (const [guildId, guildSessions] of sessionsByGuild) {
@@ -49,7 +52,10 @@ async function tickVoiceXp(client) {
 
         const currentChannelId =
           member.voice.channelId || session.channelId;
-        const channel = guild.channels.cache.get(currentChannelId);
+        // session 只會記語音頻道，成員也確實在裡面
+        const channel = currentChannelId
+          ? (guild.channels.cache.get(currentChannelId) as VoiceBasedChannel | undefined)
+          : undefined;
         if (!channel) continue;
 
         if (!isVoiceXpEligible(member, channel, cfg)) continue;
@@ -127,7 +133,7 @@ async function tickVoiceXp(client) {
   return { ticks, sessions: client.voiceXpSessions.size };
 }
 
-async function voiceXpTicker(client) {
+async function voiceXpTicker(client: Client) {
   if (!levelSystem?.enabled) return;
   if (!client.voiceXpSessions) client.voiceXpSessions = new Map();
 

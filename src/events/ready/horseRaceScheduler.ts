@@ -7,13 +7,14 @@ import {
 startRaceIfDue,
   abandonStaleRace
 } from "../../features/casino/horseRacing/raceRunner";
+import type { Client } from "discord.js";
 
 // 賽馬定時排程：
 //   1) status: betting 且 expiresAt 已過 → 觸發開賽（0 人下注就取消）
 //   2) status: running 且超過 raceTtlSeconds 都沒結算 → 視為中斷退款
 // 兩件事都有 atomic guard，重複觸發無害。
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.horseRaceGamesCollection) return { started: 0, abandoned: 0 };
   const now = new Date();
   const cfg = casino?.horseRacing || {};
@@ -29,6 +30,8 @@ async function sweepOnce(client) {
   });
   while (await dueCursor.hasNext()) {
     const g = await dueCursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     await startRaceIfDue(client, g.gameId)
       .then(() => (started += 1))
       .catch((e) =>
@@ -43,6 +46,8 @@ async function sweepOnce(client) {
   });
   while (await staleCursor.hasNext()) {
     const g = await staleCursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     await abandonStaleRace(client, g.gameId)
       .then(() => (abandoned += 1))
       .catch((e) =>
@@ -53,7 +58,7 @@ async function sweepOnce(client) {
   return { started, abandoned };
 }
 
-async function horseRaceScheduler(client) {
+async function horseRaceScheduler(client: Client) {
   const cfg = casino?.horseRacing || {};
   if (cfg.enabled === false) return;
 

@@ -5,8 +5,9 @@ import config = require("../../config");
 import { runFetchJob, runSendJob } from "../../features/kobo99";
 import { SOURCES } from "../../features/kobo99/sources";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function kobo99Scheduler(client) {
+async function kobo99Scheduler(client: Client) {
   const cfg = config.kobo99;
   if (!cfg || !cfg.enabled || process.env.KOBO99_ENABLED === "false") {
     console.log(`[INFO] Kobo 每日 99 推播未啟用`.gray);

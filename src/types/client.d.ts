@@ -129,7 +129,12 @@ import type {
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
 export interface VoiceXpSession {
-  joinedAt: number;
+  userId: string;
+  guildId: string;
+  channelId?: string;
+  username?: string;
+  /** 毫秒 timestamp（Date.now()），從 DB 撿回來的舊紀錄可能沒有。 */
+  joinedAt?: number;
   [key: string]: unknown;
 }
 

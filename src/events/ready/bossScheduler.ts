@@ -17,8 +17,9 @@ import * as bossTreasure from "../../features/boss/bossTreasure";
 import * as bossSkills from "../../features/boss/bossSkills";
 import * as bossBoard from "../../features/boss/bossBoard";
 import * as bossSummon from "../../features/boss/bossSummon";
+import type { Client } from "discord.js";
 
-async function spawnSaturday(client) {
+async function spawnSaturday(client: Client) {
   const guildId = serverId;
   if (!guildId) return;
   const existing = await bossEngine.getActiveBoss(client, guildId);
@@ -44,7 +45,7 @@ async function spawnSaturday(client) {
 }
 
 // 週六場的預告：cron 排在出沒前 minutesBefore 分鐘，出沒時刻就是「現在 + minutesBefore」。
-async function saturdayNotice(client) {
+async function saturdayNotice(client: Client) {
   const guildId = serverId;
   if (!guildId) return;
   const existing = await bossEngine.getActiveBoss(client, guildId);
@@ -58,7 +59,7 @@ async function saturdayNotice(client) {
 
 // 把 cron 的「分 時」往前挪 N 分鐘，用來排週六場的預告。
 // 只處理固定的分/時（週六場就是這種）；跨日或含 * / 清單的寫法要連星期欄一起挪，直接放棄不發預告。
-function shiftCronMinutes(expr, minutes) {
+function shiftCronMinutes(expr: string, minutes: number) {
   const parts = String(expr || "").trim().split(/\s+/);
   if (parts.length < 5) return null;
   const [m, h, ...rest] = parts;
@@ -68,9 +69,9 @@ function shiftCronMinutes(expr, minutes) {
   return [total % 60, Math.floor(total / 60), ...rest].join(" ");
 }
 
-async function expirySweep(client) {
+async function expirySweep(client: Client) {
   const guildId = serverId;
-  const guild = guildId ? client.guilds.cache.get(guildId) : null;
+  const guild = (guildId ? client.guilds.cache.get(guildId) : null) ?? null;
 
   // 1. 被擊殺但還沒結算的 → 補做結算
   const defeated = await bossEngine.findFreshlyDefeatedBosses(client);
@@ -115,7 +116,7 @@ async function expirySweep(client) {
   }
 }
 
-async function skillTick(client, guildId) {
+async function skillTick(client: Client, guildId: string) {
   if (!guildId) return;
   const bossDoc = await bossEngine.getActiveBoss(client, guildId);
   if (!bossDoc) return;
@@ -125,7 +126,7 @@ async function skillTick(client, guildId) {
   bossBoard.scheduleRefresh(client, guildId, true);
 }
 
-function bossScheduler(client) {
+function bossScheduler(client: Client) {
   if (!boss?.enabled) return;
   const spec = boss?.saturdaySpawn || {};
   if (spec.schedule) {

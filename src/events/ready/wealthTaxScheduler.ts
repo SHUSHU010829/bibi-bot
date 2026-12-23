@@ -12,8 +12,9 @@ import { DateTime } from "luxon";
 import { coinSystem } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { COIN_EMOJI } from "../../constants/coin";
+import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
 
-async function fetchCasinoWeekly(client, guildId) {
+async function fetchCasinoWeekly(client: Client, guildId: string) {
   if (!client?.coinTransactionsCollection) return null;
   const tz = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
   const since = DateTime.now().setZone(tz).minus({ days: 7 }).toISODate();
@@ -56,7 +57,7 @@ async function fetchCasinoWeekly(client, guildId) {
 // 預設：每週一 04:00 (Asia/Taipei)，最低門檻 50,000，最高邊際稅率 40%。
 // 連續錯誤 3 次自動關閉。
 
-function normalizeBrackets(brackets) {
+function normalizeBrackets(brackets: TaxBracket[] | undefined) {
   if (!Array.isArray(brackets) || brackets.length === 0) return null;
   const cleaned = brackets
     .filter((b) => Number.isFinite(b?.from) && Number.isFinite(b?.rate))
@@ -64,6 +65,15 @@ function normalizeBrackets(brackets) {
     .sort((a, b) => a.from - b.from);
   return cleaned.length > 0 ? cleaned : null;
 }
+
+/** config 的累進級距：from 以上適用 rate */
+interface TaxBracket {
+  from: number;
+  rate: number;
+}
+
+type WealthTaxConfig = NonNullable<typeof coinSystem.wealthTax>;
+type TaxSummary = Awaited<ReturnType<typeof sweepOnce>>;
 
 /** 一段稅級的切片明細；to 為 null 代表最高級距（無上限） */
 interface TaxSlice {
@@ -77,7 +87,7 @@ interface TaxSlice {
 /** 單一使用者的課稅明細，給日報與 /稅務紀錄 用 */
 interface TaxDetail {
   userId: string;
-  username: string;
+  username?: string;
   before: number;
   tax: number;
   effectiveRate: number;
@@ -85,7 +95,7 @@ interface TaxDetail {
 }
 
 // 計算分級邊際稅。回傳每段切片明細，給回報用。
-function computeProgressiveTax(balance, brackets) {
+function computeProgressiveTax(balance: number, brackets: TaxBracket[]) {
   const slices: TaxSlice[] = [];
   let tax = 0;
   for (let i = 0; i < brackets.length; i++) {
@@ -106,7 +116,7 @@ function computeProgressiveTax(balance, brackets) {
   return { tax: Math.floor(tax), slices };
 }
 
-async function sweepOnce(client, cfg) {
+async function sweepOnce(client: Client, cfg: WealthTaxConfig) {
   if (!client.userCoinsCollection) return null;
 
   const brackets = normalizeBrackets(cfg.brackets);
@@ -128,6 +138,8 @@ async function sweepOnce(client, cfg) {
 
   while (await cursor.hasNext()) {
     const u = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!u) break;
     const { tax: rawTax, slices } = computeProgressiveTax(
       u.totalCoins,
       brackets,
@@ -177,7 +189,11 @@ async function sweepOnce(client, cfg) {
 }
 
 // 逐一私訊被課稅的用戶，告知扣繳金額與分級明細。
-async function sendTaxDMs(client, cfg, affectedDetails) {
+async function sendTaxDMs(
+  client: Client,
+  cfg: WealthTaxConfig,
+  affectedDetails: TaxDetail[],
+) {
   if (cfg.dmEnabled === false) return;
   if (!Array.isArray(affectedDetails) || affectedDetails.length === 0) return;
 
@@ -191,8 +207,8 @@ async function sendTaxDMs(client, cfg, affectedDetails) {
     }
 
     const sliceLines = (d.slices || [])
-      .filter((s) => s.tax > 0)
-      .map((s) => {
+      .filter((s: TaxSlice) => s.tax > 0)
+      .map((s: TaxSlice) => {
         const range = s.to
           ? `${s.from.toLocaleString()} ~ ${s.to.toLocaleString()}`
           : `${s.from.toLocaleString()} 以上`;
@@ -244,13 +260,18 @@ async function sendTaxDMs(client, cfg, affectedDetails) {
   console.log(`[WTAX] DM 通知完成：成功 ${sent}，失敗 ${failed}`.cyan);
 }
 
-async function postReport(client, cfg, summary) {
+async function postReport(
+  client: Client,
+  cfg: WealthTaxConfig,
+  summary: TaxSummary | null,
+) {
   const channelId = cfg.reportChannelId;
   if (!channelId || !summary) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  // 財產稅公告固定在公會文字頻道（彩蛋要讀 guild.id）
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as GuildTextBasedChannel | null;
   if (!channel?.isTextBased?.()) return;
 
-  const bracketLines = summary.brackets.map((b, i) => {
+  const bracketLines = summary.brackets.map((b: TaxBracket, i: number) => {
     const next = summary.brackets[i + 1];
     const range = next
       ? `${b.from.toLocaleString()} ~ ${next.from.toLocaleString()}`
@@ -276,7 +297,7 @@ async function postReport(client, cfg, summary) {
   if (summary.topAffected.length > 0) {
     const top = summary.topAffected
       .map(
-        (t, i) =>
+        (t: TaxDetail, i: number) =>
           `${i + 1}. <@${t.userId}> 扣 **${t.tax.toLocaleString()}**（${t.before.toLocaleString()} → ${(t.before - t.tax).toLocaleString()}，有效稅率 ${(t.effectiveRate * 100).toFixed(2)}%）`,
       )
       .join("\n");
@@ -336,7 +357,7 @@ async function postReport(client, cfg, summary) {
     .catch(() => {});
 }
 
-async function runSweep(client) {
+async function runSweep(client: Client) {
   const cfg = coinSystem?.wealthTax;
   if (!cfg?.enabled) return;
   console.log(`[WTAX] 開始每週財富稅掃描`.cyan);
@@ -349,7 +370,7 @@ async function runSweep(client) {
   await sendTaxDMs(client, cfg, summary.affectedDetails);
 }
 
-async function wealthTaxScheduler(client) {
+async function wealthTaxScheduler(client: Client) {
   const cfg = coinSystem?.wealthTax;
   if (!cfg?.enabled) {
     console.log(`[WTAX] 財富稅未啟用，跳過排程`.gray);

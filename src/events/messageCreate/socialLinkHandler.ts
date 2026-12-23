@@ -1,6 +1,7 @@
 import { MessageFlags } from "discord.js";
 
 import { maskHiddenSegments } from "../../utils/hiddenLinks";
+import type { Client, Message } from "discord.js";
 
 // ============================================================
 // 社群連結修正 — Instagram / X(Twitter)
@@ -18,23 +19,23 @@ const REWRITES = [
     // twitter.com/<user>/status/<id>
     pattern:
       /https?:\/\/(?:www\.|mobile\.)?twitter\.com\/(\w{1,15}\/status\/\d+)(\S*)/gi,
-    build: (m) => `https://fxtwitter.com/${m[1]}${m[2] || ""}`,
+    build: (m: RegExpMatchArray) => `https://fxtwitter.com/${m[1]}${m[2] || ""}`,
   },
   {
     // x.com/<user>/status/<id>
     pattern: /https?:\/\/(?:www\.)?x\.com\/(\w{1,15}\/status\/\d+)(\S*)/gi,
-    build: (m) => `https://fixupx.com/${m[1]}${m[2] || ""}`,
+    build: (m: RegExpMatchArray) => `https://fixupx.com/${m[1]}${m[2] || ""}`,
   },
   {
     // instagram.com/(p|reel|reels|tv)/<code>
     pattern:
       /https?:\/\/(?:www\.)?instagram\.com\/((?:p|reel|reels|tv)\/[\w-]+)(\S*)/gi,
-    build: (m) => `https://oginstagram.com/${m[1]}${m[2] || ""}`,
+    build: (m: RegExpMatchArray) => `https://oginstagram.com/${m[1]}${m[2] || ""}`,
   },
 ];
 
 // 收集訊息中所有可修正的連結，依出現順序回傳修正後的網址
-function collectFixedLinks(content) {
+function collectFixedLinks(content: string) {
   const found: { index: number; url: string }[] = [];
   for (const { pattern, build } of REWRITES) {
     pattern.lastIndex = 0;
@@ -55,7 +56,7 @@ function collectFixedLinks(content) {
   return links;
 }
 
-async function socialLinkHandler(client, message) {
+async function socialLinkHandler(client: Client, message: Message) {
   if (message.author.bot) return;
 
   const links = collectFixedLinks(maskHiddenSegments(message.content));

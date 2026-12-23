@@ -9,14 +9,14 @@ extractMapUrls,
 import { analyzeRecommendation } from "../../services/recommendationClassifier";
 import { fetchMapMetaForUrls } from "../../services/mapMetaFetcher";
 import { MessageFlags } from "discord.js";
-import type { ActionRowBuilder, MessageActionRowComponentBuilder } from "discord.js";
+import type { ActionRowBuilder, Client, Message, MessageActionRowComponentBuilder } from "discord.js";
 import {
 buildClassifyComponents,
   buildClassifyContainer
 } from "../../features/recommendation/classifyUI";
 import { errMessage } from "../../utils/errorInfo";
 
-async function recommendationTracker(client, message) {
+async function recommendationTracker(client: Client, message: Message) {
   if (message.author?.bot) return;
   if (!message.guild) return;
 

@@ -4,6 +4,8 @@ import config = require("../../config");
 import * as store from "../../features/kobo99/store";
 import { parseInboxMessage } from "../../features/kobo99/inbox";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client, Message } from "discord.js";
+import type { Kobo99Book } from "../../types/db";
 
 // ============================================================
 // 每日 99 書單收件頻道（Kobo / Readmoo）
@@ -18,7 +20,7 @@ const allowedAuthors = () =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-async function kobo99Inbox(client, message) {
+async function kobo99Inbox(client: Client, message: Message) {
   const channelId = process.env.KOBO99_INBOX_CHANNEL_ID;
   if (!channelId || message.channelId !== channelId) return;
   if (message.author?.id === client.user?.id) return;
@@ -27,7 +29,8 @@ async function kobo99Inbox(client, message) {
   if (!cfg || !cfg.enabled || process.env.KOBO99_ENABLED === "false") return;
 
   const authors = allowedAuthors();
-  if (authors.length && !authors.includes(message.author?.id) && !authors.includes(message.webhookId)) {
+  const fromWebhook = !!message.webhookId && authors.includes(message.webhookId);
+  if (authors.length && !authors.includes(message.author?.id) && !fromWebhook) {
     return;
   }
 
@@ -41,7 +44,10 @@ async function kobo99Inbox(client, message) {
     const saved: string[] = [];
     let missingStore = 0;
     for (const { source, cycle, books } of groups) {
-      const collection = client[source.collectionProp];
+      // collectionProp 是 client 上那個 collection 的欄位名（kobo99 / readmoo 兩種）
+      const collection = client[
+        source.collectionProp as "kobo99WeeksCollection" | "readmoo99WeeksCollection"
+      ];
       if (!collection) {
         missingStore += books.length;
         saved.push(`${source.label} ${cycle.id}：資料庫還沒就緒，這 ${books.length} 本沒存`);
@@ -52,7 +58,7 @@ async function kobo99Inbox(client, message) {
         books,
         keepDays: cfg.keepDays || 120,
       });
-      const noLink = books.filter((b) => !b.url || !b.cover).length;
+      const noLink = books.filter((b: Kobo99Book) => !b.url || !b.cover).length;
       saved.push(
         `${source.label} ${cycle.id}：收到 ${books.length} 本，這期共 ${total} 本 / ${days} 天` +
           (noLink ? `（${noLink} 本缺連結或封面）` : "")

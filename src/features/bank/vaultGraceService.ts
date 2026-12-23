@@ -119,14 +119,14 @@ async function step(client: Client, entry: OverCapEntry) {
       { userId, guildId },
       { $set: { overCapDeadline: deadline, overCapNotifiedAt: now, overCapRemindedAt: now } },
     );
-    return { action: "notice", deadline, status, entry };
+    return { action: "notice" as const, deadline, status, entry };
   }
 
   if (now < entry.deadline) {
     const last = entry.remindedAt?.getTime() || 0;
-    if (now.getTime() - last < remindIntervalMs()) return { action: "wait", entry };
+    if (now.getTime() - last < remindIntervalMs()) return { action: "wait" as const, entry };
     await col.updateOne({ userId, guildId }, { $set: { overCapRemindedAt: now } });
-    return { action: "remind", deadline: entry.deadline, status, entry };
+    return { action: "remind" as const, deadline: entry.deadline, status, entry };
   }
 
   const res = await goldService.liquidate(client, {
@@ -137,11 +137,11 @@ async function step(client: Client, entry: OverCapEntry) {
     units: status.overSellable,
     reason: "overcap_grace",
   });
-  if (!res.ok) return { action: "failed", entry, reason: res.reason as GraceFailReason };
+  if (!res.ok) return { action: "failed" as const, entry, reason: res.reason as GraceFailReason };
 
   await clearFlags(col, userId, guildId);
   return {
-    action: "liquidated",
+    action: "liquidated" as const,
     entry,
     status,
     units: res.units,
@@ -163,7 +163,7 @@ async function sweep(
   for (const entry of entries) {
     const res = await step(client, entry).catch((e) => {
       console.log(`[GOLD-CAP] ${entry.userId} 處理失敗：${e.message}`.red);
-      return { action: "failed", entry, reason: "error" as const };
+      return { action: "failed" as const, entry, reason: "error" as const };
     });
     results.push(res);
     if (onResult && res.action !== "wait") {

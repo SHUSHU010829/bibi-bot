@@ -5,8 +5,9 @@ loadPanels,
   savePanels
 } from "../../utils/suggestionPanelsStore";
 import type { SuggestionPendingDeletion } from "../../types/db/settings";
+import type { Client, GuildTextBasedChannel } from "discord.js";
 
-async function processScheduledDeletions(client) {
+async function processScheduledDeletions(client: Client) {
   // 對齊 activeBuffsCleanupScheduler 等其他 scheduler 的 pattern：
   // collection 還沒掛上來就直接 skip，避免在啟動 race 期間 fallback 到
   // 本地檔案並噴假警告。真正的 MONGO_URI 未設情境會在 connectDb 提早 return，
@@ -66,7 +67,11 @@ async function processScheduledDeletions(client) {
   }
 }
 
-async function deleteSuggestionChannel(client, channelId, deletion) {
+async function deleteSuggestionChannel(
+  client: Client,
+  channelId: string,
+  deletion: SuggestionPendingDeletion,
+) {
   // 獲取 guild
   const guild = await client.guilds.fetch(deletion.guildId).catch(() => null);
   if (!guild) {
@@ -75,7 +80,7 @@ async function deleteSuggestionChannel(client, channelId, deletion) {
   }
 
   // 獲取頻道
-  const channel = await guild.channels.fetch(channelId).catch(() => null);
+  const channel = (await guild.channels.fetch(channelId).catch(() => null)) as GuildTextBasedChannel | null;
   if (!channel) {
     // 頻道已被手動刪除是預期狀態，靜默清理即可
     return "missing";
@@ -120,7 +125,7 @@ async function deleteSuggestionChannel(client, channelId, deletion) {
   return "deleting";
 }
 
-async function suggestionScheduler(client) {
+async function suggestionScheduler(client: Client) {
   // 啟動時先跑一次，把 stale 條目清掉，不必等 60 秒
   try {
     await processScheduledDeletions(client);

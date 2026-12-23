@@ -7,6 +7,7 @@ import { coinSystem } from "../../config";
 import { scanAllPairs, scanRings } from "../../features/economy/suspiciousTransferDetector";
 import { gameShortLabel } from "../../features/casino/gameLabels";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 // 每天 08:00 Asia/Taipei 在指定頻道播報：
 // 1) 過去 N 天每日淨發幣量（流入 / 還款回流 / 流出 / 淨），股票買賣與手續費已併入
@@ -39,11 +40,19 @@ const REAL_INFLOW = [
 const REPAY_INFLOW = ["deposit_release", "payout", "stock_sell", "auction_payout", "auction_refund", "duel_payout", "duel_refund"];
 const OUTFLOW = ["bet", "deposit_lock", "transfer_out", "transfer_fee", "deposit_penalty", "shop_buy", "wealth_tax", "stock_buy", "stock_fee", "auction_bid", "duel_stake", "quest_reroll", "quest_skip"];
 
-const fmt = (n) => Math.round(n).toLocaleString();
+const fmt = (n: number) => Math.round(n).toLocaleString();
+
+/** 日報各區塊共用的時間範圍設定 */
+interface ReportOpts {
+  timezone: string;
+  lookbackDays: number;
+  casinoLookbackDays: number;
+  suspiciousLookbackHours: number;
+}
 
 // 計算字串在等寬字體下的「顯示寬度」：CJK / 全形符號 / emoji 視為 2，
 // 變體選擇符 / ZWJ 視為 0，其餘 ASCII 視為 1。
-function displayWidth(str) {
+function displayWidth(str: string | number) {
   const s = String(str);
   let width = 0;
   for (const ch of s) {
@@ -80,23 +89,23 @@ function displayWidth(str) {
   return width;
 }
 
-const padLeft = (s, w) => {
+const padLeft = (s: string | number, w: number) => {
   const str = String(s);
   const pad = Math.max(0, w - displayWidth(str));
   return " ".repeat(pad) + str;
 };
-const padRight = (s, w) => {
+const padRight = (s: string | number, w: number) => {
   const str = String(s);
   const pad = Math.max(0, w - displayWidth(str));
   return str + " ".repeat(pad);
 };
-const cellWidth = (s) => displayWidth(String(s));
+const cellWidth = (s: string | number) => displayWidth(String(s));
 
 // 把 luxon DateTime → "YYYY-MM-DD"（來源都是 DateTime.now()，必定有效，不會是 null）
 const isoDate = (dt: DateTime): string => dt.toISODate() as string;
 
 // ===== Task 1：每日淨發幣量 =====
-async function buildDailyNetSection(client, guildId, opts) {
+async function buildDailyNetSection(client: Client, guildId: string, opts: ReportOpts) {
   const tz = opts.timezone;
   const days = opts.lookbackDays;
 
@@ -195,7 +204,7 @@ async function buildDailyNetSection(client, guildId, opts) {
 }
 
 // ===== Task 2：賭場 RTP / HE =====
-async function buildCasinoSection(client, guildId, opts) {
+async function buildCasinoSection(client: Client, guildId: string, opts: ReportOpts) {
   const days = opts.casinoLookbackDays;
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
@@ -282,7 +291,7 @@ async function buildCasinoSection(client, guildId, opts) {
 }
 
 // ===== Task 3：雙向轉帳異常 =====
-async function buildSuspiciousSection(client, guildId, opts) {
+async function buildSuspiciousSection(client: Client, guildId: string, opts: ReportOpts) {
   const hours = opts.suspiciousLookbackHours;
   const pairs = await scanAllPairs(client, { guildId, hours });
   if (pairs.length === 0) {
@@ -301,7 +310,7 @@ async function buildSuspiciousSection(client, guildId, opts) {
 }
 
 // ===== Task 3b：圈狀轉帳異常（A→B→C→A）=====
-async function buildRingSection(client, guildId, opts) {
+async function buildRingSection(client: Client, guildId: string, opts: ReportOpts) {
   const hours = opts.suspiciousLookbackHours;
   const rings = await scanRings(client, { guildId, hours });
   if (rings.length === 0) {
@@ -317,7 +326,7 @@ async function buildRingSection(client, guildId, opts) {
 }
 
 // ===== 主流程 =====
-async function runReport(client) {
+async function runReport(client: Client) {
   const cfg = coinSystem?.dailyEconomyReport;
   if (!cfg?.enabled) return { sent: 0 };
   if (!client.coinTransactionsCollection) return { sent: 0 };
@@ -326,7 +335,7 @@ async function runReport(client) {
     console.log(`[ECON-REPORT] 未設定 channelId，跳過`.yellow);
     return { sent: 0 };
   }
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) {
     console.log(`[ECON-REPORT] 找不到頻道 ${channelId}`.red);
     return { sent: 0 };
@@ -380,7 +389,7 @@ async function runReport(client) {
   return { sent };
 }
 
-async function economyDailyReportScheduler(client) {
+async function economyDailyReportScheduler(client: Client) {
   const cfg = coinSystem?.dailyEconomyReport;
   if (!cfg?.enabled) {
     console.log(`[ECON-REPORT] 未啟用，略過排程`.gray);

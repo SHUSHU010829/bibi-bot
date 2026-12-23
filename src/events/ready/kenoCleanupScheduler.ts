@@ -5,10 +5,11 @@ import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
+import type { Client } from "discord.js";
 
 // 尋寶（Keno）中途離場：expiresAt 過了還是 selecting → 退回本金。
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.kenoGamesCollection) return { refunded: 0 };
 
   const now = new Date();
@@ -20,6 +21,8 @@ async function sweepOnce(client) {
   let refunded = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     const refund = g.bet || 0;
 
     if (refund > 0) {
@@ -66,7 +69,7 @@ async function sweepOnce(client) {
   return { refunded };
 }
 
-async function kenoCleanupScheduler(client) {
+async function kenoCleanupScheduler(client: Client) {
   const cfg = casino?.keno || {};
   if (cfg.enabled === false) return;
 

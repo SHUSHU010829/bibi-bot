@@ -5,8 +5,9 @@ import { registerCron } from "../../utils/cronRegistry";
 import config = require("../../config");
 import { runFreeGamesJob, ensureIndexes } from "../../features/freeGames";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function freeGamesScheduler(client) {
+async function freeGamesScheduler(client: Client) {
   const cfg = config.freeGames;
 
   if (!cfg) {

@@ -13,11 +13,14 @@ import * as rankService from "../../features/mining/rankService";
 import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 const KING_TITLE = "mine_king";
 const MEDALS = ["🥇", "🥈", "🥉"];
+type RankWindow = ReturnType<typeof rankService.previousWeekWindow>;
+type MineRanking = Awaited<ReturnType<typeof rankService.rankByWindow>>;
 
-async function guildsWithLogs(client, window) {
+async function guildsWithLogs(client: Client, window: RankWindow) {
   if (!client.mineLogsCollection) return [];
   return client.mineLogsCollection
     .distinct("guild_id", { ts: { $gte: window.start, $lt: window.end } })
@@ -26,7 +29,7 @@ async function guildsWithLogs(client, window) {
 
 // 卸下上一任礦坑之王（贏家除外）。解鎖清單存在 UserLevels.gameTitles。
 // 回傳實際被卸任的舊王 userId 陣列（供公告 / 已在內部發 DM）。
-async function dethronePrevious(client, guildId, winnerId, winnerLabel) {
+async function dethronePrevious(client: Client, guildId: string, winnerId: string, winnerLabel: string) {
   if (!client.userLevelsCollection) return [];
   const prev = await client.userLevelsCollection
     .find({ guildId, gameTitles: KING_TITLE })
@@ -57,13 +60,20 @@ async function dethronePrevious(client, guildId, winnerId, winnerLabel) {
   return dethroned;
 }
 
-async function announceKing(client, guildId, winnerId, ranking, championCount, dethroned: string[] = []) {
+async function announceKing(
+  client: Client,
+  guildId: string,
+  winnerId: string,
+  ranking: MineRanking,
+  championCount: number,
+  dethroned: string[] = [],
+) {
   const channelId = gameTitleService.announceChannelId();
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch((e) => {
+  const channel = (await client.channels.fetch(channelId).catch((e) => {
     console.log(`[MINING] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
     return null;
-  });
+  })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
     console.log(`[MINING] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`.yellow);
@@ -71,11 +81,11 @@ async function announceKing(client, guildId, winnerId, ranking, championCount, d
   }
 
   const guild = client.guilds.cache.get(guildId);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
 
   const top = ranking
     .slice(0, 3)
-    .map((r, i) => `${MEDALS[i]} ${nameOf(r.userId)} — **${r.total.toLocaleString()}** 顆`)
+    .map((r: MineRanking[number], i: number) => `${MEDALS[i]} ${nameOf(r.userId)} — **${r.total.toLocaleString()}** 顆`)
     .join("\n");
 
   const handoverNote = dethroned.length
@@ -110,7 +120,7 @@ async function announceKing(client, guildId, winnerId, ranking, championCount, d
   });
 }
 
-async function processGuild(client, guildId) {
+async function processGuild(client: Client, guildId: string) {
   const window = rankService.previousWeekWindow();
   const ranking = await rankService.rankByWindow(client, guildId, { ...window, limit: 10 });
   if (!ranking.length) return null;
@@ -148,7 +158,7 @@ async function processGuild(client, guildId) {
       { upsert: true, returnDocument: "after" }
     )
     .catch(() => null);
-  const championCount = (updated?.value || updated)?.weekly_champion_count || 1;
+  const championCount = updated?.weekly_champion_count || 1;
 
   const guild = client.guilds.cache.get(guildId);
   const winnerLabel = plainifyUserMentions(guild, `<@${winnerId}>`);
@@ -180,7 +190,7 @@ async function processGuild(client, guildId) {
   return { guildId, winnerId, championCount };
 }
 
-async function runWeeklyRank(client) {
+async function runWeeklyRank(client: Client) {
   const window = rankService.previousWeekWindow();
   const guildIds = await guildsWithLogs(client, window);
   if (!guildIds.length) {
@@ -199,7 +209,7 @@ async function runWeeklyRank(client) {
   return { processed };
 }
 
-async function miningWeeklyRank(client) {
+async function miningWeeklyRank(client: Client) {
   if (!mining?.enabled) return;
 
   // catchup* 是選填覆寫，config 沒給就走下面的預設值

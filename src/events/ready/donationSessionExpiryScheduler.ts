@@ -5,8 +5,9 @@
 import "colors";
 import { donation } from "../../config";
 import { registerCron } from "../../utils/cronRegistry";
+import type { Client } from "discord.js";
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.donationSessionsCollection) return { expired: 0 };
   const now = new Date();
   const result = await client.donationSessionsCollection.updateMany(
@@ -16,7 +17,7 @@ async function sweepOnce(client) {
   return { expired: result.modifiedCount || 0 };
 }
 
-async function donationSessionExpiryScheduler(client) {
+async function donationSessionExpiryScheduler(client: Client) {
   if (!donation?.enabled) return;
   registerCron(client, {
     name: "donation.sessionExpiry",

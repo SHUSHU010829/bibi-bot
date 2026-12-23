@@ -13,10 +13,11 @@ import { parseDateRange } from "../../features/rssWeeklyThreads/dateRange";
 import { weekWindowsFor } from "../../features/rssWeeklyThreads/weekWindow";
 import { getOrCreateWeeklyThread } from "../../features/rssWeeklyThreads/threadManager";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, Message, TextChannel } from "discord.js";
 
 const MAX_IMAGES = 4;
 
-const collectImageUrls = (message) => {
+const collectImageUrls = (message: Message) => {
   const urls: string[] = [];
   for (const att of message.attachments?.values?.() || []) {
     const isImage =
@@ -31,7 +32,7 @@ const collectImageUrls = (message) => {
   return [...new Set(urls)];
 };
 
-const downloadImage = async (url, filename) => {
+const downloadImage = async (url: string, filename: string) => {
   try {
     const res = await axios.get(url, {
       responseType: "arraybuffer",
@@ -49,7 +50,7 @@ const downloadImage = async (url, filename) => {
   }
 };
 
-const buildImageMessage = async (imageUrls) => {
+const buildImageMessage = async (imageUrls: string[]) => {
   const files: AttachmentBuilder[] = [];
   const gallery = new MediaGalleryBuilder();
   for (let i = 0; i < imageUrls.length; i++) {
@@ -72,7 +73,7 @@ const buildImageMessage = async (imageUrls) => {
   return { container, files };
 };
 
-async function weeklyScheduleForward(client, message) {
+async function weeklyScheduleForward(client: Client, message: Message) {
   const cfg = rssWeeklySchedule?.discordForward;
   if (!cfg?.enabled) return;
   if (message.channelId !== cfg.sourceChannelId) return;
@@ -100,7 +101,10 @@ async function weeklyScheduleForward(client, message) {
     return;
   }
 
-  const channel = client.channels.cache.get(rssWeeklySchedule.channelId);
+  // 設定裡指定的周表頻道是一般文字頻道
+  const channel = client.channels.cache.get(rssWeeklySchedule.channelId) as
+    | TextChannel
+    | undefined;
   if (!channel) {
     console.log(
       `[ERROR] 周表轉貼: 找不到目標頻道 ${rssWeeklySchedule.channelId}`.red,

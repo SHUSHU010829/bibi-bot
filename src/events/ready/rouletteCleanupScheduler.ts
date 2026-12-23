@@ -5,11 +5,12 @@ import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
+import type { Client } from "discord.js";
 
 // 每分鐘掃 expiresAt 過期但 status 還是 'betting' 的局，
 // 視為玩家放棄 → 全額退回 totalBudget 並標記 abandoned。
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.rouletteGamesCollection) return { refunded: 0 };
 
   const now = new Date();
@@ -21,6 +22,8 @@ async function sweepOnce(client) {
   let refunded = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
 
     // 用 status 條件防 race（玩家按取消 & cron 同時跑）
     const updated = await client.rouletteGamesCollection.findOneAndUpdate(
@@ -64,7 +67,7 @@ async function sweepOnce(client) {
   return { refunded };
 }
 
-async function rouletteCleanupScheduler(client) {
+async function rouletteCleanupScheduler(client: Client) {
   const cfg = casino?.roulette || {};
   if (cfg.enabled === false) return;
 

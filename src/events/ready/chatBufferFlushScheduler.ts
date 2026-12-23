@@ -2,11 +2,12 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { coinSystem } from "../../config";
 import { flushAllBuffers } from "../../features/economy/chatRewardBuffer";
+import type { Client } from "discord.js";
 
 // 每日 00:05 強制 flush 所有聊天 buffer，避免跨日 buffer 卡在低於 threshold 而沒入帳。
 // 預設啟用；可由 coinSystem.chatBuffer.flushCron / timezone 覆寫排程。
 
-async function chatBufferFlushScheduler(client) {
+async function chatBufferFlushScheduler(client: Client) {
   if (!coinSystem?.enabled) return;
   if (coinSystem?.chatBuffer?.enabled === false) return;
 

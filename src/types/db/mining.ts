@@ -22,6 +22,8 @@ export interface DuelGame {
   duel_id: string;
   guild_id: string;
   channel_id: string;
+  /** 對戰訊息，/對戰 發出公告後才補上。 */
+  message_id?: string;
   challenger_id: string;
   challenger_name: string;
   opponent_id: string;

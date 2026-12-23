@@ -35,6 +35,8 @@ export interface UserCoins {
   chatBuffer?: ChatBuffer;
   username?: string;
   avatarHash?: string | null;
+  /** 反應金幣的計數器：每滿 reactionsPerCoin 給 1 金幣後歸零。 */
+  reactionCounter?: number;
   createdAt?: Date;
   updatedAt?: Date;
 }

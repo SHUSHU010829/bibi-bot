@@ -1,6 +1,7 @@
 import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { dbMaintenance, casino } from "../../config";
+import type { Client } from "discord.js";
 
 // 每日資料庫瘦身：處理「無法用純 TTL 索引清理」的終態資料。
 //
@@ -17,7 +18,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // 刪除「已結算很久」的樂透票券明細：保留 draw 本身（開獎號碼 / 彩池 / 派彩摘要 =
 // 精簡歷史），只清個別票券。config casino.lottery.ticketRetentionDays，設 0 / null 停用。
 // open / drawing 期的票券永遠不動（只挑 status:"settled" 且開很久的期）。
-async function cleanupLotteryTickets(client) {
+async function cleanupLotteryTickets(client: Client) {
   const retentionDays = casino?.lottery?.ticketRetentionDays || 0;
   if (
     retentionDays <= 0 ||
@@ -48,7 +49,7 @@ async function cleanupLotteryTickets(client) {
   return removed;
 }
 
-async function cleanupOnce(client) {
+async function cleanupOnce(client: Client) {
   const result = { boss: 0, wanted: 0, lotteryTickets: 0 };
 
   // BOSS 終態（defeated / expired）：settled_at 為毫秒數字
@@ -95,7 +96,7 @@ async function cleanupOnce(client) {
   return result;
 }
 
-function dbCleanupScheduler(client) {
+function dbCleanupScheduler(client: Client) {
   registerCron(client, {
     name: "db.cleanup",
     label: "資料庫終態資料清理（BOSS / 通緝榜 / 樂透舊票）",

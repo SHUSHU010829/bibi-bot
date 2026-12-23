@@ -15,14 +15,18 @@ import * as stockKingService from "../../features/stock/stockKingService";
 import { hallButtonRow } from "../../features/stock/stockKingView";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 const MEDALS = ["🥇", "🥈", "🥉"];
+
+type RankWindow = ReturnType<typeof leaderboardService.previousWeekWindow>;
+type StockRanking = Awaited<ReturnType<typeof leaderboardService.rankByWindow>>;
 
 function kingTitleId() {
   return stockSystem?.leaderboard?.titleId || "stock_king";
 }
 
-async function guildsWithTrades(client, window) {
+async function guildsWithTrades(client: Client, window: RankWindow) {
   if (!client.stockTransactionsCollection) return [];
   return client.stockTransactionsCollection
     .distinct("guildId", {
@@ -33,7 +37,7 @@ async function guildsWithTrades(client, window) {
 }
 
 // 卸下上一任操盤王（贏家除外）。
-async function dethronePrevious(client, guildId, winnerId, winnerLabel) {
+async function dethronePrevious(client: Client, guildId: string, winnerId: string, winnerLabel: string) {
   const titleId = kingTitleId();
   if (!client.userLevelsCollection) return [];
   const prev = await client.userLevelsCollection
@@ -64,14 +68,20 @@ async function dethronePrevious(client, guildId, winnerId, winnerLabel) {
   return dethroned;
 }
 
-async function announceKing(client, guildId, ranking, dethroned: string[] = [], reigns = 0) {
+async function announceKing(
+  client: Client,
+  guildId: string,
+  ranking: StockRanking,
+  dethroned: string[] = [],
+  reigns = 0,
+) {
   const titleId = kingTitleId();
   const channelId = stockSystem?.reportChannelId || gameTitleService.announceChannelId();
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch((e) => {
+  const channel = (await client.channels.fetch(channelId).catch((e) => {
     console.log(`[STOCK] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
     return null;
-  });
+  })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
     console.log(`[STOCK] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`.yellow);
@@ -79,12 +89,12 @@ async function announceKing(client, guildId, ranking, dethroned: string[] = [], 
   }
 
   const guild = client.guilds.cache.get(guildId);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
   const winnerId = ranking[0].userId;
 
   const top = ranking
     .slice(0, 3)
-    .map((r, i) => {
+    .map((r: StockRanking[number], i: number) => {
       const sign = r.pnl >= 0 ? "+" : "";
       return `${MEDALS[i]} ${nameOf(r.userId)} — **${sign}${r.pnl.toLocaleString()}**（${r.trades} 筆）`;
     })
@@ -122,7 +132,7 @@ async function announceKing(client, guildId, ranking, dethroned: string[] = [], 
   console.log(`[STOCK] 週冠公告已送出 guild=${guildId} channel=${channelId}`.cyan);
 }
 
-async function processGuild(client, guildId) {
+async function processGuild(client: Client, guildId: string) {
   const window = leaderboardService.previousWeekWindow();
   const ranking = await leaderboardService.rankByWindow(client, guildId, {
     ...window,
@@ -191,7 +201,7 @@ async function processGuild(client, guildId) {
   return { guildId, winnerId };
 }
 
-async function runWeeklyRank(client) {
+async function runWeeklyRank(client: Client) {
   const window = leaderboardService.previousWeekWindow();
   const guildIds = await guildsWithTrades(client, window);
   if (!guildIds.length) {
@@ -210,7 +220,7 @@ async function runWeeklyRank(client) {
   return { processed };
 }
 
-async function stockWeeklyRank(client) {
+async function stockWeeklyRank(client: Client) {
   if (!stockSystem?.enabled) return;
   // catchupBootDelayMs 是選填覆寫，config 沒給就走下面的預設值
   const cfg: typeof stockSystem.leaderboard & { catchupBootDelayMs?: number } =

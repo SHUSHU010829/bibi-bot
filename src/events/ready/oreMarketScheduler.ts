@@ -10,13 +10,14 @@ ContainerBuilder,
 import { mining } from "../../config";
 import * as orePriceEngine from "../../features/market/orePriceEngine";
 import { registerCron } from "../../utils/cronRegistry";
+import type { Client, SendableChannels } from "discord.js";
 
-function fmtDate(dateStr) {
+function fmtDate(dateStr: string | null | undefined) {
   if (!dateStr || dateStr.length !== 8) return dateStr || "";
   return `${dateStr.slice(0, 4)}-${dateStr.slice(4, 6)}-${dateStr.slice(6, 8)}`;
 }
 
-function trendLabel(cur, base) {
+function trendLabel(cur: number, base: number) {
   if (!base) return "▬";
   const pct = Math.round((cur / base - 1) * 100);
   if (pct > 0) return `▲ +${pct}%`;
@@ -24,10 +25,10 @@ function trendLabel(cur, base) {
   return "▬ ±0%";
 }
 
-async function announce(client, date, prices) {
+async function announce(client: Client, date: string, prices: Record<string, number>) {
   const channelId = mining?.oreMarket?.announceChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
 
   const lines = Object.entries(mining.ores).map(([key, def]) => {
@@ -54,7 +55,7 @@ async function announce(client, date, prices) {
     .catch((e) => console.log(`[MARKET] 行情公告發送失敗：${e.message}`.yellow));
 }
 
-async function runDailyMarket(client) {
+async function runDailyMarket(client: Client) {
   const date = orePriceEngine.todayDate();
   const { prices } = await orePriceEngine.getDailyPrices(client, date);
   const removed = await orePriceEngine.pruneOld(client);
@@ -62,7 +63,7 @@ async function runDailyMarket(client) {
   return { date, removed: removed || 0, ores: Object.keys(prices).length };
 }
 
-async function oreMarketScheduler(client) {
+async function oreMarketScheduler(client: Client) {
   if (!mining?.enabled || !mining?.oreMarket?.enabled) return;
 
   const cfg = mining.oreMarket;

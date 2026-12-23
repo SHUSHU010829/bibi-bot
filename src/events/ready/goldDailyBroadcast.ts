@@ -11,10 +11,11 @@ ContainerBuilder,
 import { registerCron } from "../../utils/cronRegistry";
 import { bank, stockSystem, coinSystem } from "../../config";
 import * as goldService from "../../features/bank/goldService";
+import type { Client, SendableChannels } from "discord.js";
 
 const U = () => bank?.gold?.unitLabel || "克";
 
-function fmt(n) {
+function fmt(n: number) {
   return Math.round(n || 0).toLocaleString();
 }
 
@@ -28,10 +29,10 @@ function resolveChannelId() {
   return b.channelId || stockSystem?.broadcastChannelId || stockSystem?.reportChannelId || null;
 }
 
-async function postGoldDaily(client) {
+async function postGoldDaily(client: Client) {
   const channelId = resolveChannelId();
   if (!channelId) return { skipped: "no_channel" };
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return { skipped: "no_channel" };
 
   const today = DateTime.now().setZone(timezone());
@@ -82,7 +83,7 @@ async function postGoldDaily(client) {
   return { posted: true, spot, dayChg };
 }
 
-async function goldDailyBroadcast(client) {
+async function goldDailyBroadcast(client: Client) {
   const g = bank?.gold;
   if (!g?.enabled || !g?.broadcast?.enabled) {
     console.log(`[GOLD] 黃金每日播報未啟用，跳過排程`.gray);

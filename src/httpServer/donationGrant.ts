@@ -131,7 +131,11 @@ function createDonationGrantHandler(client: Client): RequestHandler {
     }
 
     // 3a. 獨立小額商品（SKU）：session 帶了 sku → 走商品發放，不套依金額換算的方案回饋。
-    const skuDef = session.sku ? donation?.skus?.[session.sku] : null;
+    // config 的 skus 以 id 當 key，條目本身沒有 id 欄位，這裡補回去
+    const skuEntry = session.sku
+      ? donation?.skus?.[session.sku as keyof typeof donation.skus]
+      : null;
+    const skuDef = skuEntry ? { id: session.sku as string, ...skuEntry } : null;
     if (skuDef) {
       const grantedAt = new Date();
       const meetsFloor = amountNtd >= (skuDef.minAmount || 0);

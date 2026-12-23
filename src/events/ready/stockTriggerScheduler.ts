@@ -5,8 +5,9 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { stockSystem } from "../../config";
 import * as triggerService from "../../features/stock/triggerService";
+import type { Client } from "discord.js";
 
-function stockTriggerScheduler(client) {
+function stockTriggerScheduler(client: Client) {
   if (!stockSystem?.enabled) return;
   registerCron(client, {
     name: "stock.trigger",

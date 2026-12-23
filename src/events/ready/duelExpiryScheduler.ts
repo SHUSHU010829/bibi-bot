@@ -7,10 +7,11 @@ ContainerBuilder,
   MessageFlags
 } from "discord.js";
 import * as duelService from "../../features/mining/duelService";
+import type { Client } from "discord.js";
 
 // 每分鐘掃逾時未回應的決鬥邀請：退回挑戰者賭注並更新訊息。
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.duelGamesCollection) return { expired: 0 };
 
   const now = new Date();
@@ -22,6 +23,8 @@ async function sweepOnce(client) {
   let expired = 0;
   while (await cursor.hasNext()) {
     const duel = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!duel) break;
     try {
       const didExpire = await duelService.expireDuel(client, duel);
       if (!didExpire) continue;
@@ -60,7 +63,7 @@ async function sweepOnce(client) {
   return { expired };
 }
 
-async function duelExpiryScheduler(client) {
+async function duelExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "duel.expiry",
     label: "決鬥逾時退款",
