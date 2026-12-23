@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -8,6 +7,7 @@ import pendingTransferService = require("../../features/economy/pendingTransferS
 import { buildStatusContainer } from "../../features/economy/pendingTransferView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   channelBuckets: ["general", "marketplace", "mining"],
@@ -37,7 +37,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /待收:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/待收:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查詢失敗，請呼叫舒舒！").catch(() => {});
     }
   },

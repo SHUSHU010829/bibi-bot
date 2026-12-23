@@ -19,6 +19,7 @@ import {
 } from "../utils/recommendationParser";
 import type { RecommendationAnalysis } from "../utils/recommendationParser";
 import { formatMapContextForPrompt, type MapMeta } from "./mapMetaFetcher";
+import logger = require("../utils/logger");
 
 const ANTHROPIC_API = "https://api.anthropic.com/v1/messages";
 const MODEL = process.env.ANTHROPIC_MODEL || "claude-haiku-4-5";
@@ -71,9 +72,8 @@ function recordFailure(): void {
   if (circuit.failures.length >= CB_FAIL_THRESHOLD) {
     circuit.pausedUntil = now + CB_PAUSE_MS;
     circuit.failures = [];
-    console.log(
-      `[Recommendation] AI 連續失敗，暫停 ${CB_PAUSE_MS / 60000} 分鐘`.yellow,
-    );
+    logger.warn(
+      `[Recommendation] AI 連續失敗，暫停 ${CB_PAUSE_MS / 60000} 分鐘`);
   }
 }
 
@@ -208,10 +208,9 @@ async function callWithRetry(
     const delay = retryDelays[attempt];
     const reason =
       error.response?.data?.error?.message || error.code || error.message;
-    console.log(
+    logger.warn(
       `[Recommendation] Claude API ${status || error.code} 重試中（${label} ${attempt + 1}/${retryDelays.length}，${delay}ms）：${reason}`
-        .yellow,
-    );
+        );
     await new Promise((r) => setTimeout(r, delay));
   }
 
@@ -220,7 +219,7 @@ async function callWithRetry(
     lastError?.response?.data?.error?.message ||
     lastError?.message ||
     String(lastError);
-  console.log(`[Recommendation] Claude API 失敗（${label}）：${detail}`.yellow);
+  logger.warn(`[Recommendation] Claude API 失敗（${label}）：${detail}`);
   return null;
 }
 
@@ -379,10 +378,9 @@ export async function analyzeRecommendationBatch(
 
     // Batch 整批失敗（通常是 Overloaded）→ 改用單筆，payload 小、過載時較容易過
     if (!batchMap && options.singleFallback !== false) {
-      console.log(
+      logger.warn(
         `[Recommendation] Batch x${nonEmpty.length} 失敗，改用單筆模式逐筆 fallback`
-          .yellow,
-      );
+          );
       for (const p of nonEmpty) {
         const single = await classifyWithClaude(p.text, p.mapContext);
         if (single) singleHits.set(p.id, single);

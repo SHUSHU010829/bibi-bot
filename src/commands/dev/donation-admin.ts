@@ -10,7 +10,6 @@
 //                                         只發商品券（連續通行證），不含金幣 / 身分組 / 加成；
 //                                         給「透過網站以外管道付款」的人補券用
 
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -34,6 +33,7 @@ import type { DonationRecordDoc } from "../../types/db/donation";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 商品下拉：直接吃 donation.json 的 skus，新增商品不必改這支指令。
 // 用 addChoices（非 autocomplete）→ Discord 保證送回 value，不會有貼上顯示字串的解析問題。
@@ -269,7 +269,7 @@ async function runGrant(client: Client, interaction: ChatInputCommandInteraction
   try {
     updates = await grantDonationPerks(client, { record, tier });
   } catch (err) {
-    console.log(`[ERROR] manual grant perks: ${errMessage(err)}`.red);
+    logger.error(`manual grant perks: ${errMessage(err)}`);
   }
 
   if (Object.keys(updates).length > 0) {
@@ -377,7 +377,7 @@ async function runDirect(client: Client, interaction: ChatInputCommandInteractio
   try {
     updates = await grantDonationPerks(client, { record, tier });
   } catch (err) {
-    console.log(`[ERROR] direct grant perks: ${errMessage(err)}`.red);
+    logger.error(`direct grant perks: ${errMessage(err)}`);
   }
 
   if (Object.keys(updates).length > 0) {
@@ -493,7 +493,7 @@ async function runSku(client: Client, interaction: ChatInputCommandInteraction) 
   try {
     updates = await grantSkuPerks(client, { record, skuDef, announce });
   } catch (err) {
-    console.log(`[ERROR] sku grant perks: ${errMessage(err)}`.red);
+    logger.error(`sku grant perks: ${errMessage(err)}`);
   }
 
   if (Object.keys(updates).length > 0) {

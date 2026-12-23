@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -11,6 +10,7 @@ import { appendNav } from "../../features/playerStatus/statusNav";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -44,7 +44,7 @@ const command: BibiCommand = {
       appendNav(view, interaction.user.id, "backpack");
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /背包:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/背包:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查看背包失敗，請呼叫舒舒！").catch(() => {});
     }
   },

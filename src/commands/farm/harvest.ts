@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -25,6 +24,7 @@ import {
 import type { ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
 // 欄位，所以查表時統一當 Record 看（不放寬 config 自己的型別）。
@@ -322,7 +322,7 @@ const command: BibiCommand = {
         hooks,
       ).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /農場 收成:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/農場 收成:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 收成失敗，請呼叫舒舒！").catch(() => {});
     }
   },

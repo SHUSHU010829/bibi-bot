@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -21,6 +20,7 @@ import mailbox = require("../../features/marketplace/marketplaceMailbox");
 import { getOrCreate, backpackCapacity, backpackUsed } from "../../features/mining/miningProfile";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function sourceLabel(source: string | null | undefined) {
   if (source === "marketplace") return "市集";
@@ -141,7 +141,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
       });
     } catch (error) {
-      console.log(`[ERROR] /信箱:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/信箱:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查看信箱失敗，請呼叫舒舒！").catch(() => {});
     }
   },

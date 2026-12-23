@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -13,6 +12,7 @@ import bossView = require("../../features/boss/bossView");
 import type { BossSpawnSource } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const SOURCES: BossSpawnSource[] = ["scheduled", "summon", "manual"];
 
@@ -55,7 +55,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (e) {
-      console.log(`[BOSS] /bossstats 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /bossstats 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({ title: "❌ 報表產生失敗", body: "出了點狀況，請看 console。" }),

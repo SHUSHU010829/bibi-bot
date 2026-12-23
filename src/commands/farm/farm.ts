@@ -1,4 +1,3 @@
-import "colors";
 import {
   MessageFlags,
   InteractionContextType,
@@ -19,6 +18,7 @@ import fertilizeCmd = require("./fertilize");
 import type { APIApplicationCommandSubcommandOption } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 把獨立指令模組的 builder 轉成 /農場 底下的 subcommand
 function toSubcommand(mod: BibiCommand): APIApplicationCommandSubcommandOption {
@@ -95,7 +95,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /農場:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/農場:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 農場讀取失敗，請呼叫舒舒！").catch(() => {});
     }
   },

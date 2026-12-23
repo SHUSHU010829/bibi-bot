@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   SlashCommandBuilder,
   AttachmentBuilder,
@@ -19,6 +17,7 @@ import changeTraditional = require("../../utils/changeTraditional");
 import generateFortuneCard = require("../../utils/generateFortuneCard");
 import type { BibiCommand } from "../../types/command";
 import { errMessage } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const WEEKDAY_EN = ["", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
@@ -71,9 +70,8 @@ const command: BibiCommand = {
         fileName = `fortune-${serialNo}.png`;
         attachment = new AttachmentBuilder(pngBuffer, { name: fileName });
       } catch (cardErr) {
-        console.log(
-          `[WARN] fortune card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-        );
+        logger.warn(
+          `fortune card render failed, falling back to text: ${errMessage(cardErr)}`);
       }
 
       const container = new ContainerBuilder()
@@ -119,9 +117,8 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(
-        `[ERROR] An error occurred inside the straws ask:\n${error}`.red
-      );
+      logger.error(
+        `An error occurred inside the straws ask:\n${error}`);
       if (interaction.deferred || interaction.replied) {
         await interaction
           .editReply({ content: "哎呀！今天籤筒休息了 💤", components: [] })

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -15,6 +14,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function runAttack(client: Client, interaction: CommandEntryInteraction, forcedCount?: number) {
   if (!boss?.enabled) {
@@ -78,7 +78,7 @@ async function runAttack(client: Client, interaction: CommandEntryInteraction, f
     }
     if (result.killed) {
       settleAndAnnounce(client, interaction.guild, result.boss.boss_id).catch((e) =>
-        console.log(`[BOSS] settle on kill failed: ${e.message}`.red),
+        logger.error(`[BOSS] settle on kill failed: ${e.message}`),
       );
     }
     return;
@@ -126,7 +126,7 @@ async function runAttack(client: Client, interaction: CommandEntryInteraction, f
   }
   if (combo.killed) {
     settleAndAnnounce(client, interaction.guild, combo.lastResult.boss.boss_id).catch((e) =>
-      console.log(`[BOSS] settle on kill failed: ${e.message}`.red),
+      logger.error(`[BOSS] settle on kill failed: ${e.message}`),
     );
   }
 }
@@ -211,7 +211,7 @@ const command: BibiCommand = {
     try {
       return await runAttack(client, interaction);
     } catch (e) {
-      console.log(`[BOSS] /魔王 攻擊 失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] /魔王 攻擊 失敗：${errStack(e) || errMessage(e)}`);
       return interaction.editReply({
         components: [
           bossView.buildErrorContainer({

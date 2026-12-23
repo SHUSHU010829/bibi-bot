@@ -1,6 +1,6 @@
-import "colors";
 import type { Collection } from "mongodb";
 import type { FoodDoc } from "../types/db";
+import logger = require("./logger");
 
 /**
  * 初始化食物資料庫
@@ -328,14 +328,13 @@ async function initializeFoodData(
   clearExisting = false,
 ) {
   try {
-    console.log("[INFO] Starting food data initialization...".cyan);
+    logger.info("Starting food data initialization...");
 
     // 清空現有資料（可選）
     if (clearExisting) {
       const deleteResult = await collection.deleteMany({});
-      console.log(
-        `[INFO] Cleared ${deleteResult.deletedCount} existing food items`.yellow
-      );
+      logger.warn(
+        `Cleared ${deleteResult.deletedCount} existing food items`);
     }
 
     // 為每個食物項目添加 drawCount: 0
@@ -346,9 +345,8 @@ async function initializeFoodData(
 
     // 插入新資料
     const insertResult = await collection.insertMany(foodDataWithCount);
-    console.log(
-      `[SUCCESS] Inserted ${insertResult.insertedCount} food items!`.green
-    );
+    logger.info(
+      `[SUCCESS] Inserted ${insertResult.insertedCount} food items!`);
 
     // 顯示統計資訊
     const stats = {
@@ -359,32 +357,31 @@ async function initializeFoodData(
       beverage: await collection.countDocuments({ category: "beverage" }),
     };
 
-    console.log("\n[STATS] Food items by category:".cyan);
-    console.log(`  🌅 早餐: ${stats.breakfast} items`.white);
-    console.log(`  🌞 午餐: ${stats.lunch} items`.white);
-    console.log(`  🌙 晚餐: ${stats.dinner} items`.white);
-    console.log(`  🌃 宵夜: ${stats.snack} items`.white);
-    console.log(`  🥤 飲料: ${stats.beverage} items`.white);
+    logger.info("\n[STATS] Food items by category:");
+    logger.info(`  🌅 早餐: ${stats.breakfast} items`);
+    logger.info(`  🌞 午餐: ${stats.lunch} items`);
+    logger.info(`  🌙 晚餐: ${stats.dinner} items`);
+    logger.info(`  🌃 宵夜: ${stats.snack} items`);
+    logger.info(`  🥤 飲料: ${stats.beverage} items`);
 
     // 顯示飲料店統計
     const beverageStores = await collection.distinct("beverageStore", {
       category: "beverage",
     });
-    console.log(`\n[STATS] Beverage stores: ${beverageStores.length}`.cyan);
+    logger.info(`\n[STATS] Beverage stores: ${beverageStores.length}`);
     for (const store of beverageStores) {
       const count = await collection.countDocuments({
         category: "beverage",
         beverageStore: store,
       });
-      console.log(`  ${store}: ${count} items`.white);
+      logger.info(`  ${store}: ${count} items`);
     }
 
-    console.log("\n[SUCCESS] Food data initialization completed!".green);
+    logger.info("\n[SUCCESS] Food data initialization completed!");
     return true;
   } catch (error) {
-    console.log(
-      `[ERROR] Failed to initialize food data:\n${error}`.red
-    );
+    logger.error(
+      `Failed to initialize food data:\n${error}`);
     return false;
   }
 }

@@ -1,5 +1,3 @@
-import "colors";
-
 import { SlashCommandBuilder } from "discord.js";
 
 import { commandEmojis, commandMessages } from "../../config";
@@ -11,6 +9,7 @@ import autocompleteBeverageStore = require("../../utils/autocompleteBeverageStor
 import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
+import logger = require("../../utils/logger");
 
 function pickOneName(name: string) {
   if (typeof name !== "string") return name;
@@ -109,9 +108,8 @@ const command: BibiCommand = {
       return interaction.editReply(replyMessage);
     } catch (error) {
       interaction.editReply(commandMessages.getFoodError);
-      console.log(
-        `[ERROR] An error occurred inside /吃什麼:\n${error}`.red
-      );
+      logger.error(
+        `An error occurred inside /吃什麼:\n${error}`);
     }
   },
 };

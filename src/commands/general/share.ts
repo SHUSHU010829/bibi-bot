@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -19,6 +18,7 @@ import { buildThreadsPreview } from "../../features/threads/threadsPreview";
 import { parseSocialLink } from "../../features/share/socialLinks";
 import type { BibiCommand } from "../../types/command";
 import type { ChatInputCommandInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 const PLATFORM_LABELS = {
   twitter: "𝕏 貼文",
@@ -129,7 +129,7 @@ const command: BibiCommand = {
       try {
         return await replySocialLink(interaction, socialLink);
       } catch (error) {
-        console.log(`[ERROR] /分享 發生錯誤：\n${error}`.red);
+        logger.error(`/分享 發生錯誤：\n${error}`);
         return interaction
           .reply({
             components: [errorContainer(ERRORS.unexpected)],
@@ -180,7 +180,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /分享 發生錯誤：\n${error}`.red);
+      logger.error(`/分享 發生錯誤：\n${error}`);
       await replyErrorPrivately(interaction, ERRORS.unexpected);
     }
   },

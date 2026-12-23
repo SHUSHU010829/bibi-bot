@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -18,6 +17,7 @@ import generateMultiplierWheelGif = require("../../utils/generateMultiplierWheel
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getCfg() {
   return casino?.multiplierWheel || {};
@@ -161,7 +161,7 @@ const command: BibiCommand = {
                 payout: outcome.payout,
               },
             }).catch((e) => {
-              console.log(`[ERROR] 倍率轉盤 payout 失敗: ${e}`.red);
+              logger.error(`倍率轉盤 payout 失敗: ${e}`);
               return null;
             })
           : Promise.resolve(null);
@@ -186,9 +186,8 @@ const command: BibiCommand = {
           buf ? new AttachmentBuilder(buf, { name: `multiplierwheel-${roundId}.gif` }) : null
         )
         .catch((gifErr) => {
-          console.log(
-            `[WARN] 倍率轉盤 gif render failed, falling back to text: ${gifErr.message}`.yellow
-          );
+          logger.warn(
+            `倍率轉盤 gif render failed, falling back to text: ${gifErr.message}`);
           return null;
         });
 
@@ -217,7 +216,7 @@ const command: BibiCommand = {
         files: attachment ? [attachment] : [],
       });
     } catch (error) {
-      console.log(`[ERROR] /輪盤:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/輪盤:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 倍率轉盤執行失敗，請呼叫舒舒！")
         .catch(() => {});

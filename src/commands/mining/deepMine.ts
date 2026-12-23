@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -17,6 +16,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const COLOR_OK = 0x8e44ad;
 const COLOR_ERR = 0xe74c3c;
@@ -79,7 +79,7 @@ const command: BibiCommand = {
       await interaction.deferReply();
       return await execute(client, interaction);
     } catch (error) {
-      console.log(`[ERROR] /深挖: ${error}\n${errStack(error)}`.red);
+      logger.error(`/深挖: ${error}\n${errStack(error)}`);
       return interaction
         .editReply({ content: "🔧 指令執行失敗，請稍後再試。" })
         .catch(() => {});

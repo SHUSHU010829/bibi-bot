@@ -9,6 +9,7 @@ import { Worker } from "worker_threads";
 import axios from "axios";
 
 import LruCache = require("./lruCache");
+import logger = require("./logger");
 
 interface PendingEntry {
   resolve: (buf: Buffer) => void;
@@ -112,8 +113,8 @@ function renderCard({
       // 並把還在等的工作一起拒絕，免得排在已死的 worker 後面繼續累積。
       if (consecutiveTimeouts >= MAX_CONSECUTIVE_TIMEOUTS) {
         consecutiveTimeouts = 0;
-        console.log(
-          `[WARN] card render worker 連續逾時 ${MAX_CONSECUTIVE_TIMEOUTS} 次，terminate 重啟`
+        logger.warn(
+          `card render worker 連續逾時 ${MAX_CONSECUTIVE_TIMEOUTS} 次，terminate 重啟`
         );
         killWorker("card render timeout, worker terminated");
       }

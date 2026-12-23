@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -38,6 +37,7 @@ import type {
 } from "discord.js";
 import type { UpdateFilter } from "mongodb";
 import type { MiningProfileDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const SELL_CONFIRM_PREFIX = "sellc_ok_";
 const SELL_CANCEL_PREFIX = "sellc_no_";
@@ -706,7 +706,7 @@ const command: BibiCommand = {
       const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg });
       await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     } catch (error) {
-      console.log(`[ERROR] /賣出:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/賣出:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 賣出失敗，請呼叫舒舒！").catch(() => {});
     }
   },

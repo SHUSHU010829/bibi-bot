@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   PermissionFlagsBits,
@@ -19,6 +18,7 @@ import type { StockEventDir } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const TARGET_ALL = "ALL";
 
@@ -338,7 +338,7 @@ const command: BibiCommand = {
 
       return interaction.editReply("❌ 未知子指令。");
     } catch (error) {
-      console.log(`[ERROR] /stock-event:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/stock-event:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply(`🔧 指令失敗：${errMessage(error) || error}`)
         .catch(() => {});

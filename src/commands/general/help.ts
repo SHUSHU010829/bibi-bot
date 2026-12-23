@@ -1,5 +1,3 @@
-import "colors";
-
 import fs = require("fs");
 import path = require("path");
 import {
@@ -22,6 +20,7 @@ import { isModuleFile } from "../../utils/moduleFiles";
 import type { APIApplicationCommandOption } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const HOME_COLOR = 0x00ae86;
 const CATEGORY_COLOR = 0x5865f2;
@@ -180,9 +179,8 @@ function loadCommandIndex() {
         };
         commands.push({ ...base, category: groupForCommand(base) });
       } catch (err) {
-        console.log(
-          `[WARN] /help 無法載入 ${folder}/${file}: ${errMessage(err)}`.yellow,
-        );
+        logger.warn(
+          `/help 無法載入 ${folder}/${file}: ${errMessage(err)}`);
       }
     }
   }
@@ -611,7 +609,7 @@ const command: BibiCommand = {
         filtered.slice(0, 25).map((e) => ({ name: e.label, value: e.value })),
       );
     } catch (error) {
-      console.log(`[ERROR] /help autocomplete: ${error}`.red);
+      logger.error(`/help autocomplete: ${error}`);
       try {
         await interaction.respond([]);
       } catch {}
@@ -691,7 +689,7 @@ const command: BibiCommand = {
 
           collector.resetTimer();
         } catch (err) {
-          console.log(`[ERROR] /help 互動處理失敗：${err}`.red);
+          logger.error(`/help 互動處理失敗：${err}`);
         }
       });
 
@@ -713,9 +711,8 @@ const command: BibiCommand = {
         }
       });
     } catch (error) {
-      console.log(
-        `[ERROR] /help 指令出錯：\n${error}\n${errStack(error)}`.red,
-      );
+      logger.error(
+        `/help 指令出錯：\n${error}\n${errStack(error)}`);
       if (!interaction.replied && !interaction.deferred) {
         await interaction.reply({
           content: "❌ 載入幫助手冊時發生錯誤，請稍後再試。",

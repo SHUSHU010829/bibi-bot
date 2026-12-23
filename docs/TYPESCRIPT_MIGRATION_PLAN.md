@@ -2038,7 +2038,7 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 | interactionCreate 的 handler 註冊表 | ✅ 2026-12-23 完成並部署 | #888（派發機制）、#889（89 支 handler 標 `customIdPrefixes`） |
 | 拆 `connectDb.ts` | ✅ 2026-12-23 完成並部署 | #890 |
 | 統一目錄命名（`level`/`leveling` 等） | ✅ 2026-12-23 完成並部署 | #891 |
-| `console.log` → 統一 logger | 🚧 進行中（logger 本體已統一格式） | 第一批見下 |
+| `console.log` → 統一 logger | ✅ 2026-12-23 完成並部署 | #892（logger 本體）、#893（events / db / handlers 509 處）、#894（features 319 處）、#895（commands / utils / services 244 處） |
 | `client` 服務定位器 → `db` 物件注入 | 未開始（風險最高，約 2,200 處 / 341 檔） | |
 
 ### 拆 `connectDb.ts`（#890）
@@ -2145,3 +2145,25 @@ collection 名稱、customId 前綴、`source: "world_event"` 這類寫進 DB �
 
 純命令列腳本（`src/scripts/`、`src/tool/`）的輸出**保留 `console.log`**：
 那是給操作者看的終端輸出，不是伺服器日誌，加上時間戳與等級前綴只會變難讀。
+`src/utils/logger.ts` 自己的 fallback wrapper 當然也是 `console`。
+
+#### 搬運的做法與抓到的坑
+
+1,072 處是機械式替換（codemod：拔掉尾端的 `.顏色`、拔掉開頭的 `[ERROR]` / `[WARN]` 標籤、
+依顏色決定等級、補 `import logger = require(...)`、整檔不再用顏色就拔掉 `import "colors";`），
+剩下 15 處人工判斷。
+
+- **`console.log(msg, err)` 照抄成 `logger.error(msg, err)` 會把 Error 整個弄不見**。
+  pino 的第二個以後的參數是 printf 格式參數，訊息裡沒有 `%s` 就直接被丟掉。
+  一律改寫成 `logger.error({ err }, msg)`，stack 才會印出來。
+  受影響的是 `index.ts` 的三個 process 層級 handler（`error` / `unhandledRejection` /
+  `uncaughtException`）與 `handlers/eventHandler.ts`——**全專案最不能掉訊息的四處**。
+  驗收腳本：掃所有 `logger.*` 呼叫，只要頂層有兩個以上參數而第一個不是 `{` 開頭就報警。
+- **同一個 `console.log` 帶兩種顏色的要拆開**：`marketScheduler` 的 tick 心跳寫成
+  `failed > 0 ? line.red : line`，拆成 `failed > 0 → error`、否則 `debug`。
+- **標籤與顏色打架時以顏色為準**（全樹只有 10 處）：`[INFO] ...功能未啟用`.gray 這種，
+  實際語意是 debug，標籤是舊習慣留下的。
+- **最強的驗收是「訊息內容逐筆比對」**：寫一支抽取器列出全樹每一處
+  `console.*` / `logger.*` 的參數（拔掉顏色與等級標籤、空白正規化），對 master 比對
+  1,296 筆。零差異就證明沒有任何一條訊息被改字、漏掉或多出來——這是 tsc、單元測試、
+  煙霧測試全都不會抓的東西。差異只該剩下上面那幾處刻意的改寫。

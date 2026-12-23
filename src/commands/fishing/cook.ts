@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -12,6 +11,7 @@ import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function recipeChoices() {
   return Object.entries(fishing?.recipes || {}).map(([key, def]) => ({
@@ -111,7 +111,7 @@ const command: BibiCommand = {
         [{ questId: "weekly_cook_50", delta: result.qty }],
       ).catch(() => {});
     } catch (error) {
-      console.log(`[ERROR] /烹飪:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/烹飪:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 烹飪失敗，請呼叫舒舒！").catch(() => {});
     }
   },

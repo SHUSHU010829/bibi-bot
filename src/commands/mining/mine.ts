@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -57,6 +56,7 @@ type MineProgress = NonNullable<
 type MineBatchStep = MineProgress["step"];
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 「背包滿了，繼續挖礦讓溢出折金幣」確認鈕 customId
 const MINE_OVERFLOW_CONFIRM_PREFIX = "mine_overflow_confirm_";
@@ -650,7 +650,7 @@ async function executeMine(client: Client, interaction: CommandEntryInteraction,
       mineHooks
     );
   } catch (error) {
-    console.log(`[ERROR] /挖礦:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/挖礦:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 挖礦失敗，請呼叫舒舒！").catch(() => {});
   }
 }
@@ -1198,7 +1198,7 @@ async function runMineBatch(
       hooks,
     );
   } catch (error) {
-    console.log(`[ERROR] 連續挖礦:\n${error}\n${errStack(error)}`.red);
+    logger.error(`連續挖礦:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 連續挖礦失敗，請呼叫舒舒！").catch(() => {});
   }
 }

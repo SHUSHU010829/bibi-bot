@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -15,6 +14,7 @@ import { saveLastBet } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getKenoConfig() {
   return casino?.keno || {};
@@ -157,7 +157,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(payload);
     } catch (error) {
-      console.log(`[ERROR] /尋寶:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/尋寶:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 尋寶執行失敗，請呼叫舒舒！")
         .catch(() => {});

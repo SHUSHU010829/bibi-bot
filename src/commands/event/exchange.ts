@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -8,6 +7,7 @@ import eventExchangeService = require("../../features/event/eventExchangeService
 import { buildExchangeView } from "../../features/event/eventExchangeView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -32,7 +32,7 @@ const command: BibiCommand = {
       });
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /兌換所:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/兌換所:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 兌換所開啟失敗，請呼叫舒舒！").catch(() => {});
     }
   },

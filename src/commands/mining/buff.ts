@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -10,6 +9,7 @@ import { appendNav } from "../../features/playerStatus/statusNav";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -32,7 +32,7 @@ const command: BibiCommand = {
       appendNav(view, interaction.user.id, "buff");
       await interaction.editReply(view);
     } catch (error) {
-      console.log(`[ERROR] /狀態:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/狀態:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查詢狀態失敗，請呼叫舒舒！").catch(() => {});
     }
   },

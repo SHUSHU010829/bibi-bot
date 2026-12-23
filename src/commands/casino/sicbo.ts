@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -28,6 +27,7 @@ import type { SicboBetType } from "../../features/casino/sicbo/paytable";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const BET_CHOICES = [
   { name: "大 (11-17)", value: "big" },
@@ -240,9 +240,8 @@ const command: BibiCommand = {
           name: `sicbo-${roundId}.png`,
         });
       } catch (cardErr) {
-        console.log(
-          `[WARN] sicbo card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-        );
+        logger.warn(
+          `sicbo card render failed, falling back to text: ${errMessage(cardErr)}`);
       }
 
       const lines = round.results.map((r, i) => {
@@ -311,7 +310,7 @@ const command: BibiCommand = {
         components: [buildReplayRow("sicbo", userId, { name: username })],
       });
     } catch (error) {
-      console.log(`[ERROR] /骰寶:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/骰寶:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 骰寶執行失敗，請呼叫舒舒！")
         .catch(() => {});

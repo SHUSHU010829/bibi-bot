@@ -11,12 +11,12 @@ import {
   MessageFlags,
   InteractionContextType,
 } from "discord.js";
-import "colors";
 
 import { loadPanels, savePanels } from "../../utils/rolePanelsStore";
 import type { BibiCommand } from "../../types/command";
 import { errMessage } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client, TextChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 面板是靜態按鈕：按下後 bot 會即時讀取資料庫並回傳個人化選單，
 // 所以新增 / 移除遊戲時不需要編輯這則訊息。
@@ -124,7 +124,7 @@ const command: BibiCommand = {
           break;
       }
     } catch (error) {
-      console.log(`[ERROR] 執行 setup-roles 指令時出錯：\n${error}`.red);
+      logger.error(`執行 setup-roles 指令時出錯：\n${error}`);
 
       // 只在還沒回覆時才回覆錯誤訊息
       if (!interaction.replied && !interaction.deferred) {
@@ -186,10 +186,9 @@ async function handleSend(client: Client, interaction: ChatInputCommandInteracti
           const oldMessage = await channel.messages.fetch(oldMessageId);
           await oldMessage.delete();
         } catch (error) {
-          console.log(
-            `[WARNING] 無法刪除舊面板訊息 ${oldMessageId}：${errMessage(error)}`
-              .yellow,
-          );
+          logger.warn(
+            `無法刪除舊面板訊息 ${oldMessageId}：${errMessage(error)}`
+              );
         }
       }),
     );
@@ -209,7 +208,7 @@ async function handleSend(client: Client, interaction: ChatInputCommandInteracti
       flags: 64, // MessageFlags.Ephemeral
     });
   } catch (error) {
-    console.log(`[ERROR] 發送角色選單時出錯：${error}`.red);
+    logger.error(`發送角色選單時出錯：${error}`);
 
     // 如果還沒回覆，則回覆錯誤訊息
     if (!interaction.replied && !interaction.deferred) {

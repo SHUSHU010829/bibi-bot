@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -13,6 +12,7 @@ import { buildOfferContainer } from "../../features/economy/pendingTransferView"
 import type { ChatInputCommandInteraction, Client, Guild, InteractionEditReplyOptions, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function errPayload(opts: Parameters<typeof errorContainer>[0]): InteractionEditReplyOptions {
   return {
@@ -89,7 +89,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /轉帳:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/轉帳:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 轉帳失敗，請呼叫舒舒！").catch(() => {});
     }
   },

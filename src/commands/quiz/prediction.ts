@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   MessageFlags,
@@ -17,6 +16,7 @@ import {
 } from "../../features/quiz/quizGame";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -130,7 +130,7 @@ const command: BibiCommand = {
         msg.includes("時間") ||
         msg.includes("發布頻道");
       if (!isUserError) {
-        console.log(`[ERROR] /預測 開設:\n${error}\n${errStack(error) || ""}`.red);
+        logger.error(`/預測 開設:\n${error}\n${errStack(error) || ""}`);
       }
       await interaction.editReply(`❌ ${msg}`).catch(() => {});
     }

@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -16,6 +15,7 @@ import theftService = require("../../features/theft/theftService");
 import { COIN_EMOJI } from "../../constants/coin";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const MAX_SHOWN = 6;
 
@@ -93,7 +93,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /通緝榜:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/通緝榜:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查詢通緝榜失敗，請呼叫舒舒！").catch(() => {});
     }
   },

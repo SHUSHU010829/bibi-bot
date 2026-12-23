@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   InteractionContextType,
@@ -9,6 +8,7 @@ import { createTable } from "../../features/casino/poker/service";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 function getCfg() {
   return casino?.poker || {};
@@ -68,7 +68,7 @@ const command: BibiCommand = {
           `其他人到 ${result.thread} 點「🪑 加入」入座，開桌者按「🃏 開始」開局！`
       );
     } catch (err) {
-      console.log(`[ERROR] /賭場 多人德州 開桌:\n${err}\n${errStack(err)}`.red);
+      logger.error(`/賭場 多人德州 開桌:\n${err}\n${errStack(err)}`);
       await interaction
         .editReply("🔧 開桌失敗，請呼叫舒舒！")
         .catch(() => {});

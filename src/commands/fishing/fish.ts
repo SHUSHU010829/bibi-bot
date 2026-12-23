@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -68,6 +67,7 @@ type FishProgress = NonNullable<
   : never;
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 冷卻中的 /釣魚 訊息上「🎫 使用 CD 縮短券」按鈕。
 // customId 格式：fish_cd_use_ticket_<ownerId>_<location>
@@ -1172,7 +1172,7 @@ async function executeFish(client: Client, interaction: CommandEntryInteraction,
       readyAt: newCooldownAt,
     }).catch(() => {});
   } catch (error) {
-    console.log(`[ERROR] /釣魚:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/釣魚:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 釣魚失敗，請呼叫舒舒！").catch(() => {});
   }
 }
@@ -1510,7 +1510,7 @@ async function runFishBatch(
       })
       .catch(() => {});
   } catch (error) {
-    console.log(`[ERROR] 連續釣魚:\n${error}\n${errStack(error)}`.red);
+    logger.error(`連續釣魚:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 連續釣魚失敗，請呼叫舒舒！").catch(() => {});
   }
 }

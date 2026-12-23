@@ -1,5 +1,5 @@
-import "colors";
 import type { AutocompleteInteraction, Client } from "discord.js";
+import logger = require("./logger");
 
 async function autocompleteBeverageStore(
   client: Client,
@@ -28,7 +28,7 @@ async function autocompleteBeverageStore(
       .map((s) => ({ name: s, value: s }));
     await interaction.respond(filtered);
   } catch (err) {
-    console.log(`[ERROR] Beverage store autocomplete failed:\n${err}`.red);
+    logger.error(`Beverage store autocomplete failed:\n${err}`);
     interaction.respond([]).catch(() => {});
   }
 }

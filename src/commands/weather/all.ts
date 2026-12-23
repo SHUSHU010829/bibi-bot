@@ -1,5 +1,3 @@
-import "colors";
-
 import axios from "axios";
 
 import {
@@ -11,6 +9,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import logger = require("../../utils/logger");
 
 const LOCATION_TO_REGION: Record<string, string> = {
   基隆市: "北部地區",
@@ -71,7 +70,7 @@ const command: BibiCommand = {
 
       if (weatherData.success !== "true") {
         await interaction.editReply("哎呀！氣象局可能罷工了。");
-        console.log(`[ERROR] Can't not get the weather data from the API.`.red);
+        logger.error(`Can't not get the weather data from the API.`);
         return;
       }
 
@@ -150,10 +149,9 @@ const command: BibiCommand = {
       await interaction
         .editReply("哎呀！氣象局可能罷工了。")
         .catch(() => {});
-      console.log(
-        `[ERROR] An error occurred inside the all weather city data:\n${error}`
-          .red
-      );
+      logger.error(
+        `An error occurred inside the all weather city data:\n${error}`
+          );
     }
   },
 };

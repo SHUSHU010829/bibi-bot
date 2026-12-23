@@ -1,4 +1,3 @@
-import "colors";
 import crypto = require("crypto");
 import {
   SlashCommandBuilder,
@@ -18,6 +17,7 @@ import type { BaccaratBet } from "../../features/casino/baccarat/engine";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const BET_CHOICES = [
   { name: "莊 (1:0.95)", value: "banker" },
@@ -253,9 +253,8 @@ const command: BibiCommand = {
           name: `baccarat-${roundId}.png`,
         });
       } catch (cardErr) {
-        console.log(
-          `[WARN] baccarat card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-        );
+        logger.warn(
+          `baccarat card render failed, falling back to text: ${errMessage(cardErr)}`);
       }
 
       const embed = buildCasinoEmbed({
@@ -281,7 +280,7 @@ const command: BibiCommand = {
         components: [buildReplayRow("baccarat", userId, { name: username })],
       });
     } catch (error) {
-      console.log(`[ERROR] /百家樂:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/百家樂:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 百家樂執行失敗，請呼叫舒舒！")
         .catch(() => {});

@@ -19,6 +19,7 @@ import {
 import type { Interaction, RepliableInteraction } from "discord.js";
 
 import { maintenance, developersId } from "../config";
+import logger = require("./logger");
 
 function isEnabled() {
   return process.env.MAINTENANCE_MODE === "true";
@@ -91,7 +92,7 @@ async function sendNotice(interaction: RepliableInteraction) {
     // 10062：互動逾期；或已被另一個 listener 搶先回覆 → 皆無需處理
     const code = (err as { code?: number })?.code;
     if (code !== 10062 && code !== 40060) {
-      console.log(`[WARN] 維修公告回覆失敗：${(err as Error)?.message || err}`);
+      logger.warn(`維修公告回覆失敗：${(err as Error)?.message || err}`);
     }
   }
 }

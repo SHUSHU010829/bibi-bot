@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -8,6 +6,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import type { BibiCommand } from "../../types/command";
+import logger = require("../../utils/logger");
 
 function randomColor() {
   return Math.floor(Math.random() * 0xffffff);
@@ -90,9 +89,8 @@ const command: BibiCommand = {
       });
     } catch (error) {
       await interaction.editReply("哎呀！今天懶得選擇 💤");
-      console.log(
-        `[ERROR] An error occurred inside the choose One:\n${error}`.red
-      );
+      logger.error(
+        `An error occurred inside the choose One:\n${error}`);
     }
   },
 };

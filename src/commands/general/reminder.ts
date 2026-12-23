@@ -1,4 +1,3 @@
-import "colors";
 import { SlashCommandBuilder, InteractionContextType, MessageFlags } from "discord.js";
 import { DateTime } from "luxon";
 
@@ -16,6 +15,7 @@ import {
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const TIME_EXAMPLES = "`30分鐘後`、`2小時後`、`20:00`、`明天 9:00`、`週五 晚上8點`、`12-25 18:30`";
 const V2_EPHEMERAL = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
@@ -266,7 +266,7 @@ const command: BibiCommand = {
       if (sub === "揪團") return await handleGroup(client, interaction);
       if (sub === "列表") return await handleList(client, interaction);
     } catch (err) {
-      console.log(`[REMINDER] 指令錯誤：${errStack(err) || err}`.red);
+      logger.error(`[REMINDER] 指令錯誤：${errStack(err) || err}`);
       const payload = {
         components: [errorContainer("❌ 發生錯誤", "處理指令時出了點狀況，請稍後再試。")],
         flags: V2_EPHEMERAL,

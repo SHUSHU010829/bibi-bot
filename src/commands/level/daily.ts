@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   AttachmentBuilder,
@@ -24,6 +23,7 @@ import type { ClaimedQuestResult } from "../../features/quests/questService";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -106,7 +106,7 @@ async function runFreezeCard(client: Client, interaction: ChatInputCommandIntera
       flags: MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] /每日簽到 補簽卡:\n${error}\n${errStack(error)}`.red);
+    logger.error(`/每日簽到 補簽卡:\n${error}\n${errStack(error)}`);
     const content = "🔧 載入失敗，請呼叫舒舒！";
     if (interaction.replied || interaction.deferred) {
       await interaction.editReply({ content }).catch(() => {});
@@ -279,7 +279,7 @@ async function runCheckin(client: Client, interaction: ChatInputCommandInteracti
             username: interaction.user.username,
           })
           .catch((e) => {
-            console.log(`[ERROR] quest weekly_attendance: ${e}`.red);
+            logger.error(`quest weekly_attendance: ${e}`);
             return null;
           });
         weeklyAttendanceClaimed = res?.autoClaimed || null;
@@ -362,9 +362,8 @@ async function runCheckin(client: Client, interaction: ChatInputCommandInteracti
         fileName = `checkin-${today}.png`;
         attachment = new AttachmentBuilder(buf, { name: fileName });
       } catch (cardErr) {
-        console.log(
-          `[WARN] checkin card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-        );
+        logger.warn(
+          `checkin card render failed, falling back to text: ${errMessage(cardErr)}`);
       }
 
       const container = new ContainerBuilder()
@@ -467,7 +466,7 @@ async function runCheckin(client: Client, interaction: ChatInputCommandInteracti
         );
       }
     } catch (error) {
-      console.log(`[ERROR] /每日簽到 簽到:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/每日簽到 簽到:\n${error}\n${errStack(error)}`);
       await interaction
         .editReply("🔧 簽到失敗，請呼叫舒舒！")
         .catch(() => {});

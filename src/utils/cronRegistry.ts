@@ -1,6 +1,6 @@
 import type { Client } from "discord.js";
+import logger = require("./logger");
 
-require("colors");
 const cron = require("node-cron");
 
 /**
@@ -85,7 +85,7 @@ export function registerCron(client: Client, opts: RegisterCronOptions): void {
     throw new Error("registerCron: name 與 runner 必填");
   }
   if (jobs.has(name)) {
-    console.log(`[CRON] ${name} 已註冊，跳過`.gray);
+    logger.debug(`[CRON] ${name} 已註冊，跳過`);
     return;
   }
 
@@ -116,18 +116,16 @@ export function registerCron(client: Client, opts: RegisterCronOptions): void {
         if (job.consecutiveErrors >= job.errorLimit && job.task) {
           job.task.stop();
           job.stopped = true;
-          console.log(
-            `[CRON] ${name} 連續錯誤 ${job.consecutiveErrors} 次，已停止`.red,
-          );
+          logger.error(
+            `[CRON] ${name} 連續錯誤 ${job.consecutiveErrors} 次，已停止`);
         }
       },
       { timezone },
     );
-    console.log(
-      `[CRON] 註冊 ${name} (${label || name}) ${schedule} ${timezone}`.cyan,
-    );
+    logger.info(
+      `[CRON] 註冊 ${name} (${label || name}) ${schedule} ${timezone}`);
   } else {
-    console.log(`[CRON] 註冊 ${name}（無排程，僅可手動觸發）`.cyan);
+    logger.info(`[CRON] 註冊 ${name}（無排程，僅可手動觸發）`);
   }
 
   jobs.set(name, job);
@@ -183,9 +181,8 @@ async function runOnce(
       trigger,
       error: errMsg,
     };
-    console.log(
-      `[CRON] ${job.name} failed (${job.consecutiveErrors}):\n${e.stack || err}`.red,
-    );
+    logger.error(
+      `[CRON] ${job.name} failed (${job.consecutiveErrors}):\n${e.stack || err}`);
     if (col) {
       await col
         .insertOne({

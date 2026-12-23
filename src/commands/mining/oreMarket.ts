@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -14,6 +13,7 @@ import type { Choice } from "../../utils/choiceInput";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 礦石 + 魚類 + 農產品選項，value 格式 "ore:<key>" / "fish:<key>" / "crop:<key>"
 function itemChoices() {
@@ -313,7 +313,7 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
     } catch (error) {
-      console.log(`[ERROR] /行情:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/行情:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 查詢行情失敗，請呼叫舒舒！").catch(() => {});
     }
   },

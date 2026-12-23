@@ -12,6 +12,7 @@ import {
 import { DateTime } from "luxon";
 import type { BibiCommand } from "../../types/command";
 import type { ChatInputCommandInteraction, Client, Guild, User } from "discord.js";
+import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -88,7 +89,7 @@ const command: BibiCommand = {
         );
       }
     } catch (error) {
-      console.error(`[ERROR] Stats command error: ${error}`.red);
+      logger.error(`Stats command error: ${error}`);
       await interaction.editReply("❌ 查詢統計資料時發生錯誤");
     }
   },

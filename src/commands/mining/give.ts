@@ -1,4 +1,3 @@
-import "colors";
 import {
   SlashCommandBuilder,
   ContainerBuilder,
@@ -27,6 +26,7 @@ import type { WithId } from "mongodb";
 import type { MiningProfile, MiningProfileDoc } from "../../types/db";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 選單顯示「｜持有 N」，玩家貼整行回來時要剝掉才對得上品名。
 const OWNED_TAIL = [/[|｜]?\s*持有\s*[\d,]+/g];
@@ -166,7 +166,7 @@ const command: BibiCommand = {
         allowedMentions: { users: [] },
       });
     } catch (error) {
-      console.log(`[ERROR] /贈送:\n${error}\n${errStack(error)}`.red);
+      logger.error(`/贈送:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 贈送失敗，請呼叫舒舒！").catch(() => {});
     }
   },
