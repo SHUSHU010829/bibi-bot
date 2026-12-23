@@ -105,10 +105,10 @@ export const claim = async (
   username: string,
 ) => {
   if (!welfareSystem?.enabled) {
-    return { ok: false, reason: "disabled" };
+    return { ok: false as const, reason: "disabled" as const };
   }
   if (!client.welfareClaimsCollection || !client.userCoinsCollection) {
-    return { ok: false, reason: "system_unready" };
+    return { ok: false as const, reason: "system_unready" as const };
   }
 
   const t = today();
@@ -121,8 +121,8 @@ export const claim = async (
   const totalAssets = walletBalance + depositTotal;
   if (totalAssets > threshold) {
     return {
-      ok: false,
-      reason: "above_threshold",
+      ok: false as const,
+      reason: "above_threshold" as const,
       balance: walletBalance,
       depositTotal,
       totalAssets,
@@ -134,8 +134,8 @@ export const claim = async (
   const stocks = await getStockHoldings(client, userId, guildId);
   if (stocks.totalShares > 0) {
     return {
-      ok: false,
-      reason: "has_stocks",
+      ok: false as const,
+      reason: "has_stocks" as const,
       stockShares: stocks.totalShares,
       stockSymbols: stocks.symbols,
     };
@@ -144,8 +144,8 @@ export const claim = async (
   const existing = await client.welfareClaimsCollection.findOne({ userId, guildId });
   if (existing?.lastClaimDate === t) {
     return {
-      ok: false,
-      reason: "already_claimed",
+      ok: false as const,
+      reason: "already_claimed" as const,
       streak: existing.streak,
       resetEpoch: nextResetEpoch(),
     };
@@ -178,7 +178,7 @@ export const claim = async (
         { returnDocument: "after" }
       );
       after = update?.value || update;
-      if (!after) return { ok: false, reason: "race_lost" };
+      if (!after) return { ok: false as const, reason: "race_lost" as const };
     } else {
       const insertResult = await client.welfareClaimsCollection.insertOne({
         userId,
@@ -203,7 +203,7 @@ export const claim = async (
     }
   } catch (e) {
     if (errCode(e) === 11000) {
-      return { ok: false, reason: "race_lost" };
+      return { ok: false as const, reason: "race_lost" as const };
     }
     throw e;
   }
@@ -223,11 +223,11 @@ export const claim = async (
     // grantCoins 失敗（理論上不會，因為 amount > 0 且 source 已被允許）→ rollback claim？
     // 採保守做法：留紀錄但回失敗，下次仍可再嘗試（lastClaimDate 已寫入會擋當天）
     console.log(`[WARNING] welfare grantCoins returned null for ${userId}`.yellow);
-    return { ok: false, reason: "grant_failed", streak, amount };
+    return { ok: false as const, reason: "grant_failed" as const, streak, amount };
   }
 
   return {
-    ok: true,
+    ok: true as const,
     amount: coinResult.granted,
     streak,
     longestStreak: after.longestStreak || streak,

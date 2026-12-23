@@ -23,13 +23,17 @@ import grantDonationPerks = require("../../features/donation/grantDonationPerks"
 import grantSkuPerks = require("../../features/donation/grantSkuPerks");
 import {
   tierForAmount,
+  tierById,
   coinsForAmount,
   platformLabel,
   skuById,
   skuList,
 } from "../../features/donation/code";
+import type { DonationTier } from "../../features/donation/code";
+import type { DonationRecordDoc } from "../../types/db/donation";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 商品下拉：直接吃 donation.json 的 skus，新增商品不必改這支指令。
 // 用 addChoices（非 autocomplete）→ Discord 保證送回 value，不會有貼上顯示字串的解析問題。
@@ -164,7 +168,7 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runList(client, interaction) {
+async function runList(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const unmatched = client.unmatchedDonationsCollection;
   if (!unmatched) return interaction.editReply("DB 未連線");
@@ -196,11 +200,11 @@ async function runList(client, interaction) {
   );
 }
 
-async function runGrant(client, interaction) {
+async function runGrant(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const tradeNo = interaction.options.getString("trade_no");
-  const user = interaction.options.getUser("user");
+  const tradeNo = interaction.options.getString("trade_no", true);
+  const user = interaction.options.getUser("user", true);
   const guildId = interaction.guildId as string;
 
   const records = client.donationRecordsCollection;
@@ -306,11 +310,11 @@ async function runGrant(client, interaction) {
 // （例如 CheckMacValue 驗證失敗於寫入前中止）。
 //   - 有平台交易編號 → 帶入並做冪等檢查、順手把對應 unmatched 標記已處理
 //   - 沒有交易編號   → 自動產生 MANUAL- 前綴的合成編號
-async function runDirect(client, interaction) {
+async function runDirect(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const user = interaction.options.getUser("user");
-  const amountNtd = interaction.options.getInteger("amount");
+  const user = interaction.options.getUser("user", true);
+  const amountNtd = interaction.options.getInteger("amount", true);
   const platform = interaction.options.getString("platform") || "opay";
   const note = interaction.options.getString("note") || "";
   const inputTradeNo = interaction.options.getString("trade_no")?.trim();
@@ -415,11 +419,11 @@ async function runDirect(client, interaction) {
 // 只發商品券：走與網站購買完全相同的 grantSkuPerks（發券 + 感謝 DM + 頻道公告），
 // 但不碰依金額換算的方案回饋（金幣 / 身分組 / luck / 卡面 / 稱號）。
 // 用途：玩家透過網站以外的管道付款（街口、轉帳、實體收款）時直接補券。
-async function runSku(client, interaction) {
+async function runSku(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const user = interaction.options.getUser("user");
-  const skuId = interaction.options.getString("sku");
+  const user = interaction.options.getUser("user", true);
+  const skuId = interaction.options.getString("sku", true);
   const skuDef = skuById(skuId);
   if (!skuDef) {
     return interaction.editReply(
@@ -536,10 +540,10 @@ async function runSku(client, interaction) {
   await interaction.editReply(lines.join("\n"));
 }
 
-async function runInfo(client, interaction) {
+async function runInfo(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-  const tradeNo = interaction.options.getString("trade_no");
+  const tradeNo = interaction.options.getString("trade_no", true);
   const records = client.donationRecordsCollection;
   const unmatched = client.unmatchedDonationsCollection;
 
@@ -547,21 +551,26 @@ async function runInfo(client, interaction) {
   if (record) {
     const tz = "Asia/Taipei";
     const grantedAt = DateTime.fromJSDate(record.grantedAt).setZone(tz).toFormat("yyyy/MM/dd HH:mm:ss");
-    const tier = record.tierId
-      ? (require("../../config").donation?.tiers || []).find((t) => t.id === record.tierId)
-      : null;
+    const tier = record.tierId ? tierById(record.tierId) : null;
     // 商品（SKU）紀錄只會發道具，方案類 perk 一律 not-applicable。
     // 商品可能已從 config 下架，名稱與數量退回發放當下寫進 record.perks 的快照。
+    // SKU 紀錄的 perks 是物件快照（方案類是字串陣列）
+    const perkSnapshot =
+      record.perks && !Array.isArray(record.perks) ? record.perks : null;
     const sku = record.skuId
       ? skuById(record.skuId) || {
           id: record.skuId,
-          name: record.perks?.name || "（已下架商品）",
-          qty: record.perks?.qty || 0,
+          name: perkSnapshot?.name || "（已下架商品）",
+          qty: perkSnapshot?.qty || 0,
         }
       : null;
     // 欄位名對齊 grantDonationPerks 真實寫入：dmSent / announced 是無 "Granted" 尾巴的特例
     // not-applicable（這個 tier 本來就沒這項 perk）顯示 — 而不是 ❌
-    const FLAGS = [
+    const FLAGS: {
+      key: string;
+      field: keyof DonationRecordDoc;
+      applies: () => unknown;
+    }[] = [
       { key: "coins",     field: "coinsGranted",  applies: () => !sku && !!tier?.coins },
       { key: "role",      field: "roleGranted",   applies: () => !sku && !!tier?.role },
       { key: "items",     field: "itemsGranted",  applies: () => (sku ? sku.qty > 0 : tier?.items && Object.values(tier.items).some(Boolean)) },
@@ -609,7 +618,7 @@ async function runInfo(client, interaction) {
   return interaction.editReply(`找不到 trade_no \`${tradeNo}\` 對應紀錄。`);
 }
 
-function summaryFromTier(tier, amountNtd) {
+function summaryFromTier(tier: DonationTier, amountNtd: number | null) {
   const list: string[] = [];
   const coins = amountNtd != null ? coinsForAmount(amountNtd) : tier.coins;
   if (coins) list.push(`${coins.toLocaleString()} 金幣`);

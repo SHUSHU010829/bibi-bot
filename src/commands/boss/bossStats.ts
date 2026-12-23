@@ -16,7 +16,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 
 const SOURCES: BossSpawnSource[] = ["scheduled", "summon", "manual"];
 
-function hpMultFor(source) {
+function hpMultFor(source: BossSpawnSource) {
   if (source === "summon") return boss?.summon?.summonHpMult ?? 1;
   if (source === "scheduled") return boss?.saturdaySpawn?.hpMult ?? 1;
   return 1;

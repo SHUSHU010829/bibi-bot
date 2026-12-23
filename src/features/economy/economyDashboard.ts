@@ -696,7 +696,21 @@ export async function aggregateCropFlow(
   toIso: string,
 ) {
   if (!client.coinTransactionsCollection) {
-    return { crops: [], totals: {}, days: 1 };
+    // 形狀要跟下面的正常回傳一致，否則呼叫端每個欄位都得補預設值
+    return {
+      crops: [],
+      totals: {
+        plantCost: 0,
+        harvestPayout: 0,
+        sellValue: 0,
+        raidLoss: 0,
+        raidPayout: 0,
+        expandCost: 0,
+        uniqueFarmers: 0,
+        netFarmIncome: 0,
+      },
+      days: 1,
+    };
   }
   const rows = await client.coinTransactionsCollection
     .aggregate([

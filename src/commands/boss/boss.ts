@@ -12,8 +12,9 @@ import bossView = require("../../features/boss/bossView");
 import bossItems = require("../../features/boss/bossItems");
 import bossPlayerStats = require("../../features/boss/bossPlayerStats");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-async function runStats(client, interaction) {
+async function runStats(client: Client, interaction: ChatInputCommandInteraction) {
   const summary = await bossPlayerStats.playerSummary(client, interaction.guildId as string, interaction.user.id);
   return interaction.editReply({
     components: [
@@ -26,7 +27,7 @@ async function runStats(client, interaction) {
   });
 }
 
-async function runInfo(client, interaction) {
+async function runInfo(client: Client, interaction: ChatInputCommandInteraction) {
   if (!boss?.enabled) {
     return interaction.editReply({
       components: [
@@ -81,7 +82,7 @@ async function runInfo(client, interaction) {
 }
 
 // 討伐道具面板：哪個道具、丟幾個由玩家在面板上決定，指令層只負責取庫存 → 呈現。
-async function runItems(client, interaction) {
+async function runItems(client: Client, interaction: ChatInputCommandInteraction) {
   const inv = await bossItems.inventory(client, {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,
@@ -111,7 +112,7 @@ async function runItems(client, interaction) {
   });
 }
 
-async function runSummonProgress(client, interaction) {
+async function runSummonProgress(client: Client, interaction: ChatInputCommandInteraction) {
   if (!boss?.enabled || !boss?.summon?.enabled) {
     return interaction.editReply({
       components: [

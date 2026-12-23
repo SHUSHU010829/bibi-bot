@@ -509,10 +509,11 @@ export interface LotteryTicketDoc {
   subscriptionId: string | null;
   wheelingId: string | null;
   matched: number;
-  specialMatched: boolean;
+  /** 包牌建立的票券不帶這兩個欄位，開獎時才寫入 */
+  specialMatched?: boolean;
   prize: LotteryPrizeTier | null;
   payoutAmount: number;
-  bonusPayout: number;
+  bonusPayout?: number;
   /** 側獎命中旗標；開獎前沒有這個欄位 */
   bonusFlags?: LotteryBonusFlags;
   /** 開獎結果回寫的時間戳；有值就代表這張票已結算（即使全部落選） */

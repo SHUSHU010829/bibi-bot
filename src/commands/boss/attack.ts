@@ -14,8 +14,9 @@ import bossBoard = require("../../features/boss/bossBoard");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-async function runAttack(client, interaction, forcedCount?: number) {
+async function runAttack(client: Client, interaction: ChatInputCommandInteraction, forcedCount?: number) {
   if (!boss?.enabled) {
     return interaction.editReply({
       components: [
@@ -136,7 +137,13 @@ function rallyHint() {
     + `所有人的出刀次數 +${r.attackBonus ?? 0}（最多 ${r.maxRallies ?? 0} 次）——先 /魔王 戰況 盯著，號角一響就回來。`;
 }
 
-function buildAttackErrorContainer(result, userId) {
+// 連擊失敗時只拿得到 reason（errorResult 可能是 undefined），面板也只讀這幾個欄位
+type AttackFailure = Pick<
+  Extract<Awaited<ReturnType<typeof bossEngine.applyAttack>>, { ok: false }>,
+  "reason" | "used" | "limit" | "ammo" | "nextRegenAt" | "max"
+>;
+
+function buildAttackErrorContainer(result: AttackFailure, userId: string) {
   if (result.reason === "disabled") {
     return bossView.buildErrorContainer({
       title: "🔧 BOSS 系統未啟用",

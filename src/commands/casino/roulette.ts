@@ -12,6 +12,7 @@ import { coinSystem, casino } from '../../config';
 import grantCoins = require('../../features/economy/grantCoins');
 import parseBetAmount = require('../../utils/parseBetAmount');
 import { BET_TYPES } from '../../features/casino/roulette/numbers';
+import type { RouletteBetType } from '../../features/casino/roulette/numbers';
 import { spinWheel, settle } from '../../features/casino/roulette/engine';
 import { saveLastBet, buildReplayRow } from '../../features/casino/replay';
 import { buildCasinoContainer } from '../../features/casino/casinoEmbed';
@@ -38,7 +39,7 @@ const BET_CHOICES = [
 ];
 
 const RED_SET = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
-function resultEmoji(n) {
+function resultEmoji(n: number) {
   if (n === 0) return '🟢';
   return RED_SET.has(n) ? '🔴' : '⚫';
 }
@@ -110,19 +111,22 @@ const command: BibiCommand = {
       const balance = before?.totalCoins || 0;
 
       // 收集押注：每個目標各自指定金額，同一目標合併金額
-      const betMap = new Map();
+      const betMap = new Map<RouletteBetType, number>();
       for (const [tName, aName] of [['押注', '金額'], ['押注2', '金額2'], ['押注3', '金額3']]) {
         const type = interaction.options.getString(tName);
-        if (!type || !BET_TYPES[type]) continue;
+        if (!type || !BET_TYPES[type as RouletteBetType]) continue;
         const raw = interaction.options.getString(aName);
         const parsed = parseBetAmount(raw, balance);
         if (!parsed.ok || parsed.amount < minPerSlot) {
-          const def = BET_TYPES[type];
+          const def = BET_TYPES[type as RouletteBetType];
           return interaction.editReply(
             `「${def?.label ?? type}」需要指定金額，且每注至少 ${minPerSlot.toLocaleString()} credits。`
           );
         }
-        betMap.set(type, (betMap.get(type) || 0) + parsed.amount);
+        betMap.set(
+          type as RouletteBetType,
+          (betMap.get(type as RouletteBetType) || 0) + parsed.amount,
+        );
       }
       if (betMap.size === 0) {
         return interaction.editReply('請至少選一個押注目標並填金額。');
@@ -221,7 +225,7 @@ const command: BibiCommand = {
       }
 
       const winLines = settlement.betResults.map(b => {
-        const def = BET_TYPES[b.type];
+        const def = BET_TYPES[b.type as RouletteBetType];
         return b.won
           ? `✅ ${def?.label ?? b.type} +${b.winAmount.toLocaleString()}`
           : `❌ ${def?.label ?? b.type}`;

@@ -50,9 +50,15 @@ import { saveLastBet, buildReplayRow } from "../../features/casino/replay";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { Filter, WithId } from "mongodb";
 import type { LotteryTypeKey } from "../../features/casino/lottery/numbers";
-import type { LotteryDrawDoc, LotteryTicketDoc } from "../../types/db/casino";
+import { typeConfig } from "../../features/casino/lottery/lotteryConfig";
+import type {
+  LotteryDrawDoc,
+  LotterySubscriptionDoc,
+  LotteryTicketDoc,
+} from "../../types/db/casino";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const TYPE_CHOICES = [
   { name: "大樂透 6/49", value: "6_49" },
@@ -99,9 +105,8 @@ const HISTORY_PAGE_SIZE = 15;
 function getLotteryFeatureConfig() {
   return casino?.lottery || {};
 }
-function getTypeConfig(t) {
-  return getLotteryFeatureConfig().types?.[t] || {};
-}
+// 期別設定只走共用的那一份（lotteryConfig.typeConfig）
+const getTypeConfig = typeConfig;
 
 // 購買上限：擋住「一次買到爆」造成的票券文件量失控（config 驅動）。
 // 自選號碼會聚合成單一 doc + quantity（跨多次購買也會合併，見 ticketStore），
@@ -244,7 +249,11 @@ const command: BibiCommand = {
 
 export = command;
 
-function buildTicketLimitContainer(count, maxTickets, fixedNumbers) {
+function buildTicketLimitContainer(
+  count: number,
+  maxTickets: number,
+  fixedNumbers: boolean,
+) {
   const mode = fixedNumbers ? "自選號碼" : "隨機選號";
   const hint = fixedNumbers
     ? "-# 分成幾次購買；想一次涵蓋更多組合可以改用 `/彩券 包牌`。"
@@ -265,7 +274,19 @@ function buildTicketLimitContainer(count, maxTickets, fixedNumbers) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(hint));
 }
 
-function buildInsufficientContainer({ label, count, ticketPrice, totalCost, balance }) {
+function buildInsufficientContainer({
+  label,
+  count,
+  ticketPrice,
+  totalCost,
+  balance,
+}: {
+  label: string;
+  count: number;
+  ticketPrice: number;
+  totalCost: number;
+  balance: number;
+}) {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(
@@ -286,7 +307,7 @@ function buildInsufficientContainer({ label, count, ticketPrice, totalCost, bala
 }
 
 // ───────────────────────────── /彩券 購買 ─────────────────────────────
-async function runBuy(client, interaction) {
+async function runBuy(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
 
   try {
@@ -302,7 +323,7 @@ async function runBuy(client, interaction) {
       return interaction.editReply("🔧 樂透暫時關閉中!");
     }
 
-    const lotteryType = interaction.options.getString("玩法");
+    const lotteryType = interaction.options.getString("玩法", true);
     const typeCfg = getTypeConfig(lotteryType);
     if (!typeCfg.enabled) {
       return interaction.editReply("🔧 該樂透玩法暫時關閉!");
@@ -439,7 +460,7 @@ async function runBuy(client, interaction) {
       { returnDocument: "after" }
     );
 
-    const drawDoc = updated?.value || updated;
+    const drawDoc = updated;
     if (drawDoc) {
       checkAndAnnouncePoolMilestones(client, drawDoc._id).catch((e) =>
         console.log(`[LOTTERY] milestone check failed: ${e}`.yellow)
@@ -499,7 +520,7 @@ async function runBuy(client, interaction) {
 }
 
 // ───────────────────────────── /彩券 包牌 ─────────────────────────────
-async function runWheel(client, interaction) {
+async function runWheel(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply();
 
   try {
@@ -519,7 +540,7 @@ async function runWheel(client, interaction) {
       return interaction.editReply("🔧 樂透暫時關閉中!");
     }
 
-    const lotteryType = interaction.options.getString("玩法");
+    const lotteryType = interaction.options.getString("玩法", true);
     const typeCfg = getTypeConfig(lotteryType);
     if (!typeCfg.enabled) {
       return interaction.editReply("🔧 該玩法暫時關閉!");
@@ -529,6 +550,9 @@ async function runWheel(client, interaction) {
     }
 
     const cfg = getLotteryConfig(lotteryType);
+    if (!cfg) {
+      return interaction.editReply("🔧 玩法不存在!");
+    }
     const maxBase = cfg.range;
     const ticketPrice = typeCfg.ticketPrice || 0;
 
@@ -647,7 +671,7 @@ async function runWheel(client, interaction) {
       { returnDocument: "after" }
     );
 
-    const drawDoc = updated?.value || updated;
+    const drawDoc = updated;
     if (drawDoc) {
       checkAndAnnouncePoolMilestones(client, drawDoc._id).catch((e) =>
         console.log(`[LOTTERY] milestone check failed: ${e}`.yellow)
@@ -674,7 +698,7 @@ async function runWheel(client, interaction) {
 }
 
 // ───────────────────────────── /彩券 資訊 ─────────────────────────────
-async function runStatus(client, interaction) {
+async function runStatus(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -717,7 +741,7 @@ async function runStatus(client, interaction) {
 }
 
 // ───────────────────────────── /彩券 歷史 ─────────────────────────────
-async function runHistory(client, interaction) {
+async function runHistory(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -882,7 +906,7 @@ async function runHistory(client, interaction) {
       });
     }
 
-    const buildTypeSelect = (filters, disabled) =>
+    const buildTypeSelect = (filters: TicketFilters, disabled: boolean) =>
       new StringSelectMenuBuilder()
         .setCustomId("lh_filter_type")
         .setPlaceholder("玩法篩選")
@@ -909,7 +933,7 @@ async function runHistory(client, interaction) {
           }
         );
 
-    const buildResultSelect = (filters, disabled) =>
+    const buildResultSelect = (filters: TicketFilters, disabled: boolean) =>
       new StringSelectMenuBuilder()
         .setCustomId("lh_filter_result")
         .setPlaceholder("結果篩選")
@@ -931,10 +955,15 @@ async function runHistory(client, interaction) {
           }
         );
 
-    const buildComponents = (view, disabled = false) => [
-      new ActionRowBuilder().addComponents(buildTypeSelect(view.filters, disabled)),
-      new ActionRowBuilder().addComponents(buildResultSelect(view.filters, disabled)),
-      new ActionRowBuilder().addComponents(
+    type HistoryView = Awaited<ReturnType<typeof computeView>>;
+    const buildComponents = (view: HistoryView, disabled = false) => [
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        buildTypeSelect(view.filters, disabled),
+      ),
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        buildResultSelect(view.filters, disabled),
+      ),
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
         new ButtonBuilder()
           .setCustomId("lh_prev")
           .setLabel("◀ 上一頁")
@@ -982,13 +1011,14 @@ async function runHistory(client, interaction) {
           desiredPage = view.page - 1;
         } else if (i.customId === "lh_next") {
           desiredPage = view.page + 1;
-        } else if (i.customId === "lh_filter_type") {
+        } else if (i.customId === "lh_filter_type" && i.isStringSelectMenu()) {
           const v = i.values[0];
-          filters.lotteryType = v === "all" ? null : v;
+          // 選項值就是 listLotteryTypes() 來的
+          filters.lotteryType = v === "all" ? null : (v as LotteryTypeKey);
           desiredPage = 0;
-        } else if (i.customId === "lh_filter_result") {
+        } else if (i.customId === "lh_filter_result" && i.isStringSelectMenu()) {
           const v = i.values[0];
-          filters.result = v === "all" ? null : v;
+          filters.result = v === "all" ? null : (v as TicketResultFilter);
           desiredPage = 0;
         }
 
@@ -1021,7 +1051,7 @@ async function runHistory(client, interaction) {
 }
 
 // ───────────────────────────── /彩券 訂閱 開啟 ─────────────────────────────
-async function runSubscribe(client, interaction) {
+async function runSubscribe(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -1037,14 +1067,17 @@ async function runSubscribe(client, interaction) {
       return interaction.editReply("🔧 樂透暫時關閉中!");
     }
 
-    const lotteryType = interaction.options.getString("玩法");
+    const lotteryType = interaction.options.getString("玩法", true);
     const typeCfg = getTypeConfig(lotteryType);
     if (!typeCfg.enabled) {
       return interaction.editReply("🔧 該玩法暫時關閉!");
     }
 
     const cfg = getLotteryConfig(lotteryType);
-    const totalDraws = interaction.options.getInteger("期數");
+    if (!cfg) {
+      return interaction.editReply("🔧 玩法不存在!");
+    }
+    const totalDraws = interaction.options.getInteger("期數", true);
     const ticketsPerDraw = interaction.options.getInteger("每期張數") || 1;
     const numbersInput = interaction.options.getString("號碼");
 
@@ -1097,7 +1130,7 @@ async function runSubscribe(client, interaction) {
 }
 
 // ───────────────────────────── /彩券 訂閱 列表 ─────────────────────────────
-async function runSubscriptions(client, interaction) {
+async function runSubscriptions(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -1108,8 +1141,10 @@ async function runSubscriptions(client, interaction) {
       .find({
         userId: interaction.user.id,
         guildId: interaction.guildId as string,
+        // "insufficient" 目前不會真的寫進 DB（餘額不足是寫回 active / cancelled），
+        // 保留在條件裡維持原行為
         status: { $in: ["active", "insufficient"] },
-      })
+      } as Filter<LotterySubscriptionDoc>)
       .sort({ createdAt: -1 })
       .toArray();
 
@@ -1149,7 +1184,7 @@ async function runSubscriptions(client, interaction) {
 
 // ───────────────────────────── /彩券 訂閱 關閉 ─────────────────────────────
 // 一次取消所有進行中的訂閱;先彈出確認按鈕,避免誤觸。
-async function runUnsubscribeAll(client, interaction) {
+async function runUnsubscribeAll(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -1159,8 +1194,9 @@ async function runUnsubscribeAll(client, interaction) {
     const filter = {
       userId: interaction.user.id,
       guildId: interaction.guildId as string,
+      // 同上：保留 "insufficient" 維持原行為
       status: { $in: ["active", "insufficient"] },
-    };
+    } as Filter<LotterySubscriptionDoc>;
     const count = await client.lotterySubscriptionsCollection.countDocuments(filter);
     if (count === 0) {
       return interaction.editReply("你目前沒有進行中的訂閱可以取消。");
@@ -1170,7 +1206,7 @@ async function runUnsubscribeAll(client, interaction) {
     const message = await interaction.editReply({
       content: `⚠️ 即將取消你目前 **${count}** 筆進行中的樂透訂閱,確定嗎?`,
       components: [
-        new ActionRowBuilder().addComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
           new ButtonBuilder()
             .setCustomId(confirmId)
             .setLabel(`確認取消 ${count} 筆`)

@@ -10,7 +10,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 import { errorContainer } from "../../features/bank/bankView";
 import pendingTransferService = require("../../features/economy/pendingTransferService");
 import { buildOfferContainer } from "../../features/economy/pendingTransferView";
-import type { Guild, InteractionEditReplyOptions } from "discord.js";
+import type { ChatInputCommandInteraction, Client, Guild, InteractionEditReplyOptions, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
@@ -98,10 +98,25 @@ const command: BibiCommand = {
 export = command;
 
 // DM 成功 → 提示已私訊；DM 失敗 → 退回頻道公開發訊息（含寄件方取消鈕）並提示。
-async function deliverOrFallback(client, interaction, offer, notify) {
+type CoinOffer = Extract<
+  Awaited<ReturnType<typeof pendingTransferService.createCoinOffer>>,
+  { ok: true }
+>["offer"];
+type NotifyResult = Awaited<
+  ReturnType<typeof pendingTransferService.notifyRecipient>
+>;
+
+async function deliverOrFallback(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  offer: CoinOffer,
+  notify: NotifyResult,
+) {
   if (notify.via === "dm") return `・已私訊通知 <@${offer.recipient_id}>。`;
   try {
-    const msg = await interaction.channel.send({
+    // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
+    const channel = interaction.channel as SendableChannels;
+    const msg = await channel.send({
       components: [buildOfferContainer(offer, { includeCancel: true })],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { users: [offer.recipient_id] },
@@ -113,7 +128,12 @@ async function deliverOrFallback(client, interaction, offer, notify) {
   }
 }
 
-function renderError(res) {
+function renderError(
+  res: Extract<
+    Awaited<ReturnType<typeof pendingTransferService.createCoinOffer>>,
+    { ok: false }
+  >,
+) {
   switch (res.reason) {
     case "disabled_system":
       return "🔧 金幣系統尚未啟動！";
@@ -167,7 +187,8 @@ function renderError(res) {
       return "🔧 轉帳扣款失敗，請稍後再試。";
     case "fee_debit":
       return "🔧 轉帳手續費扣款失敗，已退本金。請稍後再試。";
-    case "credit_fail":
+    // credit_fail 是直接轉帳時代的 reason（現在走待收流程，入帳在 /待收）；保留以防回歸
+    case "credit_fail" as string:
       return "🔧 對方入帳失敗，已退款。請稍後再試。";
     default:
       return "🔧 轉帳失敗，請稍後再試。";

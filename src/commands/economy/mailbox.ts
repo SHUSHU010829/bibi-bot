@@ -12,31 +12,41 @@ import {
   InteractionContextType,
 } from "discord.js";
 
-import { mining, fishing } from "../../config";
+import { mining } from "../../config";
+import { getItemDef } from "../../features/barter/itemCatalog";
+import type { WithId } from "mongodb";
+import type { MarketplaceMail } from "../../types/db/marketplace";
+import type { MiningProfile } from "../../types/db/miningProfile";
 import mailbox = require("../../features/marketplace/marketplaceMailbox");
 import { getOrCreate, backpackCapacity, backpackUsed } from "../../features/mining/miningProfile";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
-function sourceLabel(source) {
+function sourceLabel(source: string | null | undefined) {
   if (source === "marketplace") return "市集";
   if (source === "barter") return "交易所";
   return source || "?";
 }
 
-function itemLabel(mail) {
-  if (mail.item_type === "fish") {
-    const def = fishing?.fish?.[mail.item_key] || {};
-    return `${def.emoji || "🐟"} ${def.name || mail.item_key}`;
-  }
-  if (mail.item_type === "crop") {
-    return `🌾 ${mail.item_key}`;
-  }
-  const def = mining?.ores?.[mail.item_key] || {};
-  return `${def.emoji || "⛏️"} ${def.name || mail.item_key}`;
+// 礦 / 魚 / 作物的名稱表只走 itemCatalog 那一份（CLAUDE.md UX #9）。
+// 信箱的作物型別叫 veggie，itemCatalog 叫 crop，兩邊指的是同一批 farming.crops。
+const CATALOG_TYPE: Record<string, string> = { veggie: "crop" };
+
+function itemLabel(mail: Pick<MarketplaceMail, "item_type" | "item_key">) {
+  const def = getItemDef(
+    CATALOG_TYPE[mail.item_type] || mail.item_type,
+    mail.item_key,
+  );
+  if (def) return `${def.emoji} ${def.name}`;
+  const fallbackEmoji =
+    mail.item_type === "fish" ? "🐟" : mail.item_type === "veggie" ? "🌾" : "⛏️";
+  return `${fallbackEmoji} ${mail.item_key}`;
 }
 
-function buildMailboxView(mails, profile) {
+function buildMailboxView(
+  mails: WithId<MarketplaceMail>[],
+  profile: MiningProfile,
+) {
   const cap = backpackCapacity(profile, mining);
   const used = backpackUsed(profile);
   const free = Math.max(0, cap - used);

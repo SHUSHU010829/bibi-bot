@@ -31,7 +31,7 @@ function getSlotConfig() {
   return casino?.slot || {};
 }
 
-function describeMatch(matchType) {
+function describeMatch(matchType: string) {
   switch (matchType) {
     case "jackpot":
       return "🎉 JACKPOT！七七七！";

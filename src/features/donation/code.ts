@@ -93,6 +93,11 @@ export function skuList(): DonationSku[] {
   return Object.entries(skus()).map(([id, def]) => ({ id, ...def }));
 }
 
+/** 依 id 找方案；config 下架後回 null。 */
+export function tierById(tierId: string): DonationTier | null {
+  return tiers().find((t) => t.id === tierId) || null;
+}
+
 /** 依金額找方案；找不到時回 null（< 50 元 或設定錯誤）。 */
 export function tierForAmount(amountNtd: number): DonationTier | null {
   for (const t of tiers()) {

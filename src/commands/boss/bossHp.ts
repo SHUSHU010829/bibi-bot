@@ -15,7 +15,7 @@ import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 
-function hpLine(hp, maxHp) {
+function hpLine(hp: number, maxHp: number) {
   const pct = maxHp > 0 ? Math.round(hp / maxHp * 100) : 0;
   return `${hp.toLocaleString()} / ${maxHp.toLocaleString()}（${pct}%）`;
 }

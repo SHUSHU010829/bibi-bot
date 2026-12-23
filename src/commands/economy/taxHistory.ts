@@ -158,7 +158,7 @@ function getDateFilter(period: string): Filter<CoinTransaction> {
   }
 }
 
-function describePeriod(period) {
+function describePeriod(period: string) {
   switch (period) {
     case "month":
       return "本月";
@@ -168,7 +168,7 @@ function describePeriod(period) {
   }
 }
 
-function formatDate(row) {
+function formatDate(row: Pick<CoinTransaction, "date" | "createdAt">) {
   if (typeof row.date === "string" && row.date) return row.date;
   if (row.createdAt) {
     return DateTime.fromJSDate(new Date(row.createdAt))

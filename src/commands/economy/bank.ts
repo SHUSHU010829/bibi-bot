@@ -11,7 +11,7 @@ import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
 // 指令只負責「開頁」；買/賣/存/借等動作全部在頁面上用按鈕 + Modal 完成（見 bankModals / handleBankButton / handleBankModal）。
-const SUB_TO_TAB = {
+const SUB_TO_TAB: Record<string, string> = {
   總覽: "overview",
   信用: "credit",
   定存: "deposit",
