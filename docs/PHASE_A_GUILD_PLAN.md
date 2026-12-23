@@ -656,14 +656,14 @@ client.guildClubQuestClaimsCollection = guildClubQuestClaimsCollection;
 | 檔案 | 內容 |
 |---|---|
 | `src/config/guild_club.json` | 等級、buff、任務、名稱規則 |
-| `src/features/guild_club/guildClubService.js` | 建立 / 解散 / 升級檢查 |
-| `src/features/guild_club/guildClubMembership.js` | 邀請 / 申請 / 加入 / 退會 / 踢人 / 轉讓 |
-| `src/features/guild_club/guildClubDonation.js` | 捐款邏輯 + 升級觸發 |
-| `src/features/guild_club/guildClubQuest.js` | 週任務 aggregate + 自動領取 |
-| `src/features/guild_club/guildClubBuff.js` | 提供給 buffResolver 的 helper |
-| `src/features/guild_club/guildClubView.js` | 所有 ContainerBuilder 視圖（資訊 / 排行 / 錯誤） |
-| `src/features/guild_club/guildClubAnnouncer.js` | 升級 / 任務 / 解散廣播 |
-| `src/commands/guild_club/guild.js` | `/公會` 指令群（subcommand dispatcher） |
+| `src/features/guildClub/guildClubService.js` | 建立 / 解散 / 升級檢查 |
+| `src/features/guildClub/guildClubMembership.js` | 邀請 / 申請 / 加入 / 退會 / 踢人 / 轉讓 |
+| `src/features/guildClub/guildClubDonation.js` | 捐款邏輯 + 升級觸發 |
+| `src/features/guildClub/guildClubQuest.js` | 週任務 aggregate + 自動領取 |
+| `src/features/guildClub/guildClubBuff.js` | 提供給 buffResolver 的 helper |
+| `src/features/guildClub/guildClubView.js` | 所有 ContainerBuilder 視圖（資訊 / 排行 / 錯誤） |
+| `src/features/guildClub/guildClubAnnouncer.js` | 升級 / 任務 / 解散廣播 |
+| `src/commands/guildClub/guild.js` | `/公會` 指令群（subcommand dispatcher） |
 | `src/events/interactionCreate/handleGuildClubButton.js` | 全部按鈕 handler |
 
 ### 10.2 修改
@@ -745,12 +745,12 @@ client.guildClubQuestClaimsCollection = guildClubQuestClaimsCollection;
 | 檔案 | 用途 |
 |---|---|
 | `src/config/guild_club.json` | 等級表、buff 清單、邀請/申請、週任務、廣播頻道設定 |
-| `src/features/guild_club/guildClubService.js` | 建立、解散、捐款、升級檢查（含原子並發保護） |
-| `src/features/guild_club/guildClubMembership.js` | 邀請、申請、批准/拒絕、退會、踢人、轉讓 |
-| `src/features/guild_club/guildClubQuest.js` | 週任務 aggregate / 領獎 / 排行榜 |
-| `src/features/guild_club/guildClubAnnouncer.js` | 升級 / 任務 / 解散廣播 |
-| `src/features/guild_club/guildClubView.js` | 14 個 Container builder |
-| `src/commands/guild_club/guild.js` | `/公會` 13 個 subcommand |
+| `src/features/guildClub/guildClubService.js` | 建立、解散、捐款、升級檢查（含原子並發保護） |
+| `src/features/guildClub/guildClubMembership.js` | 邀請、申請、批准/拒絕、退會、踢人、轉讓 |
+| `src/features/guildClub/guildClubQuest.js` | 週任務 aggregate / 領獎 / 排行榜 |
+| `src/features/guildClub/guildClubAnnouncer.js` | 升級 / 任務 / 解散廣播 |
+| `src/features/guildClub/guildClubView.js` | 14 個 Container builder |
+| `src/commands/guildClub/guild.js` | `/公會` 13 個 subcommand |
 | `src/events/interactionCreate/handleGuildClubButton.js` | 11 個按鈕分支 |
 
 ### 14.2 修改檔案

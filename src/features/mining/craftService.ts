@@ -420,7 +420,7 @@ export async function craftItem(
   let newBonus: number | null = null;
   const prevBonus = bonusOf(profile, type as EquipSlot);
   if (typeof baseDurability === "number") {
-    const buildingService = require("../guild_club/buildingService") as typeof import("../guild_club/buildingService");
+    const buildingService = require("../guildClub/buildingService") as typeof import("../guildClub/buildingService");
     const pct = await buildingService.getEquipmentMaxDurabilityPct(client, userId, guildId);
     newBonus = isUpgrade ? Math.max(prevBonus, MIN_BASE_WITH_BONUS - baseDurability) : 0;
     currentDurability =

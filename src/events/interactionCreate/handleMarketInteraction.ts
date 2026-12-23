@@ -14,7 +14,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import * as itemAccess from "../../features/marketplace/itemAccess";
-import * as guildWarehouseListingService from "../../features/guild_club/warehouse/guildWarehouseListingService";
+import * as guildWarehouseListingService from "../../features/guildClub/warehouse/guildWarehouseListingService";
 import {
   buildBrowseView,
   buildConfirmView,

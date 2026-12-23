@@ -29,20 +29,20 @@ import "colors";
 import { MessageFlags } from "discord.js";
 
 import { guildWarehouse } from "../../config";
-import * as guildClubService from "../../features/guild_club/guildClubService";
-import * as guildClubMembership from "../../features/guild_club/guildClubMembership";
-import * as guildClubQuest from "../../features/guild_club/guildClubQuest";
-import * as guildClubView from "../../features/guild_club/guildClubView";
-import * as guildClubAnnouncer from "../../features/guild_club/guildClubAnnouncer";
-import * as guildClubContribution from "../../features/guild_club/guildClubContribution";
-import * as warehouseService from "../../features/guild_club/warehouse/warehouseService";
-import type { InventoryEntry, WarehouseSummary } from "../../features/guild_club/warehouse/warehouseService";
+import * as guildClubService from "../../features/guildClub/guildClubService";
+import * as guildClubMembership from "../../features/guildClub/guildClubMembership";
+import * as guildClubQuest from "../../features/guildClub/guildClubQuest";
+import * as guildClubView from "../../features/guildClub/guildClubView";
+import * as guildClubAnnouncer from "../../features/guildClub/guildClubAnnouncer";
+import * as guildClubContribution from "../../features/guildClub/guildClubContribution";
+import * as warehouseService from "../../features/guildClub/warehouse/warehouseService";
+import type { InventoryEntry, WarehouseSummary } from "../../features/guildClub/warehouse/warehouseService";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, ModalSubmitInteraction, UserSelectMenuInteraction } from "discord.js";
 
 
-import type { ManageMode } from "../../features/guild_club/guildClubView";
+import type { ManageMode } from "../../features/guildClub/guildClubView";
 import type { LooseResult } from "../../types/serviceResult";
 import type { GuildClub, GuildClubMember } from "../../types/db/guildClub";
 

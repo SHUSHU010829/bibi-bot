@@ -1,6 +1,6 @@
 // /通知設定 面板按鈕處理器。
 //
-// 按鈕 customId = notifyset_<action>_<userId>（見 features/reminders/notifySettingsView.js）。
+// 按鈕 customId = notifyset_<action>_<userId>（見 features/notify/notifySettingsView.js）。
 // 確認本人後切換對應偏好，並就地重繪整個面板（含所有按鈕最新外觀）。
 //   - master           → 通知總開關（notifyPrefs）
 //   - mining/work/crash → 到點通知（cooldownReminderService，依當前冷卻設定 readyAt）
@@ -11,9 +11,9 @@ import { MessageFlags } from "discord.js";
 import { consume } from "../../utils/rateLimiter";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
-import * as reminder from "../../features/reminders/cooldownReminderService";
-import * as notifyPrefs from "../../features/reminders/notifyPrefs";
-import * as notifySettingsView from "../../features/reminders/notifySettingsView";
+import * as reminder from "../../features/notify/cooldownReminderService";
+import * as notifyPrefs from "../../features/notify/notifyPrefs";
+import * as notifySettingsView from "../../features/notify/notifySettingsView";
 import * as questNotifyPref from "../../features/quests/questNotifyPref";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";

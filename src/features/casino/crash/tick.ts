@@ -8,7 +8,7 @@ import type { Client, Message, TextBasedChannel } from "discord.js";
 import type { MatchKeysAndValues, WithId } from "mongodb";
 
 import { casino } from "../../../config";
-import * as reminder from "../../reminders/cooldownReminderService";
+import * as reminder from "../../notify/cooldownReminderService";
 import { settleCrashed, settleAutoCashout, msOf, type CrashSettled } from "./engine";
 import type { CrashGameDoc } from "../../../types/db/casino";
 import { buildPlayingPayload, buildSettledPayload } from "./renderer";

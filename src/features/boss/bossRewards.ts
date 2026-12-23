@@ -5,7 +5,7 @@ import { boss, guildClub } from "../../config";
 import grantCoins = require("../economy/grantCoins");
 import grantActivityXp = require("../leveling/grantActivityXp");
 import * as gameTitleService from "../gameTitles/gameTitleService";
-import * as guildClubContribution from "../guild_club/guildClubContribution";
+import * as guildClubContribution from "../guildClub/guildClubContribution";
 import type { GuildClub } from "../../types/db";
 import type { BossGuildAggregate, BossGuildSyncCfg, BossSettlement } from "./bossTypes";
 

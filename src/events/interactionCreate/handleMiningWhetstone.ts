@@ -39,13 +39,13 @@ import {
   USE_WHETSTONE_SHIELD_PREFIX
 } from "../../features/shop/backpackView";
 import * as mineService from "../../features/mining/mineService";
-import * as buildingService from "../../features/guild_club/buildingService";
+import * as buildingService from "../../features/guildClub/buildingService";
 import { getOrCreate } from "../../features/mining/miningProfile";
 import {
   baseWithBonus,
   effectiveMaxOf
 } from "../../features/mining/equipDurability";
-import type { BuildingBuffs } from "../../features/guild_club/buildingService";
+import type { BuildingBuffs } from "../../features/guildClub/buildingService";
 import { mining, fishing, dungeon } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";

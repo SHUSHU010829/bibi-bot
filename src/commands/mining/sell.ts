@@ -16,7 +16,7 @@ import {
 
 import { mining, fishing, farming } from "../../config";
 import { getOrCreate } from "../../features/mining/miningProfile";
-import orePriceEngine = require("../../features/market/orePriceEngine");
+import orePriceEngine = require("../../features/oreMarket/orePriceEngine");
 import eventEngine = require("../../features/event/eventEngine");
 import grantCoins = require("../../features/economy/grantCoins");
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");

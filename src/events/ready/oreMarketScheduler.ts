@@ -8,7 +8,7 @@ ContainerBuilder,
 } from "discord.js";
 
 import { mining } from "../../config";
-import * as orePriceEngine from "../../features/market/orePriceEngine";
+import * as orePriceEngine from "../../features/oreMarket/orePriceEngine";
 import { registerCron } from "../../utils/cronRegistry";
 import type { Client, SendableChannels } from "discord.js";
 

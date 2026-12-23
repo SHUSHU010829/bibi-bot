@@ -3,7 +3,7 @@ import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
 import * as questRewards from "./questRewards";
 import * as questNotifyPref from "./questNotifyPref";
-import * as notifyPrefs from "../reminders/notifyPrefs";
+import * as notifyPrefs from "../notify/notifyPrefs";
 import type { QuestHookCtx, QuestNotifyPayload } from "./types";
 
 // 獎勵文字（金幣 + 道具）走 questRewards.rewardText；標題／footer 用 🪙 文字。

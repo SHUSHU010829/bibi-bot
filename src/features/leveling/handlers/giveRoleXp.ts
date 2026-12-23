@@ -2,7 +2,7 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
 
-import grantXp = require("../../leveling/grantXp");
+import grantXp = require("../grantXp");
 
 export async function run(
   client: Client,

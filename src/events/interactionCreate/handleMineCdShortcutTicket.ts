@@ -18,7 +18,7 @@ const {
   executeMine,
 } = mineCmd;
 import * as mineService from "../../features/mining/mineService";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";

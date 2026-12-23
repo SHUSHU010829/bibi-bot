@@ -47,7 +47,7 @@ import type { FertSkip } from "../../features/farm/farmService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import farmHarvestQuestHooks = require("../../features/quests/farmQuestHooks");
 import grantCoins = require("../../features/economy/grantCoins");
-import * as orePriceEngine from "../../features/market/orePriceEngine";
+import * as orePriceEngine from "../../features/oreMarket/orePriceEngine";
 import {
   sendFarmAnnouncement,
   buildHarvestAnnouncement,
@@ -59,7 +59,7 @@ import {
   weaponLabel,
   weaponDurabilityWarnLine
 } from "../../features/dungeon/equipDurabilityView";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import { deferReplySafe } from "../../utils/safeAck";
 import type { MiningProfileDoc } from "../../types/db";
 import { errStack } from "../../utils/errorInfo";

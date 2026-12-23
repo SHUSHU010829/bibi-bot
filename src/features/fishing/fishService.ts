@@ -22,7 +22,7 @@ import grantActivityXp = require("../leveling/grantActivityXp");
 import * as eventEngine from "../event/eventEngine";
 import * as bus from "../eventBus";
 import * as buffResolver from "../buff/buffResolver";
-import * as worldEventBuffs from "../world_event/worldEventBuffs";
+import * as worldEventBuffs from "../worldEvent/worldEventBuffs";
 import type { FishLog, MiningProfile } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 
@@ -668,7 +668,7 @@ export async function fish(
   }
 
   // 世界事件觸發 roll：fire-and-forget
-  (require("../world_event/worldEventService") as typeof import("../world_event/worldEventService"))
+  (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
     .rollTrigger(client, "fish_catch", { fish: fishKey })
     .catch(() => {});
 

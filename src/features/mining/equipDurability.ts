@@ -1,7 +1,7 @@
 import "colors";
 import type { Client } from "discord.js";
 import { mining, dungeon, fishing } from "../../config";
-import * as buildingService from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
 import type { MiningProfile } from "../../types/db";
 
 export type EquipSlot = "pickaxe" | "weapon" | "shield" | "rod";

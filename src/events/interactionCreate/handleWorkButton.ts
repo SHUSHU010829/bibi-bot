@@ -10,7 +10,7 @@ import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import * as workService from "../../features/work/workService";
 import * as workView from "../../features/work/workView";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";

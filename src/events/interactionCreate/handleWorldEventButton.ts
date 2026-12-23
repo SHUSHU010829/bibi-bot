@@ -9,9 +9,9 @@
 import "colors";
 import { MessageFlags } from "discord.js";
 
-import * as worldEventService from "../../features/world_event/worldEventService";
-import { itemLabel } from "../../features/world_event/worldEventItems";
-import * as worldEventView from "../../features/world_event/worldEventView";
+import * as worldEventService from "../../features/worldEvent/worldEventService";
+import { itemLabel } from "../../features/worldEvent/worldEventItems";
+import * as worldEventView from "../../features/worldEvent/worldEventView";
 import { guildWarehouse } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";

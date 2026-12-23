@@ -3,7 +3,7 @@ import { MessageFlags } from "discord.js";
 import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
 import pLimit from "p-limit";
 
-import syncLevelRoles = require("../../leveling/levelRoles");
+import syncLevelRoles = require("../levelRoles");
 import { getLevelProgress } from "../../../utils/levelMath";
 
 type Ctx = ChatInputCommandInteraction;

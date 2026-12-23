@@ -3,7 +3,7 @@ import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
 import * as questRewards from "./questRewards";
 import * as questNotifyPref from "./questNotifyPref";
-import * as notifyPrefs from "../reminders/notifyPrefs";
+import * as notifyPrefs from "../notify/notifyPrefs";
 import type { QuestHookCtx, QuestNotifyPayload } from "./types";
 
 // 任務剛達標（state: in_progress → ready）時的通知。

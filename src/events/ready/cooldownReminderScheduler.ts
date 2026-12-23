@@ -4,7 +4,7 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 
 import { work, mining, dungeon } from "../../config";
-import * as reminder from "../../features/reminders/cooldownReminderService";
+import * as reminder from "../../features/notify/cooldownReminderService";
 import type { Client } from "discord.js";
 
 function cooldownReminderScheduler(client: Client) {

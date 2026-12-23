@@ -7,18 +7,18 @@ import {
 
 import { guildClub, guildWarehouse } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
-import guildClubService = require("../../features/guild_club/guildClubService");
-import guildClubMembership = require("../../features/guild_club/guildClubMembership");
-import guildClubQuest = require("../../features/guild_club/guildClubQuest");
-import guildClubView = require("../../features/guild_club/guildClubView");
-import guildClubAnnouncer = require("../../features/guild_club/guildClubAnnouncer");
-import guildClubDm = require("../../features/guild_club/guildClubDm");
-import warehouseService = require("../../features/guild_club/warehouse/warehouseService");
-import warehouseView = require("../../features/guild_club/warehouse/warehouseView");
-import warehouseSettings = require("../../features/guild_club/warehouse/warehouseSettings");
-import warehouseEligibility = require("../../features/guild_club/warehouse/warehouseEligibility");
-import guildWarehouseListingService = require("../../features/guild_club/warehouse/guildWarehouseListingService");
-import expansionView = require("../../features/guild_club/expansionView");
+import guildClubService = require("../../features/guildClub/guildClubService");
+import guildClubMembership = require("../../features/guildClub/guildClubMembership");
+import guildClubQuest = require("../../features/guildClub/guildClubQuest");
+import guildClubView = require("../../features/guildClub/guildClubView");
+import guildClubAnnouncer = require("../../features/guildClub/guildClubAnnouncer");
+import guildClubDm = require("../../features/guildClub/guildClubDm");
+import warehouseService = require("../../features/guildClub/warehouse/warehouseService");
+import warehouseView = require("../../features/guildClub/warehouse/warehouseView");
+import warehouseSettings = require("../../features/guildClub/warehouse/warehouseSettings");
+import warehouseEligibility = require("../../features/guildClub/warehouse/warehouseEligibility");
+import guildWarehouseListingService = require("../../features/guildClub/warehouse/guildWarehouseListingService");
+import expansionView = require("../../features/guildClub/expansionView");
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import { displayNameOf } from "../../utils/memberRoles";
@@ -28,7 +28,7 @@ import type { GuildClub } from "../../types/db";
 import type {
   WarehouseSummary,
   InventoryEntry,
-} from "../../features/guild_club/warehouse/warehouseService";
+} from "../../features/guildClub/warehouse/warehouseService";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 

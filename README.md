@@ -73,7 +73,7 @@ src/
 │   ├── fishing/            # /釣魚、/料理、/魚袋
 │   ├── food/               # /吃什麼、/菜單、/food-admin
 │   ├── general/            # /help、/通知設定、/個人設定、開 / 關遊戲房
-│   ├── guild_club/         # /公會（建立 / 加入 / 倉庫 / 建築 / 鐵匠鋪 / 宴會 / 聊天…）
+│   ├── guildClub/          # /公會（建立 / 加入 / 倉庫 / 建築 / 鐵匠鋪 / 宴會 / 聊天…）
 │   ├── leaderboard/        # /排行榜（整合等級、訊息、語音、頻道、挖礦、賭場…多種排行）
 │   ├── level/              # /每日簽到（簽到 / 補簽卡）、/level-admin
 │   ├── mining/             # /挖礦、/賣出、/合成、/裝備、/地下城、/決鬥、/贈送、/市集、/礦石市場、/打工、/背包…
@@ -88,7 +88,7 @@ src/
 │   ├── ticket/             # /ticket（suggestion-setup / proposal / vote）
 │   ├── title/              # /title-admin
 │   ├── weather/            # /天氣、/全台天氣
-│   ├── world_event/        # /世界事件（全服隨機事件）
+│   ├── worldEvent/         # /世界事件（全服隨機事件）
 │   └── dev/                # /dev、/donation-admin（開發者工具）
 ├── events/                 # 事件處理器（每個事件一個資料夾）
 │   ├── ready/              # bot 啟動時要做的事（連 DB、註冊指令、起 cron…）
@@ -106,9 +106,9 @@ src/
 │   ├── leveling/          # XP 計算、徽章、稱號、升等公告
 │   ├── mining/ dungeon/   # 挖礦、合成、賭石、地下城、決鬥、突發事件
 │   ├── fishing/ farm/     # 釣魚 / 料理、農場種植
-│   ├── boss/ world_event/ # 世界王共鬥、全服世界事件
-│   ├── guild_club/        # 公會、倉庫、建築、鐵匠鋪、宴會、聊天 thread
-│   ├── stock/ market/ marketplace/ barter/   # 股市、市集、拍賣、以物易物
+│   ├── boss/ worldEvent/  # 世界王共鬥、全服世界事件
+│   ├── guildClub/         # 公會、倉庫、建築、鐵匠鋪、宴會、聊天 thread
+│   ├── stock/ oreMarket/ marketplace/ barter/   # 股市、礦石市價、拍賣、以物易物
 │   ├── shop/ buff/        # 商品結算、buff 倍率（統一走 buffResolver）
 │   ├── freeGames/ twitch/ rssWeeklyThreads/   # 各推播 / 討論串管線
 │   ├── quests/ welfare/ donation/ invite/ survey/         # 任務、福利、抖內、邀請、問卷
@@ -255,8 +255,8 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 | 釣魚與料理 | `/釣魚`、`/料理`、`/魚袋` | 釣魚換金幣、料理產 buff |
 | 農場 | `/農場`、`/施肥`、`/收成` | 時間驅動種植產出 |
 | 世界王 | `/世界王`（召喚 / 攻擊 / 取消） | 管理員召喚、全服共鬥 |
-| 世界事件 | `/世界事件`、`features/world_event` | 全服隨機事件 |
-| 公會 | `/公會`、`features/guild_club` | 公會、倉庫、建築、鐵匠鋪、宴會、聊天 thread |
+| 世界事件 | `/世界事件`、`features/worldEvent` | 全服隨機事件 |
+| 公會 | `/公會`、`features/guildClub` | 公會、倉庫、建築、鐵匠鋪、宴會、聊天 thread |
 | 遊戲區稱號 / 成就 | `/稱號`、`/檔案 → 成就`、`features/gameTitles` | 橫跨挖礦 / 賭場 / 股市 / 樂透 / 拍賣的稱號 |
 
 ### 指令頻道限制

@@ -13,7 +13,7 @@ import {
 
 import { farming } from "../../config";
 import farmService = require("../../features/farm/farmService");
-import reminder = require("../../features/reminders/cooldownReminderService");
+import reminder = require("../../features/notify/cooldownReminderService");
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 

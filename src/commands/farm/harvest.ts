@@ -15,7 +15,7 @@ import { farming } from "../../config";
 import farmService = require("../../features/farm/farmService");
 import { bagStatusLine } from "../../features/mining/bagStatus";
 import { buildHarvestAllContainer } from "../../features/farm/farmView";
-import reminder = require("../../features/reminders/cooldownReminderService");
+import reminder = require("../../features/notify/cooldownReminderService");
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import farmHarvestQuestHooks = require("../../features/quests/farmQuestHooks");
 import {

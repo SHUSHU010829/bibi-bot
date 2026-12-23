@@ -11,12 +11,12 @@ ContainerBuilder,
 } from "discord.js";
 
 import config = require("../../config");
-import * as worldEventService from "../../features/world_event/worldEventService";
-import type { WorldEventDefConfig } from "../../features/world_event/worldEventService";
+import * as worldEventService from "../../features/worldEvent/worldEventService";
+import type { WorldEventDefConfig } from "../../features/worldEvent/worldEventService";
 import type { WorldEventDoc } from "../../types/db";
-import * as worldEventBuffs from "../../features/world_event/worldEventBuffs";
+import * as worldEventBuffs from "../../features/worldEvent/worldEventBuffs";
 import { formatBuff } from "../../features/buff/buffLabels";
-import { itemLabel } from "../../features/world_event/worldEventItems";
+import { itemLabel } from "../../features/worldEvent/worldEventItems";
 import { errCode } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
 

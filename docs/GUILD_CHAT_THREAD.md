@@ -48,7 +48,7 @@ private thread 邊界：頻道內成員若沒被加進串 → 看不到串。Bot
 
 ## 3. 服務模組
 
-新增 `src/features/guild_club/guildClubChat.js`，集中所有 thread 相關邏輯。指令層 / membership 層只呼叫這裡，不直接操作 thread。
+新增 `src/features/guildClub/guildClubChat.js`，集中所有 thread 相關邏輯。指令層 / membership 層只呼叫這裡，不直接操作 thread。
 
 ```js
 // guildClubChat.js（簡化版骨架）
@@ -252,7 +252,7 @@ guildClubChat.archiveOnDisband(client, doc, reason).catch(() => {});
 ## 7. 落地步驟
 
 1. **config**：`guild_club.json` 加 `chatThread` 區塊
-2. **service**：新增 `src/features/guild_club/guildClubChat.js`（按 §3 骨架）
+2. **service**：新增 `src/features/guildClub/guildClubChat.js`（按 §3 骨架）
 3. **5 個 hook 點插入呼叫**（見 §4，全部 catch 包好不阻擋主流程）
 4. **schema 補欄位**：不需要 migration，MongoDB schema-less，`chat_thread_id` 預設 null
 5. **舊公會 lazy 補建**：第一次有人加入時，`ensureThread` 會自動建並 update doc

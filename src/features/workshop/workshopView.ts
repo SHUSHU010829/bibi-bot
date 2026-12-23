@@ -41,7 +41,7 @@ import type { RepairToolDef } from "../mining/repairTools";
 import { toolEffectText } from "../mining/repairTools";
 // 武器 / 盾的中文標籤只有一份：features/dungeon/equipDurabilityView（CLAUDE.md #9）
 import { weaponLabel, shieldLabel } from "../dungeon/equipDurabilityView";
-import * as buildingService from "../guild_club/buildingService";
+import * as buildingService from "../guildClub/buildingService";
 import * as trapTiers from "../farm/trapTiers";
 import { effectiveMaxOf, bonusSuffix } from "../mining/equipDurability";
 import {
@@ -51,7 +51,7 @@ import {
   REPAIR_SHIELD_PREFIX,
 } from "../shop/backpackView";
 import type { EquipSlot } from "../mining/equipDurability";
-import type { BuildingBuffs } from "../guild_club/buildingService";
+import type { BuildingBuffs } from "../guildClub/buildingService";
 import type { MiningProfile } from "../../types/db";
 import type { BossItemDef } from "../boss/bossItems";
 

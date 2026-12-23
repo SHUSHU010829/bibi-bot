@@ -26,7 +26,7 @@
 | `/公會 倉庫設定` | 會長 / 副會長 | ✅ | 調整可調節參數（每日次數、單次上限、入會門檻等） |
 | `/公會 倉庫紀錄` | 會長 / 副會長 | ✅ | 查近 30 天的存取紀錄（誰、何時、什麼、多少） |
 
-所有指令沿用 `src/commands/guild_club/guild.js` 的 `allowedCategoryIds` 限制與「公會系統未啟用」防呆，不另作頻道判斷。
+所有指令沿用 `src/commands/guildClub/guild.js` 的 `allowedCategoryIds` 限制與「公會系統未啟用」防呆，不另作頻道判斷。
 
 ---
 
@@ -310,7 +310,7 @@ ContainerBuilder 結構（從上到下）：
 ## 8. 後端模組
 
 ```
-src/features/guild_club/warehouse/
+src/features/guildClub/warehouse/
   warehouseService.js     // deposit / withdraw / getInventory / sweepProtection
   warehouseSettings.js    // 讀取 merge config + per-club override
   warehouseEligibility.js // tenure / contribution / daily-limit 檢查
