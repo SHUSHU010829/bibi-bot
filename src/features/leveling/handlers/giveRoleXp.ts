@@ -1,8 +1,8 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
 
 import grantXp = require("../grantXp");
+import logger = require("../../../utils/logger");
 
 export async function run(
   client: Client,
@@ -61,9 +61,8 @@ export async function run(
         else failed += 1;
       } catch (err) {
         failed += 1;
-        console.log(
-          `[ERROR] giveroleXp grant for ${member.id}: ${err}`.red,
-        );
+        logger.error(
+          `giveroleXp grant for ${member.id}: ${err}`);
       }
     }
 
@@ -74,9 +73,8 @@ export async function run(
         `・成功：**${success}** ・失敗：**${failed}**`,
     );
   } catch (error) {
-    console.log(
-      `[ERROR] /level-admin give-xp:\n${error}\n${(error as Error).stack}`.red,
-    );
+    logger.error(
+      `/level-admin give-xp:\n${error}\n${(error as Error).stack}`);
     await interaction
       .editReply("🔧 加分失敗，看 console")
       .catch(() => {});

@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import { DateTime } from "luxon";
 import { coinSystem } from "../../config";
@@ -6,6 +5,7 @@ import { fields, type Fields } from "../../types/mongo";
 import { requireIsoDate } from "../../utils/isoDate";
 import type { Filter } from "mongodb";
 import type { UserCoinsDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 export const CHAT_SOURCES = ["message", "voice", "reaction"] as const;
 
@@ -133,7 +133,7 @@ export async function addToBuffer(
   const pendingAll = CHAT_SOURCES.reduce((s, src) => s + pendingOf(updated, src), 0);
   if (pendingAll >= flushThreshold()) {
     flushUserBuffer(client, opts.userId, opts.guildId, { reason: "threshold" }).catch(
-      (e) => console.log(`[CHAT-BUFFER] flush on threshold: ${e}`.red),
+      (e) => logger.error(`[CHAT-BUFFER] flush on threshold: ${e}`),
     );
   }
 
@@ -200,7 +200,7 @@ export async function flushUserBuffer(
   }));
   await client.coinTransactionsCollection
     .insertMany(txns)
-    .catch((e) => console.log(`[CHAT-BUFFER] insert txns: ${e}`.red));
+    .catch((e) => logger.error(`[CHAT-BUFFER] insert txns: ${e}`));
 
   const inc: Record<string, number> = { totalCoins: totalAmount, lifetimeCoins: totalAmount };
   for (const [src, amt] of Object.entries(claimed)) {
@@ -237,7 +237,7 @@ export async function flushAllBuffers(
     const res = await flushUserBuffer(client, doc.userId, doc.guildId, {
       reason: "scheduled",
     }).catch((e) => {
-      console.log(`[CHAT-BUFFER] flushAll user ${doc.userId}: ${e}`.red);
+      logger.error(`[CHAT-BUFFER] flushAll user ${doc.userId}: ${e}`);
       return null;
     });
     if (res && res.granted > 0) {

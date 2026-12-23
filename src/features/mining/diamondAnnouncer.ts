@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -11,6 +10,7 @@ import {
 import { mining } from "../../config";
 import * as rankService from "./rankService";
 import type { OreDef } from "./dropTable";
+import logger = require("../../utils/logger");
 
 const DEFAULT_FLAVORS = [
   "礦坑深處震動了一下，傳說又多一筆。",
@@ -178,14 +178,14 @@ export async function announceDiamond(
         ts: new Date(),
         source,
       })
-      .catch((e: Error) => console.log(`[WARN] 鑽石寫入 mineLogs 失敗：${e.message}`.yellow));
+      .catch((e: Error) => logger.warn(`鑽石寫入 mineLogs 失敗：${e.message}`));
   }
 
   let stats: DiamondStats;
   try {
     stats = await fetchStats(client, { userId: user.id, guildId });
   } catch (e) {
-    console.log(`[WARN] 鑽石播報統計失敗：${(e as Error).message}`.yellow);
+    logger.warn(`鑽石播報統計失敗：${(e as Error).message}`);
     stats = { userDiamonds: 0, userTodayCount: 0, todayCount: 0, serverTotal: 0, hunters: 0, rank: null };
   }
 
@@ -239,6 +239,6 @@ export async function announceDiamond(
       await (fallbackChannel as SendableChannel).send(payload);
     }
   } catch (e) {
-    console.log(`[WARN] 鑽石公告送出失敗：${(e as Error).message}`.yellow);
+    logger.warn(`鑽石公告送出失敗：${(e as Error).message}`);
   }
 }

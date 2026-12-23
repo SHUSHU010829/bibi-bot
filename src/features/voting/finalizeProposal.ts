@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -14,6 +13,7 @@ import type { Client, TextChannel } from "discord.js";
 import type { WithId } from "mongodb";
 import type { VotingProposalDoc, VoteResult } from "../../types/db";
 import type { VoteTemplate } from "./types";
+import logger = require("../../utils/logger");
 
 const TICKET_AUTOCLOSE_MS = 5 * 60 * 1000;
 
@@ -60,16 +60,15 @@ export async function finalizeProposal(
   >;
   const template = templates[proposal.templateKey];
   if (!template) {
-    console.log(
-      `[ERROR] finalizeProposal 找不到模板：${proposal.templateKey}（voteId=${proposal.voteId}）`
-        .red,
-    );
+    logger.error(
+      `finalizeProposal 找不到模板：${proposal.templateKey}（voteId=${proposal.voteId}）`
+        );
     return null;
   }
 
   const guild = await client.guilds.fetch(proposal.guildId).catch(() => null);
   if (!guild) {
-    console.log(`[ERROR] 找不到 guild ${proposal.guildId}`.red);
+    logger.error(`找不到 guild ${proposal.guildId}`);
     return null;
   }
 
@@ -106,7 +105,7 @@ export async function finalizeProposal(
         });
       }
     } catch (error) {
-      console.log(`[ERROR] 更新投票訊息時出錯：\n${error}`.red);
+      logger.error(`更新投票訊息時出錯：\n${error}`);
     }
   }
 
@@ -128,7 +127,7 @@ export async function finalizeProposal(
         scheduleTicketClose(ticketChannel);
       }
     } catch (error) {
-      console.log(`[ERROR] 通知票務頻道時出錯：\n${error}`.red);
+      logger.error(`通知票務頻道時出錯：\n${error}`);
     }
   }
 
@@ -141,7 +140,7 @@ export async function finalizeProposal(
         passed,
       });
     } catch (error) {
-      console.log(`[ERROR] 於投票頻道公告結果時出錯：\n${error}`.red);
+      logger.error(`於投票頻道公告結果時出錯：\n${error}`);
     }
   }
 
@@ -167,11 +166,10 @@ export async function finalizeProposal(
     { $set: update },
   );
 
-  console.log(
+  logger.info(
     `[VOTE] 投票 ${proposal.voteId} 已結算（${reason}）：${
       reason === "cancelled" ? "取消" : passed ? "通過 ✅" : "未通過 ❌"
-    }`.cyan,
-  );
+    }`);
 
   return { passed, result };
 }
@@ -299,12 +297,12 @@ function scheduleTicketClose(ticketChannel: TextChannel) {
         try {
           await ticketChannel.delete();
         } catch (error) {
-          console.log(`[ERROR] 刪除票務頻道時出錯：\n${error}`.red);
+          logger.error(`刪除票務頻道時出錯：\n${error}`);
         }
       }, 5000);
       t2.unref?.();
     } catch (error) {
-      console.log(`[ERROR] 自動關閉票務時出錯：\n${error}`.red);
+      logger.error(`自動關閉票務時出錯：\n${error}`);
     }
   }, TICKET_AUTOCLOSE_MS);
   t.unref?.();

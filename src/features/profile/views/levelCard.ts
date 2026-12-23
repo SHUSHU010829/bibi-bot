@@ -1,4 +1,3 @@
-import "colors";
 import {
   AttachmentBuilder,
   ContainerBuilder,
@@ -20,6 +19,7 @@ import { getTheme } from "../../shop/catalog";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
 import { displayNameOf } from "../../../utils/memberRoles";
 import { errMessage } from "../../../utils/errorInfo";
+import logger = require("../../../utils/logger");
 
 async function buildLevelCardView(
   client: Client,
@@ -104,9 +104,8 @@ async function buildLevelCardView(
     fileName = `profile-${target.id}.png`;
     attachment = new AttachmentBuilder(buf, { name: fileName });
   } catch (cardErr) {
-    console.log(
-      `[WARN] profile card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-    );
+    logger.warn(
+      `profile card render failed, falling back to text: ${errMessage(cardErr)}`);
   }
 
   const twitchSub = getTwitchSubBonus(member);

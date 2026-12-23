@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 
 import { MessageFlags } from "discord.js";
@@ -10,6 +9,7 @@ import { isAlreadyPushed, markPushed, ensureIndexes } from "./dedupe";
 import { buildFreeGameContainer } from "./embed";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 /** config/freeGames.json 的 freeGames 區塊 */
 export interface FreeGamesConfig {
@@ -62,7 +62,7 @@ export const runFreeGamesJob = async ({
   const stats = { fetched: 0, deduped: 0, pushed: 0, errors: 0 };
 
   if (!isInActiveHours(config)) {
-    console.log(`[INFO] 喜加一(${platform})：不在推播時段,跳過`.gray);
+    logger.debug(`喜加一(${platform})：不在推播時段,跳過`);
     return stats;
   }
 
@@ -70,7 +70,7 @@ export const runFreeGamesJob = async ({
     ? null
     : (client.channels.cache.get(channelId) as SendableChannels | undefined);
   if (!dryRun && !channel) {
-    console.log(`[ERROR] 喜加一(${platform})：找不到頻道 ${channelId}`.red);
+    logger.error(`喜加一(${platform})：找不到頻道 ${channelId}`);
     return stats;
   }
 
@@ -79,9 +79,8 @@ export const runFreeGamesJob = async ({
     items = await fetchFreeGamesList({ apiUrl, platform });
     stats.fetched = items.length;
   } catch (error) {
-    console.log(
-      `[ERROR] 喜加一 API 拉取失敗 (${platform}): ${errMessage(error)}`.red,
-    );
+    logger.error(
+      `喜加一 API 拉取失敗 (${platform}): ${errMessage(error)}`);
     return stats;
   }
 
@@ -89,7 +88,7 @@ export const runFreeGamesJob = async ({
     return stats;
   }
 
-  console.log(`[INFO] 喜加一(${platform})：抓到 ${items.length} 筆`.cyan);
+  logger.info(`喜加一(${platform})：抓到 ${items.length} 筆`);
 
   const collection = client.freeGamesCollection;
 
@@ -112,10 +111,9 @@ export const runFreeGamesJob = async ({
     const container = buildFreeGameContainer({ item, steamData });
 
     if (dryRun) {
-      console.log(
+      logger.warn(
         `[DRY-RUN] would push free [${platform}] appid=${item.appid} "${item.name}"`
-          .yellow,
-      );
+          );
       stats.pushed += 1;
       continue;
     }
@@ -129,18 +127,16 @@ export const runFreeGamesJob = async ({
       await markPushed(collection, item);
     } catch (error) {
       stats.errors += 1;
-      console.log(
-        `[ERROR] 喜加一 推播失敗 [${platform}] appid=${item.appid}: ${errMessage(error)}`
-          .red,
-      );
+      logger.error(
+        `喜加一 推播失敗 [${platform}] appid=${item.appid}: ${errMessage(error)}`
+          );
     }
   }
 
   const elapsed = ((Date.now() - startedAt) / 1000).toFixed(1);
-  console.log(
-    `[INFO] 喜加一(${platform})完成 (${elapsed}s) fetched=${stats.fetched} deduped=${stats.deduped} pushed=${stats.pushed} errors=${stats.errors}`
-      .cyan,
-  );
+  logger.info(
+    `喜加一(${platform})完成 (${elapsed}s) fetched=${stats.fetched} deduped=${stats.deduped} pushed=${stats.pushed} errors=${stats.errors}`
+      );
 
   return stats;
 };

@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder } from "discord.js";
 
 import { reminder as cfg } from "../../config";
@@ -7,6 +6,7 @@ import { errCode, errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels, TextChannel } from "discord.js";
 import type * as reminderService from "./reminderService";
 import type { ReminderDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const CANNOT_DM = 50007;
 
@@ -31,7 +31,7 @@ export async function sendDelivery(client: Client, d: DeliveryPayload) {
       return "dm";
     } catch (e) {
       if (errCode(e) !== CANNOT_DM) {
-        console.log(`[REMINDER] 私訊失敗 ${d.reminder._id}/${userId}：${errMessage(e) || e}`.yellow);
+        logger.warn(`[REMINDER] 私訊失敗 ${d.reminder._id}/${userId}：${errMessage(e) || e}`);
       }
     }
   }
@@ -48,7 +48,7 @@ export async function sendDelivery(client: Client, d: DeliveryPayload) {
     })
     .then(() => "channel")
     .catch((e) => {
-      console.log(`[REMINDER] 頻道備援提醒失敗 ${d.reminder._id}：${e?.message || e}`.yellow);
+      logger.warn(`[REMINDER] 頻道備援提醒失敗 ${d.reminder._id}：${e?.message || e}`);
       return null;
     });
 }
@@ -68,7 +68,7 @@ export async function refreshGroupMessage(
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] },
     })
-    .catch((e) => console.log(`[REMINDER] 更新揪團訊息失敗 ${rem._id}：${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[REMINDER] 更新揪團訊息失敗 ${rem._id}：${e?.message || e}`));
 }
 
 // 揪團到點時在原頻道喊一聲，@ 所有參加者（Discord 單則最多 100 個 user mention）。
@@ -96,5 +96,5 @@ export async function announceGroup(client: Client, rem: ReminderDoc, occurrence
       allowedMentions: { users: ids },
       ...(rem.messageId ? { reply: { messageReference: rem.messageId, failIfNotExists: false } } : {}),
     })
-    .catch((e) => console.log(`[REMINDER] 揪團到點播報失敗 ${rem._id}：${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[REMINDER] 揪團到點播報失敗 ${rem._id}：${e?.message || e}`));
 }

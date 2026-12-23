@@ -14,6 +14,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { CasinoGameBase, DragonGateGameDoc } from "../../../types/db/casino";
 import generateDragonGateCard = require("../../../utils/generateDragonGateCard");
+import logger = require("../../../utils/logger");
 
 /**
  * renderer 只讀「引擎 state + gameId / userId」這些欄位，不讀 guildId / username /
@@ -189,8 +190,8 @@ export async function renderMessage(
     imageName = `dragon-gate-${state.gameId}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(
-      `[WARN] dragonGate card render failed, falling back to text: ${(e as Error).message}`
+    logger.warn(
+      `dragonGate card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = gameStatusLines(state);
   }

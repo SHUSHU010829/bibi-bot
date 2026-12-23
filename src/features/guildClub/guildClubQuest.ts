@@ -1,10 +1,10 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import type { WithId } from "mongodb";
 import { guildClub } from "../../config";
 import * as service from "./guildClubService";
 import { fields } from "../../types/mongo";
+import logger = require("../../utils/logger");
 import type {
   GuildClub,
   GuildClubMember,
@@ -188,9 +188,8 @@ export const claimAllReady = async (
       claimed.push(q);
     } catch (e) {
       if ((e as { code?: number })?.code === 11000) continue;
-      console.log(
-        `[GUILD_QUEST] claim insert error: ${(e as Error).message}`.red,
-      );
+      logger.error(
+        `[GUILD_QUEST] claim insert error: ${(e as Error).message}`);
     }
   }
 

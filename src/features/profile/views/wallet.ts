@@ -1,4 +1,3 @@
-import "colors";
 import {
   AttachmentBuilder,
   ContainerBuilder,
@@ -18,6 +17,7 @@ import { MONEY_EMOJI } from "../../../constants/coin";
 import type { ProfileView, ProfileViewArgs } from "../viewTypes";
 import { displayNameOf } from "../../../utils/memberRoles";
 import { errMessage } from "../../../utils/errorInfo";
+import logger = require("../../../utils/logger");
 
 async function buildWalletView(
   client: Client,
@@ -74,9 +74,8 @@ async function buildWalletView(
     fileName = `wallet-${userId}.png`;
     attachment = new AttachmentBuilder(buf, { name: fileName });
   } catch (cardErr) {
-    console.log(
-      `[WARN] wallet card render failed, falling back to text: ${errMessage(cardErr)}`.yellow
-    );
+    logger.warn(
+      `wallet card render failed, falling back to text: ${errMessage(cardErr)}`);
   }
 
   const tierLabel =

@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 
 import { cycleOf } from "./week";
@@ -10,6 +9,7 @@ import type { Kobo99WeekDoc } from "../../types/db";
 import type { SourceDef } from "./sources";
 import type { Client } from "discord.js";
 import type { Collection } from "mongodb";
+import logger = require("../../utils/logger");
 
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -67,16 +67,14 @@ export const runFetchJob = async ({
     timeoutMs: cfg.requestTimeoutMs,
   });
   if (result.status === "blocked") {
-    console.warn(
-      `[WARN] Kobo99 ${cycle.id} 被 Kobo 擋下，抓不到書單：${result.tried.join("；")}`
-        .yellow,
-    );
+    logger.warn(
+      `Kobo99 ${cycle.id} 被 Kobo 擋下，抓不到書單：${result.tried.join("；")}`
+        );
     return { cycle: cycle.id, status: result.status, tried: result.tried };
   }
   if (result.status !== "ok") {
-    console.log(
-      `[INFO] Kobo99 ${cycle.id} 書單還沒出來：${result.tried.join("；")}`.gray,
-    );
+    logger.debug(
+      `Kobo99 ${cycle.id} 書單還沒出來：${result.tried.join("；")}`);
     return { cycle: cycle.id, status: result.status, tried: result.tried };
   }
 
@@ -90,11 +88,10 @@ export const runFetchJob = async ({
   const missing = result.books.filter(
     (b) => !b.cover || !b.twUrl || !b.description,
   );
-  console.log(
-    `[INFO] Kobo99 ${cycle.id} 已存 ${result.books.length} 本（${days} 天）${
+  logger.info(
+    `Kobo99 ${cycle.id} 已存 ${result.books.length} 本（${days} 天）${
       missing.length ? `，${missing.length} 本欄位不完整` : ""
-    }`.cyan,
-  );
+    }`);
   return { cycle: cycle.id, status: "saved", books: result.books.length, days };
 };
 
@@ -132,9 +129,8 @@ export const runSendJob = async ({
 
   const books = (doc?.books || []).filter((b) => b.date === today);
   if (books.length === 0) {
-    console.log(
-      `[INFO] ${source.label}99 ${today} 沒有今天的書，這次不發`.gray,
-    );
+    logger.debug(
+      `${source.label}99 ${today} 沒有今天的書，這次不發`);
     return { source: source.key, date: today, status: "no_book" };
   }
   if (doc?.sent?.[today])
@@ -151,10 +147,9 @@ export const runSendJob = async ({
   const payload = buildPayload({ books, messageText });
 
   if (dryRun) {
-    console.log(
+    logger.warn(
       `[DRY-RUN] ${source.label}99 ${today}：\n${JSON.stringify(payload, null, 2)}`
-        .yellow,
-    );
+        );
     await store.releaseSend(collection, cycle.id, today);
     return {
       source: source.key,
@@ -177,9 +172,8 @@ export const runSendJob = async ({
     throw err;
   }
   await store.confirmSend(collection, cycle.id, today);
-  console.log(
-    `[INFO] ${source.label}99 ${today} 已推播 ${books.length} 本`.cyan,
-  );
+  logger.info(
+    `${source.label}99 ${today} 已推播 ${books.length} 本`);
   return {
     source: source.key,
     date: today,

@@ -1,6 +1,5 @@
 // 訂閱買票:每期前 30 分鐘逐期扣款。
 
-import "colors";
 import { typeConfig } from "./lotteryConfig";
 import type { Client } from "discord.js";
 import type { Filter, WithId } from "mongodb";
@@ -11,6 +10,7 @@ import grantCoins = require("../../economy/grantCoins");
 import { getCurrentOpenDraw } from "./runDraw";
 import { checkAndAnnouncePoolMilestones } from "./poolAnnouncer";
 import { addTickets } from "./ticketStore";
+import logger = require("../../../utils/logger");
 
 const getTypeConfig = typeConfig;
 
@@ -170,14 +170,12 @@ export async function processAllSubscriptions(
       if (r?.status === "charged") successCount++;
       else if (r?.status === "insufficient") failCount++;
     } catch (err) {
-      console.log(
-        `[LOTTERY] 訂閱處理失敗 ${sub.subscriptionId}:${(err as Error).message}`.red
-      );
+      logger.error(
+        `[LOTTERY] 訂閱處理失敗 ${sub.subscriptionId}:${(err as Error).message}`);
       failCount++;
     }
   }
   const tag = options.lotteryType ? `[${options.lotteryType}] ` : "";
-  console.log(
-    `[LOTTERY] ${tag}訂閱排程完成。成功 ${successCount} / 失敗 ${failCount} / 總計 ${subs.length}`.cyan
-  );
+  logger.info(
+    `[LOTTERY] ${tag}訂閱排程完成。成功 ${successCount} / 失敗 ${failCount} / 總計 ${subs.length}`);
 }

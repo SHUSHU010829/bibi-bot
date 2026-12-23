@@ -1,6 +1,5 @@
 // M7 里程碑播報:事件觸發,彩池跨閾值時即時播報。
 
-import "colors";
 import { poolMilestones } from "./lotteryConfig";
 import {
   ContainerBuilder,
@@ -14,6 +13,7 @@ import type { ObjectId, WithId } from "mongodb";
 import { casino } from "../../../config";
 import type { LotteryDrawDoc } from "../../../types/db/casino";
 import { getLotteryConfig } from "./numbers";
+import logger = require("../../../utils/logger");
 
 // 每個玩法的播報配置：頭獎預估比例 + 購票提示。
 // emoji / 玩法名共用 numbers.js 的 LOTTERY_CONFIG，避免兩份不同步。
@@ -125,7 +125,7 @@ async function announcePoolMilestone(
   // isTextBased() 窄化的結果含 PartialGroupDMChannel，它沒有 send()
   const channel = cached?.isTextBased() ? (cached as SendableChannels) : null;
   if (!channel) {
-    console.log(`[LOTTERY] 找不到播報頻道 ${channelId}`.red);
+    logger.error(`[LOTTERY] 找不到播報頻道 ${channelId}`);
     return;
   }
 
@@ -147,10 +147,9 @@ async function announcePoolMilestone(
       components: [container],
       flags: MessageFlags.IsComponentsV2,
     });
-    console.log(
-      `[LOTTERY] 廣播里程碑 ${draw.lotteryType} ${milestone}(實際彩池 ${draw.pool})`.cyan
-    );
+    logger.info(
+      `[LOTTERY] 廣播里程碑 ${draw.lotteryType} ${milestone}(實際彩池 ${draw.pool})`);
   } catch (err) {
-    console.log(`[ERROR] 廣播里程碑失敗:${err}`.red);
+    logger.error(`廣播里程碑失敗:${err}`);
   }
 }

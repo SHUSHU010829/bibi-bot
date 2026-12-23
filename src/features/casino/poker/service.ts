@@ -3,7 +3,6 @@
 // 命名約定：state 指 mongo doc（含 gameId / channelId / threadId / messageId），
 // engine 純函數產出的純 state 不含 Discord 相關欄位。
 
-import "colors";
 import crypto from "crypto";
 import {
   ChannelType,
@@ -26,6 +25,7 @@ import { errMessage } from "../../../utils/errorInfo";
 
 import { displayNameOf } from "../../../utils/memberRoles";
 import type { CommandEntryInteraction } from "../../../types/command";
+import logger = require("../../../utils/logger");
 /** 從 mongo 讀回來的牌桌 */
 type PokerDoc = WithId<PokerGameDoc>;
 
@@ -124,26 +124,25 @@ export async function refreshTableMessage(
       .fetch(doc.threadId)
       .catch(() => null)) as PublicThreadChannel | null;
     if (!channel) {
-      console.log(`[POKER] refresh: thread ${doc.threadId} not found`.yellow);
+      logger.warn(`[POKER] refresh: thread ${doc.threadId} not found`);
       return;
     }
     if (!doc.messageId) {
-      console.log(`[POKER] refresh: 牌桌 ${doc.gameId} 還沒有桌面訊息`.yellow);
+      logger.warn(`[POKER] refresh: 牌桌 ${doc.gameId} 還沒有桌面訊息`);
       return;
     }
     const msg = await channel.messages.fetch(doc.messageId).catch(() => null);
     if (!msg) {
-      console.log(
-        `[POKER] refresh: message ${doc.messageId} not in ${doc.threadId}`.yellow
-      );
+      logger.warn(
+        `[POKER] refresh: message ${doc.messageId} not in ${doc.threadId}`);
       return;
     }
     const payload = await renderTableMessage(doc, { viewerId, avatarURL });
     await msg.edit({ ...payload, attachments: [] }).catch((e) => {
-      console.log(`[POKER] refresh edit failed: ${e.message}`.red);
+      logger.error(`[POKER] refresh edit failed: ${e.message}`);
     });
   } catch (e) {
-    console.log(`[POKER] refreshTableMessage error: ${errMessage(e)}`.red);
+    logger.error(`[POKER] refreshTableMessage error: ${errMessage(e)}`);
   }
 }
 
@@ -164,7 +163,7 @@ export async function postThreadAnnouncement(
       allowedMentions: { users: mentionUserIds.filter(Boolean) },
     });
   } catch (e) {
-    console.log(`[POKER] announcement failed: ${errMessage(e)}`.red);
+    logger.error(`[POKER] announcement failed: ${errMessage(e)}`);
   }
 }
 
@@ -179,9 +178,8 @@ export async function announceHandStart(
   client: Client,
   doc: PokerGameDoc
 ): Promise<void> {
-  console.log(
-    `[POKER] announceHandStart gameId=${doc.gameId} thread=${doc.threadId} hand=${doc.handNumber}`.cyan
-  );
+  logger.info(
+    `[POKER] announceHandStart gameId=${doc.gameId} thread=${doc.threadId} hand=${doc.handNumber}`);
   // 1) 開局橫幅
   await postThreadAnnouncement(
     client,
@@ -441,7 +439,7 @@ export async function resendTableMessage(
   }
   const payload = await renderTableMessage(doc, { avatarURL });
   const msg = await thread.send(payload).catch((e) => {
-    console.log(`[POKER] resend send failed: ${e.message}`.red);
+    logger.error(`[POKER] resend send failed: ${e.message}`);
     return null;
   });
   if (!msg) return null;
@@ -597,9 +595,8 @@ export async function createTable(
   doc.messageId = msg.id;
 
   await client.pokerGamesCollection.insertOne(doc);
-  console.log(
-    `[POKER] 開桌 user=${userId} gameId=${gameId} thread=${thread.id} blind=${blind}`.cyan
-  );
+  logger.info(
+    `[POKER] 開桌 user=${userId} gameId=${gameId} thread=${thread.id} blind=${blind}`);
   return { doc, thread };
 }
 

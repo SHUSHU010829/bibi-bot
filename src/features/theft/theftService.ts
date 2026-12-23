@@ -1,4 +1,3 @@
-import "colors";
 import crypto from "crypto";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
@@ -9,6 +8,7 @@ import grantCoins from "../economy/grantCoins";
 import * as buffResolver from "../buff/buffResolver";
 import * as theftProfile from "./theftProfile";
 import type { WantedDoc, TheftLogDoc, TheftLogType } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
@@ -229,7 +229,7 @@ type LogInput = Omit<TheftLogDoc, "day" | "ts"> & { type: TheftLogType };
 async function logEvent(client: Client, doc: LogInput) {
   return client.theftLogsCollection
     .insertOne({ ...doc, day: dayKey(), ts: new Date() })
-    .catch((e) => console.log(`[THEFT] log insert 失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`[THEFT] log insert 失敗：${e.message}`));
 }
 
 // 釋放託管的賞金（脫罪 / 到期時）：

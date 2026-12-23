@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import { boss, serverId } from "../../config";
 import * as bossEngine from "./bossEngine";
@@ -6,6 +5,7 @@ import * as bossAnnouncer from "./bossAnnouncer";
 import * as bossSpawnWindow from "./bossSpawnWindow";
 import type { BossSummonStateDoc, BossPendingSpawn } from "../../types/db";
 import { resultDoc } from "../../utils/mongoDoc";
+import logger = require("../../utils/logger");
 
 // 「討伐能量」召喚機制：
 // - 玩家打地下城（通關 / 擊敗 mini-BOSS）累積公會共用的討伐能量。
@@ -177,20 +177,20 @@ export async function trySummon(client: Client, guildId: string) {
       { guild_id: guildId },
       { $set: { "pending_spawn.contributor_count": contributorCount } },
     ).catch(() => {});
-    console.log(`[BOSS] summon reserved at ${new Date(spawnAt).toISOString()} by ${contributorCount} contributors`.cyan);
+    logger.info(`[BOSS] summon reserved at ${new Date(spawnAt).toISOString()} by ${contributorCount} contributors`);
     await bossAnnouncer
       .announceSummonReserved(client, { spawnAt, contributorCount })
-      .catch((e) => console.log(`[BOSS] summon reserve announce failed: ${e.message}`.red));
+      .catch((e) => logger.error(`[BOSS] summon reserve announce failed: ${e.message}`));
     return null;
   }
 
   const res = await bossEngine.spawnBoss(client, spawnParams(guildId));
   if (!res.ok) return null; // 極端情況：期間已有 boss，能量已消耗，下週再來
 
-  console.log(`[BOSS] summon spawned ${res.boss.boss_id} hp=${res.boss.max_hp} by ${contributorCount} contributors`.cyan);
+  logger.info(`[BOSS] summon spawned ${res.boss.boss_id} hp=${res.boss.max_hp} by ${contributorCount} contributors`);
   await bossAnnouncer
     .announceSpawn(client, res.boss, { summon: true, contributorCount })
-    .catch((e) => console.log(`[BOSS] summon announce failed: ${e.message}`.red));
+    .catch((e) => logger.error(`[BOSS] summon announce failed: ${e.message}`));
   return res.boss;
 }
 
@@ -220,7 +220,7 @@ export async function tickPending(client: Client, guildId: string) {
         source: "summon",
         contributorCount: pending.contributor_count || 0,
       })
-      .catch((e) => console.log(`[BOSS] pre-notice failed: ${e.message}`.red));
+      .catch((e) => logger.error(`[BOSS] pre-notice failed: ${e.message}`));
   }
 
   if (now < pending.spawn_at) return null;
@@ -241,7 +241,7 @@ export async function tickPending(client: Client, guildId: string) {
         },
       },
     ).catch(() => {});
-    console.log(`[BOSS] summon postponed to ${new Date(next).toISOString()}`.gray);
+    logger.debug(`[BOSS] summon postponed to ${new Date(next).toISOString()}`);
     return null;
   }
 
@@ -276,10 +276,10 @@ export async function tickPending(client: Client, guildId: string) {
     return null;
   }
 
-  console.log(`[BOSS] summon spawned ${res.boss.boss_id} hp=${res.boss.max_hp}`.cyan);
+  logger.info(`[BOSS] summon spawned ${res.boss.boss_id} hp=${res.boss.max_hp}`);
   await bossAnnouncer
     .announceSpawn(client, res.boss, { summon: true, contributorCount: pending.contributor_count || 0 })
-    .catch((e) => console.log(`[BOSS] summon announce failed: ${e.message}`.red));
+    .catch((e) => logger.error(`[BOSS] summon announce failed: ${e.message}`));
   return res.boss;
 }
 
@@ -320,7 +320,7 @@ export async function addEnergy(client: Client, { userId, guildId, amount, miniB
   const energy = await syncEnergy(client, guildId, doc);
   if (energy >= threshold) {
     await trySummon(client, guildId).catch((e) =>
-      console.log(`[BOSS] trySummon failed: ${e.message}`.red),
+      logger.error(`[BOSS] trySummon failed: ${e.message}`),
     );
   }
 }

@@ -1,4 +1,3 @@
-import "colors";
 import type { Client, SendableChannels } from "discord.js";
 import { treasureMap } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
@@ -7,6 +6,7 @@ import grantCoins from "../economy/grantCoins";
 import * as dungeonService from "../mining/dungeonService";
 import type { MemberLike } from "../../utils/memberRoles";
 import { errMessage } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 /** config.treasureMap.events[] 的一筆 */
 type TreasureEvent = NonNullable<ReturnType<typeof rollEvent>>;
@@ -48,7 +48,7 @@ async function broadcastNeighborPrank(
       allowedMentions: { parse: ["users"] },
     });
   } catch (err) {
-    console.log(`[WARN] treasureMap 廣播失敗：${errMessage(err) || err}`.yellow);
+    logger.warn(`treasureMap 廣播失敗：${errMessage(err) || err}`);
   }
 }
 

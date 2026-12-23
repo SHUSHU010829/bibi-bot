@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -23,6 +22,7 @@ type MutableSet<T> = {
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 export const QUIZ_CHANNEL_ID =
   hostedEventsConfig?.publishChannelId || "1174352640210124877";
@@ -717,7 +717,7 @@ async function trySettleSoloWinner(client: Client, quizDoc: WithId<QuizGameDoc>,
       mode: MODE_SOLO,
     },
   }).catch((e) => {
-    console.log(`[ERROR] solo prize payout failed (${doc.quizId}): ${e}`.red);
+    logger.error(`solo prize payout failed (${doc.quizId}): ${e}`);
   });
 
   const msg = await refreshQuizMessage(client, doc);
@@ -861,10 +861,9 @@ export async function settleQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, r
         kind: getKind(doc),
       },
     }).catch((e) => {
-      console.log(
-        `[ERROR] ${getKind(doc)} prize payout failed (${quizDoc.quizId} user ${w.userId}): ${e}`
-          .red,
-      );
+      logger.error(
+        `${getKind(doc)} prize payout failed (${quizDoc.quizId} user ${w.userId}): ${e}`
+          );
     });
   }
 
@@ -883,7 +882,7 @@ export async function settleQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, r
         feeRate: refundFeeRate,
       },
     }).catch((e) => {
-      console.log(`[ERROR] ${getKind(doc)} refund failed: ${e}`.red);
+      logger.error(`${getKind(doc)} refund failed: ${e}`);
     });
   }
 
@@ -1013,7 +1012,7 @@ export async function cancelQuiz(client: Client, quizDoc: WithId<QuizGameDoc>, a
         feeRate: rate,
       },
     }).catch((e) => {
-      console.log(`[ERROR] ${getKind(doc)} cancel refund failed: ${e}`.red);
+      logger.error(`${getKind(doc)} cancel refund failed: ${e}`);
     });
   }
 

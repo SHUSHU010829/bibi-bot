@@ -5,6 +5,7 @@ import { DateTime } from "luxon";
 
 import { casino } from "../../../config";
 import type { LotteryReminderEntry } from "../../../types/db/casino";
+import logger = require("../../../utils/logger");
 
 const TZ = "Asia/Taipei";
 
@@ -46,9 +47,8 @@ export function generateReminderSchedule(
 
   const windowHours = latest.diff(earliest, "hours").hours;
   if (windowHours < 12) {
-    console.log(
-      `[LOTTERY] 期中提醒窗口太短(${windowHours.toFixed(1)}h),跳過`.yellow
-    );
+    logger.warn(
+      `[LOTTERY] 期中提醒窗口太短(${windowHours.toFixed(1)}h),跳過`);
     return [];
   }
 
@@ -92,7 +92,7 @@ export function generateReminderSchedule(
     const labels = reminders
       .map((r) => DateTime.fromJSDate(r.fireAt).setZone(TZ).toFormat("MM-dd HH:mm"))
       .join(", ");
-    console.log(`[LOTTERY] 排程 ${reminders.length} 個期中提醒:${labels}`.cyan);
+    logger.info(`[LOTTERY] 排程 ${reminders.length} 個期中提醒:${labels}`);
   }
 
   return reminders;

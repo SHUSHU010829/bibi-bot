@@ -13,6 +13,7 @@ import { settleCrashed, settleAutoCashout, msOf, type CrashSettled } from "./eng
 import type { CrashGameDoc } from "../../../types/db/casino";
 import { buildPlayingPayload, buildSettledPayload } from "./renderer";
 import grantCoins = require("../../economy/grantCoins");
+import logger = require("../../../utils/logger");
 
 export const TICK_MS = 2_000;
 
@@ -52,7 +53,7 @@ export async function editMessage(
     if (!msg) return;
     await msg.edit(payload);
   } catch (e) {
-    console.log(
+    logger.warn(
       `[crash tick] edit failed channel=${channelId} msg=${messageId} err=${(e as Error).message}`,
     );
   }
@@ -221,7 +222,7 @@ export function start(client: Client, gameDoc: CrDoc): void {
       });
       await editMessage(client, ctx, payload);
     } catch (e) {
-      console.log(`[crash tick] gameId=${gameId} err=${(e as Error).message}`);
+      logger.error(`[crash tick] gameId=${gameId} err=${(e as Error).message}`);
     }
   };
 
@@ -247,7 +248,7 @@ export function start(client: Client, gameDoc: CrDoc): void {
         });
         await editMessage(client, ctx, payload);
       } catch (e) {
-        console.log(`[crash launch] gameId=${gameId} err=${(e as Error).message}`);
+        logger.error(`[crash launch] gameId=${gameId} err=${(e as Error).message}`);
       }
     }, launchDelayMs);
   }

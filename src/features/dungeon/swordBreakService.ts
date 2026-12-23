@@ -9,7 +9,6 @@
 // - 亡靈制一律 compute-on-read：只存 profile.active_undead_buff.expires_at，
 //   加成值在 dungeonService 讀取時即時換算，狀態一過期就自動失效（不靠排程清欄位）。
 
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -23,6 +22,7 @@ import { DateTime } from "luxon";
 import { dungeon } from "../../config";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import type { MiningProfileDoc, SwordBreakDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 export const LEGENDARY_SWORD = "legendary_sword";
 export const MEDALS = ["🥇", "🥈", "🥉"];
@@ -156,7 +156,7 @@ export async function recordBreak(
   if (client.swordBreaksCollection) {
     await client.swordBreaksCollection
       .insertOne({ user_id: userId, guild_id: guildId, weapon, broken_at: now })
-      .catch((e: Error) => console.log(`[WARN] SwordBreaks insert: ${e.message}`.yellow));
+      .catch((e: Error) => logger.warn(`SwordBreaks insert: ${e.message}`));
   }
   let lifetime = 0;
   if (client.miningProfilesCollection) {
@@ -264,7 +264,7 @@ export async function handleLegendaryBreak(
     const weekly = await breakCountInWindow(client, guildId, userId, currentWindow());
     await announceBreak(client, { userId, guildId, weapon, where, weekly, lifetime });
   } catch (e) {
-    console.log(`[WARN] handleLegendaryBreak: ${(e as Error).message}`.yellow);
+    logger.warn(`handleLegendaryBreak: ${(e as Error).message}`);
   }
 }
 
@@ -345,7 +345,7 @@ export async function grantUndead(
       },
       { upsert: true },
     )
-    .catch((e: Error) => console.log(`[WARN] grantUndead: ${e.message}`.yellow));
+    .catch((e: Error) => logger.warn(`grantUndead: ${e.message}`));
 }
 
 // 卸下同 guild 內其他人身上的亡靈制（保證同時只有一位斷劍王持有）。
@@ -360,5 +360,5 @@ export async function revokeUndeadExcept(
       { guildId, userId: { $ne: keepUserId }, "active_undead_buff.expires_at": { $exists: true } },
       { $unset: { active_undead_buff: "" } },
     )
-    .catch((e: Error) => console.log(`[WARN] revokeUndeadExcept: ${e.message}`.yellow));
+    .catch((e: Error) => logger.warn(`revokeUndeadExcept: ${e.message}`));
 }

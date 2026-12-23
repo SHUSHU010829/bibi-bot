@@ -1,9 +1,9 @@
-import "colors";
 import { AttachmentBuilder } from "discord.js";
 import type { Client, GuildMember, SendableChannels } from "discord.js";
 import { levelSystem } from "../../config";
 import type { LevelUpAnnounceOpts } from "./types";
 import generateLevelUpCard = require("../../utils/generateLevelUpCard");
+import logger = require("../../utils/logger");
 
 let cardErrorCount = 0;
 
@@ -108,21 +108,17 @@ async function announceLevelUp(
         cardErrorCount += 1;
         const kind = classifyCardError(cardError);
         if (kind === "font") {
-          console.error(
-            `[ERROR] level up card font load failed (count=${cardErrorCount}): ${cardError.message}`.red
-          );
+          logger.error(
+            `level up card font load failed (count=${cardErrorCount}): ${cardError.message}`);
         } else if (kind === "render") {
-          console.error(
-            `[ERROR] level up card satori/resvg render failed (count=${cardErrorCount}): ${cardError.message}\n${cardError.stack || ""}`.red
-          );
+          logger.error(
+            `level up card satori/resvg render failed (count=${cardErrorCount}): ${cardError.message}\n${cardError.stack || ""}`);
         } else if (kind === "abort") {
-          console.log(
-            `[WARNING] level up card render aborted/timeout (count=${cardErrorCount}), fallback to text: ${cardError.message}`.yellow
-          );
+          logger.warn(
+            `level up card render aborted/timeout (count=${cardErrorCount}), fallback to text: ${cardError.message}`);
         } else {
-          console.log(
-            `[WARNING] level up card render failed, fallback to text: ${cardError.message}`.yellow
-          );
+          logger.warn(
+            `level up card render failed, fallback to text: ${cardError.message}`);
         }
       }
     }
@@ -131,7 +127,7 @@ async function announceLevelUp(
       `🎉 ${mention} 從 Lv.${beforeLevel} 升到 **Lv.${afterLevel}** 啦！${badgeSuffix}`
     );
   } catch (e) {
-    console.log(`[ERROR] levelUpAnnouncer send: ${e}`.red);
+    logger.error(`levelUpAnnouncer send: ${e}`);
   }
 }
 

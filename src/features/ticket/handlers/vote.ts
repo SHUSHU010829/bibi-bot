@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -19,6 +18,7 @@ import type {
   TextChannel,
 } from "discord.js";
 import type { VoteTemplate } from "../../voting/types";
+import logger = require("../../../utils/logger");
 
 function getTemplateColor(templateKey: string) {
   const colors: Record<string, number> = {
@@ -193,7 +193,7 @@ async function handleVoteCreate(client: Client, interaction: ChatInputCommandInt
       });
     }
   } catch (error) {
-    console.log(`[ERROR] 發起投票時出錯：\n${error}\n${errStack(error)}`.red);
+    logger.error(`發起投票時出錯：\n${error}\n${errStack(error)}`);
     throw error;
   }
 }
@@ -206,7 +206,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       await handleVoteCreate(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] vote 指令執行時出錯：\n${error}\n${errStack(error)}`.red);
+    logger.error(`vote 指令執行時出錯：\n${error}\n${errStack(error)}`);
     if (!interaction.replied && !interaction.deferred) {
       await interaction.reply({
         content: "❌ 執行指令時發生錯誤！",

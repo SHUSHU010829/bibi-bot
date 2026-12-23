@@ -1,9 +1,9 @@
-import "colors";
 import { createHash } from "node:crypto";
 import type { Collection } from "mongodb";
 
 import type { FreeGamePushedDoc } from "../../types/db";
 import type { FreeGameItem } from "./gamerpower";
+import logger = require("../../utils/logger");
 
 type Pushed = Collection<FreeGamePushedDoc> | null | undefined;
 
@@ -44,10 +44,9 @@ export const ensureIndexes = async (collection: Collection<FreeGamePushedDoc>) =
       { expireAfterSeconds: 0, name: "ttl_expiresAt" },
     );
   } catch (err) {
-    console.log(
-      `[WARNING] freeGamesPushed TTL index create failed: ${(err as Error).message}`
-        .yellow,
-    );
+    logger.warn(
+      `freeGamesPushed TTL index create failed: ${(err as Error).message}`
+        );
   }
 };
 

@@ -1,7 +1,7 @@
-import "colors";
 import grantCoins from "../economy/grantCoins";
 import { inviteSystem } from "../../config";
 import type { Client, Guild, GuildMember } from "discord.js";
+import logger = require("../../utils/logger");
 
 const clawbackInviteReward = async (
   client: Client,
@@ -54,7 +54,7 @@ const clawbackInviteReward = async (
       username: inviterMember?.user?.username,
       meta: { inviteeId, inviteCode: record.inviteCode || null },
     }).catch((e) => {
-      console.log(`[INVITE] clawback grantCoins failed: ${e.message}`.red);
+      logger.error(`[INVITE] clawback grantCoins failed: ${e.message}`);
       return null;
     });
   }
@@ -73,10 +73,9 @@ const clawbackInviteReward = async (
     )
     .catch(() => {});
 
-  console.log(
+  logger.warn(
     `[INVITE] clawback inviter=${record.inviterId} invitee=${inviteeId} -${amount}`
-      .yellow,
-  );
+      );
 
   return clawback;
 };

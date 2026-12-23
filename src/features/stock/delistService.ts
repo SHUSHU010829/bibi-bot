@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -15,6 +14,7 @@ import * as shortService from "./shortService";
 import { fields } from "../../types/mongo";
 import type { PoolEntry } from "./priceEngine";
 import type { MarketSentiment, StockMarketDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 個股下市：由稀有「基本面崩壞」觸發把 fairValue 一併砍到地板 → 股票黏在地板進整理期
 // → 期滿未回升則按最後收盤價強制結算（多頭退幣、融券強制回補）→ 停牌 → 冷卻後換新股補位。
@@ -145,7 +145,7 @@ async function enterWarning(client: Client, market: WithId<StockMarketDoc>): Pro
       ),
     );
   await announce(client, container);
-  console.log(`[STOCK-DELIST] ${market.symbol} 進入下市整理（${headline.name}）`.yellow);
+  logger.warn(`[STOCK-DELIST] ${market.symbol} 進入下市整理（${headline.name}）`);
 }
 
 // ── 強制結算並下市：多頭按結算價退幣、融券強制回補，最後停牌
@@ -256,7 +256,7 @@ async function settleAndDelist(client: Client, market: WithId<StockMarketDoc>): 
       ),
     );
   await announce(client, container);
-  console.log(`[STOCK-DELIST] ${symbol} 正式下市｜股東 ${holdersSettled}・融券 ${shortsCovered}`.red);
+  logger.error(`[STOCK-DELIST] ${symbol} 正式下市｜股東 ${holdersSettled}・融券 ${shortsCovered}`);
 }
 
 // ── 推進整理期中的個股：到期下市 / 站回門檻洗白
@@ -398,7 +398,7 @@ async function relist(client: Client, guildId: string, nowMs: number): Promise<v
         ),
       );
     await announce(client, container);
-    console.log(`[STOCK-DELIST] 新股上市 ${pick.symbol} 補位 ${old.symbol}`.green);
+    logger.info(`[STOCK-DELIST] 新股上市 ${pick.symbol} 補位 ${old.symbol}`);
   }
 }
 
@@ -409,19 +409,16 @@ async function runDailyScan(client: Client): Promise<{ scanned: number }> {
   const nowMs = Date.now();
   for (const guildId of guildIds) {
     await advanceWarnings(client, guildId, nowMs).catch((e) =>
-      console.log(
-        `[STOCK-DELIST] advanceWarnings failed guild=${guildId}: ${(e as Error)?.message || e}`.yellow,
-      ),
+      logger.warn(
+        `[STOCK-DELIST] advanceWarnings failed guild=${guildId}: ${(e as Error)?.message || e}`),
     );
     await rollNewTrigger(client, guildId).catch((e) =>
-      console.log(
-        `[STOCK-DELIST] rollNewTrigger failed guild=${guildId}: ${(e as Error)?.message || e}`.yellow,
-      ),
+      logger.warn(
+        `[STOCK-DELIST] rollNewTrigger failed guild=${guildId}: ${(e as Error)?.message || e}`),
     );
     await relist(client, guildId, nowMs).catch((e) =>
-      console.log(
-        `[STOCK-DELIST] relist failed guild=${guildId}: ${(e as Error)?.message || e}`.yellow,
-      ),
+      logger.warn(
+        `[STOCK-DELIST] relist failed guild=${guildId}: ${(e as Error)?.message || e}`),
     );
   }
   return { scanned: guildIds.length };

@@ -1,11 +1,10 @@
-import "colors";
-
 import { fetchStreamsByLogin, fetchUsersByLogin } from "./api";
 import { buildLiveStreamMessage } from "./embed";
 import { ensureIndexes, getLastStreamId, setLastStreamId } from "./dedupe";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
 import type { TwitchUser } from "./api";
+import logger = require("../../utils/logger");
 
 /** config/twitch.json 的 twitch 區塊 */
 export interface TwitchConfig {
@@ -67,7 +66,7 @@ export const runTwitchLiveJob = async ({
     ? null
     : (client.channels.cache.get(channelId) as SendableChannels | undefined);
   if (!dryRun && !channel) {
-    console.log(`[ERROR] Twitch 通知：找不到頻道 ${channelId}`.red);
+    logger.error(`Twitch 通知：找不到頻道 ${channelId}`);
     return stats;
   }
 
@@ -79,7 +78,7 @@ export const runTwitchLiveJob = async ({
       fetchUsersByLogin(streamers),
     ]);
   } catch (error) {
-    console.log(`[ERROR] Twitch API 失敗: ${errMessage(error)}`.red);
+    logger.error(`Twitch API 失敗: ${errMessage(error)}`);
     stats.errors += 1;
     return stats;
   }
@@ -123,10 +122,9 @@ export const runTwitchLiveJob = async ({
     const { embed, row } = buildLiveStreamMessage({ stream, user });
 
     if (dryRun) {
-      console.log(
+      logger.warn(
         `[DRY-RUN] would push live notification for ${login} streamId=${stream.id}`
-          .yellow,
-      );
+          );
       stats.pushed += 1;
       continue;
     }
@@ -154,9 +152,8 @@ export const runTwitchLiveJob = async ({
       stats.pushed += 1;
     } catch (error) {
       stats.errors += 1;
-      console.log(
-        `[ERROR] Twitch 通知推播失敗 (${login}): ${errMessage(error)}`.red,
-      );
+      logger.error(
+        `Twitch 通知推播失敗 (${login}): ${errMessage(error)}`);
     }
   }
 

@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client, RepliableInteraction } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
@@ -18,6 +17,7 @@ import type { GrantedItem, RewardItems } from "./questRewards";
 import type { QuestAssignment, QuestProgress, QuestTier } from "../../types/db";
 import grantCoins = require("../economy/grantCoins");
 import notifyQuestReady = require("./notifyQuestReady");
+import logger = require("../../utils/logger");
 
 /** 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。 */
 export interface ClaimCtx {
@@ -169,7 +169,7 @@ const grantTierMilestones = async (
         ms.rewardItems
       );
     } catch (e) {
-      console.log(`[QUEST] grant milestone items ${ms.id} for ${userId}: ${e}`.red);
+      logger.error(`[QUEST] grant milestone items ${ms.id} for ${userId}: ${e}`);
       await client.questProgressCollection
         .updateOne(
           { userId, guildId, questId: ms.id, period },
@@ -271,7 +271,7 @@ const tryClaimOne = async (
         questDef.rewardItems
       );
     } catch (e) {
-      console.log(`[QUEST] grant items ${questDef.id} for ${userId}: ${e}`.red);
+      logger.error(`[QUEST] grant items ${questDef.id} for ${userId}: ${e}`);
       if (questDef.reward > 0) return null;
       await rollbackClaim();
       return null;
@@ -798,7 +798,7 @@ export const autoFlushAllReady = async (
     const username = member?.user?.username || null;
     const res = await claimAll(client, userId, guildId, member, username)
       .catch((e) => {
-        console.log(`[QUEST] autoFlush user ${userId}: ${e}`.red);
+        logger.error(`[QUEST] autoFlush user ${userId}: ${e}`);
         return null;
       });
     if (res && res.claimed && res.claimed.length > 0) {

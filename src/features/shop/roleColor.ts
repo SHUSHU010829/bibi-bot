@@ -1,5 +1,5 @@
-import "colors";
 import type { Client, Guild, GuildMember, Role } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 取得（或建立）某個 hex 對應的 guild role；以 ShopRoleCache 去重
 export async function ensureColorRole(
@@ -27,7 +27,7 @@ export async function ensureColorRole(
       hoist: false,
     })
     .catch((e) => {
-      console.log(`[ERROR] create color role ${hex}: ${e}`.red);
+      logger.error(`create color role ${hex}: ${e}`);
       return null;
     });
 
@@ -65,7 +65,7 @@ export async function assignColorRole(
   const role = await ensureColorRole(client, { guild, hex, roleName });
   if (!role) return { ok: false, error: "建立顏色身份組失敗（檢查 bot 權限）" };
   await member.roles.add(role).catch((e) => {
-    console.log(`[ERROR] add color role: ${e}`.red);
+    logger.error(`add color role: ${e}`);
   });
   return { ok: true, role };
 }

@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import { fishing, craft } from "../../config";
@@ -25,6 +24,7 @@ import * as buffResolver from "../buff/buffResolver";
 import * as worldEventBuffs from "../worldEvent/worldEventBuffs";
 import type { FishLog, MiningProfile } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 /** config/fishing.json 的 fish[] / 活動限定魚（eventEngine.resolveFishDef 也回這個形狀） */
 interface FishDef {
@@ -663,7 +663,7 @@ export async function fish(
     } else {
       client.fishLogsCollection
         .insertOne(logDoc)
-        .catch((e) => console.log(`[ERROR] insert fish log: ${e}`.red));
+        .catch((e) => logger.error(`insert fish log: ${e}`));
     }
   }
 
@@ -1048,7 +1048,7 @@ export async function fishBatch(
   if (client.fishLogsCollection && logSink.length > 0) {
     client.fishLogsCollection
       .insertMany(logSink, { ordered: false })
-      .catch((e) => console.log(`[ERROR] insert fish logs (batch): ${e}`.red));
+      .catch((e) => logger.error(`insert fish logs (batch): ${e}`));
   }
 
   // 整批經驗一次授予：等同逐竿授予的總量，但只打一次 UserLevels。

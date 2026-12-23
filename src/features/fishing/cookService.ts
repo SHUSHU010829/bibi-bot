@@ -1,10 +1,10 @@
-import "colors";
 import type { Client } from "discord.js";
 import { fishing } from "../../config";
 import { getOrCreate } from "../mining/miningProfile";
 import * as foodBag from "./foodBag";
 import * as buildingService from "../guildClub/buildingService";
 import type { BuildingBuffs } from "../guildClub/buildingService";
+import logger = require("../../utils/logger");
 import type {
   ActiveFoodBuff,
   FoodBuffCharge,
@@ -257,7 +257,7 @@ async function consumeFoodBuffUse(
       { userId, guildId },
       { $set: { active_food_buffs: cleaned, updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[ERROR] consumeFoodBuffUse(${type}): ${e}`.red));
+    .catch((e) => logger.error(`consumeFoodBuffUse(${type}): ${e}`));
   return cleaned;
 }
 
@@ -290,7 +290,7 @@ async function consumeFoodBuffUses(
       { userId, guildId },
       { $set: { active_food_buffs: cleaned, updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[ERROR] consumeFoodBuffUses(${type}): ${e}`.red));
+    .catch((e) => logger.error(`consumeFoodBuffUses(${type}): ${e}`));
   return cleaned;
 }
 

@@ -3,7 +3,6 @@
 // - ensureNextDraw: 開新一期(含 rollover、期中提醒排程)
 // - runDraw: 執行開獎(鎖期 → 抽號 → 比對 → 派彩 → 滾池 → 開新期)
 
-import "colors";
 import { poolMilestones, typeConfig } from "./lotteryConfig";
 import type { Client } from "discord.js";
 import { DateTime } from "luxon";
@@ -36,6 +35,7 @@ import { calculatePayout, type TicketAssignment } from "./payout";
 import { generateReminderSchedule } from "./reminderScheduler";
 import { nextDrawTime } from "./schedule";
 import grantCoins = require("../../economy/grantCoins");
+import logger = require("../../../utils/logger");
 
 const TZ = "Asia/Taipei";
 // 金流紀錄的 date 欄位要跟 grantCoins 走同一個時區，否則同一筆收回會落到不同天。
@@ -196,9 +196,8 @@ export async function ensureNextDraw(
 
   try {
     const result = await client.lotteryDrawsCollection.insertOne(doc);
-    console.log(
-      `[LOTTERY] 開新期 ${drawId}(底池 ${initialPool},開獎 ${drawTime.toFormat("MM-dd HH:mm")})`.green
-    );
+    logger.info(
+      `[LOTTERY] 開新期 ${drawId}(底池 ${initialPool},開獎 ${drawTime.toFormat("MM-dd HH:mm")})`);
     return { ...doc, _id: result.insertedId };
   } catch (err) {
     if ((err as { code?: number }).code === 11000) {
@@ -351,11 +350,11 @@ export async function runDraw(
     { returnDocument: "after" }
   );
   if (!draw) {
-    console.log(`[LOTTERY] runDraw ${lotteryType}: 沒有 open 期可開`.yellow);
+    logger.warn(`[LOTTERY] runDraw ${lotteryType}: 沒有 open 期可開`);
     return null;
   }
 
-  console.log(`[LOTTERY] 開始開獎 ${draw.drawId}(彩池 ${draw.pool})`.cyan);
+  logger.info(`[LOTTERY] 開始開獎 ${draw.drawId}(彩池 ${draw.pool})`);
 
   const winningNumbers = generateWinningNumbers(lotteryType);
   // 威力彩式雙區：抽第二區號碼
@@ -597,9 +596,8 @@ export async function runDraw(
     }
   );
 
-  console.log(
-    `[LOTTERY] ${draw.drawId} 開獎完成。中獎號碼 [${winningNumbers.join(",")}],滾池 ${rolledOverAmount}`.green
-  );
+  logger.info(
+    `[LOTTERY] ${draw.drawId} 開獎完成。中獎號碼 [${winningNumbers.join(",")}],滾池 ${rolledOverAmount}`);
 
   // 開新期
   const newDraw = await ensureNextDraw(client, lotteryType, {
@@ -1137,10 +1135,9 @@ export async function settleStuckDrawInPlace(
   const freshTickets = await client.lotteryTicketsCollection
     .find({ drawId: draw.drawId })
     .toArray();
-  console.log(
+  logger.info(
     `[LOTTERY] 就地結算 ${draw.drawId}(不重付,來源:${resultsWritten ? "票券" : "交易紀錄"})` +
-      `${winningNumbers ? "" : ",中獎號碼無法還原"}${payoutMatches ? "" : ",⚠派彩總額對不上"}`.green
-  );
+      `${winningNumbers ? "" : ",中獎號碼無法還原"}${payoutMatches ? "" : ",⚠派彩總額對不上"}`);
   return {
     ok: true,
     drawId: draw.drawId,

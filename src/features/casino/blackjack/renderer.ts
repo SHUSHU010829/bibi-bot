@@ -20,6 +20,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { BlackjackGameDoc } from "../../../types/db/casino";
 import generateBlackjackCard = require("../../../utils/generateBlackjackCard");
+import logger = require("../../../utils/logger");
 
 /**
  * renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位）。
@@ -325,8 +326,8 @@ export async function renderMessage(
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
     // 圖卡生成失敗就 fallback：把牌況放進 embed 內文
-    console.log(
-      `[WARN] blackjack card render failed, falling back to text: ${(e as Error).message}`
+    logger.warn(
+      `blackjack card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = gameStatusLines(state);
   }

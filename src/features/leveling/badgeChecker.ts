@@ -1,9 +1,9 @@
-import "colors";
 import type { Client, SendableChannels } from "discord.js";
 import type { WithId } from "mongodb";
 import { BADGES } from "./badgeDefinitions";
 import type { Badge } from "./badgeDefinitions";
 import type { UserLevelsDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 interface BadgeCheckOpts {
   /** 為 true 且有 channel 時直接送公告（向後相容的舊用法）。 */
@@ -44,9 +44,8 @@ async function checkBadges(
     { $addToSet: { badges: { $each: newlyUnlocked.map((b) => b.id) } } }
   );
 
-  console.log(
-    `[BADGE] ${userDoc.username} 解鎖 ${newlyUnlocked.length} 個徽章: ${newlyUnlocked.map((b) => b.id).join(", ")}`.cyan
-  );
+  logger.info(
+    `[BADGE] ${userDoc.username} 解鎖 ${newlyUnlocked.length} 個徽章: ${newlyUnlocked.map((b) => b.id).join(", ")}`);
 
   if (opts.announce && opts.channel) {
     const lines = newlyUnlocked

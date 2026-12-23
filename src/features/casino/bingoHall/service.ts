@@ -1,7 +1,6 @@
 // 賓果大廳場次生命週期：開場 → 賣卡 → 固定時間自動開球結算 → 公告 + 中獎 DM → 開下一場。
 // 無需有人開房；排程每分鐘掃到 scheduledAt 到期的場次就開獎。
 
-import "colors";
 import crypto from "crypto";
 import {
   AttachmentBuilder,
@@ -27,6 +26,7 @@ import {
 import type { MemberLike } from "../../../utils/memberRoles";
 import grantCoins = require("../../economy/grantCoins");
 import generateBingoHallCard = require("../../../utils/generateBingoHallCard");
+import logger = require("../../../utils/logger");
 
 type RoundDoc = BingoHallRoundDoc & { _id?: unknown };
 type CardDoc = WithId<BingoHallCardDoc>;
@@ -66,7 +66,7 @@ async function postBuyMessage(client: Client, round: RoundDoc): Promise<void> {
   if (!ch) return;
   const payload = buildBuyMessage(round, { ticketPrice: cfg().ticketPrice ?? 50 });
   const msg = await ch.send(payload).catch((e: unknown) => {
-    console.log(`[BINGOHALL] 貼購買訊息失敗: ${e}`.yellow);
+    logger.warn(`[BINGOHALL] 貼購買訊息失敗: ${e}`);
     return null;
   });
   if (msg) {
@@ -122,7 +122,7 @@ export async function ensureOpenRound(client: Client): Promise<RoundDoc | null> 
   };
   try {
     await client.bingoHallRoundsCollection.insertOne(doc);
-    console.log(`[BINGOHALL] 開新場 #${roundNumber}（累積大獎 ${carriedJackpot}，開球 ${doc.scheduledAt.toISOString()}）`.green);
+    logger.info(`[BINGOHALL] 開新場 #${roundNumber}（累積大獎 ${carriedJackpot}，開球 ${doc.scheduledAt.toISOString()}）`);
     await postBuyMessage(client, doc);
     return doc;
   } catch (e) {
@@ -227,7 +227,7 @@ async function announce(
   const channel = fetched as SendableChannels;
   const payload = buildAnnounce({ round, settle, drawnBalls });
   await channel.send(payload).catch((e: unknown) =>
-    console.log(`[BINGOHALL] announce fail: ${e}`.yellow)
+    logger.warn(`[BINGOHALL] announce fail: ${e}`)
   );
 }
 
@@ -262,9 +262,8 @@ async function dmWinners(
       fileName = `bingo-${r.cardId}.png`;
       files = [new AttachmentBuilder(buf, { name: fileName })];
     } catch (e) {
-      console.log(
-        `[BINGOHALL] 兌獎圖算圖失敗 ${r.cardId}: ${(e as Error).message}`.yellow
-      );
+      logger.warn(
+        `[BINGOHALL] 兌獎圖算圖失敗 ${r.cardId}: ${(e as Error).message}`);
     }
 
     const payload = buildWinnerDm({ round, result: r, fileName, channelId });
@@ -297,7 +296,7 @@ export async function settleAndAnnounce(client: Client, round: RoundDoc): Promis
         },
       }
     );
-    console.log(`[BINGOHALL] #${round.roundNumber} 無人購卡，大獎滾存`.gray);
+    logger.debug(`[BINGOHALL] #${round.roundNumber} 無人購卡，大獎滾存`);
     return;
   }
 
@@ -367,9 +366,8 @@ export async function settleAndAnnounce(client: Client, round: RoundDoc): Promis
     }
   );
 
-  console.log(
-    `[BINGOHALL] #${round.roundNumber} 開獎完成：頭彩 ${settle.jackpotWinners} 人、連線中獎 ${settle.lineWinners} 人、頭彩滾存 ${settle.jackpotPoolOut}`.cyan
-  );
+  logger.info(
+    `[BINGOHALL] #${round.roundNumber} 開獎完成：頭彩 ${settle.jackpotWinners} 人、連線中獎 ${settle.lineWinners} 人、頭彩滾存 ${settle.jackpotPoolOut}`);
 
   await announce(client, round, settle, drawnBalls);
   await dmWinners(client, round, settle, drawnBalls, cardsById);

@@ -1,10 +1,10 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { Filter } from "mongodb";
 
 import { coinSystem } from "../../config";
 import { raiseSuspicion } from "./suspiciousAlert";
 import type { CoinTransaction } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 偵測過去 N 小時內 A↔B 雙向轉帳，回傳超過閾值的配對。
 // 用於：
@@ -391,7 +391,7 @@ export function fireImmediateCheck(
       }
     })
     .catch((e) => {
-      console.log(`[SUSP-XFER] 偵測失敗: ${e?.message || e}`.red);
+      logger.error(`[SUSP-XFER] 偵測失敗: ${e?.message || e}`);
     });
 }
 
@@ -451,7 +451,7 @@ export function fireEventPayoutCheck(
       }
     })
     .catch((e) => {
-      console.log(`[SUSP-XFER] 活動偵測失敗: ${e?.message || e}`.red);
+      logger.error(`[SUSP-XFER] 活動偵測失敗: ${e?.message || e}`);
     });
 }
 

@@ -1,6 +1,5 @@
 // M8 期中提醒廣播。
 
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -13,6 +12,7 @@ import type { WithId } from "mongodb";
 import { casino } from "../../../config";
 import type { LotteryDrawDoc } from "../../../types/db/casino";
 import { getLotteryConfig } from "./numbers";
+import logger = require("../../../utils/logger");
 
 // 玩法名 / emoji 共用 numbers.js 的 LOTTERY_CONFIG,避免兩份不同步。
 // jackpotRate: 頭獎預估比例(null = 不顯示,固定獎額玩法);buyHint: 購票提示。
@@ -83,11 +83,10 @@ export async function announceReminder(
       components: [container],
       flags: MessageFlags.IsComponentsV2,
     });
-    console.log(
-      `[LOTTERY] 期中提醒已播 ${draw.drawId}(彩池 ${draw.pool}, 票數 ${draw.totalTickets})`.cyan
-    );
+    logger.info(
+      `[LOTTERY] 期中提醒已播 ${draw.drawId}(彩池 ${draw.pool}, 票數 ${draw.totalTickets})`);
   } catch (err) {
-    console.log(`[ERROR] 期中提醒廣播失敗:${err}`.red);
+    logger.error(`期中提醒廣播失敗:${err}`);
   }
 }
 

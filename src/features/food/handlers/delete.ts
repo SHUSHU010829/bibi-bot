@@ -1,4 +1,3 @@
-import "colors";
 import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
 import { MessageFlags } from "discord.js";
@@ -10,6 +9,7 @@ import { resolveChoice } from "../../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../../utils/choiceErrorContainer";
 import { foodNameChoices, FOOD_NAME_STRIP } from "../foodNameChoices";
 import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function autocomplete(client: Client, interaction: AutocompleteInteraction) {
   const focused = interaction.options.getFocused(true);
@@ -83,7 +83,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
         msg += "）";
       }
       interaction.editReply(msg);
-      console.log(`Deleted food: ${foodToDelete}`.yellow);
+      logger.warn(`Deleted food: ${foodToDelete}`);
     } else {
       let msg = `找不到要刪除的食物選項：${foodToDelete}`;
       if (category) {
@@ -97,8 +97,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     }
   } catch (error) {
     interaction.editReply("🔧 刪除食物失敗，請呼叫舒舒！");
-    console.log(
-      `[ERROR] An error occurred inside the delete food:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the delete food:\n${error}`);
   }
 }

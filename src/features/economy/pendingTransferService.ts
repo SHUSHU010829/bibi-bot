@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import type { Client, GuildMember, User } from "discord.js";
 import { coinSystem, gift } from "../../config";
@@ -14,6 +13,7 @@ import type {
 } from "../../types/db";
 
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 // 待收轉帳 / 贈送：寄件方送出時先「託管」（扣款 / 扣物），收件方在 24 小時內
 // 可選擇「收下」或「拒收」，逾時未答覆由 scheduler 自動退回。
 //
@@ -364,7 +364,7 @@ export async function sweepExpired(client: Client): Promise<PendingTransfer[]> {
     const offer = await lockOffer(client, raw.offer_id);
     if (!offer) continue;
     await refundEscrow(client, offer, "expired").catch((e) =>
-      console.log(`[ERROR] pending transfer refund ${offer.offer_id}: ${e}`.red)
+      logger.error(`pending transfer refund ${offer.offer_id}: ${e}`)
     );
     await finalize(client, offer.offer_id, "expired");
     done.push(offer);

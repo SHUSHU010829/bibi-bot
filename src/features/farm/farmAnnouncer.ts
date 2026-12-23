@@ -1,5 +1,6 @@
 import type { Client, SendableChannels, User } from "discord.js";
 import { farming } from "../../config";
+import logger = require("../../utils/logger");
 
 /** 農場公告只讀結果的這幾個欄位；各公告看的欄位不同，全部選填 */
 interface FarmAnnouncementResult {
@@ -36,7 +37,7 @@ export async function sendFarmAnnouncement(
       await fallbackChannel.send({ content, allowedMentions: { parse: ["users"] } });
     }
   } catch (e) {
-    console.log(`[WARN] 農場公告失敗：${(e as Error)?.message || e}`.yellow);
+    logger.warn(`農場公告失敗：${(e as Error)?.message || e}`);
   }
 }
 

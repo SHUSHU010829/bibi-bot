@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { WithId } from "mongodb";
 import { stockSystem } from "../../config";
@@ -8,6 +7,7 @@ import { getMarketEntry, getLimitState, applyTradeImpact } from "./tradeService"
 import { fields } from "../../types/mongo";
 import type { ForcedCoverReason, StockMarketDoc, StockShortDoc } from "../../types/db";
 import type { TradeImpact } from "./tradeService";
+import logger = require("../../utils/logger");
 
 // 融券做空：借股票在高點賣出，等跌了再低點回補賺價差。
 // 採 100% 保證金（collateral = 開倉股數 × 開倉價），最大虧損以保證金為限。
@@ -461,9 +461,8 @@ async function runMarginScan(client: Client): Promise<MarginScanSummary> {
             );
           }
         } catch (err) {
-          console.log(
-            `[STOCK-SHORT] 到期預警 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`.yellow,
-          );
+          logger.warn(
+            `[STOCK-SHORT] 到期預警 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`);
         }
       }
       continue;
@@ -478,9 +477,8 @@ async function runMarginScan(client: Client): Promise<MarginScanSummary> {
       forced: true,
       reason: coverReason,
     }).catch((e) => {
-      console.log(
-        `[STOCK-SHORT] 強制回補失敗 user=${pos.userId} ${pos.symbol}: ${(e as Error)?.message || e}`.yellow,
-      );
+      logger.warn(
+        `[STOCK-SHORT] 強制回補失敗 user=${pos.userId} ${pos.symbol}: ${(e as Error)?.message || e}`);
       return null;
     });
     if (!result?.ok) continue;
@@ -503,9 +501,8 @@ async function runMarginScan(client: Client): Promise<MarginScanSummary> {
       const user = await client.users.fetch(pos.userId).catch(() => null);
       if (user) await user.send(dm);
     } catch (err) {
-      console.log(
-        `[STOCK-SHORT] 強制回補 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`.yellow,
-      );
+      logger.warn(
+        `[STOCK-SHORT] 強制回補 DM 失敗 user=${pos.userId}: ${(err as Error)?.message || err}`);
     }
   }
   return { scanned: positions.length, forced, expired, warned };

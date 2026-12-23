@@ -1,10 +1,10 @@
-import "colors";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
 import * as questRewards from "./questRewards";
 import * as questNotifyPref from "./questNotifyPref";
 import * as notifyPrefs from "../notify/notifyPrefs";
 import type { QuestHookCtx, QuestNotifyPayload } from "./types";
+import logger = require("../../utils/logger");
 
 // 任務剛達標（state: in_progress → ready）時的通知。
 // 跟 notifyQuestClaim 不同：這時候錢還沒入帳，要請玩家自己到 /逼幣任務 按「💰 領取」。
@@ -65,7 +65,7 @@ async function notifyQuestReady(
       .send({ embeds: [buildReadyEmbed(quest, { optOut: true })] })
       .catch(() => {});
   } catch (e) {
-    console.log(`[ERROR] notifyQuestReady: ${e}`.red);
+    logger.error(`notifyQuestReady: ${e}`);
   }
 }
 

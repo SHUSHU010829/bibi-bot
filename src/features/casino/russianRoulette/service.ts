@@ -1,7 +1,6 @@
 // 俄羅斯輪盤共用收尾：開轉結算 / 取消退款。
 // 由按鈕處理器與到期排程共用，靠 status 的 atomic 轉移防重複。
 
-import "colors";
 import type { Client, Message, SendableChannels } from "discord.js";
 import type { WithId } from "mongodb";
 
@@ -12,6 +11,7 @@ import { resolve, modeBullets } from "./engine";
 import type { RussianRouletteGameDoc } from "../../../types/db/casino";
 import { buildFinishedPayload, buildCancelledPayload } from "./render";
 import grantCoins = require("../../economy/grantCoins");
+import logger = require("../../../utils/logger");
 
 type RrDoc = WithId<RussianRouletteGameDoc>;
 
@@ -29,7 +29,7 @@ async function editTableMessage(
       if (msg) await msg.edit(payload);
     }
   } catch (e) {
-    console.log(`[ROULETTE] edit message failed ${state.gameId}: ${e}`.yellow);
+    logger.warn(`[ROULETTE] edit message failed ${state.gameId}: ${e}`);
   }
 }
 
@@ -57,7 +57,7 @@ export async function cancelAndRefund(
       source: "payout",
       meta: { game: "russianRoulette", gameId, kind: "refund", reason },
     }).catch((e: unknown) =>
-      console.log(`[ROULETTE] refund fail ${gameId}: ${e}`.yellow)
+      logger.warn(`[ROULETTE] refund fail ${gameId}: ${e}`)
     );
     await notifyEmbed(client, p.userId, {
       title: "🔫 俄羅斯輪盤退款",
@@ -109,7 +109,7 @@ export async function startGame(
       source: "payout",
       meta: { game: "russianRoulette", gameId, kind: "win" },
     }).catch((e: unknown) =>
-      console.log(`[ROULETTE] payout fail ${gameId}: ${e}`.yellow)
+      logger.warn(`[ROULETTE] payout fail ${gameId}: ${e}`)
     );
   }
 

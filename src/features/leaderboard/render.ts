@@ -1,7 +1,6 @@
 // /排行榜 dispatcher：根據選定類別 + 時間 fetch + 渲染 V2 container，
 // 並掛上「類別下拉選單」與「時間區間按鈕」。
 
-import "colors";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -28,6 +27,7 @@ import type {
   LeaderboardSectionRow,
 } from "./types";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
+import logger = require("../../utils/logger");
 
 // customId 設計
 // - 類別下拉：lb_cat|<currentPeriod>   value = newCategory
@@ -232,10 +232,9 @@ export async function renderLeaderboard(
       period: effPeriod,
     });
   } catch (error) {
-    console.log(
-      `[ERROR] /排行榜 fetch (${cat.key}/${effPeriod}):\n${error}\n${(error as Error).stack}`
-        .red,
-    );
+    logger.error(
+      `/排行榜 fetch (${cat.key}/${effPeriod}):\n${error}\n${(error as Error).stack}`
+        );
     result = { rows: [], disabled: "🔧 排行榜載入失敗，請稍後再試。" };
   }
 

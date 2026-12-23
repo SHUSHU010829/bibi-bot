@@ -15,6 +15,7 @@ import { stockSystem } from "../../config";
 import { renderCandles } from "./chartRenderer";
 import type { Candle } from "./chartRenderer";
 import type { StockPriceDoc, StockTransactionDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const PERIOD_MS: Record<string, number> = {
   "1d": 24 * 60 * 60 * 1000,
@@ -113,8 +114,8 @@ async function buildChartContainer(
     fileName = `stock_${symbol}_${period}.png`;
     attachment = new AttachmentBuilder(buf, { name: fileName });
   } catch (chartErr) {
-    console.log(
-      `[WARN] stock candle render failed, falling back to text: ${(chartErr as Error).message}`
+    logger.warn(
+      `stock candle render failed, falling back to text: ${(chartErr as Error).message}`
     );
   }
 

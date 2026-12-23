@@ -16,6 +16,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { ScratchGameDoc } from "../../../types/db/casino";
 import generateScratchCard = require("../../../utils/generateScratchCard");
+import logger = require("../../../utils/logger");
 
 /** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
 type ScDoc = ScratchGameDoc & { _id?: ObjectId };
@@ -123,8 +124,8 @@ export async function renderMessage(
     imageName = `scratch-${state.gameId}-${state.revealed.length}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(
-      `[WARN] scratch card render failed, falling back to text: ${(e as Error).message}`
+    logger.warn(
+      `scratch card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = isPlaying
       ? [

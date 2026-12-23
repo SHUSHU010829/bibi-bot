@@ -15,6 +15,7 @@ import type { Card } from "./deck";
 import type { PokerPhase, PokerPlayer } from "../../../types/db/casino";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import generatePokerCard = require("../../../utils/generatePokerCard");
+import logger = require("../../../utils/logger");
 
 const SUIT_EMOJI: Record<string, string> = { S: "♠", H: "♥", D: "♦", C: "♣" };
 const RANK_LABEL: Record<string, string> = {
@@ -368,7 +369,7 @@ export async function renderTableMessage(
     blocks.push(...settleLines);
     lines = blocks.filter(Boolean);
   } catch (e) {
-    console.log(`[WARN] poker card render failed, falling back to text: ${(e as Error).message}`);
+    logger.warn(`poker card render failed, falling back to text: ${(e as Error).message}`);
     // 沒圖時：保留完整桌面文字行
   }
 

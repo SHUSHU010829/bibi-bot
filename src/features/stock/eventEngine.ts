@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -11,6 +10,7 @@ import type { Filter, WithId } from "mongodb";
 import { stockSystem, stockEventConfig } from "../../config";
 import { applyEvent, clampToLimit } from "./priceEngine";
 import { fields } from "../../types/mongo";
+import logger = require("../../utils/logger");
 import type {
   StockEventChange,
   StockEventDef,
@@ -185,7 +185,7 @@ async function fireEvent(
     .catch(() => {});
 
   await announceEvent(client, def, changes).catch((e) =>
-    console.log(`[STOCK-EVENT] 推播失敗：${(e as Error)?.message || e}`.yellow),
+    logger.warn(`[STOCK-EVENT] 推播失敗：${(e as Error)?.message || e}`),
   );
 
   return { def, changes };

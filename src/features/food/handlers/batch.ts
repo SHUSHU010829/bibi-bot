@@ -1,10 +1,10 @@
-import "colors";
 import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
 
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
 import { CATEGORY_LABEL } from "../../../constants/foodCategories";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
@@ -90,9 +90,8 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     interaction.editReply(replyMsg);
   } catch (error) {
     interaction.editReply("批次新增食物失敗，請檢查格式是否正確 :(");
-    console.log(
-      `[ERROR] An error occurred inside the batch add food:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the batch add food:\n${error}`);
   }
 }
 

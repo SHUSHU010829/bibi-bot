@@ -1,7 +1,6 @@
 // 頻道置頂「魔王即時戰況看板」：bot 維護一則置頂訊息，攻擊 / 階段 / 寶箱狀態一變就原地重繪。
 // 在洗頻道的環境也能靠釘選一鍵找到最新血量、排行與正在出現的寶箱。
 // 倒數用 <t:…:R> 由客戶端自動更新；重繪節流成最多每 MIN_INTERVAL_MS 一次並保證尾更新，避免編輯限流。
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -17,6 +16,7 @@ import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import * as bossEngine from "./bossEngine";
 import * as bossSkills from "./bossSkills";
 import { phaseColor, phaseLabel, hpBlock } from "./bossView";
+import logger = require("../../utils/logger");
 
 const MIN_INTERVAL_MS = 3000;
 const lastAt = new Map<string, number>();
@@ -159,7 +159,7 @@ async function doRefresh(client: Client, guildId: string) {
       ).catch(() => {});
     }
   } catch (e) {
-    console.log(`[BOSS] board refresh failed: ${(e as Error).message}`.red);
+    logger.error(`[BOSS] board refresh failed: ${(e as Error).message}`);
   }
 }
 
@@ -207,7 +207,7 @@ export async function finalize(client: Client, guildId: string) {
     }
     await client.countersCollection.deleteOne({ _id: boardKey(guildId) }).catch(() => {});
   } catch (e) {
-    console.log(`[BOSS] board finalize failed: ${(e as Error).message}`.red);
+    logger.error(`[BOSS] board finalize failed: ${(e as Error).message}`);
   }
 }
 

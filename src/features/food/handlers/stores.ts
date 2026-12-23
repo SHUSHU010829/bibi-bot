@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -7,6 +5,7 @@ import {
   MessageFlags,
 } from "discord.js";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
@@ -57,8 +56,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     }
   } catch (error) {
     interaction.editReply("🔧 獲取飲料店清單失敗，請呼叫舒舒！");
-    console.log(
-      `[ERROR] An error occurred inside the beverage stores:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the beverage stores:\n${error}`);
   }
 }

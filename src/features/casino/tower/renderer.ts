@@ -18,6 +18,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { TowerGameDoc } from "../../../types/db/casino";
 import generateTowerCard = require("../../../utils/generateTowerCard");
+import logger = require("../../../utils/logger");
 
 /** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
 type TwDoc = TowerGameDoc & { _id?: ObjectId };
@@ -167,8 +168,8 @@ export async function renderMessage(
     files = [new AttachmentBuilder(buf, { name: `tower-${state.gameId}-${state.currentFloor}.png` })];
     imageOk = true;
   } catch (e) {
-    console.log(
-      `[WARN] tower card render failed, falling back to text: ${(e as Error).message}`
+    logger.warn(
+      `tower card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = [
       `難度：**${diff.label}**（${state.tilesPerFloor} 格 ${state.trapsPerFloor} 雷）・每層 ×${state.floorMultiplier.toFixed(2)}`,

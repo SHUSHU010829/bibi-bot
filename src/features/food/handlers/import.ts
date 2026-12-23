@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -9,6 +7,7 @@ import {
 
 import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
@@ -49,9 +48,8 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
         category: "beverage" as const,
         beverageStore: beverageStore,
       });
-      console.log(
-        `[INFO] Deleted ${deleteResult.deletedCount} existing items from ${beverageStore}`.yellow
-      );
+      logger.warn(
+        `Deleted ${deleteResult.deletedCount} existing items from ${beverageStore}`);
     }
 
     const existingDocs = await collection
@@ -157,14 +155,12 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       flags: MessageFlags.IsComponentsV2,
     });
 
-    console.log(
-      `[SUCCESS] Imported ${addedCount} items for ${beverageStore}`.green
-    );
+    logger.info(
+      `[SUCCESS] Imported ${addedCount} items for ${beverageStore}`);
   } catch (error) {
     interaction.editReply("❌ 匯入失敗，請檢查格式或呼叫舒舒！");
-    console.log(
-      `[ERROR] An error occurred inside import beverage menu:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside import beverage menu:\n${error}`);
   }
 }
 

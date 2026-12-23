@@ -1,8 +1,8 @@
-import "colors";
 import type { AnyBulkWriteOperation } from "mongodb";
 import type { Client, Guild, Invite, User } from "discord.js";
 
 import type { InviteCacheDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 /** 記憶體快取裡一個邀請碼的狀態。 */
 interface CachedInvite {
@@ -46,10 +46,9 @@ export const primeCache = async (client: Client, guild: Guild) => {
   try {
     invites = await guild.invites.fetch();
   } catch (e) {
-    console.log(
+    logger.warn(
       `[INVITE] fetch invites failed for guild ${guild.id}: ${(e as Error).message}`
-        .yellow,
-    );
+        );
   }
 
   if (invites) {
@@ -107,13 +106,12 @@ export const primeCache = async (client: Client, guild: Guild) => {
         code: { $nin: codes },
       });
     } catch (e) {
-      console.log(`[INVITE] persist cache failed: ${(e as Error).message}`.yellow);
+      logger.warn(`[INVITE] persist cache failed: ${(e as Error).message}`);
     }
   }
 
-  console.log(
-    `[INVITE] cache primed for guild ${guild.id} (${guildMap.size} codes)`.cyan,
-  );
+  logger.info(
+    `[INVITE] cache primed for guild ${guild.id} (${guildMap.size} codes)`);
 };
 
 export const setInviteUses = async (client: Client, invite: Invite) => {
@@ -140,9 +138,8 @@ export const setInviteUses = async (client: Client, invite: Invite) => {
         { upsert: true },
       )
       .catch((e) =>
-        console.log(
-          `[INVITE] setInviteUses persist failed: ${(e as Error).message}`.yellow,
-        ),
+        logger.warn(
+          `[INVITE] setInviteUses persist failed: ${(e as Error).message}`),
       );
   }
 };
@@ -161,9 +158,8 @@ export const removeInvite = async (
     await client.inviteCacheCollection
       .deleteOne({ guildId, code: invite.code })
       .catch((e) =>
-        console.log(
-          `[INVITE] removeInvite persist failed: ${(e as Error).message}`.yellow,
-        ),
+        logger.warn(
+          `[INVITE] removeInvite persist failed: ${(e as Error).message}`),
       );
   }
 };
@@ -198,10 +194,9 @@ const detectUsedInvite = async (
   try {
     invites = await guild.invites.fetch();
   } catch (e) {
-    console.log(
+    logger.error(
       `[INVITE] re-fetch invites failed${who} guild=${guild.id}: ${(e as Error).message}`
-        .red,
-    );
+        );
     return null;
   }
 
@@ -275,18 +270,16 @@ const detectUsedInvite = async (
     if (allSameInviter) {
       const nonVanity = candidates.find((c) => !c.vanity) || candidates[0];
       winner = nonVanity;
-      console.log(
+      logger.info(
         `[INVITE] ${candidates.length} candidates但 inviter 一致 (${nonVanity.inviterId})${who}，仍歸因到 code=${nonVanity.code}`
-          .cyan,
-      );
+          );
     } else {
       const dump = candidates
         .map((c) => `${c.code}:${c.inviterId || "vanity"}`)
         .join(", ");
-      console.log(
+      logger.error(
         `[INVITE] ambiguous${who} guild=${guild.id} candidates=[${dump}], skipping reward`
-          .red,
-      );
+          );
     }
   }
 
@@ -332,13 +325,13 @@ const detectUsedInvite = async (
       client.inviteCacheCollection
         .bulkWrite(ops, { ordered: false })
         .catch((e) =>
-          console.log(`[INVITE] cache persist failed: ${(e as Error).message}`.yellow),
+          logger.warn(`[INVITE] cache persist failed: ${(e as Error).message}`),
         );
     }
     client.inviteCacheCollection
       .deleteMany({ guildId: guild.id, code: { $nin: [...guildMap.keys()] } })
       .catch((e) =>
-        console.log(`[INVITE] cache prune failed: ${(e as Error).message}`.yellow),
+        logger.warn(`[INVITE] cache prune failed: ${(e as Error).message}`),
       );
   }
 

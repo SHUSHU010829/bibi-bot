@@ -1,4 +1,3 @@
-import "colors";
 import crypto from "crypto";
 import type { Client } from "discord.js";
 import type { Document, WithId } from "mongodb";
@@ -20,6 +19,7 @@ import type {
   MarketListingStatus,
 } from "../../../types/db";
 import type { MemberLike } from "../../../utils/memberRoles";
+import logger = require("../../../utils/logger");
 
 const PROFILE = "miningProfilesCollection" as const;
 
@@ -370,7 +370,7 @@ export const purchase = async (
       $set: { updatedAt: new Date() },
     },
     { upsert: true },
-  ).catch((e) => console.log(`[ERROR] guild_sell deliver: ${e}`.red));
+  ).catch((e) => logger.error(`guild_sell deliver: ${e}`));
 
   await client.marketListingsCollection
     .updateOne(
@@ -438,7 +438,7 @@ export const refundToWarehouse = async (
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[ERROR] guild_sell refund: ${e}`.red));
+    .catch((e) => logger.error(`guild_sell refund: ${e}`));
 
   await client.guildClubWarehouseLogsCollection
     .insertOne({

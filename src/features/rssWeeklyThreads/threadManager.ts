@@ -1,8 +1,8 @@
-import "colors";
 import { ChannelType } from "discord.js";
 import type { TextChannel } from "discord.js";
 
 import type { WeekWindow } from "./weekWindow";
+import logger = require("../../utils/logger");
 
 export const findThreadByName = async (channel: TextChannel, name: string) => {
   const active = await channel.threads.fetchActive().catch(() => null);
@@ -39,10 +39,10 @@ export const getOrCreateWeeklyThread = async (
       autoArchiveDuration: opts.autoArchiveMinutes || 10080,
       reason: opts.reason || "weekly schedule auto-thread",
     });
-    console.log(`[WEEKLY] 建立討論串「${name}」(${thread.id})`.cyan);
+    logger.info(`[WEEKLY] 建立討論串「${name}」(${thread.id})`);
     return thread;
   } catch (err) {
-    console.log(`[ERROR] 建立周表討論串失敗 name=${name}: ${(err as Error).message}`.red);
+    logger.error(`建立周表討論串失敗 name=${name}: ${(err as Error).message}`);
     return null;
   }
 };

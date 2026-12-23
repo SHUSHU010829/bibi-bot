@@ -1,9 +1,9 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { OreMarketPriceDoc, PriceMap } from "../../types/db";
 
 import { DateTime } from "luxon";
 import { mining, fishing, farming } from "../../config";
+import logger = require("../../utils/logger");
 
 // Phase F — 每日礦石市價波動引擎
 //
@@ -128,7 +128,7 @@ export async function getDailyPrices(
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[MARKET] freeze 當日價格失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[MARKET] freeze 當日價格失敗 date=${dateStr}: ${(e as Error)?.message || e}`));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }
@@ -239,7 +239,7 @@ export async function getDailyFishPrices(
       },
       { upsert: true }
     )
-    .catch((e) => console.log(`[MARKET] freeze 魚類市價失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[MARKET] freeze 魚類市價失敗 date=${dateStr}: ${(e as Error)?.message || e}`));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }
@@ -338,7 +338,7 @@ export async function getDailyCropPrices(
       },
       { upsert: true }
     )
-    .catch((e) => console.log(`[MARKET] freeze 農產品行情失敗 date=${dateStr}: ${(e as Error)?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[MARKET] freeze 農產品行情失敗 date=${dateStr}: ${(e as Error)?.message || e}`));
 
   return { date: dateStr, prices: computed.prices, factors: computed.factors, persisted: true };
 }

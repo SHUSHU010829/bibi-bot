@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import { DateTime } from "luxon";
 import { coinSystem, guildClub } from "../../config";
@@ -16,6 +15,7 @@ import { fields, type Fields } from "../../types/mongo";
 import { requireIsoDate } from "../../utils/isoDate";
 import type { UserCoinsDoc } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 // `export =` 不能與其他 export 並存（TS2309），所以這兩個型別不對外 export：
 // 呼叫端靠函式簽章推斷即可，需要具名時用 `Parameters<typeof grantCoins>[1]`。
@@ -187,7 +187,7 @@ const grantCoins = async (
       createdAt: new Date(),
     })
     .catch((e) =>
-      console.log(`[ERROR] insert coin transaction: ${e}`.red)
+      logger.error(`insert coin transaction: ${e}`)
     );
 
   const counterField = `coinsFrom_${opts.source}`;
@@ -220,9 +220,8 @@ const grantCoins = async (
 
   // 賭場單筆 bet/payout 不印 log（量太大）；用戶賺金幣也不印，只記錄扣款
   if (!CASINO_SOURCES.includes(opts.source) && amount < 0) {
-    console.log(
-      `[COIN] ${opts.username || opts.userId} ${amount} (from ${opts.source})`.yellow
-    );
+    logger.warn(
+      `[COIN] ${opts.username || opts.userId} ${amount} (from ${opts.source})`);
   }
 
   // 任務 / 稱號等副作用一律由 coin.delta 的訂閱者處理（見 events/ready/coinQuestListener.js），

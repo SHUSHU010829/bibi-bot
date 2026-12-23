@@ -1,4 +1,3 @@
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { Collection } from "mongodb";
 
@@ -15,6 +14,7 @@ import {
 import { gameRoom } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 export const CLOSE_PREFIX = "gameroom_close_";
 
@@ -41,7 +41,7 @@ export async function primeCache(client: Client) {
     openRooms.set(r.threadId, { ownerId: r.ownerId, guildId: r.guildId });
   }
   if (rooms.length) {
-    console.log(`[GAMEROOM] 載入 ${rooms.length} 間開啟中的遊戲房`.cyan);
+    logger.info(`[GAMEROOM] 載入 ${rooms.length} 間開啟中的遊戲房`);
   }
 }
 
@@ -169,7 +169,7 @@ export async function createRoom(
     });
     await welcome.pin().catch(() => {});
   } catch (e) {
-    console.log(`[GAMEROOM] 歡迎訊息發送失敗：${errMessage(e)}`.yellow);
+    logger.warn(`[GAMEROOM] 歡迎訊息發送失敗：${errMessage(e)}`);
   }
 
   return { room, thread };

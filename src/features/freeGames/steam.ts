@@ -1,5 +1,5 @@
-import "colors";
 import axios from "axios";
+import logger = require("../../utils/logger");
 
 /** Steam appdetails 回應裡用得到的欄位。 */
 export interface SteamAppData {
@@ -47,9 +47,8 @@ export const fetchAppDetails = async (
     }
     return entry.data;
   } catch (error) {
-    console.log(
-      `[ERROR] Steam appdetails ${appid} failed: ${(error as Error).message}`.red,
-    );
+    logger.error(
+      `Steam appdetails ${appid} failed: ${(error as Error).message}`);
     return null;
   }
 };

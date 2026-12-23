@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { Collection } from "mongodb";
 import { randomEncounters, dungeon, mining } from "../../config";
@@ -12,6 +11,7 @@ import type { MemberLike } from "../../utils/memberRoles";
 import { fields, type Fields } from "../../types/mongo";
 import type { OreDef } from "./dropTable";
 import type { EquipDef } from "./equipDurability";
+import logger = require("../../utils/logger");
 
 /**
  * encounters.json 的一筆事件。effect 的欄位依 type 而異，config 只填用得到的那幾個，
@@ -723,7 +723,7 @@ export async function trigger(client: Client, ctx: EncounterCtx): Promise<Encoun
         break;
     }
   } catch (e) {
-    console.log(`[WARN] 突發事件 ${enc.id} 處理失敗：${(e as Error).message}`.yellow);
+    logger.warn(`突發事件 ${enc.id} 處理失敗：${(e as Error).message}`);
     return null;
   }
 

@@ -1,4 +1,3 @@
-import "colors";
 import {
   ActionRowBuilder,
   StringSelectMenuBuilder,
@@ -11,6 +10,7 @@ import {
 import * as config from "../../../config";
 import { loadPanels, savePanels } from "../../../utils/suggestionPanelsStore";
 import type { ChatInputCommandInteraction, Client, Guild, TextChannel } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   try {
@@ -108,7 +108,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     };
     await savePanels(client, panels);
   } catch (error) {
-    console.log(`[ERROR] 設置建議面板時出錯：\n${error}`.red);
+    logger.error(`設置建議面板時出錯：\n${error}`);
     if (!interaction.replied && !interaction.deferred) {
       await interaction.reply({
         content: "❌ 設置建議面板時發生錯誤！",

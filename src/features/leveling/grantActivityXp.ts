@@ -1,9 +1,9 @@
-import "colors";
 import type { Client } from "discord.js";
 import { levelSystem } from "../../config";
 import { randomInt } from "../../utils/levelMath";
 import type { ActivityXpCtx } from "./types";
 import grantXp = require("./grantXp");
+import logger = require("../../utils/logger");
 
 // 日常活動（打工 / 挖礦 / 釣魚 / 地下城 / 種田）共用的經驗發放。
 // XP 區間走 config（levelSystem.activityXp.<activity>），數值調整不動程式。
@@ -56,7 +56,7 @@ async function grantActivityXp(
     });
     return res?.grantedAmount ?? 0;
   } catch (e) {
-    console.log(`[ERROR] grantActivityXp(${activity}): ${e}`.red);
+    logger.error(`grantActivityXp(${activity}): ${e}`);
     return 0;
   }
 }

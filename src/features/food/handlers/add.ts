@@ -1,5 +1,3 @@
-import "colors";
-
 import { MessageFlags } from "discord.js";
 import type { Filter } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
@@ -7,6 +5,7 @@ import autocompleteBeverageStore from "../../../utils/autocompleteBeverageStore"
 import { CATEGORY_LABEL } from "../../../constants/foodCategories";
 import { errCode } from "../../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const { options } = interaction;
@@ -67,9 +66,8 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       return;
     }
     interaction.editReply("新增食物失敗，是不是太難吃了 :(");
-    console.log(
-      `[ERROR] An error occurred inside the increase food:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the increase food:\n${error}`);
   }
 }
 

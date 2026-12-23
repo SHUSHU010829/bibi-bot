@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import type {
   Client,
@@ -28,6 +27,7 @@ import { getOrCreate } from "../mining/miningProfile";
 import * as split from "./fundraiseSplit";
 import type { DonorSummary, FundraiseEventDoc } from "./fundraiseTypes";
 import * as view from "./fundraiseView";
+import logger = require("../../utils/logger");
 
 export const FUNDING_STATUSES: HostedEventStatus[] = [
   "PENDING_REVIEW",
@@ -279,7 +279,7 @@ export async function applyFundraise(client: Client, opts: ApplyFundraiseOpts) {
     await client.hostedEventsCollection
       .deleteOne({ eventId: doc.eventId })
       .catch(() => {});
-    console.log(`[ERROR] fundraise review post ${doc.eventId}: ${e}`.red);
+    logger.error(`fundraise review post ${doc.eventId}: ${e}`);
     return err(
       "❌ 送出申請失敗",
       "審核訊息發不出去，申請沒有建立。",
@@ -368,7 +368,7 @@ export async function approve(
         },
       },
     );
-    console.log(`[ERROR] fundraise publish ${eventDoc.eventId}: ${e}`.red);
+    logger.error(`fundraise publish ${eventDoc.eventId}: ${e}`);
     return err(
       "❌ 發布募資訊息失敗",
       "活動已退回「審核中」，沒有開始募資。",
@@ -777,10 +777,9 @@ export async function refundAllDonors(
           hostId: eventDoc.hostId,
         },
       }).catch((e) => {
-        console.log(
-          `[ERROR] fundraise coin refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
-            .red,
-        );
+        logger.error(
+          `fundraise coin refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
+            );
         return null;
       });
       if (ok) refundedCoins += donor.coins;
@@ -789,10 +788,9 @@ export async function refundAllDonors(
       const ok = await itemRegistry
         .grant(client, donor.userId, eventDoc.guildId, item.value, item.qty)
         .catch((e) => {
-          console.log(
-            `[ERROR] fundraise item refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
-              .red,
-          );
+          logger.error(
+            `fundraise item refund ${eventDoc.eventId} → ${donor.userId}: ${e}`
+              );
           return false;
         });
       if (ok) refundedItems += item.qty;
@@ -824,7 +822,7 @@ export async function payHostRetention(
       pct: eventDoc.funding?.hostRetentionPct || 0,
     },
   }).catch((e) => {
-    console.log(`[ERROR] fundraise host share ${eventDoc.eventId}: ${e}`.red);
+    logger.error(`fundraise host share ${eventDoc.eventId}: ${e}`);
     return null;
   });
   return paid ? amount : 0;

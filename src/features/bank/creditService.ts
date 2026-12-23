@@ -1,8 +1,8 @@
-import "colors";
 import type { Client, GuildMember } from "discord.js";
 import { DateTime } from "luxon";
 import { bank, coinSystem } from "../../config";
 import type { CreditProfileDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 信用分：只存「累積分數」這個來源，實際額度/次數/定存加開/貸款額度一律讀取時由 tier 換算，
 // 伺服器年資加成也在讀取時即時算（compute-on-read，不寫死進 DB）。
@@ -174,7 +174,7 @@ async function award(
   }
 
   await col.updateOne({ userId, guildId }, update).catch((e) =>
-    console.log(`[CREDIT] award 失敗 ${reason}: ${e.message}`.yellow),
+    logger.warn(`[CREDIT] award 失敗 ${reason}: ${e.message}`),
   );
   return { score: nextScore, delta, reason, mult: opts.mult };
 }
@@ -216,7 +216,7 @@ async function flagSuspicious(client: Client, userId: string, guildId: string) {
       { userId, guildId },
       { $set: { score: nextScore, suspiciousFlagDate: today, updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[CREDIT] flagSuspicious 失敗: ${e.message}`.yellow));
+    .catch((e) => logger.warn(`[CREDIT] flagSuspicious 失敗: ${e.message}`));
   return { score: nextScore, delta: applied };
 }
 
@@ -233,7 +233,7 @@ async function restore(client: Client, userId: string, guildId: string, points: 
       { userId, guildId },
       { $set: { score: nextScore, suspiciousFlagDate: null, updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[CREDIT] restore 失敗: ${e.message}`.yellow));
+    .catch((e) => logger.warn(`[CREDIT] restore 失敗: ${e.message}`));
   return { score: nextScore, restored: p };
 }
 

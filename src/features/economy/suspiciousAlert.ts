@@ -1,4 +1,3 @@
-import "colors";
 import crypto from "crypto";
 import {
   ActionRowBuilder,
@@ -11,6 +10,7 @@ import {
 import { coinSystem, bank } from "../../config";
 import * as creditService from "../bank/creditService";
 import type { CreditFlagDoc, SuspicionField, SuspicionKind } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 可疑金流告警：扣涉事者信用分、記錄可復原的 flag、發 embed + 「誤報復原」按鈕。
 // 三種來源（雙向對敲 pair / 圈狀 ring / 市集溢價 market）共用。
@@ -74,7 +74,7 @@ export async function raiseSuspicion(
   const { embed, row } = buildFlagMessage(flag);
   await channel
     .send({ embeds: [embed], components: [row], allowedMentions: { parse: [] } })
-    .catch((e) => console.log(`[SUSP] 告警發送失敗: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[SUSP] 告警發送失敗: ${e?.message || e}`));
   return { flagId, deltas };
 }
 
@@ -134,5 +134,5 @@ function dmDocked(client: Client, userId: string, kind: SuspicionKind, delta: nu
         .setTimestamp(new Date());
       await user.send({ embeds: [embed] });
     })
-    .catch((e) => console.log(`[SUSP] 扣分 DM 失敗 ${userId}: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[SUSP] 扣分 DM 失敗 ${userId}: ${e?.message || e}`));
 }
