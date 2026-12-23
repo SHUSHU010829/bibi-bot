@@ -5,12 +5,13 @@ import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
+import type { Client } from "discord.js";
 
 // 單人德州撲克中途離場：expiresAt 過了還是 playing（看完翻牌卻沒跟注/蓋牌）
 // → 視為玩家還沒決定，退回底注 ante 並標記 abandoned。
 // （已 settled 的不會被掃到；跟注後會立即結算，所以閒置局只會卡在底注階段。）
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.casinoHoldemGamesCollection) return { refunded: 0 };
 
   const now = new Date();
@@ -22,6 +23,8 @@ async function sweepOnce(client) {
   let refunded = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     const refund = g.ante || 0;
 
     if (refund > 0) {
@@ -70,7 +73,7 @@ async function sweepOnce(client) {
   return { refunded };
 }
 
-async function casinoHoldemCleanupScheduler(client) {
+async function casinoHoldemCleanupScheduler(client: Client) {
   const cfg = casino?.casinoHoldem || {};
   if (cfg.enabled === false) return;
 

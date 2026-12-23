@@ -9,8 +9,15 @@ import {
 buildAnnouncementContainer,
   buildIntervalAnnouncementContainer
 } from "../../features/countdown/countdownView";
+import type { Client, SendableChannels } from "discord.js";
+import type { WithId } from "mongodb";
+import type { CountdownDoc } from "../../types/db";
 
-async function markDone(client, doc, due) {
+async function markDone(
+  client: Client,
+  doc: WithId<CountdownDoc>,
+  due: NonNullable<ReturnType<typeof countdownService.dueAnnouncement>>,
+) {
   if (due.kind === "arrival") {
     await client.countdownsCollection.updateOne(
       { _id: doc._id },
@@ -24,7 +31,7 @@ async function markDone(client, doc, due) {
   }
 }
 
-async function runCheck(client) {
+async function runCheck(client: Client) {
   const col = client.countdownsCollection;
   if (!col) return { skipped: "no_db" };
 
@@ -37,7 +44,7 @@ async function runCheck(client) {
     const due = countdownService.dueAnnouncement(doc);
     if (!due) continue;
 
-    const channel = await client.channels.fetch(doc.channelId).catch(() => null);
+    const channel = (await client.channels.fetch(doc.channelId).catch(() => null)) as SendableChannels | null;
     if (channel?.isTextBased?.()) {
       await channel
         .send({
@@ -58,7 +65,7 @@ async function runCheck(client) {
   return { posted, scanned: docs.length };
 }
 
-async function runIntervalTick(client) {
+async function runIntervalTick(client: Client) {
   if (!client.countdownsCollection) return { skipped: "no_db" };
 
   const now = new Date();
@@ -70,7 +77,7 @@ async function runIntervalTick(client) {
     const claim = await countdownService.claimIntervalReminder(client, doc, now);
     if (!claim || claim.skipped) continue;
 
-    const channel = await client.channels.fetch(doc.channelId).catch(() => null);
+    const channel = (await client.channels.fetch(doc.channelId).catch(() => null)) as SendableChannels | null;
     if (!channel?.isTextBased?.()) continue;
     await channel
       .send({
@@ -86,7 +93,7 @@ async function runIntervalTick(client) {
   return { posted, scanned: docs.length };
 }
 
-async function countdownScheduler(client) {
+async function countdownScheduler(client: Client) {
   if (!cfg?.enabled) {
     console.log(`[COUNTDOWN] 倒數提醒未啟用，跳過排程`.gray);
     return;

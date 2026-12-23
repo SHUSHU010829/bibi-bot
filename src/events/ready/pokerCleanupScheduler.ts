@@ -9,8 +9,9 @@ closeTable,
   postThreadAnnouncement
 } from "../../features/casino/poker/service";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function sweepTables(client) {
+async function sweepTables(client: Client) {
   if (!client.pokerGamesCollection) return { closed: 0 };
   const now = new Date();
   const cursor = client.pokerGamesCollection.find({
@@ -20,6 +21,8 @@ async function sweepTables(client) {
   let closed = 0;
   while (await cursor.hasNext()) {
     const doc = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!doc) break;
     console.log(
       `[POKER] 牌桌逾時 gameId=${doc.gameId} status=${doc.status} thread=${doc.threadId}`.gray
     );
@@ -33,7 +36,7 @@ async function sweepTables(client) {
   return { closed };
 }
 
-async function sweepActions(client) {
+async function sweepActions(client: Client) {
   if (!client.pokerGamesCollection) return { warned: 0, autoActed: 0 };
   const now = new Date();
 
@@ -47,6 +50,8 @@ async function sweepActions(client) {
   let warned = 0;
   while (await warnCursor.hasNext()) {
     const doc = await warnCursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!doc) break;
     try {
       const actor = doc.players[doc.toActIdx];
       if (actor) {
@@ -78,6 +83,8 @@ async function sweepActions(client) {
   let autoActed = 0;
   while (await cursor.hasNext()) {
     const doc = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!doc) break;
     try {
       await autoActOnTimeout(client, doc);
       autoActed += 1;
@@ -88,7 +95,7 @@ async function sweepActions(client) {
   return { warned, autoActed };
 }
 
-async function pokerCleanupScheduler(client) {
+async function pokerCleanupScheduler(client: Client) {
   const cfg = casino?.poker || {};
   if (cfg.enabled === false) return;
 

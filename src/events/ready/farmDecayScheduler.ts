@@ -8,8 +8,9 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { farming } from "../../config";
 import * as farmService from "../../features/farm/farmService";
+import type { Client } from "discord.js";
 
-function farmDecayScheduler(client) {
+function farmDecayScheduler(client: Client) {
   if (!farming?.enabled) return;
   registerCron(client, {
     name: "farm.decay",

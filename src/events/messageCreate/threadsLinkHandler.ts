@@ -9,6 +9,7 @@ fetchThreadsData,
 } from "../../features/threads/threadsScraper";
 import { buildThreadsPreview } from "../../features/threads/threadsPreview";
 import { maskHiddenSegments } from "../../utils/hiddenLinks";
+import type { Client, Message } from "discord.js";
 
 // ============================================================
 // Threads Embed Handler - 支援 Carousel 多圖 + 影片
@@ -18,7 +19,7 @@ import { maskHiddenSegments } from "../../utils/hiddenLinks";
 // ============================================================
 
 // 主要 handler
-async function threadsLinkHandler(client, message) {
+async function threadsLinkHandler(client: Client, message: Message) {
   if (message.author.bot) return;
 
   const threadsUrl = extractThreadsUrl(maskHiddenSegments(message.content));

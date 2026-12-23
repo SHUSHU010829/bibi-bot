@@ -11,15 +11,17 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { donation } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.donationRecordsCollection) return { processed: 0 };
   const now = new Date();
 
   // 拿出所有過期、未處理的記錄
   const expired = await client.donationRecordsCollection
     .find({
-      roleId: { $exists: true, $ne: null },
+      // 舊資料可能把「沒有身分組」存成 null
+      roleId: { $exists: true, $ne: null as unknown as undefined },
       roleExpiresAt: { $lte: now },
       roleRemoved: { $ne: true },
     })
@@ -50,12 +52,14 @@ async function sweepOnce(client) {
           const member =
             guild.members.cache.get(record.userId) ||
             (await guild.members.fetch(record.userId).catch(() => null));
-          if (member && member.roles.cache.has(record.roleId)) {
+          // 查詢條件已經排掉沒有 roleId 的紀錄
+          const roleId = record.roleId as string;
+          if (member && member.roles.cache.has(roleId)) {
             await member.roles
-              .remove(record.roleId, `donation role expired: trade=${record.tradeNo}`)
+              .remove(roleId, `donation role expired: trade=${record.tradeNo}`)
               .catch((e) => {
                 console.log(
-                  `[DONATION] 移除身分組失敗 user=${record.userId} role=${record.roleId}: ${e.message}`.yellow,
+                  `[DONATION] 移除身分組失敗 user=${record.userId} role=${roleId}: ${e.message}`.yellow,
                 );
               });
             console.log(
@@ -90,7 +94,7 @@ async function sweepOnce(client) {
   return { processed };
 }
 
-async function donationRoleExpiryScheduler(client) {
+async function donationRoleExpiryScheduler(client: Client) {
   if (!donation?.enabled) return;
   registerCron(client, {
     name: "donation.roleExpiry",

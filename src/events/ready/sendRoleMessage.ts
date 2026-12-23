@@ -2,8 +2,9 @@ import "colors";
 
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 import { roleMessageChannelId, roles, roleMessageContent } from "../../config";
+import type { Client } from "discord.js";
 
-async function sendRoleMessage(client) {
+async function sendRoleMessage(client: Client) {
   try {
     const channel = client.channels.cache.get(roleMessageChannelId);
     if (!channel) return;

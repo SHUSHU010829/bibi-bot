@@ -7,8 +7,9 @@ import { casino } from "../../config";
 import { processAllSubscriptions } from "../../features/casino/lottery/subscriptions";
 import { listLotteryTypes } from "../../features/casino/lottery/numbers";
 import { buildSubscriptionCron } from "../../features/casino/lottery/schedule";
+import type { Client } from "discord.js";
 
-function lotterySubscriptionScheduler(client) {
+function lotterySubscriptionScheduler(client: Client) {
   const cfg = casino?.lottery;
   if (!cfg?.enabled) return;
 

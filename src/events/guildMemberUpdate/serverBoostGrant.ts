@@ -2,8 +2,13 @@ import "colors";
 import { levelSystem } from "../../config";
 import grantXp = require("../../features/leveling/grantXp");
 import { errStack } from "../../utils/errorInfo";
+import type { Client, GuildMember, PartialGuildMember } from "discord.js";
 
-async function serverBoostGrant(client, oldMember, newMember) {
+async function serverBoostGrant(
+  client: Client,
+  oldMember: GuildMember | PartialGuildMember,
+  newMember: GuildMember,
+) {
   try {
     const cfg = levelSystem?.serverBoostBonus;
     if (!levelSystem?.enabled) return;

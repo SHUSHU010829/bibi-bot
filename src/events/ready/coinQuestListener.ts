@@ -34,7 +34,7 @@ async function onCoinDelta(
   client: Client,
   { userId, guildId, source, member, username }: BusEvents["coin.delta"],
 ) {
-  const questId = QUEST_BY_SOURCE[source];
+  const questId = QUEST_BY_SOURCE[source as keyof typeof QUEST_BY_SOURCE];
   if (questId) {
     const res = await questService
       .markCompleted(client, userId, guildId, questId, { member, username })
@@ -48,7 +48,8 @@ async function onCoinDelta(
     }
   }
 
-  const categories = TITLE_CATEGORIES_BY_SOURCE[source];
+  const categories =
+    TITLE_CATEGORIES_BY_SOURCE[source as keyof typeof TITLE_CATEGORIES_BY_SOURCE];
   if (categories) {
     await gameTitleService
       .check(client, { userId, guildId, member }, categories)
@@ -56,7 +57,7 @@ async function onCoinDelta(
   }
 }
 
-function coinQuestListener(client) {
+function coinQuestListener(client: Client) {
   bus.on("coin.delta", (p) => onCoinDelta(client, p));
 }
 

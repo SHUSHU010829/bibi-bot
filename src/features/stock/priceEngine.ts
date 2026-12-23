@@ -99,9 +99,11 @@ export interface PriceState {
 }
 
 export interface PriceParams {
-  sigma: number;
+  /** 股票 doc 的 sigma 可能沒設，內部一律 `sigma || 0` */
+  sigma?: number;
   drift: number;
-  floor: number;
+  /** 股票 doc 的 floor 可能沒設，內部一律 `floor || 1` */
+  floor?: number;
   symbol: string;
 }
 
@@ -163,7 +165,7 @@ function priceImpact(
   shares: number,
   side: "buy" | "sell",
   cfg: PriceImpactCfg | null | undefined,
-  floor: number,
+  floor: number | undefined,
 ): { price: number; delta: number; frac: number } {
   if (!cfg?.enabled || !(shares > 0)) return { price: currentPrice, delta: 0, frac: 0 };
   const perShare = cfg.perShareFrac ?? 0;

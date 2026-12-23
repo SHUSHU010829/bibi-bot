@@ -5,8 +5,9 @@ import { registerCron } from "../../utils/cronRegistry";
 import config = require("../../config");
 import { runTwitchLiveJob, ensureIndexes } from "../../features/twitch";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
-async function twitchLiveScheduler(client) {
+async function twitchLiveScheduler(client: Client) {
   const cfg = config.twitch;
 
   if (!cfg) {

@@ -13,9 +13,11 @@ runDraw,
 } from "../../features/casino/lottery/runDraw";
 import { announceDrawResult } from "../../features/casino/lottery/announceResult";
 import { listLotteryTypes } from "../../features/casino/lottery/numbers";
+import type { LotteryTypeKey } from "../../features/casino/lottery/numbers";
 import { buildDrawCron } from "../../features/casino/lottery/schedule";
+import type { Client } from "discord.js";
 
-async function runOneDraw(client, lotteryType) {
+async function runOneDraw(client: Client, lotteryType: LotteryTypeKey) {
   const result = await runDraw(client, lotteryType);
   if (result) {
     await announceDrawResult(client, result);
@@ -23,7 +25,7 @@ async function runOneDraw(client, lotteryType) {
   return { lotteryType, drawn: !!result };
 }
 
-function lotteryDrawScheduler(client) {
+function lotteryDrawScheduler(client: Client) {
   const cfg = casino?.lottery;
   if (!cfg?.enabled) return;
 

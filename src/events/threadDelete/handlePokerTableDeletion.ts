@@ -12,8 +12,9 @@ import "colors";
 
 import { closeTable } from "../../features/casino/poker/service";
 import { errStack } from "../../utils/errorInfo";
+import type { Client, ThreadChannel } from "discord.js";
 
-async function handlePokerTableDeletion(client, thread) {
+async function handlePokerTableDeletion(client: Client, thread: ThreadChannel) {
   try {
     if (!client.pokerGamesCollection) return;
     if (!thread?.id) return;

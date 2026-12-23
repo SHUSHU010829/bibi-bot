@@ -3,8 +3,9 @@
 import { boss } from "../../config";
 import * as bus from "../../features/eventBus";
 import * as bossSummon from "../../features/boss/bossSummon";
+import type { Client } from "discord.js";
 
-function bossSummonListener(client) {
+function bossSummonListener(client: Client) {
   if (!boss?.enabled || !boss?.summon?.enabled) return;
 
   bus.on("dungeon.cleared", (p) =>

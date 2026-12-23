@@ -6,9 +6,11 @@ import { AttachmentBuilder } from "discord.js";
 import { weeklyReport } from "../../config";
 import buildWeeklyReport = require("../../utils/buildWeeklyReport");
 import generateWeeklyReportCard = require("../../utils/generateWeeklyReportCard");
+import type { Client, GuildTextBasedChannel } from "discord.js";
 
-async function runReport(client) {
-  const channel = client.channels.cache.get(weeklyReport.channelId);
+async function runReport(client: Client) {
+  // 週報固定發在公會文字頻道（要讀 guildId 查週報資料）
+  const channel = client.channels.cache.get(weeklyReport.channelId) as GuildTextBasedChannel | undefined;
   if (!channel) {
     console.log(`[ERROR] weeklyReport: 找不到頻道 ${weeklyReport.channelId}`.red);
     return { sent: false, reason: "channel_not_found" };
@@ -55,7 +57,7 @@ async function runReport(client) {
   return { sent: true, totalXp: report.totalXp, levelUpCount: report.levelUpCount };
 }
 
-function weeklyReportScheduler(client) {
+function weeklyReportScheduler(client: Client) {
   if (!weeklyReport?.enabled) return;
   if (!weeklyReport.channelId) {
     console.log(`[WARNING] weeklyReport.enabled = true 但沒設 channelId，跳過`.yellow);

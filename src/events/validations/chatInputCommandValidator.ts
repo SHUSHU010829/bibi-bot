@@ -7,7 +7,7 @@ ContainerBuilder,
   MessageFlags
 } from "discord.js";
 
-function parseColor(value) {
+function parseColor(value: unknown) {
   if (typeof value === "number") return value;
   if (typeof value !== "string") return 0xed4245;
   const trimmed = value.replace(/^#/, "");
@@ -15,7 +15,7 @@ function parseColor(value) {
   return Number.isFinite(n) ? n : 0xed4245;
 }
 
-function errorContainer(text) {
+function errorContainer(text: string) {
   return new ContainerBuilder()
     .setAccentColor(parseColor(mConfig.embedColorError))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(text));
@@ -37,6 +37,7 @@ allowedChannelsFor,
 import { isGameRoom } from "../../features/gameRoom/service";
 import { recordUsage } from "../../utils/commandUsageTracker";
 import { errCode, errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 賭場類指令冷卻較短，避免打斷遊戲節奏
 const CASINO_COMMANDS = new Set(["賭場"]);
@@ -45,7 +46,10 @@ const CASINO_COMMANDS = new Set(["賭場"]);
 // 這個錯誤已經無法挽救，記下警告就好，不要再嘗試回覆。
 const UNKNOWN_INTERACTION = 10062;
 
-async function safeReply(interaction, payload) {
+async function safeReply(
+  interaction: ChatInputCommandInteraction,
+  payload: { content?: string; components?: ContainerBuilder[] },
+) {
   try {
     const flags = payload?.components
       ? MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
@@ -63,7 +67,7 @@ async function safeReply(interaction, payload) {
   }
 }
 
-async function chatInputCommandValidator(client, interaction) {
+async function chatInputCommandValidator(client: Client, interaction: ChatInputCommandInteraction) {
   if (!interaction.isChatInputCommand()) return;
   const localCommands = getLocalCommands();
 
@@ -108,7 +112,9 @@ async function chatInputCommandValidator(client, interaction) {
     }
 
     // 速率限制：開發者與管理員豁免
-    const isDev = developersId.includes(interaction.member?.id);
+    // 成員快取沒命中時 interaction.member 是 APIInteractionGuildMember（沒有頂層 id），
+    // 開發者判定改讀 interaction.user
+    const isDev = developersId.includes(interaction.user.id);
     const isAdmin = interaction.memberPermissions?.has(
       PermissionFlagsBits.Administrator
     );
@@ -129,7 +135,7 @@ async function chatInputCommandValidator(client, interaction) {
     }
 
     if (commandObject.devOnly) {
-      if (!developersId.includes(interaction.member.id)) {
+      if (!developersId.includes(interaction.user.id)) {
         await safeReply(interaction, {
           components: [errorContainer(`${mConfig.commandDevOnly}`)],
         });
@@ -138,7 +144,7 @@ async function chatInputCommandValidator(client, interaction) {
     }
 
     if (commandObject.testMode) {
-      if (interaction.guild.id !== serverId) {
+      if (interaction.guildId !== serverId) {
         await safeReply(interaction, {
           components: [errorContainer(`${mConfig.commandTestMode}`)],
         });
@@ -148,7 +154,9 @@ async function chatInputCommandValidator(client, interaction) {
 
     if (commandObject.userPermissions?.length) {
       for (const permission of commandObject.userPermissions) {
-        if (interaction.member.permissions.has(permission)) {
+        // APIInteractionGuildMember 的 permissions 是字串，沒有 has()；
+        // memberPermissions 兩種形狀都拿得到
+        if (interaction.memberPermissions?.has(permission)) {
           continue;
         }
         await safeReply(interaction, {
@@ -160,8 +168,8 @@ async function chatInputCommandValidator(client, interaction) {
 
     if (commandObject.botPermissions?.length) {
       for (const permission of commandObject.botPermissions) {
-        const bot = interaction.guild.members.me;
-        if (bot.permissions.has(permission)) {
+        const bot = interaction.guild?.members.me;
+        if (bot?.permissions.has(permission)) {
           continue;
         }
         await safeReply(interaction, {

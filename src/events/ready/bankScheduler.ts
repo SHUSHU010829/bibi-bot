@@ -3,8 +3,9 @@ import "colors";
 import { coinSystem, bank } from "../../config";
 import * as loanService from "../../features/bank/loanService";
 import { registerCron } from "../../utils/cronRegistry";
+import type { Client } from "discord.js";
 
-async function bankScheduler(client) {
+async function bankScheduler(client: Client) {
   if (!coinSystem?.enabled || !bank?.loan?.enabled) return;
 
   registerCron(client, {

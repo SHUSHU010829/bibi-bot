@@ -58,7 +58,7 @@ function createDonationSessionHandler(client: Client): RequestHandler {
       return res.status(400).json({ error: "invalid platform" });
     }
     // sku（獨立小額商品，如連續通行證）非必填；有帶就必須是已定義的商品。
-    if (sku && !donation?.skus?.[sku]) {
+    if (sku && !donation?.skus?.[sku as keyof typeof donation.skus]) {
       return res.status(400).json({ error: "invalid sku" });
     }
 

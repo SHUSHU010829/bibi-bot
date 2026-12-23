@@ -3,8 +3,9 @@ import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { rssWeeklySchedule } from "../../config";
 import { ensureUpcomingWeeklyThread } from "../../features/rssWeeklyThreads/threadScheduler";
+import type { Client } from "discord.js";
 
-async function rssWeeklyScheduler(client) {
+async function rssWeeklyScheduler(client: Client) {
   if (!rssWeeklySchedule?.enabled) {
     console.log(`[INFO] 周表討論串已停用（config.rssWeeklySchedule.enabled = false）`.gray);
     return;

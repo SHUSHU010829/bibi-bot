@@ -4,9 +4,10 @@ import { registerCron } from "../../utils/cronRegistry";
 import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
 import { broadcast, wantedAnnounceContainer } from "../../features/theft/theftView";
+import type { Client } from "discord.js";
 
 // 每分鐘掃到期的通緝：退回託管賞金、惡名 −1、標記 expired（潛伏成功）。
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.wantedListCollection) return { expired: 0 };
 
   // 先處理逾時未逃成的逃亡：送上通緝榜並公開通緝令
@@ -25,6 +26,8 @@ async function sweepOnce(client) {
   let expired = 0;
   while (await cursor.hasNext()) {
     const wanted = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!wanted) break;
     try {
       const didExpire = await theftService.expireWanted(client, wanted);
       if (didExpire) {
@@ -40,7 +43,7 @@ async function sweepOnce(client) {
   return { expired };
 }
 
-async function theftExpiryScheduler(client) {
+async function theftExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "theft.expiry",
     label: "通緝時效洗白",

@@ -1,11 +1,11 @@
 import "colors";
-import type { User } from "discord.js";
+import type { Client, GuildMember, User } from "discord.js";
 import { inviteSystem } from "../../config";
 import { findUsedInvite } from "../../features/invite/inviteCache";
 import grantInviteRewardService = require("../../features/invite/grantInviteReward");
 import sendWelcomeNotice = require("../../features/invite/sendWelcome");
 
-async function grantInviteReward(client, member) {
+async function grantInviteReward(client: Client, member: GuildMember) {
   if (!member?.guild) return;
   if (member.user?.bot) return;
 

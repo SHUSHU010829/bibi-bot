@@ -5,8 +5,9 @@ import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import { processReminders } from "../../features/casino/lottery/reminderAnnouncer";
+import type { Client } from "discord.js";
 
-function lotteryReminderScheduler(client) {
+function lotteryReminderScheduler(client: Client) {
   const cfg = casino?.lottery;
   if (!cfg?.enabled) return;
   if (cfg.reminders?.enabled === false) return;

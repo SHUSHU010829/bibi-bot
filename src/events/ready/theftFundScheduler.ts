@@ -9,12 +9,14 @@ import { registerCron } from "../../utils/cronRegistry";
 import { theft } from "../../config";
 import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
+import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
 
 // 每週結算治安基金：發給本週逮捕人數最多的獵人，並在通緝廣播頻道公告。
-async function payoutOnce(client) {
+async function payoutOnce(client: Client) {
   const chId = theft?.announceChannelId;
   if (!theft?.fund?.enabled || !chId) return { paid: false };
-  const ch = await client.channels.fetch(chId).catch(() => null);
+  // 通緝廣播固定在公會文字頻道（要讀 guildId 結算基金）
+  const ch = (await client.channels.fetch(chId).catch(() => null)) as GuildTextBasedChannel | null;
   if (!ch?.isTextBased?.()) return { paid: false };
   const guildId = ch.guildId || ch.guild?.id;
   if (!guildId) return { paid: false };
@@ -50,7 +52,7 @@ async function payoutOnce(client) {
   return res || { paid: false };
 }
 
-async function theftFundScheduler(client) {
+async function theftFundScheduler(client: Client) {
   registerCron(client, {
     name: "theft.fund.weekly",
     label: "治安基金週結算",

@@ -19,21 +19,35 @@ import { dungeon } from "../../config";
 import * as swordBreakService from "../../features/dungeon/swordBreakService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, SendableChannels } from "discord.js";
 
 const MEDALS = swordBreakService.MEDALS;
 
-async function announceChampion(client, guildId, winnerId, ranking, window, expiresAt) {
+type BreakWindow = ReturnType<typeof swordBreakService.previousWindow>;
+type BreakRanking = Awaited<ReturnType<typeof swordBreakService.rankByWindow>>;
+
+async function announceChampion(
+  client: Client,
+  guildId: string,
+  winnerId: string,
+  ranking: BreakRanking,
+  window: BreakWindow,
+  expiresAt: number,
+) {
   const channelId = dungeon?.swordBreaker?.announceChannelId;
   if (!channelId) return;
-  const channel = await client.channels.fetch(channelId).catch(() => null);
+  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
 
   const guild = client.guilds.cache.get(guildId);
-  const nameOf = (id) => plainifyUserMentions(guild, `<@${id}>`);
+  const nameOf = (id: string) => plainifyUserMentions(guild, `<@${id}>`);
 
   const top = ranking
     .slice(0, 3)
-    .map((r, i) => `${MEDALS[i]} ${nameOf(r.userId)} — **${r.breaks.toLocaleString()}** 次`)
+    .map(
+      (r: BreakRanking[number], i: number) =>
+        `${MEDALS[i]} ${nameOf(r.userId)} — **${r.breaks.toLocaleString()}** 次`,
+    )
     .join("\n");
 
   const u = dungeon?.undead || {};
@@ -79,7 +93,12 @@ async function announceChampion(client, guildId, winnerId, ranking, window, expi
     .catch(() => {});
 }
 
-async function processGuild(client, guildId, window, expiresAt) {
+async function processGuild(
+  client: Client,
+  guildId: string,
+  window: BreakWindow,
+  expiresAt: number,
+) {
   const ranking = await swordBreakService.rankByWindow(client, guildId, window, 10);
   if (!ranking.length) return null;
 
@@ -116,7 +135,7 @@ async function processGuild(client, guildId, window, expiresAt) {
   return { guildId, winnerId, breaks: ranking[0].breaks };
 }
 
-async function runSwordBreakerRank(client) {
+async function runSwordBreakerRank(client: Client) {
   const window = swordBreakService.previousWindow();
   // 亡靈制效期到下一個結算切點（現在所屬視窗的結束）。
   const expiresAt = swordBreakService.currentWindow().end.getTime();
@@ -137,7 +156,7 @@ async function runSwordBreakerRank(client) {
   return { processed };
 }
 
-async function dungeonSwordBreakerRank(client) {
+async function dungeonSwordBreakerRank(client: Client) {
   if (!dungeon?.enabled || !dungeon?.swordBreaker?.enabled) return;
 
   const cfg = dungeon.swordBreaker;

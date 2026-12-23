@@ -5,8 +5,9 @@ import { registerCron } from "../../utils/cronRegistry";
 
 import { work, mining, dungeon } from "../../config";
 import * as reminder from "../../features/reminders/cooldownReminderService";
+import type { Client } from "discord.js";
 
-function cooldownReminderScheduler(client) {
+function cooldownReminderScheduler(client: Client) {
   // 三個系統都沒開就不需要這個排程
   if (!work?.enabled && !mining?.enabled && !dungeon?.enabled) return;
 

@@ -5,12 +5,13 @@ import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
+import type { Client } from "discord.js";
 
 // HI-LO 中途離場：expiresAt 過了還是 playing → 視玩家狀態退錢
 //   - 還沒贏過任何一把：退回原始 bet
 //   - 至少贏過 1 把：直接幫他 cash out（拿走累積派彩）
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.hiloGamesCollection) return { refunded: 0 };
 
   const now = new Date();
@@ -22,6 +23,8 @@ async function sweepOnce(client) {
   let refunded = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     const wins = g.wins || 0;
     const acc = g.accMultiplier || 1;
     const refund =
@@ -73,7 +76,7 @@ async function sweepOnce(client) {
   return { refunded };
 }
 
-async function hiloCleanupScheduler(client) {
+async function hiloCleanupScheduler(client: Client) {
   const cfg = casino?.hilo || {};
   if (cfg.enabled === false) return;
 

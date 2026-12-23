@@ -5,6 +5,7 @@ import { DateTime } from "luxon";
 import { requireIsoDate } from "../../utils/isoDate";
 import { aggregateFlow, getTopHolders } from "../../features/economy/economyDashboard";
 import { errCode, errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
 // 每天 00:05 Asia/Taipei 對每個 guild 計算金幣總量、active 存款本金、active 玩家數、
 // 昨日 flow（minted/burned by source）、Top10 集中度。
@@ -14,7 +15,7 @@ import { errCode, errMessage } from "../../utils/errorInfo";
 const TZ = "Asia/Taipei";
 const SCHEDULE = "5 0 * * *";
 
-async function snapshotGuild(client, guildId) {
+async function snapshotGuild(client: Client, guildId: string) {
   const date = DateTime.now().setZone(TZ).toISODate();
   const yesterdayIso = requireIsoDate(DateTime.now().setZone(TZ).minus({ days: 1 }));
   const takenAt = new Date();
@@ -116,7 +117,7 @@ async function snapshotGuild(client, guildId) {
   }
 }
 
-async function runSweep(client) {
+async function runSweep(client: Client) {
   if (!client.economySnapshotsCollection || !client.userCoinsCollection) return { snapshots: 0 };
   const guilds = client.guilds.cache;
   if (!guilds || guilds.size === 0) return { snapshots: 0 };
@@ -134,7 +135,7 @@ async function runSweep(client) {
   return { snapshots };
 }
 
-async function economySnapshotScheduler(client) {
+async function economySnapshotScheduler(client: Client) {
   registerCron(client, {
     name: "economy.snapshot",
     label: "經濟快照（流通量）",

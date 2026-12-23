@@ -3,6 +3,7 @@ import "colors";
 import { bank } from "../../config";
 import * as goldService from "../../features/bank/goldService";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
 
 // 一次性回填舊金庫成本基準。
 //
@@ -12,7 +13,7 @@ import { errMessage } from "../../utils/errorInfo";
 // 的成本設為「持有量 × 今日賣出價」＝今天損益歸零，之後才在此基準上累積真實成本。
 //
 // idempotent：只補「沒有 costBasis」的 doc；交易過（已有 costBasis）的不動，重開機不重跑。
-async function goldCostBackfill(client) {
+async function goldCostBackfill(client: Client) {
   if (!bank?.gold?.enabled) return;
   const col = client.goldHoldingsCollection;
   if (!col) return;

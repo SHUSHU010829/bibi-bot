@@ -8,6 +8,9 @@ import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import { settleRetroactive, CrashSettled } from "../../features/casino/crash/engine";
 import { buildSettledPayload } from "../../features/casino/crash/renderer";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client, GuildTextBasedChannel } from "discord.js";
+import type { MatchKeysAndValues, WithId } from "mongodb";
+import type { CrashGameDoc } from "../../types/db/casino";
 
 // 重啟 / 異常後沒被 tick 收尾的局：bustAt 過了還 playing → 回放邏輯結算
 //   有 autocashout 且 autocashoutAt < bustAt → 視為自動收手成功 → 補派彩
@@ -15,10 +18,13 @@ import { errMessage } from "../../utils/errorInfo";
 //
 // 同時補上訊息 edit（拿得到 channelId / messageId 才嘗試）。
 
-async function tryEditFinal(client, doc) {
+async function tryEditFinal(client: Client, doc: WithId<CrashGameDoc>) {
   if (!doc.channelId || !doc.messageId) return;
   try {
-    const channel = await client.channels.fetch(doc.channelId);
+    // 局的訊息一定發在文字頻道（要 fetch 回原訊息改成結算畫面）
+    const channel = (await client.channels.fetch(
+      doc.channelId,
+    )) as GuildTextBasedChannel | null;
     if (!channel) return;
     const msg = await channel.messages.fetch(doc.messageId);
     if (!msg) return;
@@ -43,7 +49,7 @@ async function tryEditFinal(client, doc) {
   }
 }
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.crashGamesCollection) return { recovered: 0 };
 
   const now = new Date();
@@ -55,6 +61,8 @@ async function sweepOnce(client) {
   let recovered = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
 
     // 把 Date 轉回 epoch ms 給 engine
     const stateForEngine = {
@@ -77,11 +85,13 @@ async function sweepOnce(client) {
           payout: settled.payout,
           recovered: true,
           updatedAt: new Date(),
-        },
+          // result 與 cashoutAt 的相關性（cashout 一定有時間、crashed 一定是 null）
+          // 只在執行期成立，文件型別是判別聯集，整包 $set 落不進任何一支
+        } as MatchKeysAndValues<CrashGameDoc>,
       },
       { returnDocument: "after" },
     );
-    const finalDoc = result?.value ?? result;
+    const finalDoc = result;
     if (!finalDoc || finalDoc.status !== "settled") continue;
 
     if (settled.payout > 0) {
@@ -124,7 +134,7 @@ async function sweepOnce(client) {
   return { recovered };
 }
 
-async function crashCleanupScheduler(client) {
+async function crashCleanupScheduler(client: Client) {
   const cfg = casino?.crash || {};
   if (cfg.enabled === false) return;
 

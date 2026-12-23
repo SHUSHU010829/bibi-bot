@@ -3,8 +3,9 @@ import "colors";
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { createVoiceChannelId, voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
+import type { Client, VoiceBasedChannel, VoiceState } from "discord.js";
 
-async function dynamicVoiceChannel(client, oldState, newState) {
+async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
     // 從 config.json 讀取"點選新增頻道"的 ID
     const CREATE_CHANNEL_ID = createVoiceChannelId;
@@ -19,6 +20,8 @@ async function dynamicVoiceChannel(client, oldState, newState) {
 
     const member = newState.member || oldState.member;
     const guild = newState.guild || oldState.guild;
+    // 成員已離開伺服器時兩邊的 member 都可能是 null
+    if (!member) return;
 
     // 當用戶加入"點選新增頻道"時（含從其他語音房切過來的情況）
     if (
@@ -84,7 +87,10 @@ async function dynamicVoiceChannel(client, oldState, newState) {
       newState.channelId !== oldState.channelId
     ) {
       try {
-        const channel = guild.channels.cache.get(newState.channelId);
+        // 動態頻道一律是語音頻道
+        const channel = guild.channels.cache.get(newState.channelId) as
+          | VoiceBasedChannel
+          | undefined;
         // 給予加入者設置狀態的權限（如果該權限存在）
         if (channel && PermissionFlagsBits.SetVoiceChannelStatus) {
           await channel.permissionOverwrites.edit(member.id, {
@@ -110,23 +116,25 @@ async function dynamicVoiceChannel(client, oldState, newState) {
       oldState.channelId !== newState.channelId
     ) {
       // 使用 setTimeout 來確保 Discord 緩存已更新
+      // setTimeout 的 callback 裡窄化不會留著，先固定住
+      const leftChannelId = oldState.channelId;
       const t = setTimeout(async () => {
         try {
           // 重新 fetch 頻道以確保成員列表最新（cache 偶爾不準）
-          const channel = await guild.channels
-            .fetch(oldState.channelId)
-            .catch(() => null);
+          const channel = (await guild.channels
+            .fetch(leftChannelId)
+            .catch(() => null)) as VoiceBasedChannel | null;
 
           if (!channel) {
             // 已被別人或 Discord 刪掉，清掉紀錄即可
-            dynamicChannels.remove(oldState.channelId);
+            dynamicChannels.remove(leftChannelId);
             return;
           }
 
           if (channel.members.size === 0) {
             const channelName = channel.name;
             await channel.delete(voiceChannel.deleteReason);
-            dynamicChannels.remove(oldState.channelId);
+            dynamicChannels.remove(leftChannelId);
 
             console.log(
               `[VOICE] Deleted empty dynamic voice channel: ${channelName}`

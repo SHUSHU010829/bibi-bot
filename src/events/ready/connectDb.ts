@@ -2,8 +2,10 @@ import "colors";
 
 import { MongoClient, Collection, Document } from "mongodb";
 import { errMessage } from "../../utils/errorInfo";
+import type { Client } from "discord.js";
+import type { BarterListing, BingoHallCardDoc, BingoHallRoundDoc, BlackjackGameDoc, BossDamageLogDoc, BossEventDoc, BossPlayerStatDoc, BossSummonStateDoc, CasinoHoldemGameDoc, CasinoLastBetDoc, ChannelActivity, CoinDepositDoc, CoinTransaction, CommandStat, CooldownReminderDoc, CountdownDoc, CounterDoc, CrashGameDoc, CreditFlagDoc, CreditProfileDoc, DonationRecordDoc, DonationSessionDoc, DragonGateGameDoc, DuelGame, DungeonRun, EventFundDonationDoc, FarmPlotDoc, FishLog, FoodDoc, FreeGamePushedDoc, GoldDepositDoc, GoldHoldingDoc, GuildClub, GuildClubApplication, GuildClubContribution, GuildClubInvitation, GuildClubLog, GuildClubMember, GuildClubQuestClaim, GuildWarehouseDaily, GuildWarehouseLog, GuildWarehouseRow, HiloGameDoc, HorseRaceGameDoc, HostedEventDoc, InviteCacheDoc, InviteRecordDoc, JackpotPoolDoc, KenoGameDoc, Kobo99WeekDoc, LevelRole, LevelTransaction, LoanDoc, LotteryDrawDoc, LotterySubscriptionDoc, LotteryTicketDoc, LotteryWheelDoc, MarketListing, MarketSale, MarketplaceMail, MessageStat, MineLog, MinesGameDoc, MiningProfileDoc, NotifySettingsDoc, OreMarketPriceDoc, PendingTransfer, PokerGameDoc, QuestAssignment, QuestProgress, QuestSettings, QuizGameDoc, RecommendationDoc, RedPacketGameDoc, ReminderDoc, ReminderJobDoc, RolePanelsDoc, RussianRouletteGameDoc, ScratchGameDoc, ServerFlagDoc, ShopRoleCacheDoc, ShopTransactionDoc, StockBroadcastDoc, StockEventDefDoc, StockEventDoc, StockInsiderTipDoc, StockKingHistoryDoc, StockMarketDoc, StockPriceDoc, StockShortDoc, StockTransactionDoc, StockTreasuryDoc, SuggestionPanelsDoc, SwordBreakDoc, TheftLogDoc, TheftProfileDoc, TowerGameDoc, TwitchLiveStateDoc, TwitchScoreFlushDoc, UnmatchedDonationDoc, UserCoinsDoc, UserInventoryDoc, UserLevelsDoc, UserPortfolioDoc, UserSettingsDoc, VoiceSession, VoiceStat, VotingProposalDoc, WantedDoc, WorkProfileDoc, WorldEventAnnouncement, WorldEventContribution, WorldEventDoc } from "../../types/db";
 
-async function connectDb(client) {
+async function connectDb(client: Client) {
   // Idempotent guard：ready 事件理論上只跑一次（handler 改用 once），
   // 但若未來新增其他觸發點仍可能被重入，這裡防止重複建立 MongoClient
   // 造成連線洩漏。
@@ -27,250 +29,250 @@ async function connectDb(client) {
 
     const dbName = "MorningBot";
     const database = mongoClient.db(dbName);
-    const collection = database.collection("FoodList");
+    const collection = database.collection<FoodDoc>("FoodList");
     const gaslightCollection = database.collection("GaslightPost");
 
     // Statbot collections
-    const messageStatsCollection = database.collection("MessageStats");
-    const voiceStatsCollection = database.collection("VoiceStats");
-    const channelActivityCollection = database.collection("ChannelActivity");
+    const messageStatsCollection = database.collection<MessageStat>("MessageStats");
+    const voiceStatsCollection = database.collection<VoiceStat>("VoiceStats");
+    const channelActivityCollection = database.collection<ChannelActivity>("ChannelActivity");
 
     // Voting system collection
-    const votingProposalsCollection = database.collection("VotingProposals");
+    const votingProposalsCollection = database.collection<VotingProposalDoc>("VotingProposals");
 
     // Role panels collection (遊戲身份組面板設定)
-    const rolePanelsCollection = database.collection("RolePanels");
+    const rolePanelsCollection = database.collection<RolePanelsDoc>("RolePanels");
 
     // Suggestion panels collection (建議系統面板設定 + 排程刪除)
-    const suggestionPanelsCollection = database.collection("SuggestionPanels");
+    const suggestionPanelsCollection = database.collection<SuggestionPanelsDoc>("SuggestionPanels");
 
     // 喜加一 (限免) 推播去重
-    const freeGamesCollection = database.collection("FreeGamesPushed");
+    const freeGamesCollection = database.collection<FreeGamePushedDoc>("FreeGamesPushed");
 
     // Kobo 每日 99 書單（每週一份）+ 每日推播紀錄
-    const kobo99WeeksCollection = database.collection("Kobo99Weeks");
+    const kobo99WeeksCollection = database.collection<Kobo99WeekDoc>("Kobo99Weeks");
     // Readmoo 每日 99 書單（結構同 Kobo99Weeks）
-    const readmoo99WeeksCollection = database.collection("Readmoo99Weeks");
+    const readmoo99WeeksCollection = database.collection<Kobo99WeekDoc>("Readmoo99Weeks");
 
     // 等級系統 collections
-    const userLevelsCollection = database.collection("UserLevels");
-    const levelTransactionsCollection = database.collection("LevelTransactions");
+    const userLevelsCollection = database.collection<UserLevelsDoc>("UserLevels");
+    const levelTransactionsCollection = database.collection<LevelTransaction>("LevelTransactions");
     const dailyCheckinCollection = database.collection("DailyCheckin");
-    const levelRolesCollection = database.collection("LevelRoles");
-    const voiceSessionsCollection = database.collection("VoiceSessions");
+    const levelRolesCollection = database.collection<LevelRole>("LevelRoles");
+    const voiceSessionsCollection = database.collection<VoiceSession>("VoiceSessions");
 
     // 金幣系統 collections
-    const userCoinsCollection = database.collection("UserCoins");
-    const coinTransactionsCollection = database.collection("CoinTransactions");
+    const userCoinsCollection = database.collection<UserCoinsDoc>("UserCoins");
+    const coinTransactionsCollection = database.collection<CoinTransaction>("CoinTransactions");
 
     // 21 點對局狀態（in-flight + 結算後保留一段時間）
-    const blackjackGamesCollection = database.collection("BlackjackGames");
+    const blackjackGamesCollection = database.collection<BlackjackGameDoc>("BlackjackGames");
 
     // HI-LO 對局狀態
-    const hiloGamesCollection = database.collection("HiloGames");
+    const hiloGamesCollection = database.collection<HiloGameDoc>("HiloGames");
 
     // 爬塔對局狀態
-    const towerGamesCollection = database.collection("TowerGames");
+    const towerGamesCollection = database.collection<TowerGameDoc>("TowerGames");
 
     // 踩地雷對局狀態
-    const minesGamesCollection = database.collection("MinesGames");
+    const minesGamesCollection = database.collection<MinesGameDoc>("MinesGames");
 
     // 刮刮樂對局狀態
-    const scratchGamesCollection = database.collection("ScratchGames");
+    const scratchGamesCollection = database.collection<ScratchGameDoc>("ScratchGames");
 
     // 尋寶（Keno）對局狀態
-    const kenoGamesCollection = database.collection("KenoGames");
+    const kenoGamesCollection = database.collection<KenoGameDoc>("KenoGames");
 
     // 射龍門對局狀態
-    const dragonGateGamesCollection = database.collection("DragonGateGames");
+    const dragonGateGamesCollection = database.collection<DragonGateGameDoc>("DragonGateGames");
 
     // 火箭（Crash）對局紀錄（每局獨立，純歷史用）
-    const crashGamesCollection = database.collection("CrashGames");
+    const crashGamesCollection = database.collection<CrashGameDoc>("CrashGames");
 
     // 輪盤對局狀態
     const rouletteGamesCollection = database.collection("RouletteGames");
 
     // 德州撲克牌桌狀態（多人，channel-scoped）
-    const pokerGamesCollection = database.collection("PokerGames");
+    const pokerGamesCollection = database.collection<PokerGameDoc>("PokerGames");
 
     // 賽馬牌桌狀態（多人，channel-scoped 售票 → 開賽 → 結算）
-    const horseRaceGamesCollection = database.collection("HorseRaceGames");
+    const horseRaceGamesCollection = database.collection<HorseRaceGameDoc>("HorseRaceGames");
 
     // 單人德州撲克（Casino Hold'em）對局狀態
-    const casinoHoldemGamesCollection = database.collection("CasinoHoldemGames");
+    const casinoHoldemGamesCollection = database.collection<CasinoHoldemGameDoc>("CasinoHoldemGames");
 
     // 搶紅包（channel-scoped，限時搶 → 未搶完退款收尾）
-    const redPacketGamesCollection = database.collection("RedPacketGames");
+    const redPacketGamesCollection = database.collection<RedPacketGameDoc>("RedPacketGames");
 
     // 俄羅斯輪盤牌桌（channel-scoped 等候 → 開轉結算）
-    const russianRouletteGamesCollection = database.collection("RussianRouletteGames");
+    const russianRouletteGamesCollection = database.collection<RussianRouletteGameDoc>("RussianRouletteGames");
 
     // 賓果大廳：排程式群組賓果（場次 + 卡片）
-    const bingoHallRoundsCollection = database.collection("BingoHallRounds");
-    const bingoHallCardsCollection = database.collection("BingoHallCards");
+    const bingoHallRoundsCollection = database.collection<BingoHallRoundDoc>("BingoHallRounds");
+    const bingoHallCardsCollection = database.collection<BingoHallCardDoc>("BingoHallCards");
 
     // 賭場「再來一局」：每位玩家每款遊戲的上一注參數
-    const casinoLastBetsCollection = database.collection("CasinoLastBets");
+    const casinoLastBetsCollection = database.collection<CasinoLastBetDoc>("CasinoLastBets");
 
     // 商店系統 collections
-    const userInventoryCollection = database.collection("UserInventory");
-    const shopTransactionsCollection = database.collection("ShopTransactions");
-    const shopRoleCacheCollection = database.collection("ShopRoleCache");
+    const userInventoryCollection = database.collection<UserInventoryDoc>("UserInventory");
+    const shopTransactionsCollection = database.collection<ShopTransactionDoc>("ShopTransactions");
+    const shopRoleCacheCollection = database.collection<ShopRoleCacheDoc>("ShopRoleCache");
 
     // Twitch chat 同步去重
-    const twitchScoreFlushesCollection = database.collection("TwitchScoreFlushes");
+    const twitchScoreFlushesCollection = database.collection<TwitchScoreFlushDoc>("TwitchScoreFlushes");
 
     // Twitch 開台通知狀態 (login → 上次通知過的 streamId)
-    const twitchLiveStateCollection = database.collection("TwitchLiveState");
+    const twitchLiveStateCollection = database.collection<TwitchLiveStateDoc>("TwitchLiveState");
 
     // 樂透系統 collections
-    const lotteryDrawsCollection = database.collection("LotteryDraws");
-    const lotteryTicketsCollection = database.collection("LotteryTickets");
-    const lotterySubscriptionsCollection = database.collection("LotterySubscriptions");
-    const lotteryWheelsCollection = database.collection("LotteryWheels");
+    const lotteryDrawsCollection = database.collection<LotteryDrawDoc>("LotteryDraws");
+    const lotteryTicketsCollection = database.collection<LotteryTicketDoc>("LotteryTickets");
+    const lotterySubscriptionsCollection = database.collection<LotterySubscriptionDoc>("LotterySubscriptions");
+    const lotteryWheelsCollection = database.collection<LotteryWheelDoc>("LotteryWheels");
 
     // 拉霸 jackpot 累積彩池（每 guild 一筆）
-    const jackpotPoolCollection = database.collection("JackpotPool");
+    const jackpotPoolCollection = database.collection<JackpotPoolDoc>("JackpotPool");
 
     // 待收轉帳 / 贈送（收帳者可拒收，24 小時未答覆自動退回，收下才真正扣款/扣物）
-    const pendingTransfersCollection = database.collection("PendingTransfers");
+    const pendingTransfersCollection = database.collection<PendingTransfer>("PendingTransfers");
 
     // 定期存款
-    const coinDepositsCollection = database.collection("CoinDeposits");
+    const coinDepositsCollection = database.collection<CoinDepositDoc>("CoinDeposits");
 
     // 銀行系統：信用分、黃金存摺、黃金定存、活期存款、貸款
-    const creditProfilesCollection = database.collection("CreditProfiles");
-    const goldHoldingsCollection = database.collection("GoldHoldings");
-    const goldDepositsCollection = database.collection("GoldDeposits");
+    const creditProfilesCollection = database.collection<CreditProfileDoc>("CreditProfiles");
+    const goldHoldingsCollection = database.collection<GoldHoldingDoc>("GoldHoldings");
+    const goldDepositsCollection = database.collection<GoldDepositDoc>("GoldDeposits");
     const savingsAccountsCollection = database.collection("SavingsAccounts");
-    const loansCollection = database.collection("Loans");
-    const creditFlagsCollection = database.collection("CreditFlags");
+    const loansCollection = database.collection<LoanDoc>("Loans");
+    const creditFlagsCollection = database.collection<CreditFlagDoc>("CreditFlags");
 
     // 救濟金領取紀錄（連續天數、最後領取日期）
     const welfareClaimsCollection = database.collection("WelfareClaims");
 
     // 任務進度（每日/每週任務的進度與領取狀態）
-    const questProgressCollection = database.collection("QuestProgress");
+    const questProgressCollection = database.collection<QuestProgress>("QuestProgress");
 
     // 任務通知偏好（每位玩家的「完成 DM 通知」開關）
-    const questSettingsCollection = database.collection("QuestSettings");
+    const questSettingsCollection = database.collection<QuestSettings>("QuestSettings");
 
     // 全服永久旗標（例：主線活動達標後解鎖深層礦脈）。不是會過期的 buff，
     // 所以不放 WorldEvents，獨立一張 (guildId, key) 唯一的小表。
-    const serverFlagsCollection = database.collection("ServerFlags");
+    const serverFlagsCollection = database.collection<ServerFlagDoc>("ServerFlags");
 
     // 任務指派（每位玩家每期被隨機指派的任務清單 + 重抽/跳過額度）
-    const questAssignmentsCollection = database.collection("QuestAssignments");
+    const questAssignmentsCollection = database.collection<QuestAssignment>("QuestAssignments");
 
     // 經濟健康快照（每日聚合，用於通膨追蹤）
     const economySnapshotsCollection = database.collection("EconomySnapshots");
 
     // 成員自辦活動 collections
-    const hostedEventsCollection = database.collection("HostedEvents");
-    const eventFundDonationsCollection = database.collection("EventFundDonations");
+    const hostedEventsCollection = database.collection<HostedEventDoc>("HostedEvents");
+    const eventFundDonationsCollection = database.collection<EventFundDonationDoc>("EventFundDonations");
 
     // 有獎問答
-    const quizGamesCollection = database.collection("QuizGames");
+    const quizGamesCollection = database.collection<QuizGameDoc>("QuizGames");
 
     // 推薦頻道紀錄（餐廳/酒吧/飲料/娛樂）
-    const recommendationsCollection = database.collection("Recommendations");
+    const recommendationsCollection = database.collection<RecommendationDoc>("Recommendations");
 
     // 邀請追蹤 collections
-    const inviteCacheCollection = database.collection("InviteCache");
-    const inviteRecordsCollection = database.collection("InviteRecords");
+    const inviteCacheCollection = database.collection<InviteCacheDoc>("InviteCache");
+    const inviteRecordsCollection = database.collection<InviteRecordDoc>("InviteRecords");
 
     // 股市系統 collections
-    const stockMarketCollection = database.collection("StockMarket");
-    const stockPricesCollection = database.collection("StockPrices");
-    const userPortfolioCollection = database.collection("UserPortfolio");
-    const stockTransactionsCollection = database.collection("StockTransactions");
-    const stockEventsCollection = database.collection("StockEvents");
-    const stockEventDefsCollection = database.collection("StockEventDefs");
-    const stockBroadcastCollection = database.collection("StockBroadcast");
-    const stockShortsCollection = database.collection("StockShorts");
-    const stockTreasuryCollection = database.collection("StockTreasury");
-    const stockInsiderTipsCollection = database.collection("StockInsiderTips");
-    const stockKingHistoryCollection = database.collection("StockKingHistory");
+    const stockMarketCollection = database.collection<StockMarketDoc>("StockMarket");
+    const stockPricesCollection = database.collection<StockPriceDoc>("StockPrices");
+    const userPortfolioCollection = database.collection<UserPortfolioDoc>("UserPortfolio");
+    const stockTransactionsCollection = database.collection<StockTransactionDoc>("StockTransactions");
+    const stockEventsCollection = database.collection<StockEventDoc>("StockEvents");
+    const stockEventDefsCollection = database.collection<StockEventDefDoc>("StockEventDefs");
+    const stockBroadcastCollection = database.collection<StockBroadcastDoc>("StockBroadcast");
+    const stockShortsCollection = database.collection<StockShortDoc>("StockShorts");
+    const stockTreasuryCollection = database.collection<StockTreasuryDoc>("StockTreasury");
+    const stockInsiderTipsCollection = database.collection<StockInsiderTipDoc>("StockInsiderTips");
+    const stockKingHistoryCollection = database.collection<StockKingHistoryDoc>("StockKingHistory");
 
     // 挖礦系統 collections
-    const miningProfilesCollection = database.collection("MiningProfiles");
-    const mineLogsCollection = database.collection("MineLogs");
+    const miningProfilesCollection = database.collection<MiningProfileDoc>("MiningProfiles");
+    const mineLogsCollection = database.collection<MineLog>("MineLogs");
 
     // 釣魚系統 collections（Phase S4）
-    const fishLogsCollection = database.collection("FishLogs");
+    const fishLogsCollection = database.collection<FishLog>("FishLogs");
 
     // 農場系統 collections（Phase D）
-    const farmPlotsCollection = database.collection("FarmPlots");
+    const farmPlotsCollection = database.collection<FarmPlotDoc>("FarmPlots");
 
     // BOSS 共鬥系統 collections（Phase C）
-    const bossEventsCollection = database.collection("BossEvents");
-    const bossDamageLogsCollection = database.collection("BossDamageLogs");
-    const bossSummonStateCollection = database.collection("BossSummonState");
+    const bossEventsCollection = database.collection<BossEventDoc>("BossEvents");
+    const bossDamageLogsCollection = database.collection<BossDamageLogDoc>("BossDamageLogs");
+    const bossSummonStateCollection = database.collection<BossSummonStateDoc>("BossSummonState");
     // 每場 × 每位玩家的輸出紀錄（user_id=null 為場次摘要列），血量預估的資料來源
-    const bossPlayerStatsCollection = database.collection("BossPlayerStats");
+    const bossPlayerStatsCollection = database.collection<BossPlayerStatDoc>("BossPlayerStats");
 
     // 公會系統 collections（Phase A）
-    const guildsClubCollection = database.collection("GuildsClub");
-    const guildClubMembersCollection = database.collection("GuildClubMembers");
-    const guildClubLogsCollection = database.collection("GuildClubLogs");
-    const guildClubInvitationsCollection = database.collection("GuildClubInvitations");
-    const guildClubApplicationsCollection = database.collection("GuildClubApplications");
-    const guildClubQuestClaimsCollection = database.collection("GuildClubQuestClaims");
-    const guildClubContributionsCollection = database.collection("GuildClubContributions");
-    const guildClubWarehouseCollection = database.collection("GuildClubWarehouse");
-    const guildClubWarehouseLogsCollection = database.collection("GuildClubWarehouseLogs");
-    const guildClubWarehouseDailyCollection = database.collection("GuildClubWarehouseDaily");
+    const guildsClubCollection = database.collection<GuildClub>("GuildsClub");
+    const guildClubMembersCollection = database.collection<GuildClubMember>("GuildClubMembers");
+    const guildClubLogsCollection = database.collection<GuildClubLog>("GuildClubLogs");
+    const guildClubInvitationsCollection = database.collection<GuildClubInvitation>("GuildClubInvitations");
+    const guildClubApplicationsCollection = database.collection<GuildClubApplication>("GuildClubApplications");
+    const guildClubQuestClaimsCollection = database.collection<GuildClubQuestClaim>("GuildClubQuestClaims");
+    const guildClubContributionsCollection = database.collection<GuildClubContribution>("GuildClubContributions");
+    const guildClubWarehouseCollection = database.collection<GuildWarehouseRow>("GuildClubWarehouse");
+    const guildClubWarehouseLogsCollection = database.collection<GuildWarehouseLog>("GuildClubWarehouseLogs");
+    const guildClubWarehouseDailyCollection = database.collection<GuildWarehouseDaily>("GuildClubWarehouseDaily");
 
     // 世界事件 collections（全服共同目標）
-    const worldEventsCollection = database.collection("WorldEvents");
-    const worldEventContributionsCollection = database.collection("WorldEventContributions");
-    const worldEventAnnouncementsCollection = database.collection("WorldEventAnnouncements");
+    const worldEventsCollection = database.collection<WorldEventDoc>("WorldEvents");
+    const worldEventContributionsCollection = database.collection<WorldEventContribution>("WorldEventContributions");
+    const worldEventAnnouncementsCollection = database.collection<WorldEventAnnouncement>("WorldEventAnnouncements");
 
     // 打工系統 collection（記每位玩家的打工冷卻）
-    const workProfilesCollection = database.collection("WorkProfiles");
+    const workProfilesCollection = database.collection<WorkProfileDoc>("WorkProfiles");
 
     // 地下城決鬥對局狀態
-    const duelGamesCollection = database.collection("DuelGames");
+    const duelGamesCollection = database.collection<DuelGame>("DuelGames");
 
     // 盜賊系統 collections（惡名/防身狀態、通緝榜、竊案紀錄）
-    const theftProfilesCollection = database.collection("TheftProfiles");
-    const wantedListCollection = database.collection("WantedList");
-    const theftLogsCollection = database.collection("TheftLogs");
+    const theftProfilesCollection = database.collection<TheftProfileDoc>("TheftProfiles");
+    const wantedListCollection = database.collection<WantedDoc>("WantedList");
+    const theftLogsCollection = database.collection<TheftLogDoc>("TheftLogs");
 
     // 地下城戰鬥紀錄（Phase H+ 多回合 HP 戰鬥日誌）：30 天 TTL
-    const dungeonRunsCollection = database.collection("DungeonRuns");
+    const dungeonRunsCollection = database.collection<DungeonRun>("DungeonRuns");
 
     // 傳說之劍斷裂紀錄（雙週斷劍榜資料源）：TTL 由 swordBreaker.breakLogTtlDays 設
-    const swordBreaksCollection = database.collection("SwordBreaks");
+    const swordBreaksCollection = database.collection<SwordBreakDoc>("SwordBreaks");
 
     // 市集掛單（擺攤/換礦/徵求/競標）
-    const marketListingsCollection = database.collection("MarketListings");
+    const marketListingsCollection = database.collection<MarketListing>("MarketListings");
 
     // 交易所掛單（玩家對玩家物物交換）
-    const barterListingsCollection = database.collection("BarterListings");
+    const barterListingsCollection = database.collection<BarterListing>("BarterListings");
 
     // 市集 / 交易所退款信箱：背包滿時退回的礦石暫存在此
-    const marketplaceMailboxCollection = database.collection("MarketplaceMailbox");
+    const marketplaceMailboxCollection = database.collection<MarketplaceMail>("MarketplaceMailbox");
 
     // 市集成交樣本（算近期單價中位數，供反洗幣溢價偵測）
-    const marketSalesCollection = database.collection("MarketSales");
+    const marketSalesCollection = database.collection<MarketSale>("MarketSales");
 
     // 打工 / 挖礦到點通知訂閱
-    const cooldownRemindersCollection = database.collection("CooldownReminders");
+    const cooldownRemindersCollection = database.collection<CooldownReminderDoc>("CooldownReminders");
 
     // 通知總開關（master switch）：(userId, guildId) 唯一
-    const notifySettingsCollection = database.collection("NotifySettings");
+    const notifySettingsCollection = database.collection<NotifySettingsDoc>("NotifySettings");
 
     // 礦石每日市價（Phase F）：一天一份 doc，date 為 YYYYMMDD
-    const oreMarketPricesCollection = database.collection("OreMarketPrices");
+    const oreMarketPricesCollection = database.collection<OreMarketPriceDoc>("OreMarketPrices");
 
     // 限時活動公告去重（Phase S5）：(eventId, phase, occurrence) 唯一，避免每分鐘掃描重發
     const eventAnnouncementsCollection = database.collection("EventAnnouncements");
 
     // 抖內系統 collections（與 bibi-website 共用，website 唯讀）
-    const donationSessionsCollection = database.collection("DonationSessions");
-    const donationRecordsCollection = database.collection("DonationRecords");
-    const unmatchedDonationsCollection = database.collection("UnmatchedDonations");
+    const donationSessionsCollection = database.collection<DonationSessionDoc>("DonationSessions");
+    const donationRecordsCollection = database.collection<DonationRecordDoc>("DonationRecords");
+    const unmatchedDonationsCollection = database.collection<UnmatchedDonationDoc>("UnmatchedDonations");
 
     // Dashboard 稽核日誌：所有 admin API 寫入操作都會留一筆
     const dashboardAuditLogCollection = database.collection("DashboardAuditLog");
@@ -279,10 +281,10 @@ async function connectDb(client) {
     const cronJobLogCollection = database.collection("CronJobLog");
 
     // 使用者個人偏好（公開資料 opt-in 等）
-    const userSettingsCollection = database.collection("UserSettings");
+    const userSettingsCollection = database.collection<UserSettingsDoc>("UserSettings");
 
     // 指令使用量統計（每 10 分鐘批次 flush，純粹用來看哪些指令冷門可合併）
-    const commandStatsCollection = database.collection("CommandStats");
+    const commandStatsCollection = database.collection<CommandStat>("CommandStats");
 
     // 玩家問卷調查回應（每位玩家每 guild 一筆）
     const surveyResponsesCollection = database.collection("SurveyResponses");
@@ -291,17 +293,17 @@ async function connectDb(client) {
     const gameRoomsCollection = database.collection("GameRooms");
 
     // 通用流水號計數器（_id 例：gameRoom:<guildId>）
-    const countersCollection = database.collection("Counters");
+    const countersCollection = database.collection<CounterDoc>("Counters");
 
     // 周表 RSS 已貼文記錄（避免同一篇貼文重複貼到同一個 thread）
     const rssWeeklyPostsCollection = database.collection("RssWeeklyPosts");
 
     // 日期倒數提醒（管理員設定，里程碑天數自動播報）
-    const countdownsCollection = database.collection("Countdowns");
+    const countdownsCollection = database.collection<CountdownDoc>("Countdowns");
 
     // 提醒事項（/提醒）：提醒本體 + 排好的單次私訊任務
-    const remindersCollection = database.collection("Reminders");
-    const reminderJobsCollection = database.collection("ReminderJobs");
+    const remindersCollection = database.collection<ReminderDoc>("Reminders");
+    const reminderJobsCollection = database.collection<ReminderJobDoc>("ReminderJobs");
 
     client.database = database;
     client.collection = collection;
@@ -784,14 +786,20 @@ async function connectDb(client) {
     // 型別限制：Mongo TTL 只認 BSON Date；數字時間欄（如 BossEvents.settled_at）改用 cron 清。
     {
       const { dbMaintenance: dbm } = require("../../config");
-      const days = (n) => Math.max(1, Math.round(n * 86400));
-      const ttl = async (col, key, retDays, name, extra = {}) => {
+      const days = (n: number) => Math.max(1, Math.round(n * 86400));
+      const ttl = async (
+        col: Collection<any>,
+        key: string,
+        retDays: number,
+        name: string,
+        extra: Record<string, unknown> = {},
+      ) => {
         await col
           .createIndex(
             { [key]: 1 },
             { expireAfterSeconds: days(retDays), name, ...extra },
           )
-          .catch((e) =>
+          .catch((e: Error) =>
             console.log(`[WARN] TTL 索引 ${name} 建立失敗：${e.message}`.yellow),
           );
       };
@@ -844,7 +852,8 @@ async function connectDb(client) {
     // - inv_user_guild：是 inv_user_guild_item 的前綴，查整包背包走複合索引即可。
     // - audit_ts_desc / cron_log_time_desc：單欄反向索引，對應的 TTL 升冪索引反向掃描即可，
     //   且 cron 只有帶 name 的查詢（走 cron_log_name_time）。
-    const redundantIndexes: [Collection<Document>, string][] = [
+    // 只呼叫 dropIndex，文件型別無關，所以收成 Collection<any>
+    const redundantIndexes: [Collection<any>, string][] = [
       [userInventoryCollection, "inv_user_guild"],
       [dashboardAuditLogCollection, "audit_ts_desc"],
       [cronJobLogCollection, "cron_log_time_desc"],
@@ -861,7 +870,8 @@ async function connectDb(client) {
     // 自動修補沒有 category / drawCount 的舊資料（idempotent，沒事就不動）
     try {
       const missingCategory = await collection.updateMany(
-        { $or: [{ category: { $exists: false } }, { category: null }] },
+        // 舊資料可能根本沒有 category 欄位，也可能存成 null
+        { $or: [{ category: { $exists: false } }, { category: null as unknown as undefined }] },
         { $set: { category: "lunch" } }
       );
       const missingDrawCount = await collection.updateMany(
@@ -1962,7 +1972,9 @@ async function connectDb(client) {
         .toArray();
       let migrated = 0;
       for (const p of legacy) {
-        const titles = (p.unlocked_titles || []).filter((t) => t && t !== "novice_miner");
+        const titles = (p.unlocked_titles || []).filter(
+          (t: string) => t && t !== "novice_miner",
+        );
         if (!titles.length) continue;
         await userLevelsCollection.updateOne(
           { userId: p.userId, guildId: p.guildId },
@@ -2003,7 +2015,8 @@ async function connectDb(client) {
     // 不會因為下線而失去手動設定過的顏色。idempotent。
     try {
       const accentDocs = await userLevelsCollection
-        .find({ cardAccent: { $exists: true, $nin: [null, "", "default"] } })
+        // $nin 要同時排掉「沒設定」的三種歷史值（null / 空字串 / default）
+        .find({ cardAccent: { $exists: true, $nin: [null, "", "default"] as unknown as string[] } })
         .project({ userId: 1, guildId: 1, cardAccent: 1 })
         .toArray();
       const accentNameMap = {
@@ -2015,7 +2028,7 @@ async function connectDb(client) {
       };
       let accentMigrated = 0;
       for (const u of accentDocs) {
-        const key = u.cardAccent;
+        const key = u.cardAccent as keyof typeof accentNameMap;
         if (!accentNameMap[key]) continue;
         const itemId = `accent_${key}`;
         const exists = await userInventoryCollection.findOne({

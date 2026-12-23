@@ -12,6 +12,8 @@ import { marketplace } from "../../config";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { RENEW_PREFIX } from "../../features/marketplace/marketplaceView";
 import { errMessage } from "../../utils/errorInfo";
+import type { MarketListing } from "../../types/db";
+import type { Client } from "discord.js";
 
 // 每 5 分鐘掃過期市集掛單：
 // - 首次到期且可續租（收購 / 賣單 / 物物交換 / 無人出價的競標）→ 先 DM 賣家問是否續租，
@@ -21,7 +23,7 @@ import { errMessage } from "../../utils/errorInfo";
 
 const RENEWABLE = new Set(["bulk", "bulk_sell", "swap"]);
 
-function isRenewable(listing) {
+function isRenewable(listing: MarketListing) {
   if (RENEWABLE.has(listing.listing_type)) return true;
   if (listing.listing_type === "auction" && !listing.bidder_id) return true;
   return false;
@@ -29,12 +31,12 @@ function isRenewable(listing) {
 
 const TYPE_NAME = { bulk: "收購", bulk_sell: "賣單", swap: "物物交換", auction: "競標" };
 
-function buildRenewDm(listing) {
+function buildRenewDm(listing: MarketListing) {
   const ld = marketplace?.listingDuration || {};
   const feePerDay = ld.renewFeePerDay ?? 100;
   const tiers = ld.tiers || [{ days: 1 }, { days: 3 }, { days: 7 }];
   const graceHrs = Math.round((ld.renewGraceMs ?? 21600000) / 3600000);
-  const typeName = TYPE_NAME[listing.listing_type] || "掛單";
+  const typeName = TYPE_NAME[listing.listing_type as keyof typeof TYPE_NAME] || "掛單";
 
   const container = new ContainerBuilder()
     .setAccentColor(0xf39c12)
@@ -48,7 +50,7 @@ function buildRenewDm(listing) {
       ),
     );
 
-  const row = new ActionRowBuilder();
+  const row = new ActionRowBuilder<ButtonBuilder>();
   for (const t of tiers) {
     const fee = Math.max(0, Math.floor(t.days * feePerDay));
     row.addComponents(
@@ -59,10 +61,10 @@ function buildRenewDm(listing) {
         .setStyle(ButtonStyle.Primary),
     );
   }
-  return { components: [container, row], flags: MessageFlags.IsComponentsV2 };
+  return { components: [container, row], flags: MessageFlags.IsComponentsV2 as const };
 }
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.marketListingsCollection) return { settled: 0, offered: 0 };
 
   const now = new Date();
@@ -75,6 +77,8 @@ async function sweepOnce(client) {
   let offered = 0;
   while (await cursor.hasNext()) {
     const listing = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!listing) break;
     try {
       // 首次到期且可續租 → 延後 grace，DM 問續租，本輪不結算
       if (!listing.renew_offered && isRenewable(listing)) {
@@ -84,7 +88,7 @@ async function sweepOnce(client) {
           { $set: { renew_offered: true, expires_at: new Date(now.getTime() + graceMs), updated_at: now } },
           { returnDocument: "after" },
         );
-        if (upd?.value || upd) {
+        if (upd) {
           try {
             const user = await client.users.fetch(listing.seller_id);
             await user.send(buildRenewDm(listing));
@@ -108,7 +112,7 @@ async function sweepOnce(client) {
   return { settled, offered };
 }
 
-async function marketplaceExpiryScheduler(client) {
+async function marketplaceExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "marketplace.expiry",
     label: "市集掛單到期結算",

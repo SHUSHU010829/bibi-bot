@@ -4,6 +4,7 @@ import { DateTime } from "luxon";
 import { cycleOf } from "./week";
 import { resolveSource } from "./sources";
 import type { SourceDef } from "./sources";
+import type { Kobo99Book } from "../../types/db";
 import type { Message } from "discord.js";
 
 const WEEKDAY_ZH = ["一", "二", "三", "四", "五", "六", "日"];
@@ -127,7 +128,10 @@ export const parseInboxMessage = async (
   const raw = payloads.flatMap(booksFromPayload);
 
   let unknownSource = 0;
-  const groups = new Map();
+  const groups = new Map<
+    string,
+    { source: SourceDef; cycle: ReturnType<typeof cycleOf>; books: Kobo99Book[] }
+  >();
   for (const item of raw) {
     const source = resolveSource(item?.source);
     if (!source) {
@@ -139,7 +143,7 @@ export const parseInboxMessage = async (
     const cycle = cycleOf(DateTime.fromISO(book.date, { zone: timezone }));
     const key = `${source.key}|${cycle.id}`;
     if (!groups.has(key)) groups.set(key, { source, cycle, books: [] });
-    groups.get(key).books.push(book);
+    groups.get(key)!.books.push(book);
   }
   return {
     found: payloads.length,

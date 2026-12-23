@@ -6,11 +6,12 @@ lockQuiz,
   cancelQuiz,
   isPrediction
 } from "../../features/quiz/quizGame";
+import type { Client } from "discord.js";
 
 // 預測主辦人沒回來公布答案時的保險：鎖住超過這麼久就自動取消退款，避免獎金永遠卡住
 const AUTO_HANDLE_AFTER_LOCK_MS = 24 * 60 * 60 * 1000;
 
-async function processExpiredQuizzes(client) {
+async function processExpiredQuizzes(client: Client) {
   if (!client.quizGamesCollection) return { handled: 0, stuck: 0 };
 
   // 1) 作答時間到的 ACTIVE：
@@ -65,7 +66,7 @@ async function processExpiredQuizzes(client) {
   return { handled: toHandle.length, stuck: stuck.length };
 }
 
-async function quizExpiryScheduler(client) {
+async function quizExpiryScheduler(client: Client) {
   registerCron(client, {
     name: "quiz.expiry",
     label: "問答/預測自動結算",

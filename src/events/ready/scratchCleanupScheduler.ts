@@ -5,11 +5,12 @@ import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
+import type { Client } from "discord.js";
 
 // 刮刮樂中途離場：expiresAt 過了還是 playing → 直接按既定結果結算。
 // 卡的中獎與否在買卡當下就抽定了，沒刮完不影響結果：中獎照付、槓龜歸零。
 
-async function sweepOnce(client) {
+async function sweepOnce(client: Client) {
   if (!client.scratchGamesCollection) return { settled: 0 };
 
   const now = new Date();
@@ -21,6 +22,8 @@ async function sweepOnce(client) {
   let settled = 0;
   while (await cursor.hasNext()) {
     const g = await cursor.next();
+    // hasNext() 已經確認還有文件，next() 不會回 null
+    if (!g) break;
     const win = (g.multiplier || 0) > 0;
     const payout = win ? Math.floor((g.bet || 0) * g.multiplier + 1e-9) : 0;
 
@@ -68,7 +71,7 @@ async function sweepOnce(client) {
   return { settled };
 }
 
-async function scratchCleanupScheduler(client) {
+async function scratchCleanupScheduler(client: Client) {
   const cfg = casino?.scratch || {};
   if (cfg.enabled === false) return;
 
