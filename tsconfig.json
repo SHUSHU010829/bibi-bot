@@ -19,15 +19,9 @@
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true,
-    // Phase 6：逐一打開 strict 底下的子選項，全部清乾淨之後再換成 "strict": true。
-    "strict": false,
-    "strictNullChecks": true,
-    "strictFunctionTypes": true,
-    "strictBindCallApply": true,
-    "strictPropertyInitialization": true,
-    "noImplicitThis": true,
-    "useUnknownInCatchVariables": true,
-    "alwaysStrict": true,
+    // Phase 6 完成：strict 底下的子選項全部清乾淨，這裡直接開總開關
+    // （noImplicitAny 是最後一個清完的，見 PR #881–#886）。
+    "strict": true,
     "types": ["node"]
   },
   "include": ["src/**/*"],
