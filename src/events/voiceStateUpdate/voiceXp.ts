@@ -1,7 +1,7 @@
-import "colors";
 import { levelSystem } from "../../config";
 import * as voiceSessionStore from "../../utils/voiceSessionStore";
 import type { Client, VoiceState } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function voiceXp(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
@@ -32,7 +32,7 @@ async function voiceXp(client: Client, oldState: VoiceState, newState: VoiceStat
       voiceSessionStore.remove(client, member.id, guildId).catch(() => {});
     }
   } catch (error) {
-    console.log(`[ERROR] voiceXp state update:\n${error}`.red);
+    logger.error(`voiceXp state update:\n${error}`);
   }
 }
 

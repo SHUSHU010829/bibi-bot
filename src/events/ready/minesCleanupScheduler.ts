@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 踩地雷中途離場：expiresAt 過了還是 playing → 視玩家狀態退錢
 //   - 還沒翻過任何一格：退回原始 bet
@@ -69,9 +68,8 @@ async function sweepOnce(client: Client) {
     });
 
     refunded += 1;
-    console.log(
-      `[MN] 退回未完成局 user=${g.userId} game=${g.gameId} revealed=${revealed} refund=${refund}`.gray
-    );
+    logger.debug(
+      `[MN] 退回未完成局 user=${g.userId} game=${g.gameId} revealed=${revealed} refund=${refund}`);
   }
   return { refunded };
 }

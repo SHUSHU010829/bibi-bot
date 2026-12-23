@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   ActionRowBuilder,
   ModalBuilder,
@@ -18,6 +16,7 @@ import {
 import type { ButtonInteraction, Client, ContainerBuilder, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 import type { MessageActionRowComponentBuilder } from "discord.js";
 import type { RecommendationDoc } from "../../types/db/recommendation";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -151,10 +150,9 @@ async function handleRecommendationClassify(client: Client, interaction: ButtonI
         ],
         flags: MessageFlags.IsComponentsV2,
       });
-      console.log(
+      logger.info(
         `[Recommendation] ${interaction.user.username} 改分類 ${doc.type} → ${newType} (${messageId})`
-          .cyan,
-      );
+          );
       return;
     }
 
@@ -188,10 +186,9 @@ async function handleRecommendationClassify(client: Client, interaction: ButtonI
         ],
         flags: MessageFlags.IsComponentsV2,
       });
-      console.log(
+      logger.info(
         `[Recommendation] ${interaction.user.username} 編輯推薦資訊 (${messageId})`
-          .cyan,
-      );
+          );
       return;
     }
 
@@ -225,14 +222,13 @@ async function handleRecommendationClassify(client: Client, interaction: ButtonI
           })
           .catch(() => {});
       }
-      console.log(
+      logger.info(
         `[Recommendation] ${interaction.user.username} 確認分類 [${doc.type}] (${messageId})`
-          .cyan,
-      );
+          );
       return;
     }
   } catch (error) {
-    console.log(`[ERROR] 推薦分類互動失敗：\n${error}`.red);
+    logger.error(`推薦分類互動失敗：\n${error}`);
     try {
       const payload = {
         content: "🔧 處理分類時發生錯誤，請稍後再試。",

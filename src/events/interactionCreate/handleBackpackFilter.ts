@@ -2,13 +2,13 @@
 // 玩家在 /背包 選單選擇分類後，以 ephemeral update 重新渲染對應區塊。
 // customId 格式：backpack_cat_<userId>（StringSelectMenu）
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import { buildBackpackView, BACKPACK_CATEGORIES } from "../../features/shop/backpackView";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import type { Client, StringSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 const PREFIX = "backpack_cat_";
 
@@ -47,7 +47,7 @@ async function handleBackpackFilter(client: Client, interaction: StringSelectMen
     appendNav(view, interaction.user.id, "backpack");
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] backpack_cat handler:\n${err}`.red);
+    logger.error(`backpack_cat handler:\n${err}`);
     await interaction.followUp({
       content: "🔧 切換分類失敗，請稍後再試。",
       flags: MessageFlags.Ephemeral,

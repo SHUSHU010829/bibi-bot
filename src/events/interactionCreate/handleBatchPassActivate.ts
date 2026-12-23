@@ -1,7 +1,6 @@
 // 從 /背包「通行證」分類點「啟用」連續通行證（同時解鎖連續挖礦與連續釣魚）
 // customId: batch_activate_pass_<ownerId>
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   MessageFlags,
@@ -20,6 +19,7 @@ import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleBatchPassActivate(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -121,7 +121,7 @@ async function handleBatchPassActivate(client: Client, interaction: ButtonIntera
     appendNav(view, interaction.user.id, "backpack");
     await interaction.editReply(view).catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] batch_activate_pass handler:\n${err}\n${errStack(err)}`.red);
+    logger.error(`batch_activate_pass handler:\n${err}\n${errStack(err)}`);
     await interaction
       .followUp({
         content: "🔧 啟用失敗，請呼叫舒舒！",

@@ -1,4 +1,3 @@
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import {
@@ -10,6 +9,7 @@ import {
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleCoinHistoryButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
@@ -62,7 +62,7 @@ async function handleCoinHistoryButton(client: Client, interaction: ButtonIntera
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] handleCoinHistoryButton:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleCoinHistoryButton:\n${error}\n${errStack(error)}`);
     await interaction
       .editReply({ content: "❌ 翻頁失敗，請重新呼叫 `/我的金流紀錄`。" })
       .catch(() => {});

@@ -5,7 +5,6 @@
 // 亡靈制一律 compute-on-read（只存 expires_at），過期即自動失效，不靠排程清欄位。
 // 純結算類 cron，失敗只 log，不影響玩家流程。
 
-import "colors";
 
 import { registerCron } from "../../utils/cronRegistry";
 import {
@@ -20,6 +19,7 @@ import * as swordBreakService from "../../features/dungeon/swordBreakService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const MEDALS = swordBreakService.MEDALS;
 
@@ -129,9 +129,8 @@ async function processGuild(
     /* noop */
   }
 
-  console.log(
-    `[DUNGEON] 斷劍王結算 guild=${guildId} winner=${winnerId} breaks=${ranking[0].breaks}（${window.label}）`.cyan,
-  );
+  logger.info(
+    `[DUNGEON] 斷劍王結算 guild=${guildId} winner=${winnerId} breaks=${ranking[0].breaks}（${window.label}）`);
   return { guildId, winnerId, breaks: ranking[0].breaks };
 }
 
@@ -141,7 +140,7 @@ async function runSwordBreakerRank(client: Client) {
   const expiresAt = swordBreakService.currentWindow().end.getTime();
   const guildIds = await swordBreakService.guildsWithBreaks(client, window);
   if (!guildIds.length) {
-    console.log(`[DUNGEON] ${window.label} 無斷劍紀錄，跳過斷劍王結算`.gray);
+    logger.debug(`[DUNGEON] ${window.label} 無斷劍紀錄，跳過斷劍王結算`);
     return { processed: 0 };
   }
   let processed = 0;
@@ -150,7 +149,7 @@ async function runSwordBreakerRank(client: Client) {
       const r = await processGuild(client, guildId, window, expiresAt);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[DUNGEON] 斷劍王結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
+      logger.warn(`[DUNGEON] 斷劍王結算失敗 guild=${guildId}: ${errMessage(e)}`);
     }
   }
   return { processed };

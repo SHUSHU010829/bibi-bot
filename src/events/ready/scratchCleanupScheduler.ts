@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 刮刮樂中途離場：expiresAt 過了還是 playing → 直接按既定結果結算。
 // 卡的中獎與否在買卡當下就抽定了，沒刮完不影響結果：中獎照付、槓龜歸零。
@@ -64,9 +63,8 @@ async function sweepOnce(client: Client) {
     });
 
     settled += 1;
-    console.log(
-      `[SC] 結算未刮完卡 user=${g.userId} game=${g.gameId} win=${win} payout=${payout}`.gray
-    );
+    logger.debug(
+      `[SC] 結算未刮完卡 user=${g.userId} game=${g.gameId} win=${win} payout=${payout}`);
   }
   return { settled };
 }

@@ -1,5 +1,3 @@
-import "colors";
-
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -10,6 +8,7 @@ import { theft } from "../../config";
 import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
 import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每週結算治安基金：發給本週逮捕人數最多的獵人，並在通緝廣播頻道公告。
 async function payoutOnce(client: Client) {
@@ -44,9 +43,8 @@ async function payoutOnce(client: Client) {
         new TextDisplayBuilder().setContent("-# 治安基金由被逮贖罪金與自首保釋金累積 · 下週再戰")
       );
     await ch.send({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => {});
-    console.log(
-      `[THEFT] 治安基金週結算：pool=${res.pool} winners=${res.winners.map((w) => `${w.userId}(+${w.amount})`).join(",")}`.cyan
-    );
+    logger.info(
+      `[THEFT] 治安基金週結算：pool=${res.pool} winners=${res.winners.map((w) => `${w.userId}(+${w.amount})`).join(",")}`);
   }
   await theftBoard.refresh(client);
   return res || { paid: false };

@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import { coinSystem, bank } from "../../config";
@@ -11,6 +10,7 @@ import { fmt } from "../../features/bank/bankView";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, StringSelectMenuInteraction, UserSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -42,7 +42,7 @@ async function handleBankButton(client: Client, interaction: ButtonInteraction |
     const modal = buildModal(ownerId, action.slice(5));
     if (!modal) return;
     return (interaction as ButtonInteraction).showModal(modal).catch((e) => {
-      console.log(`[ERROR] handleBankButton showModal: ${e.message}`.red);
+      logger.error(`handleBankButton showModal: ${e.message}`);
     });
   }
   // 選定收款人 → 跳出轉帳金額 Modal
@@ -51,7 +51,7 @@ async function handleBankButton(client: Client, interaction: ButtonInteraction |
     if (!targetId) return;
     return (interaction as UserSelectMenuInteraction)
       .showModal(buildTransferModal(ownerId, targetId)).catch((e) => {
-      console.log(`[ERROR] handleBankButton transfer modal: ${e.message}`.red);
+      logger.error(`handleBankButton transfer modal: ${e.message}`);
     });
   }
 
@@ -157,7 +157,7 @@ async function handleBankButton(client: Client, interaction: ButtonInteraction |
       return show("gold", `✅ 黃金定存到期領回 **${fmt(res.payoutUnits)}** ${uLabel}`);
     }
   } catch (error) {
-    console.log(`[ERROR] handleBankButton:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleBankButton:\n${error}\n${errStack(error)}`);
     await interaction.editReply({ content: "🔧 操作失敗，請稍後再試。" }).catch(() => {});
   }
 }

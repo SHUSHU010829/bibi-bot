@@ -1,5 +1,3 @@
-import "colors";
-
 import { MessageFlags } from "discord.js";
 
 import { registerCron } from "../../utils/cronRegistry";
@@ -12,6 +10,7 @@ buildAnnouncementContainer,
 import type { Client, SendableChannels } from "discord.js";
 import type { WithId } from "mongodb";
 import type { CountdownDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 async function markDone(
   client: Client,
@@ -53,12 +52,12 @@ async function runCheck(client: Client) {
         })
         .then(() => (posted += 1))
         .catch((e) =>
-          console.log(`[COUNTDOWN] 播報失敗 ${doc._id}：${e?.message || e}`.yellow),
+          logger.warn(`[COUNTDOWN] 播報失敗 ${doc._id}：${e?.message || e}`),
         );
     }
     // 頻道不存在也標記，避免每天對死頻道重試。
     await markDone(client, doc, due).catch((e) =>
-      console.log(`[COUNTDOWN] 更新狀態失敗 ${doc._id}：${e?.message || e}`.yellow),
+      logger.warn(`[COUNTDOWN] 更新狀態失敗 ${doc._id}：${e?.message || e}`),
     );
   }
 
@@ -86,7 +85,7 @@ async function runIntervalTick(client: Client) {
       })
       .then(() => (posted += 1))
       .catch((e) =>
-        console.log(`[COUNTDOWN] 期間提醒發送失敗 ${doc._id}：${e?.message || e}`.yellow),
+        logger.warn(`[COUNTDOWN] 期間提醒發送失敗 ${doc._id}：${e?.message || e}`),
       );
   }
 
@@ -95,7 +94,7 @@ async function runIntervalTick(client: Client) {
 
 async function countdownScheduler(client: Client) {
   if (!cfg?.enabled) {
-    console.log(`[COUNTDOWN] 倒數提醒未啟用，跳過排程`.gray);
+    logger.debug(`[COUNTDOWN] 倒數提醒未啟用，跳過排程`);
     return;
   }
   registerCron(client, {

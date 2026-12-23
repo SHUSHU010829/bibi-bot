@@ -7,11 +7,11 @@
 //    （例如 90 天 premium 還沒到、但 30 天 standard 已到 → 不能移除）
 // 3. 永久記錄（VIP）視為「永遠最新」，會擋住同 role 的所有過期移除
 
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { donation } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function sweepOnce(client: Client) {
   if (!client.donationRecordsCollection) return { processed: 0 };
@@ -58,13 +58,11 @@ async function sweepOnce(client: Client) {
             await member.roles
               .remove(roleId, `donation role expired: trade=${record.tradeNo}`)
               .catch((e) => {
-                console.log(
-                  `[DONATION] 移除身分組失敗 user=${record.userId} role=${roleId}: ${e.message}`.yellow,
-                );
+                logger.warn(
+                  `[DONATION] 移除身分組失敗 user=${record.userId} role=${roleId}: ${e.message}`);
               });
-            console.log(
-              `[DONATION] 身分組到期移除 user=${record.userId} role=${record.roleId} trade=${record.tradeNo}`.gray,
-            );
+            logger.debug(
+              `[DONATION] 身分組到期移除 user=${record.userId} role=${record.roleId} trade=${record.tradeNo}`);
           }
         }
       }
@@ -83,13 +81,12 @@ async function sweepOnce(client: Client) {
       );
       processed += 1;
     } catch (err) {
-      console.log(
-        `[ERROR] donation role expire trade=${record.tradeNo}: ${errMessage(err)}`.red,
-      );
+      logger.error(
+        `donation role expire trade=${record.tradeNo}: ${errMessage(err)}`);
     }
   }
   if (processed > 0) {
-    console.log(`[DONATION] 身分組過期掃描：處理 ${processed} 筆`.gray);
+    logger.debug(`[DONATION] 身分組過期掃描：處理 ${processed} 筆`);
   }
   return { processed };
 }

@@ -9,7 +9,6 @@
 //
 // 所有按鈕必驗 owner。
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags, ContainerBuilder, TextDisplayBuilder, SeparatorBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
@@ -277,7 +276,7 @@ async function runBattleAndRender(client: Client, interaction: ButtonInteraction
           .catch(() => {});
       }
     } catch (e) {
-      console.log(`[WARN] /地下城 panel 事後補登：${errMessage(e) || e}`.yellow);
+      logger.warn(`/地下城 panel 事後補登：${errMessage(e) || e}`);
     }
   })();
 }

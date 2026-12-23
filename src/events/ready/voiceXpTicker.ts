@@ -1,4 +1,3 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { levelSystem, coinSystem, questSystem } from "../../config";
 import { isVoiceXpEligible } from "../../utils/xpGuards";
@@ -9,6 +8,7 @@ import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import type { Client, VoiceBasedChannel } from "discord.js";
 import type { VoiceXpSession } from "../../types/client";
+import logger = require("../../utils/logger");
 
 async function tickVoiceXp(client: Client) {
   if (!client.userLevelsCollection) return { ticks: 0 };
@@ -89,7 +89,7 @@ async function tickVoiceXp(client: Client) {
                 notifyQuestClaim(client, notifyCtx, res.autoClaimed).catch(() => {});
               }
             })
-            .catch((e) => console.log(`[ERROR] quest voice_30: ${e}`.red));
+            .catch((e) => logger.error(`quest voice_30: ${e}`));
           questService
             .incrementProgress(client, session.userId, session.guildId, "daily_voice_60", 1, claimCtx)
             .then((res) => {
@@ -97,7 +97,7 @@ async function tickVoiceXp(client: Client) {
                 notifyQuestClaim(client, notifyCtx, res.autoClaimed).catch(() => {});
               }
             })
-            .catch((e) => console.log(`[ERROR] quest voice_60: ${e}`.red));
+            .catch((e) => logger.error(`quest voice_60: ${e}`));
         }
 
         // 語音金幣：每 N 分鐘給 1（由 minute-of-session 判斷）
@@ -126,7 +126,7 @@ async function tickVoiceXp(client: Client) {
           }
         }
       } catch (error) {
-        console.log(`[ERROR] voiceXp tick (${key}):\n${error}`.red);
+        logger.error(`voiceXp tick (${key}):\n${error}`);
       }
     }
   }
@@ -151,10 +151,10 @@ async function voiceXpTicker(client: Client) {
       });
     }
     if (dbSessions.length > 0) {
-      console.log(`[SYSTEM] voiceXpTicker 從 DB 還原 ${dbSessions.length} 筆 session`.gray);
+      logger.debug(`[SYSTEM] voiceXpTicker 從 DB 還原 ${dbSessions.length} 筆 session`);
     }
   } catch (e) {
-    console.log(`[WARNING] voiceXpTicker 從 DB 還原失敗: ${e}`.yellow);
+    logger.warn(`voiceXpTicker 從 DB 還原失敗: ${e}`);
   }
 
   // 2) sweep 目前語音中的人（保留已有 session 的 joinedAt，新進來的才寫 now）
@@ -193,7 +193,7 @@ async function voiceXpTicker(client: Client) {
       }
     }
   } catch (e) {
-    console.log(`[WARNING] voiceXpTicker initial sweep: ${e}`.yellow);
+    logger.warn(`voiceXpTicker initial sweep: ${e}`);
   }
 
   registerCron(client, {
@@ -207,9 +207,8 @@ async function voiceXpTicker(client: Client) {
   // 提醒：levelSystem.enabled 為 true 但沒設任何升級公告 channel 時 warn 一次
   const ann = levelSystem.levelUpAnnouncement;
   if (ann?.enabled && !ann.channelId && !ann.fallbackChannelId) {
-    console.log(
-      `[WARNING] levelUpAnnouncement 沒有設 channelId / fallbackChannelId，語音/反應升級時會找不到公告頻道`.yellow
-    );
+    logger.warn(
+      `levelUpAnnouncement 沒有設 channelId / fallbackChannelId，語音/反應升級時會找不到公告頻道`);
   }
 }
 

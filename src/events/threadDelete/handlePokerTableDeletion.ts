@@ -8,11 +8,11 @@
 //     裡面的 thread.archive 會因為 thread 沒了而 silent no-op，
 //     退錢與狀態更新都仍正確完成。
 
-import "colors";
 
 import { closeTable } from "../../features/casino/poker/service";
 import { errStack } from "../../utils/errorInfo";
 import type { Client, ThreadChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handlePokerTableDeletion(client: Client, thread: ThreadChannel) {
   try {
@@ -25,12 +25,11 @@ async function handlePokerTableDeletion(client: Client, thread: ThreadChannel) {
     });
     if (!doc) return;
 
-    console.log(
-      `[POKER] thread ${thread.id} 被刪 → 立刻結算 gameId=${doc.gameId} status=${doc.status}`.cyan
-    );
+    logger.info(
+      `[POKER] thread ${thread.id} 被刪 → 立刻結算 gameId=${doc.gameId} status=${doc.status}`);
     await closeTable(client, doc, { reason: "thread_deleted" });
   } catch (err) {
-    console.log(`[ERROR] handlePokerThreadDelete:\n${err}\n${errStack(err)}`.red);
+    logger.error(`handlePokerThreadDelete:\n${err}\n${errStack(err)}`);
   }
 }
 

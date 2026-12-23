@@ -1,4 +1,3 @@
-import "colors";
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -14,6 +13,7 @@ import { RENEW_PREFIX } from "../../features/marketplace/marketplaceView";
 import { errMessage } from "../../utils/errorInfo";
 import type { MarketListing } from "../../types/db";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每 5 分鐘掃過期市集掛單：
 // - 首次到期且可續租（收購 / 賣單 / 物物交換 / 無人出價的競標）→ 先 DM 賣家問是否續租，
@@ -93,7 +93,7 @@ async function sweepOnce(client: Client) {
             const user = await client.users.fetch(listing.seller_id);
             await user.send(buildRenewDm(listing));
           } catch (e) {
-            console.log(`[WARN] 續租 DM 失敗（${listing.seller_id}）：${errMessage(e) || e}`.yellow);
+            logger.warn(`續租 DM 失敗（${listing.seller_id}）：${errMessage(e) || e}`);
           }
           offered += 1;
         }
@@ -103,10 +103,10 @@ async function sweepOnce(client: Client) {
       const res = await marketplaceService.settleListing(client, listing);
       if (res) {
         settled += 1;
-        console.log(`[MARKET] 結算 #${listing.listing_id}(${listing.listing_type}) → ${res.outcome}`.gray);
+        logger.debug(`[MARKET] 結算 #${listing.listing_id}(${listing.listing_type}) → ${res.outcome}`);
       }
     } catch (e) {
-      console.log(`[ERROR] market settle ${listing.listing_id}: ${e}`.red);
+      logger.error(`market settle ${listing.listing_id}: ${e}`);
     }
   }
   return { settled, offered };

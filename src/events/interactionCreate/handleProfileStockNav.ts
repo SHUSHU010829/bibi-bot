@@ -3,7 +3,6 @@
 // customId 格式:`pf_stknav_<tab>_<page>_<ownerUid>`(見 features/profile/views/stockHoldings.js)。
 // 流程:本人按下 → 依 tab/page 重抓持股與最新報價 → 就地更新原訊息。
 
-import "colors";
 import {
   MessageFlags,
   ContainerBuilder,
@@ -19,6 +18,7 @@ import {
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleProfileStockNav(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
@@ -79,7 +79,7 @@ async function handleProfileStockNav(client: Client, interaction: ButtonInteract
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[STOCK] 持股面板導覽失敗:${errStack(err) || err}`.red);
+    logger.error(`[STOCK] 持股面板導覽失敗:${errStack(err) || err}`);
     await interaction
       .reply({ content: "❌ 操作失敗,請稍後再試。", flags: MessageFlags.Ephemeral })
       .catch(() => {});

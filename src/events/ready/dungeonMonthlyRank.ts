@@ -7,7 +7,6 @@
 //
 // 不影響玩家流程：純記錄類 cron，失敗只 log。
 
-import "colors";
 
 import { DateTime } from "luxon";
 
@@ -24,6 +23,7 @@ import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const TITLE_ID = "dungeon_conqueror";
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -103,12 +103,12 @@ async function announceConqueror(
   const announceChannelId = gameTitleService.announceChannelId();
   if (!announceChannelId) return;
   const channel = (await client.channels.fetch(announceChannelId).catch((e) => {
-    console.log(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
+    logger.warn(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);
     return null;
   })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
-    console.log(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 不是文字頻道，公告未發出`.yellow);
+    logger.warn(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 不是文字頻道，公告未發出`);
     return;
   }
 
@@ -178,7 +178,7 @@ async function processGuild(client: Client, guildId: string, window: MonthWindow
 
   const dethroned = await dethronePrevious(client, guildId, winnerId);
   await announceConqueror(client, guildId, winnerId, ranking, window, dethroned).catch((e) =>
-    console.log(`[DUNGEON] 月榜公告失敗 guild=${guildId}: ${e?.message || e}`.yellow),
+    logger.warn(`[DUNGEON] 月榜公告失敗 guild=${guildId}: ${e?.message || e}`),
   );
 
   try {
@@ -195,9 +195,8 @@ async function processGuild(client: Client, guildId: string, window: MonthWindow
     /* noop */
   }
 
-  console.log(
-    `[DUNGEON] 月度副本征服者 guild=${guildId} winner=${winnerId} clears=${ranking[0].clears}（${window.label}）`.cyan,
-  );
+  logger.info(
+    `[DUNGEON] 月度副本征服者 guild=${guildId} winner=${winnerId} clears=${ranking[0].clears}（${window.label}）`);
   return { guildId, winnerId, clears: ranking[0].clears };
 }
 
@@ -205,7 +204,7 @@ async function runMonthlyRank(client: Client) {
   const window = previousMonthWindow();
   const guildIds = await guildsWithRuns(client, window);
   if (!guildIds.length) {
-    console.log(`[DUNGEON] ${window.label} 無 5F 勝場，跳過月榜結算`.gray);
+    logger.debug(`[DUNGEON] ${window.label} 無 5F 勝場，跳過月榜結算`);
     return { processed: 0 };
   }
   let processed = 0;
@@ -214,7 +213,7 @@ async function runMonthlyRank(client: Client) {
       const r = await processGuild(client, guildId, window);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[DUNGEON] 月榜結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
+      logger.warn(`[DUNGEON] 月榜結算失敗 guild=${guildId}: ${errMessage(e)}`);
     }
   }
   return { processed };
@@ -244,7 +243,7 @@ async function dungeonMonthlyRank(client: Client) {
 
   setTimeout(() => {
     runMonthlyRank(client).catch((e) =>
-      console.log(`[DUNGEON] 開機補跑月榜結算失敗：${e?.message || e}`.yellow),
+      logger.warn(`[DUNGEON] 開機補跑月榜結算失敗：${e?.message || e}`),
     );
   }, 2 * 60 * 1000).unref?.();
 }

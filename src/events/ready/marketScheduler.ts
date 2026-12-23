@@ -25,6 +25,7 @@ import { backfillPoolStocks } from "../../features/stock/seedService";
 import * as treasuryService from "../../features/stock/treasuryService";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const SENTIMENT_LABEL = {
   bull: "🐂 牛市",
@@ -68,7 +69,7 @@ async function rotateSentimentOnce(client: Client) {
     );
     if (cfg.announce !== false) {
       await announceSentimentChange(client, prev, next).catch((e) =>
-        console.log(`[STOCK] sentiment announce failed guild=${guildId}: ${e?.message || e}`.yellow)
+        logger.warn(`[STOCK] sentiment announce failed guild=${guildId}: ${e?.message || e}`)
       );
     }
     if (prev !== next) rotated += 1;
@@ -124,7 +125,7 @@ async function tickOnce(client: Client) {
         .toArray();
     } catch (e) {
       failed += 1;
-      console.log(`[STOCK] tick 讀取個股失敗 guild=${guildId}: ${errMessage(e) || e}`.yellow);
+      logger.warn(`[STOCK] tick 讀取個股失敗 guild=${guildId}: ${errMessage(e) || e}`);
       continue;
     }
     for (const s of stocks) {
@@ -181,30 +182,31 @@ async function tickOnce(client: Client) {
           timestamp: new Date(),
           source: "tick",
         }).catch((e) =>
-          console.log(`[STOCK] tick 價格歷史寫入失敗 ${s.symbol} guild=${guildId}: ${e?.message || e}`.red)
+          logger.error(`[STOCK] tick 價格歷史寫入失敗 ${s.symbol} guild=${guildId}: ${e?.message || e}`)
         );
         ticked += 1;
       } catch (e) {
         failed += 1;
-        console.log(`[STOCK] tick 個股失敗 ${s?.symbol} guild=${guildId}: ${errMessage(e) || e}`.yellow);
+        logger.warn(`[STOCK] tick 個股失敗 ${s?.symbol} guild=${guildId}: ${errMessage(e) || e}`);
       }
     }
   }
 
   // 價格更新後掃描融券部位，浮虧過大者強制回補（斷頭）
   await runMarginScan(client).catch((e) =>
-    console.log(`[STOCK] margin scan failed: ${e?.message || e}`.yellow)
+    logger.warn(`[STOCK] margin scan failed: ${e?.message || e}`)
   );
 
   // 成功且快速的 tick 不會寫 CronJobLog（cronRegistry 只記慢 / 失敗 run），操作者
   // 無從確認「tick 還活著、有沒有在寫價」。節流心跳：每 heartbeatEvery 次 log 一次
-  // 摘要；只要有寫入失敗就必 log（紅字），讓股價凍結當下能立刻分辨是連線斷還是容量滿。
+  // 摘要；只要有寫入失敗就必 log（升成 error），讓股價凍結當下能立刻分辨是連線斷還是容量滿。
   tickCount += 1;
   // config 目前沒有 tickHeartbeatEvery，實際一律是 30 次一跳；留著讓之後想調時改 config 就好。
   const heartbeatEvery = (stockSystem as { tickHeartbeatEvery?: number }).tickHeartbeatEvery ?? 30;
   if (failed > 0 || tickCount % heartbeatEvery === 0) {
     const line = `[STOCK] tick 心跳：ticked=${ticked} failed=${failed} guilds=${guildIds.length}`;
-    console.log(failed > 0 ? line.red : line.gray);
+    if (failed > 0) logger.error(line);
+    else logger.debug(line);
   }
 
   return { ticked, failed, guilds: guildIds.length };
@@ -218,12 +220,12 @@ async function broadcastOnce(client: Client) {
   const guildIds = await listGuildIdsWithMarket(client);
   for (const guildId of guildIds) {
     const fired = await rollRandomEvent(client, guildId).catch((e) => {
-      console.log(`[STOCK] rollRandomEvent failed guild=${guildId}: ${e?.message || e}`.yellow);
+      logger.warn(`[STOCK] rollRandomEvent failed guild=${guildId}: ${e?.message || e}`);
       return null;
     });
     // 平常就地編輯同一則播報（含圖片）；有觸發事件時才另發新的一則
     await postMarketBroadcast(client, guildId, { forceNew: !!fired }).catch((e) =>
-      console.log(`[STOCK] broadcast failed guild=${guildId}: ${e?.message || e}`.yellow)
+      logger.warn(`[STOCK] broadcast failed guild=${guildId}: ${e?.message || e}`)
     );
   }
   return { guilds: guildIds.length };
@@ -295,7 +297,7 @@ async function postMarketBroadcast(client: Client, guildId: string, opts: { forc
       totalShares = vol.totalShares || 0;
       netVol = (vol.buyShares || 0) - (vol.sellShares || 0);
     } catch (volErr) {
-      console.log(`[STOCK] broadcast volume fetch failed (${s.symbol}): ${errMessage(volErr)}`.yellow);
+      logger.warn(`[STOCK] broadcast volume fetch failed (${s.symbol}): ${errMessage(volErr)}`);
     }
 
     const bounds = limitBounds(open, stockSystem?.limitBoard);
@@ -350,7 +352,7 @@ async function postMarketBroadcast(client: Client, guildId: string, opts: { forc
         `🏛️ 證交所國庫 **${(tre.balance || 0).toLocaleString()}** credits｜今日入庫 ${tax.toTreasury.toLocaleString()}\n` +
         `-# 每週日 20:00 交易抽獎 + 散戶回饋`;
     } catch (e) {
-      console.log(`[STOCK] broadcast treasury fetch failed: ${errMessage(e) || e}`.yellow);
+      logger.warn(`[STOCK] broadcast treasury fetch failed: ${errMessage(e) || e}`);
     }
   }
 
@@ -402,7 +404,7 @@ async function postMarketBroadcast(client: Client, guildId: string, opts: { forc
       const edited = await existing
         .edit({ ...payload, attachments: [] })
         .catch((e) => {
-          console.log(`[STOCK] broadcast edit failed: ${e?.message || e}`.yellow);
+          logger.warn(`[STOCK] broadcast edit failed: ${e?.message || e}`);
           return null;
         });
       if (edited) return;
@@ -413,7 +415,7 @@ async function postMarketBroadcast(client: Client, guildId: string, opts: { forc
   const sent = await channel
     .send(payload)
     .catch((e) => {
-      console.log(`[STOCK] broadcast send failed: ${e?.message || e}`.yellow);
+      logger.warn(`[STOCK] broadcast send failed: ${e?.message || e}`);
       return null;
     });
   if (sent && store) {
@@ -445,7 +447,7 @@ async function runOpen(client: Client) {
     await postOpenReport(client, guildId, stocks).catch(() => {});
     // 每日開盤另起一則全新的 ticker，當天後續 tick 就地編輯這則
     await postMarketBroadcast(client, guildId, { forceNew: true }).catch((e) =>
-      console.log(`[STOCK] open broadcast failed guild=${guildId}: ${e?.message || e}`.yellow)
+      logger.warn(`[STOCK] open broadcast failed guild=${guildId}: ${e?.message || e}`)
     );
   }
   return { guilds: guildIds.length };
@@ -484,7 +486,7 @@ async function runClose(client: Client) {
   const guildIds = await listGuildIdsWithMarket(client);
   for (const guildId of guildIds) {
     await postCloseReport(client, guildId).catch((e) =>
-      console.log(`[STOCK] close report failed guild=${guildId}: ${e?.message || e}`.yellow)
+      logger.warn(`[STOCK] close report failed guild=${guildId}: ${e?.message || e}`)
     );
   }
   return { guilds: guildIds.length };
@@ -569,7 +571,7 @@ async function postCloseReport(client: Client, guildId: string) {
         `國庫餘額 **${(tre.balance || 0).toLocaleString()}** credits\n` +
         `-# 每週回饋股民（交易抽獎 + 散戶回饋）`;
     } catch (e) {
-      console.log(`[STOCK] treasury close section failed: ${errMessage(e) || e}`.yellow);
+      logger.warn(`[STOCK] treasury close section failed: ${errMessage(e) || e}`);
     }
   }
 
@@ -629,11 +631,11 @@ async function postCloseReport(client: Client, guildId: string) {
 
 async function marketScheduler(client: Client) {
   if (!stockSystem?.enabled) {
-    console.log(`[STOCK] 股市系統未啟用，跳過排程`.gray);
+    logger.debug(`[STOCK] 股市系統未啟用，跳過排程`);
     return;
   }
   if (!client.stockMarketCollection) {
-    console.log(`[STOCK] DB 未連線，跳過排程`.yellow);
+    logger.warn(`[STOCK] DB 未連線，跳過排程`);
     return;
   }
 
@@ -641,9 +643,9 @@ async function marketScheduler(client: Client) {
 
   await backfillPoolStocks(client)
     .then((r) => {
-      if (r.inserted > 0) console.log(`[STOCK] 補上市 ${r.inserted} 檔新股`.green);
+      if (r.inserted > 0) logger.info(`[STOCK] 補上市 ${r.inserted} 檔新股`);
     })
-    .catch((e) => console.log(`[STOCK] pool backfill failed: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[STOCK] pool backfill failed: ${e?.message || e}`));
 
   // 既有個股補上 P4 引擎狀態（動能 / 合理價），避免 legacy doc 缺欄位
   await client.stockMarketCollection
@@ -651,7 +653,7 @@ async function marketScheduler(client: Client) {
       { fairValue: { $exists: false } },
       [{ $set: { fairValue: "$currentPrice", momentum: 0 } }],
     )
-    .catch((e) => console.log(`[STOCK] engine state backfill failed: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[STOCK] engine state backfill failed: ${e?.message || e}`));
 
   registerCron(client, {
     name: "stock.tick",

@@ -1,9 +1,8 @@
-import "colors";
-
 import { ChannelType, PermissionFlagsBits } from "discord.js";
 import { createVoiceChannelId, voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
 import type { Client, VoiceBasedChannel, VoiceState } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
@@ -11,10 +10,9 @@ async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newStat
     const CREATE_CHANNEL_ID = createVoiceChannelId;
 
     if (!CREATE_CHANNEL_ID) {
-      console.log(
-        "[WARNING] createVoiceChannelId not set in config.json"
-          .yellow
-      );
+      logger.warn(
+        "createVoiceChannelId not set in config.json"
+          );
       return;
     }
 
@@ -29,10 +27,9 @@ async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newStat
       oldState.channelId !== CREATE_CHANNEL_ID
     ) {
       try {
-        console.log(
+        logger.info(
           `[VOICE] ${member.user.tag} joined the create channel, creating new voice channel...`
-            .cyan
-        );
+            );
 
         // 獲取創建頻道所在的分類
         const createChannel = guild.channels.cache.get(CREATE_CHANNEL_ID);
@@ -71,12 +68,11 @@ async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newStat
         // 將用戶移動到新頻道
         await member.voice.setChannel(newChannel);
 
-        console.log(
+        logger.info(
           `[VOICE] Created new voice channel: ${newChannel.name} (${newChannel.id}) for ${member.user.tag}`
-            .green
-        );
+            );
       } catch (error) {
-        console.error(`[ERROR] Failed to create dynamic voice channel: ${error}`.red);
+        logger.error(`Failed to create dynamic voice channel: ${error}`);
       }
     }
 
@@ -97,15 +93,13 @@ async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newStat
             SetVoiceChannelStatus: true,
           });
 
-          console.log(
+          logger.info(
             `[VOICE] Granted status edit permission to ${member.user.tag} in ${channel.name}`
-              .cyan
-          );
+              );
         }
       } catch (error) {
-        console.error(
-          `[ERROR] Failed to grant status permission in dynamic voice channel: ${error}`.red
-        );
+        logger.error(
+          `Failed to grant status permission in dynamic voice channel: ${error}`);
       }
     }
 
@@ -136,23 +130,20 @@ async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newStat
             await channel.delete(voiceChannel.deleteReason);
             dynamicChannels.remove(leftChannelId);
 
-            console.log(
+            logger.warn(
               `[VOICE] Deleted empty dynamic voice channel: ${channelName}`
-                .yellow
-            );
+                );
           }
         } catch (error) {
-          console.error(
-            `[ERROR] Failed to delete dynamic voice channel: ${error}`.red
-          );
+          logger.error(
+            `Failed to delete dynamic voice channel: ${error}`);
         }
       }, 1000); // 延遲 1 秒以確保緩存更新
       t.unref?.();
     }
   } catch (error) {
-    console.error(
-      `[ERROR] Error in dynamic voice channel handler: ${error}`.red
-    );
+    logger.error(
+      `Error in dynamic voice channel handler: ${error}`);
   }
 }
 

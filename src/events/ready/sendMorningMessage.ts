@@ -1,16 +1,15 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { normalChannelId, morningMessage } from "../../config";
 import buildMorningPayload = require("../../utils/buildMorningPayload");
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function sendMorning(client: Client) {
   const channel = client.channels.cache.get(normalChannelId) as SendableChannels | undefined;
 
   if (!channel) {
-    console.log(`[ERROR] 早安訊息：無法找到目標頻道`.red);
+    logger.error(`早安訊息：無法找到目標頻道`);
     return { sent: false, reason: "channel_not_found" };
   }
 

@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
@@ -11,6 +9,7 @@ import { errMessage } from "../../utils/errorInfo";
 import type { Client, GuildTextBasedChannel } from "discord.js";
 import type { MatchKeysAndValues, WithId } from "mongodb";
 import type { CrashGameDoc } from "../../types/db/casino";
+import logger = require("../../utils/logger");
 
 // 重啟 / 異常後沒被 tick 收尾的局：bustAt 過了還 playing → 回放邏輯結算
 //   有 autocashout 且 autocashoutAt < bustAt → 視為自動收手成功 → 補派彩
@@ -43,9 +42,8 @@ async function tryEditFinal(client: Client, doc: WithId<CrashGameDoc>) {
     );
     await msg.edit(payload);
   } catch (e) {
-    console.log(
-      `[CR] cleanup edit msg failed game=${doc.gameId}: ${errMessage(e)}`.gray,
-    );
+    logger.debug(
+      `[CR] cleanup edit msg failed game=${doc.gameId}: ${errMessage(e)}`);
   }
 }
 
@@ -127,9 +125,8 @@ async function sweepOnce(client: Client) {
     });
 
     recovered += 1;
-    console.log(
-      `[CR] 修復未完成局 user=${g.userId} game=${g.gameId} result=${settled.result} payout=${settled.payout}`.gray,
-    );
+    logger.debug(
+      `[CR] 修復未完成局 user=${g.userId} game=${g.gameId} result=${settled.result} payout=${settled.payout}`);
   }
   return { recovered };
 }
@@ -140,7 +137,7 @@ async function crashCleanupScheduler(client: Client) {
 
   // 啟動時先掃一次，把重啟前留下的局收尾
   sweepOnce(client).catch((err) => {
-    console.log(`[CR] 初次清理失敗：${err.message}`.yellow);
+    logger.warn(`[CR] 初次清理失敗：${err.message}`);
   });
 
   registerCron(client, {

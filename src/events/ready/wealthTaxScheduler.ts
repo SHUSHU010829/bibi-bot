@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -13,6 +11,7 @@ import { coinSystem } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { COIN_EMOJI } from "../../constants/coin";
 import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function fetchCasinoWeekly(client: Client, guildId: string) {
   if (!client?.coinTransactionsCollection) return null;
@@ -48,7 +47,7 @@ async function fetchCasinoWeekly(client: Client, guildId: string) {
       losers: sorted.slice(-3).reverse().filter((r) => r.netProfit < 0),
     };
   } catch (e) {
-    console.log(`[WTAX] casino weekly fetch failed: ${e}`.yellow);
+    logger.warn(`[WTAX] casino weekly fetch failed: ${e}`);
     return null;
   }
 }
@@ -121,7 +120,7 @@ async function sweepOnce(client: Client, cfg: WealthTaxConfig) {
 
   const brackets = normalizeBrackets(cfg.brackets);
   if (!brackets) {
-    console.log(`[WTAX] brackets 未設定或無效，跳過`.yellow);
+    logger.warn(`[WTAX] brackets 未設定或無效，跳過`);
     return null;
   }
   const minDeduction = cfg.minDeduction ?? 1;
@@ -178,7 +177,7 @@ async function sweepOnce(client: Client, cfg: WealthTaxConfig) {
       topAffected.push(detail);
       affectedDetails.push(detail);
     } catch (e) {
-      console.log(`[WTAX] grantCoins failed user=${u.userId}: ${e}`.red);
+      logger.error(`[WTAX] grantCoins failed user=${u.userId}: ${e}`);
     }
   }
 
@@ -257,7 +256,7 @@ async function sendTaxDMs(
     else failed += 1;
   }
 
-  console.log(`[WTAX] DM 通知完成：成功 ${sent}，失敗 ${failed}`.cyan);
+  logger.info(`[WTAX] DM 通知完成：成功 ${sent}，失敗 ${failed}`);
 }
 
 async function postReport(
@@ -360,12 +359,11 @@ async function postReport(
 async function runSweep(client: Client) {
   const cfg = coinSystem?.wealthTax;
   if (!cfg?.enabled) return;
-  console.log(`[WTAX] 開始每週財富稅掃描`.cyan);
+  logger.info(`[WTAX] 開始每週財富稅掃描`);
   const summary = await sweepOnce(client, cfg);
   if (!summary) return;
-  console.log(
-    `[WTAX] 完成：${summary.affectedUsers} 人，回收 ${summary.totalTaxed} 金幣`.cyan,
-  );
+  logger.info(
+    `[WTAX] 完成：${summary.affectedUsers} 人，回收 ${summary.totalTaxed} 金幣`);
   await postReport(client, cfg, summary);
   await sendTaxDMs(client, cfg, summary.affectedDetails);
 }
@@ -373,7 +371,7 @@ async function runSweep(client: Client) {
 async function wealthTaxScheduler(client: Client) {
   const cfg = coinSystem?.wealthTax;
   if (!cfg?.enabled) {
-    console.log(`[WTAX] 財富稅未啟用，跳過排程`.gray);
+    logger.debug(`[WTAX] 財富稅未啟用，跳過排程`);
     return;
   }
 

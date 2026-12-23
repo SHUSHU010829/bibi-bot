@@ -6,7 +6,6 @@
 //   we_pick|<viewerId>|<eventDbId>            — Select 選物品
 //   we_give|<viewerId>|<eventDbId>|<itemId>|<qty> — 確認捐獻
 
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import * as worldEventService from "../../features/worldEvent/worldEventService";
@@ -18,6 +17,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 import type { ContainerBuilder } from "discord.js";
 import type { LooseResult } from "../../types/serviceResult";
+import logger = require("../../utils/logger");
 
 type DonateFail = LooseResult<
   Extract<Awaited<ReturnType<typeof worldEventService.donate>>, { ok: false }>
@@ -281,7 +281,7 @@ async function handleWorldEventButton(client: Client, interaction: ButtonInterac
     if (prefix === "we_donate") return handleDonate(client, interaction);
     if (prefix === "we_give") return handleGive(client, interaction);
   } catch (e) {
-    console.log(`[WORLD_EVENT] ${id} 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[WORLD_EVENT] ${id} 失敗：${errStack(e) || errMessage(e)}`);
   }
 }
 

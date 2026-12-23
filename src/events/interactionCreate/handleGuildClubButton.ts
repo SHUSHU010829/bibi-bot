@@ -25,7 +25,6 @@
 //   gc_transfer_confirm_<leaderId>_<targetId>        — 確定轉讓
 //   gc_transfer_cancel_<leaderId>                    — 取消轉讓
 
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import { guildWarehouse } from "../../config";
@@ -45,6 +44,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction, UserSelectMenuI
 import type { ManageMode } from "../../features/guildClub/guildClubView";
 import type { LooseResult } from "../../types/serviceResult";
 import type { GuildClub, GuildClubMember } from "../../types/db/guildClub";
+import logger = require("../../utils/logger");
 
 // 這些失敗訊息函式的參數一律從 service 的回傳推，不要手抄一份 reason 清單。
 type DisbandFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubService.disband>>, { ok: false }>>;
@@ -276,7 +276,7 @@ async function handleDisbandConfirm(client: Client, interaction: ButtonInteracti
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_CLUB] disband_confirm 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_CLUB] disband_confirm 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         guildClubView.buildErrorContainer({
@@ -382,9 +382,8 @@ async function handleInviteResponse(client: Client, interaction: ButtonInteracti
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] invite response 失敗：${errStack(e) || errMessage(e)}`.red
-    );
+    logger.error(
+      `[GUILD_CLUB] invite response 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         guildClubView.buildErrorContainer({
@@ -482,9 +481,8 @@ async function handleApplicationResponse(client: Client, interaction: ButtonInte
       });
     }
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] application response 失敗：${errStack(e) || errMessage(e)}`.red
-    );
+    logger.error(
+      `[GUILD_CLUB] application response 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.followUp({
       components: [
         guildClubView.buildErrorContainer({
@@ -553,9 +551,8 @@ async function handleQuickDonate(client: Client, interaction: ButtonInteraction 
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] quick donate 失敗：${errStack(e) || errMessage(e)}`.red
-    );
+    logger.error(
+      `[GUILD_CLUB] quick donate 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.followUp({
       components: [
         guildClubView.buildErrorContainer({
@@ -758,9 +755,8 @@ async function handleQuestClaim(client: Client, interaction: ButtonInteraction |
       });
     }
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] quest claim 失敗：${errStack(e) || errMessage(e)}`.red
-    );
+    logger.error(
+      `[GUILD_CLUB] quest claim 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.followUp({
       components: [
         guildClubView.buildErrorContainer({
@@ -899,7 +895,7 @@ async function handleQuickKick(client: Client, interaction: ButtonInteraction | 
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_CLUB] quick kick 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_CLUB] quick kick 失敗：${errStack(e) || errMessage(e)}`);
   }
 }
 
@@ -980,7 +976,7 @@ async function handleEditDescriptionSubmit(client: Client, interaction: ButtonIn
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_CLUB] edit description 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_CLUB] edit description 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         guildClubView.buildErrorContainer({
@@ -1321,7 +1317,7 @@ async function handleManageSelect(client: Client, interaction: ButtonInteraction
       });
     }
   } catch (e) {
-    console.log(`[GUILD_CLUB] manage_select(${mode}) 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_CLUB] manage_select(${mode}) 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         guildClubView.buildErrorContainer({
@@ -1370,7 +1366,7 @@ async function handleTransferConfirm(client: Client, interaction: ButtonInteract
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_CLUB] transfer_confirm 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_CLUB] transfer_confirm 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         guildClubView.buildErrorContainer({

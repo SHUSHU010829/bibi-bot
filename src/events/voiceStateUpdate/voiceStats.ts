@@ -1,6 +1,6 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client, VoiceBasedChannel, VoiceState } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 儲存用戶進入語音頻道的時間
 const voiceJoinTimes = new Map();
@@ -37,9 +37,8 @@ async function voiceStats(client: Client, oldState: VoiceState, newState: VoiceS
         joinedAt: new Date(),
       });
 
-      console.log(
-        `[VOICE STATS] ${member.user.tag} joined ${joinedChannel.name}`.cyan
-      );
+      logger.info(
+        `[VOICE STATS] ${member.user.tag} joined ${joinedChannel.name}`);
     }
 
     // 用戶離開語音頻道或切換頻道
@@ -66,10 +65,9 @@ async function voiceStats(client: Client, oldState: VoiceState, newState: VoiceS
             date: today,
           });
 
-          console.log(
+          logger.info(
             `[VOICE STATS] ${member.user.tag} stayed in ${joinData.channelName} for ${durationMinutes} minutes`
-              .green
-          );
+              );
         }
 
         voiceJoinTimes.delete(`${userId}-${guildId}`);
@@ -85,12 +83,11 @@ async function voiceStats(client: Client, oldState: VoiceState, newState: VoiceS
         joinedAt: new Date(),
       });
 
-      console.log(
-        `[VOICE STATS] ${member.user.tag} switched to ${movedChannel.name}`.cyan
-      );
+      logger.info(
+        `[VOICE STATS] ${member.user.tag} switched to ${movedChannel.name}`);
     }
   } catch (error) {
-    console.log(`[ERROR] Voice stats tracking error:\n${error}`.red);
+    logger.error(`Voice stats tracking error:\n${error}`);
   }
 }
 

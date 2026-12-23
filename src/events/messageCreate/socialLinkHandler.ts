@@ -2,6 +2,7 @@ import { MessageFlags } from "discord.js";
 
 import { maskHiddenSegments } from "../../utils/hiddenLinks";
 import type { Client, Message } from "discord.js";
+import logger = require("../../utils/logger");
 
 // ============================================================
 // 社群連結修正 — Instagram / X(Twitter)
@@ -71,7 +72,7 @@ async function socialLinkHandler(client: Client, message: Message) {
       allowedMentions: { repliedUser: false },
     });
   } catch (error) {
-    console.log(`[ERROR] Social link handler 發生錯誤：\n${error}`);
+    logger.error(`Social link handler 發生錯誤：\n${error}`);
   }
 }
 

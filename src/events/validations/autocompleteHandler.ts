@@ -1,7 +1,6 @@
-import "colors";
-
 import getLocalCommands = require("../../utils/getLocalCommands");
 import type { Client, Interaction } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function autocompleteHandler(client: Client, interaction: Interaction) {
   if (!interaction.isAutocomplete()) return;
@@ -16,9 +15,8 @@ async function autocompleteHandler(client: Client, interaction: Interaction) {
   try {
     await commandObject.autocomplete(client, interaction);
   } catch (err) {
-    console.log(
-      `[ERROR] Autocomplete error in ${interaction.commandName}:\n${err}`.red
-    );
+    logger.error(
+      `Autocomplete error in ${interaction.commandName}:\n${err}`);
   }
 }
 

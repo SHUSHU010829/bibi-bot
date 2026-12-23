@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import sellCmd = require("../../commands/mining/sell");
 import { parseSellTarget } from "../../features/shop/sellableItems";
@@ -7,6 +6,7 @@ import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 
 import type { SellItemType } from "../../features/shop/sellableItems";
+import logger = require("../../utils/logger");
 async function handleSellConfirmButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
@@ -64,7 +64,7 @@ async function handleSellConfirmButton(client: Client, interaction: ButtonIntera
       });
     }
   } catch (err) {
-    console.log(`[ERROR] handleSellConfirmButton:\n${err}\n${errStack(err)}`.red);
+    logger.error(`handleSellConfirmButton:\n${err}\n${errStack(err)}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp({ content: "🔧 賣出處理失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral });

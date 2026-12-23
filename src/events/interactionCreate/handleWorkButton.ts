@@ -3,7 +3,6 @@
 // customId = workpick_<ownerId>_<workTypeKey>（見 features/work/workView.js PICK_PREFIX）。
 // 玩家在 /打工 的選項訊息點下類型後，這裡實際執行打工、擲隨機事件，並把原訊息改寫成結果。
 
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import { consume } from "../../utils/rateLimiter";
@@ -14,6 +13,7 @@ import * as reminder from "../../features/notify/cooldownReminderService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const { PICK_PREFIX } = workView;
 
@@ -102,7 +102,7 @@ async function handleWorkButton(client: Client, interaction: ButtonInteraction) 
       [{ questId: "daily_work" }]
     );
   } catch (error) {
-    console.log(`[ERROR] workpick button:\n${error}\n${errStack(error)}`.red);
+    logger.error(`workpick button:\n${error}\n${errStack(error)}`);
     await interaction.editReply("🔧 打工失敗，請呼叫舒舒！").catch(() => {});
   }
 }

@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 尋寶（Keno）中途離場：expiresAt 過了還是 selecting → 退回本金。
 
@@ -62,9 +61,8 @@ async function sweepOnce(client: Client) {
     }
 
     refunded += 1;
-    console.log(
-      `[KENO] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`.gray
-    );
+    logger.debug(
+      `[KENO] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`);
   }
   return { refunded };
 }

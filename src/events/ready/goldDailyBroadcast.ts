@@ -1,5 +1,3 @@
-import "colors";
-
 import { DateTime } from "luxon";
 import {
 ContainerBuilder,
@@ -12,6 +10,7 @@ import { registerCron } from "../../utils/cronRegistry";
 import { bank, stockSystem, coinSystem } from "../../config";
 import * as goldService from "../../features/bank/goldService";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const U = () => bank?.gold?.unitLabel || "克";
 
@@ -79,14 +78,14 @@ async function postGoldDaily(client: Client) {
 
   await channel
     .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
-    .catch((e) => console.log(`[GOLD] daily broadcast send failed: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[GOLD] daily broadcast send failed: ${e?.message || e}`));
   return { posted: true, spot, dayChg };
 }
 
 async function goldDailyBroadcast(client: Client) {
   const g = bank?.gold;
   if (!g?.enabled || !g?.broadcast?.enabled) {
-    console.log(`[GOLD] 黃金每日播報未啟用，跳過排程`.gray);
+    logger.debug(`[GOLD] 黃金每日播報未啟用，跳過排程`);
     return;
   }
   registerCron(client, {

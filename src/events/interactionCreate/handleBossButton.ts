@@ -9,7 +9,6 @@
 //   boss_item_<ownerId>_<itemKey> — 丟出某個討伐道具
 //
 // owner 驗證：customId 含 userId，只有本人能按。
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import { boss } from "../../config";
@@ -26,6 +25,7 @@ import * as dungeonService from "../../features/mining/dungeonService";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const PREFIX_ATTACK = "boss_attack_";
 const PREFIX_INFO = "boss_info_";
@@ -81,7 +81,7 @@ async function handleBossButton(client: Client, interaction: ButtonInteraction) 
       if (!(await deferReplySafe(interaction, {}))) return;
       return await attackCmd.runAttack(client, interaction, count);
     } catch (e) {
-      console.log(`[BOSS] 看板攻擊鈕失敗：${errStack(e) || errMessage(e)}`.red);
+      logger.error(`[BOSS] 看板攻擊鈕失敗：${errStack(e) || errMessage(e)}`);
       const payload = {
         components: [bossView.buildErrorContainer({ title: "❌ 操作失敗", body: "出了點狀況，請稍後再試。" })],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -157,7 +157,7 @@ async function handleBossButton(client: Client, interaction: ButtonInteraction) 
       }
       if (result.killed) {
         settleAndAnnounce(client, interaction.guild, result.boss.boss_id).catch((e) =>
-          console.log(`[BOSS] settle on item kill failed: ${e.message}`.red),
+          logger.error(`[BOSS] settle on item kill failed: ${e.message}`),
         );
       } else {
         bossBoard.scheduleRefresh(client, interaction.guildId as string, result.phaseChanged);
@@ -196,7 +196,7 @@ async function handleBossButton(client: Client, interaction: ButtonInteraction) 
       });
     }
   } catch (e) {
-    console.log(`[BOSS] 按鈕處理失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[BOSS] 按鈕處理失敗：${errStack(e) || errMessage(e)}`);
     const container = bossView.buildErrorContainer({
       title: "❌ 操作失敗",
       body: "出了點狀況，請稍後再試。",

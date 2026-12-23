@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import { levelSystem, coinSystem, questSystem } from "../../config";
 import grantXp = require("../../features/leveling/grantXp");
@@ -6,6 +5,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import type { Client, GuildMember, Message, MessageReaction, User } from "discord.js";
+import logger = require("../../utils/logger");
 
 const COOLDOWN_MS = 30 * 1000;
 
@@ -86,7 +86,7 @@ async function reactionXp(client: Client, reaction: MessageReaction, user: User)
             notifyQuestClaim(client, notifyCtx, res.autoClaimed).catch(() => {});
           }
         })
-        .catch((e) => console.log(`[ERROR] quest weekly_popular: ${e}`.red));
+        .catch((e) => logger.error(`quest weekly_popular: ${e}`));
     }
 
     // 每日 cap：累積今天 author 已經從 reaction 拿了多少 XP
@@ -135,7 +135,7 @@ async function reactionXp(client: Client, reaction: MessageReaction, user: User)
     // 反應金幣：每 N 個反應給 1 金幣（counter 存在 userCoinsCollection 上）
     await tryGrantReactionCoin(client, msg, authorMember, today, user, reaction);
   } catch (error) {
-    console.log(`[ERROR] reactionXp:\n${error}`.red);
+    logger.error(`reactionXp:\n${error}`);
   }
 };
 

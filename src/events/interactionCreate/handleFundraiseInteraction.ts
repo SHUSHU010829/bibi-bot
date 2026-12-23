@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 
 import { eventFundraise } from "../../config";
@@ -15,6 +14,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMen
 
 import type { FundraiseEventDoc } from "../../features/event/fundraiseTypes";
 import type { ContainerBuilder } from "discord.js";
+import logger = require("../../utils/logger");
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
 // TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const PREFIXES = [
@@ -443,7 +443,7 @@ async function handleCancelConfirm(client: Client, interaction: ButtonInteractio
       }),
     );
   } catch (error) {
-    console.log(`[ERROR] fundraise cancel ${doc.eventId}: ${error}\n${errStack(error) || ""}`.red);
+    logger.error(`fundraise cancel ${doc.eventId}: ${error}\n${errStack(error) || ""}`);
     return interaction.editReply(
       notice({ title: "❌ 取消失敗", body: errMessage(error) || String(error), kind: "bad" }),
     );
@@ -488,7 +488,7 @@ async function handleFundraiseInteraction(client: Client, interaction: ButtonInt
       if (prefix === "fund_itemqty_") return await handleItemQtyModal(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleFundraiseInteraction (${customId}): ${error}\n${errStack(error) || ""}`.red);
+    logger.error(`handleFundraiseInteraction (${customId}): ${error}\n${errStack(error) || ""}`);
     try {
       const payload = notice({
         title: "❌ 處理募資互動時發生錯誤",

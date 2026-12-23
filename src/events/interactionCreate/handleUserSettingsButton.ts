@@ -9,6 +9,7 @@ import * as userSettings from "../../features/settings/userSettings";
 import * as userSettingsView from "../../features/settings/userSettingsView";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleUserSettingsButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -61,7 +62,7 @@ async function handleUserSettingsButton(client: Client, interaction: ButtonInter
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[ERROR] handleUserSettingsButton:\n${err}\n${errStack(err)}`);
+    logger.error(`handleUserSettingsButton:\n${err}\n${errStack(err)}`);
     await interaction
       .followUp({
         content: "🔧 切換失敗，請呼叫舒舒！",

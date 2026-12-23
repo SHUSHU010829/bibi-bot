@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 單人德州撲克中途離場：expiresAt 過了還是 playing（看完翻牌卻沒跟注/蓋牌）
 // → 視為玩家還沒決定，退回底注 ante 並標記 abandoned。
@@ -66,9 +65,8 @@ async function sweepOnce(client: Client) {
     }
 
     refunded += 1;
-    console.log(
-      `[CH] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`.gray
-    );
+    logger.debug(
+      `[CH] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`);
   }
   return { refunded };
 }

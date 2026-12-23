@@ -1,5 +1,3 @@
-import "colors";
-
 import config = require("../../config");
 import {
 extractMapUrls,
@@ -15,6 +13,7 @@ buildClassifyComponents,
   buildClassifyContainer
 } from "../../features/recommendation/classifyUI";
 import { errMessage } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 async function recommendationTracker(client: Client, message: Message) {
   if (message.author?.bot) return;
@@ -72,10 +71,9 @@ async function recommendationTracker(client: Client, message: Message) {
       { upsert: true },
     );
 
-    console.log(
+    logger.info(
       `[Recommendation] 記錄推薦：${doc.name || "(無名)"} [${doc.type}] by ${doc.authorName}`
-        .cyan,
-    );
+        );
 
     // 在頻道公開回覆分類確認提示；按下「確認」後會自動刪除
     try {
@@ -95,12 +93,11 @@ async function recommendationTracker(client: Client, message: Message) {
         { $set: { classifyPromptId: prompt.id } },
       );
     } catch (promptError) {
-      console.log(
-        `[Recommendation] 發送分類確認提示失敗：${errMessage(promptError)}`.yellow,
-      );
+      logger.warn(
+        `[Recommendation] 發送分類確認提示失敗：${errMessage(promptError)}`);
     }
   } catch (error) {
-    console.log(`[ERROR] 推薦追蹤失敗：\n${error}`.red);
+    logger.error(`推薦追蹤失敗：\n${error}`);
   }
 }
 

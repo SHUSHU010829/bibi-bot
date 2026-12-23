@@ -7,7 +7,6 @@
 //      （同一支掃描也負責「召喚場預約」的預告與登場，見 bossSummon.tickPending）
 //
 // 結算流程：bossEngine.settleBoss → bossRewards.distribute → bossAnnouncer.announceSettlement。
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { boss, serverId } from "../../config";
 import * as bossEngine from "../../features/boss/bossEngine";
@@ -18,13 +17,14 @@ import * as bossSkills from "../../features/boss/bossSkills";
 import * as bossBoard from "../../features/boss/bossBoard";
 import * as bossSummon from "../../features/boss/bossSummon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function spawnSaturday(client: Client) {
   const guildId = serverId;
   if (!guildId) return;
   const existing = await bossEngine.getActiveBoss(client, guildId);
   if (existing) {
-    console.log(`[BOSS] saturday_spawn skip：${existing.boss_id} 仍在進行中`.gray);
+    logger.debug(`[BOSS] saturday_spawn skip：${existing.boss_id} 仍在進行中`);
     return;
   }
   // name / emoji 是選填覆寫（config 目前沒給，由 bossEngine 隨機命名）
@@ -39,7 +39,7 @@ async function spawnSaturday(client: Client) {
     spawnSource: "scheduled",
   });
   if (res.ok) {
-    console.log(`[BOSS] spawned ${res.boss.boss_id} hp=${res.boss.max_hp}`.cyan);
+    logger.info(`[BOSS] spawned ${res.boss.boss_id} hp=${res.boss.max_hp}`);
     await bossAnnouncer.announceSpawn(client, res.boss);
   }
 }
@@ -95,12 +95,12 @@ async function expirySweep(client: Client) {
 
   // 3. 魔王技能：收過期技能 / 脫戰回血 / 到點施放新技能
   await skillTick(client, guildId).catch((e) =>
-    console.log(`[BOSS] skill tick failed: ${e.message}`.red),
+    logger.error(`[BOSS] skill tick failed: ${e.message}`),
   );
 
   // 4. 亂入寶箱：對進行中的 BOSS 收過期寶箱 / 機率生成新寶箱
   await bossTreasure.tick(client, guild).catch((e) =>
-    console.log(`[BOSS] treasure tick failed: ${e.message}`.red),
+    logger.error(`[BOSS] treasure tick failed: ${e.message}`),
   );
 
   // 5. 討伐能量已滿但當時卡在冷卻 / 週次 / 場上有王：這些條件是時間到自己解除的，
@@ -108,10 +108,10 @@ async function expirySweep(client: Client) {
   if (guildId && boss?.summon?.enabled) {
     // 已預約的召喚場：到點發預告 / 到點登場（順延也在這裡處理）。
     await bossSummon.tickPending(client, guildId).catch((e) =>
-      console.log(`[BOSS] summon pending tick failed: ${e.message}`.red),
+      logger.error(`[BOSS] summon pending tick failed: ${e.message}`),
     );
     await bossSummon.trySummon(client, guildId).catch((e) =>
-      console.log(`[BOSS] summon retry failed: ${e.message}`.red),
+      logger.error(`[BOSS] summon retry failed: ${e.message}`),
     );
   }
 }

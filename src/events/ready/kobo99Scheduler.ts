@@ -1,16 +1,15 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import config = require("../../config");
 import { runFetchJob, runSendJob } from "../../features/kobo99";
 import { SOURCES } from "../../features/kobo99/sources";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function kobo99Scheduler(client: Client) {
   const cfg = config.kobo99;
   if (!cfg || !cfg.enabled || process.env.KOBO99_ENABLED === "false") {
-    console.log(`[INFO] Kobo 每日 99 推播未啟用`.gray);
+    logger.debug(`Kobo 每日 99 推播未啟用`);
     return;
   }
 
@@ -18,13 +17,13 @@ async function kobo99Scheduler(client: Client) {
   const channelId = process.env.KOBO99_CHANNEL_ID;
   const dryRun = process.env.KOBO99_DRY_RUN === "true";
   if (!channelId && !webhookUrl && !dryRun) {
-    console.log(`[ERROR] Kobo 每日 99 推播：KOBO99_CHANNEL_ID 和 KOBO99_WEBHOOK_URL 都未設定`.red);
+    logger.error(`Kobo 每日 99 推播：KOBO99_CHANNEL_ID 和 KOBO99_WEBHOOK_URL 都未設定`);
     return;
   }
 
   const collection = client.kobo99WeeksCollection;
   if (!collection) {
-    console.log(`[ERROR] Kobo 每日 99 推播：Kobo99Weeks collection 未就緒`.red);
+    logger.error(`Kobo 每日 99 推播：Kobo99Weeks collection 未就緒`);
     return;
   }
 
@@ -53,10 +52,10 @@ async function kobo99Scheduler(client: Client) {
         webhookUrl: process.env.READMOO99_WEBHOOK_URL || webhookUrl,
       });
     } else {
-      console.log(`[ERROR] Readmoo 每日 99 推播：Readmoo99Weeks collection 未就緒`.red);
+      logger.error(`Readmoo 每日 99 推播：Readmoo99Weeks collection 未就緒`);
     }
   } else {
-    console.log(`[INFO] Readmoo 每日 99 推播未啟用`.gray);
+    logger.debug(`Readmoo 每日 99 推播未啟用`);
   }
 
   // 依序發，一家失敗不影響另一家；有失敗就丟出去讓 cron 記錄，下一輪（30 分鐘後）重試
@@ -67,7 +66,7 @@ async function kobo99Scheduler(client: Client) {
       try {
         results.push(await runSendJob({ ...t, cfg, client, dryRun }));
       } catch (err) {
-        console.log(`[ERROR] ${t.source.label}99 推播失敗：${errStack(err) || errMessage(err)}`.red);
+        logger.error(`${t.source.label}99 推播失敗：${errStack(err) || errMessage(err)}`);
         errors.push(`${t.source.label}: ${errMessage(err)}`);
       }
     }
@@ -89,7 +88,7 @@ async function kobo99Scheduler(client: Client) {
       maxConsecutiveErrors: Infinity,
     });
   } else if (!process.env.KOBO99_INBOX_CHANNEL_ID) {
-    console.log(`[WARN] Kobo 每日 99：書單來源是 Discord，但 KOBO99_INBOX_CHANNEL_ID 未設定`.yellow);
+    logger.warn(`Kobo 每日 99：書單來源是 Discord，但 KOBO99_INBOX_CHANNEL_ID 未設定`);
   }
   registerCron(client, {
     name: "kobo99.send",
@@ -105,7 +104,7 @@ async function kobo99Scheduler(client: Client) {
       if (source === "web") await fetchJob();
       await sendJob();
     } catch (err) {
-      console.log(`[ERROR] Kobo99 啟動測試失敗：${errStack(err) || errMessage(err)}`.red);
+      logger.error(`Kobo99 啟動測試失敗：${errStack(err) || errMessage(err)}`);
     }
   }
 }

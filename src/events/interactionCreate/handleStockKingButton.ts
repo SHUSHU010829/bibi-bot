@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import {
@@ -8,6 +7,7 @@ import {
 import { deferReplySafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 公開訊息（週冠公告 / 排行榜）上的名人堂按鈕，任何人都能按，結果只回給自己。
 async function handleStockKingButton(client: Client, interaction: ButtonInteraction) {
@@ -29,7 +29,7 @@ async function handleStockKingButton(client: Client, interaction: ButtonInteract
       allowedMentions: { parse: [] },
     });
   } catch (err) {
-    console.log(`[STOCK] 名人堂按鈕失敗:${errStack(err) || err}`.red);
+    logger.error(`[STOCK] 名人堂按鈕失敗:${errStack(err) || err}`);
     await interaction.editReply("❌ 查詢失敗,請稍後再試。").catch(() => {});
   }
 }

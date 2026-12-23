@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags, type Message, type SendableChannels } from "discord.js";
 
 import { coinSystem } from "../../config";
@@ -13,6 +12,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.
 
 import { fetchGuildMember } from "../../utils/memberRoles";
 import type { LooseResult } from "../../types/serviceResult";
+import logger = require("../../utils/logger");
 
 type CoinOfferFail = LooseResult<
   Extract<Awaited<ReturnType<typeof pendingTransferService.createCoinOffer>>, { ok: false }>
@@ -149,7 +149,7 @@ async function handleBankModal(client: Client, interaction: ModalSubmitInteracti
     const container = await renderTab(client, ctx, result.tab || "overview", result.note);
     return interaction.editReply(payload(container));
   } catch (error) {
-    console.log(`[ERROR] handleBankModal:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleBankModal:\n${error}\n${errStack(error)}`);
     await interaction.editReply({ content: "🔧 操作失敗，請稍後再試。" }).catch(() => {});
   }
 }

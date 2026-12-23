@@ -1,7 +1,6 @@
 // 背包 / 加成 / 魚袋 分頁切換 + 刷新。
 // customId：pStat_<userId>_<tab> 或 pStat_<userId>_refresh_<currentTab>
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
@@ -14,6 +13,7 @@ import { appendNav, PREFIX } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const refreshBucket = new Map();
 const REFRESH_COOLDOWN_MS = 3000;
@@ -96,7 +96,7 @@ async function handlePlayerStatusTabs(client: Client, interaction: ButtonInterac
     appendNav(view, interaction.user.id, tab);
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] pStat handler (tab=${tab}):\n${err}\n${errStack(err)}`.red);
+    logger.error(`pStat handler (tab=${tab}):\n${err}\n${errStack(err)}`);
     await interaction.followUp({
       content: "🔧 切換失敗，請稍後再試。",
       flags: MessageFlags.Ephemeral,

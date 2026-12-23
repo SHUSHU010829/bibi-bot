@@ -1,8 +1,8 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { flush, pendingSize } from "../../utils/commandUsageTracker";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 let exitHookInstalled = false;
 
@@ -28,7 +28,7 @@ async function commandStatsFlushScheduler(client: Client) {
       try {
         await flush(client);
       } catch (err) {
-        console.log(`[CMD-STATS] exit flush 失敗：${errMessage(err)}`.yellow);
+        logger.warn(`[CMD-STATS] exit flush 失敗：${errMessage(err)}`);
       }
     };
     process.once("SIGTERM", handler);

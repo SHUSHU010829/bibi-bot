@@ -1,9 +1,8 @@
-import "colors";
-
 import { MongoClient } from "mongodb";
 import type { Client } from "discord.js";
 import { declareCollections } from "../../db/collections";
 import { ensureIndexes } from "../../db/indexes";
+import logger = require("../../utils/logger");
 
 async function connectDb(client: Client) {
   // Idempotent guard：ready 事件理論上只跑一次（handler 改用 once），
@@ -16,15 +15,15 @@ async function connectDb(client: Client) {
   // 設定問題暴露在 log 最上面（型別上 client.*Collection 一律視為必然存在，
   // 見 docs/TYPESCRIPT_MIGRATION_PLAN.md §6.1）。
   if (!process.env.MONGO_URI) {
-    console.log(`[FATAL] MONGO_URI environment variable is not set!`.red);
-    console.log(`[FATAL] Please set MONGO_URI in your .env (see .env.example)`.red);
+    logger.error(`[FATAL] MONGO_URI environment variable is not set!`);
+    logger.error(`[FATAL] Please set MONGO_URI in your .env (see .env.example)`);
     process.exit(1);
   }
 
   const mongoClient = new MongoClient(process.env.MONGO_URI);
 
   try {
-    console.log(`[DATA] Connecting to MongoDB...`.cyan);
+    logger.info(`[DATA] Connecting to MongoDB...`);
     await mongoClient.connect();
 
     const dbName = "MorningBot";
@@ -33,12 +32,10 @@ async function connectDb(client: Client) {
     const collections = declareCollections(client, database);
     await ensureIndexes(database, collections);
   } catch (error) {
-    console.log(
-      `[ERROR] Failed to connect to MongoDB:\n${error}`.red
-    );
-    console.log(
-      `[WARNING] Database features will be disabled. Please check your MONGO_URI and network connection`.yellow
-    );
+    logger.error(
+      `Failed to connect to MongoDB:\n${error}`);
+    logger.warn(
+      `Database features will be disabled. Please check your MONGO_URI and network connection`);
   }
 }
 

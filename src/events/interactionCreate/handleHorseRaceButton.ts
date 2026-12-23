@@ -314,7 +314,7 @@ async function earlyStart(client: Client, interaction: ButtonInteraction | Modal
   });
 
   startRaceIfDue(client, gameId).catch((e) =>
-    console.log(`[HORSE] early start failed: ${e}`.yellow),
+    logger.warn(`[HORSE] early start failed: ${e}`),
   );
 }
 
@@ -341,7 +341,7 @@ async function hostCancel(client: Client, interaction: ButtonInteraction | Modal
   });
 
   cancelRace(client, gameId, "host_cancelled").catch((e) =>
-    console.log(`[HORSE] host cancel failed: ${e}`.yellow),
+    logger.warn(`[HORSE] host cancel failed: ${e}`),
   );
 }
 

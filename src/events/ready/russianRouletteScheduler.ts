@@ -1,9 +1,8 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import { casino } from "../../config";
 import { startGame } from "../../features/casino/russianRoulette/service";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 俄羅斯輪盤到期掃描：waiting 且 expiresAt 已過 → 自動開轉（不足 2 人由 startGame 自動退款）。
 // setTimeout 在開桌當下也會排一次，這裡兜底 bot 重啟 / 漏觸發。startGame 有 atomic guard。
@@ -26,7 +25,7 @@ async function sweepOnce(client: Client) {
         if (r.ok) started += 1;
       })
       .catch((e) =>
-        console.log(`[ROULETTE] sweep start ${g.gameId} fail: ${e}`.yellow)
+        logger.warn(`[ROULETTE] sweep start ${g.gameId} fail: ${e}`)
       );
   }
   return { started };

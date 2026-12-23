@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -8,6 +6,7 @@ ContainerBuilder,
 } from "discord.js";
 import * as duelService from "../../features/mining/duelService";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每分鐘掃逾時未回應的決鬥邀請：退回挑戰者賭注並更新訊息。
 
@@ -55,9 +54,9 @@ async function sweepOnce(client: Client) {
         }
       }
       expired += 1;
-      console.log(`[DUEL] 逾時退款：duel=${duel.duel_id}`.gray);
+      logger.debug(`[DUEL] 逾時退款：duel=${duel.duel_id}`);
     } catch (e) {
-      console.log(`[ERROR] duel expiry handle ${duel.duel_id}: ${e}`.red);
+      logger.error(`duel expiry handle ${duel.duel_id}: ${e}`);
     }
   }
   return { expired };

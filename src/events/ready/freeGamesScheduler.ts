@@ -1,23 +1,22 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import config = require("../../config");
 import { runFreeGamesJob, ensureIndexes } from "../../features/freeGames";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function freeGamesScheduler(client: Client) {
   const cfg = config.freeGames;
 
   if (!cfg) {
-    console.log(`[WARNING] config.freeGames 不存在,喜加一推播未啟用`.yellow);
+    logger.warn(`config.freeGames 不存在,喜加一推播未啟用`);
     return;
   }
 
   const enabledByEnv = process.env.FREE_GAMES_ENABLED !== "false";
   if (!cfg.enabled || !enabledByEnv) {
-    console.log(`[INFO] 喜加一推播未啟用 (config.enabled=${cfg.enabled})`.gray);
+    logger.debug(`喜加一推播未啟用 (config.enabled=${cfg.enabled})`);
     return;
   }
 
@@ -26,10 +25,9 @@ async function freeGamesScheduler(client: Client) {
     process.env.DISCORD_DEALS_CHANNEL_ID ||
     cfg.channelId;
   if (!channelId) {
-    console.log(
-      `[ERROR] 喜加一推播：DISCORD_FREE_GAMES_CHANNEL_ID / config.freeGames.channelId 未設定`
-        .red
-    );
+    logger.error(
+      `喜加一推播：DISCORD_FREE_GAMES_CHANNEL_ID / config.freeGames.channelId 未設定`
+        );
     return;
   }
 
@@ -68,10 +66,9 @@ async function freeGamesScheduler(client: Client) {
         });
         results.push({ platform: p.platform, ok: true, result: r ?? null });
       } catch (error) {
-        console.log(
-          `[ERROR] 喜加一 job 例外 [${p.platform}]:\n${errStack(error) || errMessage(error)}`
-            .red
-        );
+        logger.error(
+          `喜加一 job 例外 [${p.platform}]:\n${errStack(error) || errMessage(error)}`
+            );
         results.push({ platform: p.platform, ok: false, error: String(errMessage(error) || error) });
       }
     }

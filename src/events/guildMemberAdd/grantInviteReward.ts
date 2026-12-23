@@ -1,9 +1,9 @@
-import "colors";
 import type { Client, GuildMember, User } from "discord.js";
 import { inviteSystem } from "../../config";
 import { findUsedInvite } from "../../features/invite/inviteCache";
 import grantInviteRewardService = require("../../features/invite/grantInviteReward");
 import sendWelcomeNotice = require("../../features/invite/sendWelcome");
+import logger = require("../../utils/logger");
 
 async function grantInviteReward(client: Client, member: GuildMember) {
   if (!member?.guild) return;
@@ -20,16 +20,14 @@ async function grantInviteReward(client: Client, member: GuildMember) {
     const tooYoung = minAgeDays > 0 && ageDays < minAgeDays;
 
     if (tooYoung) {
-      console.log(
-        `[INVITE] ${member.user?.username || member.id} 帳號年齡 ${ageDays.toFixed(1)}d < ${minAgeDays}d，略過獎勵`.yellow
-      );
+      logger.warn(
+        `[INVITE] ${member.user?.username || member.id} 帳號年齡 ${ageDays.toFixed(1)}d < ${minAgeDays}d，略過獎勵`);
     } else {
       const used = await findUsedInvite(client, member.guild, {
         inviteeId: member.id,
       }).catch((e) => {
-        console.log(
-          `[INVITE] findUsedInvite error invitee=${member.id}: ${e.message}`.red
-        );
+        logger.error(
+          `[INVITE] findUsedInvite error invitee=${member.id}: ${e.message}`);
         return null;
       });
 
@@ -63,7 +61,7 @@ async function grantInviteReward(client: Client, member: GuildMember) {
     activeCount: result?.activeCount || 0,
     cappedByDaily: !!result?.cappedByDaily,
   }).catch((e) =>
-    console.log(`[INVITE] welcome notice error: ${e.message}`.red)
+    logger.error(`[INVITE] welcome notice error: ${e.message}`)
   );
 }
 

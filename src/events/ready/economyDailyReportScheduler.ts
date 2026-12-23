@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import { DateTime } from "luxon";
 
@@ -8,6 +6,7 @@ import { scanAllPairs, scanRings } from "../../features/economy/suspiciousTransf
 import { gameShortLabel } from "../../features/casino/gameLabels";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每天 08:00 Asia/Taipei 在指定頻道播報：
 // 1) 過去 N 天每日淨發幣量（流入 / 還款回流 / 流出 / 淨），股票買賣與手續費已併入
@@ -332,12 +331,12 @@ async function runReport(client: Client) {
   if (!client.coinTransactionsCollection) return { sent: 0 };
   const channelId = cfg.channelId;
   if (!channelId) {
-    console.log(`[ECON-REPORT] 未設定 channelId，跳過`.yellow);
+    logger.warn(`[ECON-REPORT] 未設定 channelId，跳過`);
     return { sent: 0 };
   }
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) {
-    console.log(`[ECON-REPORT] 找不到頻道 ${channelId}`.red);
+    logger.error(`[ECON-REPORT] 找不到頻道 ${channelId}`);
     return { sent: 0 };
   }
 
@@ -379,11 +378,10 @@ async function runReport(client: Client) {
         }
       }
       sent += 1;
-      console.log(`[ECON-REPORT] ${guild.name} 日報已送出`.cyan);
+      logger.info(`[ECON-REPORT] ${guild.name} 日報已送出`);
     } catch (e) {
-      console.log(
-        `[ECON-REPORT] guild=${guildId} 失敗：${errStack(e) || errMessage(e) || e}`.red
-      );
+      logger.error(
+        `[ECON-REPORT] guild=${guildId} 失敗：${errStack(e) || errMessage(e) || e}`);
     }
   }
   return { sent };
@@ -392,7 +390,7 @@ async function runReport(client: Client) {
 async function economyDailyReportScheduler(client: Client) {
   const cfg = coinSystem?.dailyEconomyReport;
   if (!cfg?.enabled) {
-    console.log(`[ECON-REPORT] 未啟用，略過排程`.gray);
+    logger.debug(`[ECON-REPORT] 未啟用，略過排程`);
     return;
   }
 

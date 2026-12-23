@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
@@ -7,6 +5,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
 import type { DragonGateGameDoc } from "../../types/db/casino";
+import logger = require("../../utils/logger");
 
 // 射龍門中途離場：expiresAt 過了還在 awaitingChoice → 退回入場費 ante。
 // 玩家根本還沒決定要不要補，視為不該被罰；ante 全額退還。
@@ -78,9 +77,8 @@ async function sweepOnce(client: Client) {
     }
 
     refunded += 1;
-    console.log(
-      `[DG] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`.gray
-    );
+    logger.debug(
+      `[DG] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`);
   }
   return { refunded };
 }

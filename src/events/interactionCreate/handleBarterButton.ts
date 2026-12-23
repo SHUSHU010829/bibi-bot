@@ -8,7 +8,6 @@
 // 對於公開列表的「接受」按鈕，我們不檢查 viewerId（任何人都能接受別人的單），
 // 而是改檢查「不是自己上架的」+ 掛單擁有者是否為當前使用者（接受時）。
 
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -29,6 +28,7 @@ import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 
 import type { LooseResult } from "../../types/serviceResult";
+import logger = require("../../utils/logger");
 
 // 失敗訊息表：標題、說明、提示
 type ErrorLines = [string, string, string];
@@ -95,7 +95,7 @@ async function handleBarterButton(client: Client, interaction: ButtonInteraction
     if (action === "accept") return handleAccept(client, interaction, listingId);
     if (action === "cancel") return handleCancel(client, interaction, listingId);
   } catch (error) {
-    console.log(`[ERROR] handleBarterButton:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleBarterButton:\n${error}\n${errStack(error)}`);
     const reply = {
       components: [errorContainer("🔧 操作失敗", "發生未預期錯誤。", "請呼叫舒舒！")],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,

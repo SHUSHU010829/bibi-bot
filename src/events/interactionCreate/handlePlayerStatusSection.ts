@@ -1,5 +1,4 @@
 // 狀態面板分類下拉切換：customId 為 pStatSec_<userId>，value 為 section id。
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
@@ -12,6 +11,7 @@ import {
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handlePlayerStatusSection(client: Client, interaction: StringSelectMenuInteraction) {
   if (!interaction.isStringSelectMenu?.()) return;
@@ -46,7 +46,7 @@ async function handlePlayerStatusSection(client: Client, interaction: StringSele
     appendNav(view, ownerId, "buff");
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] pStatSec handler:\n${err}\n${errStack(err)}`.red);
+    logger.error(`pStatSec handler:\n${err}\n${errStack(err)}`);
     await interaction.followUp({
       content: "🔧 切換失敗，請稍後再試。",
       flags: MessageFlags.Ephemeral,

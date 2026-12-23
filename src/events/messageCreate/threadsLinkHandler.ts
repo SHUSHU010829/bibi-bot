@@ -10,6 +10,7 @@ fetchThreadsData,
 import { buildThreadsPreview } from "../../features/threads/threadsPreview";
 import { maskHiddenSegments } from "../../utils/hiddenLinks";
 import type { Client, Message } from "discord.js";
+import logger = require("../../utils/logger");
 
 // ============================================================
 // Threads Embed Handler - 支援 Carousel 多圖 + 影片
@@ -48,7 +49,7 @@ async function threadsLinkHandler(client: Client, message: Message) {
       allowedMentions: { repliedUser: false },
     });
   } catch (error) {
-    console.log(`[ERROR] Threads link handler 發生錯誤：\n${error}`);
+    logger.error(`Threads link handler 發生錯誤：\n${error}`);
   }
 }
 

@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import { levelSystem, coinSystem, questSystem } from "../../config";
 import { isMessageXpEligible, isMessageRepetitive } from "../../utils/xpGuards";
@@ -10,6 +9,7 @@ import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import { getQuestById } from "../../features/quests/questDefinitions";
 import type { Client, Message } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function messageXp(client: Client, message: Message) {
   try {
@@ -60,7 +60,7 @@ async function messageXp(client: Client, message: Message) {
     // 訊息金幣（獨立冷卻 + 每日上限合計於 grantCoins 內處理）
     await tryGrantMessageCoins(client, msg);
   } catch (error) {
-    console.log(`[ERROR] messageXp:\n${error}`.red);
+    logger.error(`messageXp:\n${error}`);
   }
 };
 
@@ -112,7 +112,7 @@ async function tryUpdateMessageQuests(client: Client, message: Message<true>) {
     const dailyMsgRes = await questService
       .incrementProgress(client, userId, guildId, "daily_messages", 1, claimCtx)
       .catch((e) => {
-        console.log(`[ERROR] quest daily_messages: ${e}`.red);
+        logger.error(`quest daily_messages: ${e}`);
         return null;
       });
     if (dailyMsgRes?.autoClaimed) {
@@ -122,7 +122,7 @@ async function tryUpdateMessageQuests(client: Client, message: Message<true>) {
     const weeklyMsgRes = await questService
       .incrementProgress(client, userId, guildId, "weekly_messages", 1, claimCtx)
       .catch((e) => {
-        console.log(`[ERROR] quest weekly_messages: ${e}`.red);
+        logger.error(`quest weekly_messages: ${e}`);
         return null;
       });
     if (weeklyMsgRes?.autoClaimed) {
@@ -140,7 +140,7 @@ async function tryUpdateMessageQuests(client: Client, message: Message<true>) {
           const morningRes = await questService
             .markCompleted(client, userId, guildId, "daily_morning", claimCtx)
             .catch((e) => {
-              console.log(`[ERROR] quest daily_morning: ${e}`.red);
+              logger.error(`quest daily_morning: ${e}`);
               return null;
             });
           if (morningRes?.autoClaimed) {
@@ -150,7 +150,7 @@ async function tryUpdateMessageQuests(client: Client, message: Message<true>) {
       }
     }
   } catch (e) {
-    console.log(`[ERROR] tryUpdateMessageQuests: ${e}`.red);
+    logger.error(`tryUpdateMessageQuests: ${e}`);
   }
 }
 

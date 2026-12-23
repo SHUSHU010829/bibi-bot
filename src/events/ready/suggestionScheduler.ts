@@ -1,4 +1,3 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import {
 loadPanels,
@@ -6,6 +5,7 @@ loadPanels,
 } from "../../utils/suggestionPanelsStore";
 import type { SuggestionPendingDeletion } from "../../types/db/settings";
 import type { Client, GuildTextBasedChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function processScheduledDeletions(client: Client) {
   // 對齊 activeBuffsCleanupScheduler 等其他 scheduler 的 pattern：
@@ -42,7 +42,7 @@ async function processScheduledDeletions(client: Client) {
         // 不論是真的刪除、還是頻道已不存在，都從 pendingDeletions 移除
         delete pendingDeletions[channelId];
       } catch (error) {
-        console.log(`[ERROR] 刪除建議頻道 ${channelId} 時出錯：\n${error}`.red);
+        logger.error(`刪除建議頻道 ${channelId} 時出錯：\n${error}`);
       }
     }
 
@@ -51,18 +51,16 @@ async function processScheduledDeletions(client: Client) {
     await savePanels(client, data);
 
     if (deletedCount > 0) {
-      console.log(
-        `[SUGGESTION] 已排程刪除 ${deletedCount} 個建議頻道`.cyan,
-      );
+      logger.info(
+        `[SUGGESTION] 已排程刪除 ${deletedCount} 個建議頻道`);
     }
     if (cleanedOrphans > 0) {
-      console.log(
-        `[SUGGESTION] 清理 ${cleanedOrphans} 個已不存在的建議頻道紀錄`.gray,
-      );
+      logger.debug(
+        `[SUGGESTION] 清理 ${cleanedOrphans} 個已不存在的建議頻道紀錄`);
     }
     return { deleted: deletedCount, orphans: cleanedOrphans };
   } catch (error) {
-    console.log(`[ERROR] 查詢待刪除建議頻道時出錯：\n${error}`.red);
+    logger.error(`查詢待刪除建議頻道時出錯：\n${error}`);
     throw error;
   }
 }
@@ -75,7 +73,7 @@ async function deleteSuggestionChannel(
   // 獲取 guild
   const guild = await client.guilds.fetch(deletion.guildId).catch(() => null);
   if (!guild) {
-    console.log(`[ERROR] 找不到 guild ${deletion.guildId}`.red);
+    logger.error(`找不到 guild ${deletion.guildId}`);
     return "missing";
   }
 
@@ -116,9 +114,9 @@ async function deleteSuggestionChannel(
   setTimeout(async () => {
     try {
       await channel.delete("建議頻道自動刪除 - 關閉後 24 小時");
-      console.log(`[SUGGESTION] 已刪除建議頻道：${channel.name}`.cyan);
+      logger.info(`[SUGGESTION] 已刪除建議頻道：${channel.name}`);
     } catch (error) {
-      console.log(`[ERROR] 刪除建議頻道時出錯：\n${error}`.red);
+      logger.error(`刪除建議頻道時出錯：\n${error}`);
     }
   }, 5000);
 
@@ -130,7 +128,7 @@ async function suggestionScheduler(client: Client) {
   try {
     await processScheduledDeletions(client);
   } catch (error) {
-    console.log(`[ERROR] 啟動時處理建議頻道刪除出錯：\n${error}`.red);
+    logger.error(`啟動時處理建議頻道刪除出錯：\n${error}`);
   }
 
   registerCron(client, {
