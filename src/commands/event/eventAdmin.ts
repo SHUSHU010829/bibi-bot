@@ -12,8 +12,9 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-const STATUS_TAG = {
+const STATUS_TAG: Record<string, string> = {
   active: "🟢 生效中",
   upcoming: "🔜 即將開始",
   ended: "⚫ 已結束",
@@ -30,7 +31,7 @@ function eventChoices() {
 }
 
 // 選單顯示的是「名稱 (id) ・ 狀態」，貼整行回來也要吃得下；解析不出來就回錯誤並回傳 null
-async function pickEvent(interaction) {
+async function pickEvent(interaction: ChatInputCommandInteraction) {
   const picked = resolveChoice(interaction.options.getString("活動"), eventChoices());
   if (!picked.ok) {
     await interaction.reply({
@@ -47,11 +48,13 @@ async function pickEvent(interaction) {
   return eventEngine.getEventById(picked.value);
 }
 
-function ts(ms) {
+function ts(ms: number | null | undefined) {
   return ms != null ? `<t:${Math.floor(ms / 1000)}:F>` : "—";
 }
 
-function effectsSummary(event) {
+type EventDef = ReturnType<typeof eventEngine.allEvents>[number];
+
+function effectsSummary(event: EventDef) {
   const fx = event.effects || {};
   const bits: string[] = [];
   if (fx.miningLuckBonus) bits.push(`挖礦幸運 +${Math.round(fx.miningLuckBonus * 100)}%`);
@@ -65,8 +68,9 @@ function effectsSummary(event) {
     const where = def.locations === "all" ? "全釣點" : def.locations.join("・");
     bits.push(`限定魚 ${def.emoji || ""}${def.name}（${where}、權重 ${def.weight}、賣價 ${def.price}）`);
   }
-  if ((event.quests || []).length) {
-    bits.push(`限定任務 ×${event.quests.length}`);
+  const quests = event.quests || [];
+  if (quests.length) {
+    bits.push(`限定任務 ×${quests.length}`);
   }
   return bits.length ? bits.join("\n") : "（無特殊效果）";
 }
@@ -176,7 +180,7 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runList(interaction) {
+async function runList(interaction: ChatInputCommandInteraction) {
   const events = eventEngine.allEvents();
   if (events.length === 0) {
     return interaction.reply({
@@ -200,7 +204,7 @@ async function runList(interaction) {
   });
 }
 
-async function runPreview(interaction) {
+async function runPreview(interaction: ChatInputCommandInteraction) {
   const event = await pickEvent(interaction);
   if (!event) return;
   const status = eventEngine.statusOf(event);
@@ -222,7 +226,11 @@ async function runPreview(interaction) {
   return interaction.reply({ content: body.slice(0, 1900), flags: MessageFlags.Ephemeral });
 }
 
-async function runForce(client, interaction, phase) {
+async function runForce(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  phase: string,
+) {
   const event = await pickEvent(interaction);
   if (!event) return;
   const announce = interaction.options.getBoolean("發公告") || false;
@@ -251,7 +259,7 @@ async function runForce(client, interaction, phase) {
   });
 }
 
-async function runClear(interaction) {
+async function runClear(interaction: ChatInputCommandInteraction) {
   const event = await pickEvent(interaction);
   if (!event) return;
   const had = eventEngine.clearForce(event.id);

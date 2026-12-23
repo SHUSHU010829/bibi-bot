@@ -15,7 +15,7 @@ import { createRoom } from "../../features/gameRoom/service";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
-function errorContainer(title, detail, hint) {
+function errorContainer(title: string, detail: string, hint?: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xed4245)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${title}`))
@@ -29,7 +29,7 @@ function errorContainer(title, detail, hint) {
   return container;
 }
 
-function threadUrl(guildId, threadId) {
+function threadUrl(guildId: string, threadId: string) {
   return `https://discord.com/channels/${guildId}/${threadId}`;
 }
 

@@ -36,7 +36,10 @@ const WEBSITE_URL = "https://bibi.shushu.tw/";
 
 // 少數幾個「大分類」。每個分類聚合多個原始指令資料夾（folders）。
 // 管理員 / 開發者指令會自動歸到 admin 分類，不受 folders 影響。
-const GROUPS = {
+const GROUPS: Record<
+  string,
+  { label: string; emoji: string; order: number; blurb: string; folders: string[] }
+> = {
   utility: {
     label: "實用工具",
     emoji: "🛠️",
@@ -91,14 +94,14 @@ const GROUPS = {
 const FALLBACK_GROUP = "utility";
 
 const FOLDER_TO_GROUP = (() => {
-  const map = {};
+  const map: Record<string, string> = {};
   for (const [key, meta] of Object.entries(GROUPS)) {
     for (const folder of meta.folders) map[folder] = key;
   }
   return map;
 })();
 
-const OPTION_TYPE_LABEL = {
+const OPTION_TYPE_LABEL: Record<number, string> = {
   [ApplicationCommandOptionType.Subcommand]: "子指令",
   [ApplicationCommandOptionType.SubcommandGroup]: "子指令群組",
   [ApplicationCommandOptionType.String]: "文字",
@@ -114,7 +117,7 @@ const OPTION_TYPE_LABEL = {
 
 let cachedIndex: { commands: HelpCommand[]; byCategory: Map<string, HelpCommand[]> } | null = null;
 
-function isAdminOnly(cmd) {
+function isAdminOnly(cmd: Pick<HelpCommand, "defaultMemberPermissions" | "userPermissions">) {
   const adminBit = PermissionFlagsBits.Administrator;
   if (cmd.defaultMemberPermissions != null) {
     try {
@@ -124,12 +127,13 @@ function isAdminOnly(cmd) {
       /* noop */
     }
   }
+  // userPermissions 來源有兩種寫法：權限名稱字串與 PermissionFlagsBits 的 bigint
   return cmd.userPermissions.some(
-    (p) => p === "Administrator" || p === adminBit,
+    (p) => p === "Administrator" || (p as unknown as bigint) === adminBit,
   );
 }
 
-function groupForCommand(cmd) {
+function groupForCommand(cmd: Pick<HelpCommand, "devOnly" | "folder" | "defaultMemberPermissions" | "userPermissions">) {
   if (cmd.devOnly || isAdminOnly(cmd)) return "admin";
   return FOLDER_TO_GROUP[cmd.folder] || FALLBACK_GROUP;
 }
@@ -203,22 +207,26 @@ function sortedCategories() {
     .sort(([a], [b]) => (GROUPS[a]?.order ?? 99) - (GROUPS[b]?.order ?? 99));
 }
 
-function formatOptionLine(option, indent = "") {
+function formatOptionLine(option: APIApplicationCommandOption, indent = "") {
   const typeLabel = OPTION_TYPE_LABEL[option.type] || "參數";
   const required = option.required ? "必填" : "可選";
   const desc = option.description || "";
   return `${indent}• \`${option.name}\` (${required}, ${typeLabel}) — ${desc}`;
 }
 
-function formatSubcommandBlock(sub) {
+function formatSubcommandBlock(sub: APIApplicationCommandOption) {
   const lines = [`▸ \`${sub.name}\` — ${sub.description || ""}`];
-  for (const opt of sub.options || []) {
+  // 只有 Subcommand / SubcommandGroup 這兩型帶 options
+  const subOptions =
+    ("options" in sub ? sub.options : null) ||
+    ([] as APIApplicationCommandOption[]);
+  for (const opt of subOptions) {
     lines.push(formatOptionLine(opt, "　"));
   }
   return lines.join("\n");
 }
 
-function buildCommandText(cmd) {
+function buildCommandText(cmd: HelpCommand) {
   const opts = cmd.options || [];
   const subs = opts.filter(
     (o) => o.type === ApplicationCommandOptionType.Subcommand,
@@ -260,7 +268,10 @@ function chunkCommandTexts(texts: string[], limit = 3500) {
   return chunks;
 }
 
-function buildCategorySelect(currentCategory, disabled = false) {
+function buildCategorySelect(
+  currentCategory: string | null,
+  disabled = false,
+) {
   const categories = sortedCategories();
   const options = categories.slice(0, 25).map(([key, cmds]) => {
     const meta = GROUPS[key] || { label: key, emoji: "📁", blurb: "" };
@@ -279,7 +290,7 @@ function buildCategorySelect(currentCategory, disabled = false) {
     .addOptions(options);
 }
 
-function buildHomeButton({ disabled }) {
+function buildHomeButton({ disabled }: { disabled: boolean }) {
   return new ButtonBuilder()
     .setCustomId("help_home")
     .setLabel("回首頁")
@@ -288,7 +299,13 @@ function buildHomeButton({ disabled }) {
     .setDisabled(disabled);
 }
 
-function appendControls(container, { currentCategory, disabled }) {
+function appendControls(
+  container: ContainerBuilder,
+  {
+    currentCategory,
+    disabled,
+  }: { currentCategory: string | null; disabled: boolean },
+) {
   container
     .addActionRowComponents(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
@@ -361,7 +378,10 @@ function buildHomeContainer({ controlsDisabled = false } = {}) {
   return container;
 }
 
-function buildCategoryContainer(categoryKey, { controlsDisabled = false } = {}) {
+function buildCategoryContainer(
+  categoryKey: string,
+  { controlsDisabled = false } = {},
+) {
   const { byCategory } = loadCommandIndex();
   const cmds = byCategory.get(categoryKey) || [];
   const meta = GROUPS[categoryKey] || {
@@ -416,7 +436,7 @@ function buildCategoryContainer(categoryKey, { controlsDisabled = false } = {}) 
   return container;
 }
 
-function buildCommandContainer(cmd) {
+function buildCommandContainer(cmd: HelpCommand) {
   const meta = GROUPS[cmd.category] || {
     label: cmd.category,
     emoji: "📁",
@@ -475,11 +495,11 @@ function buildCommandContainer(cmd) {
   return container;
 }
 
-function normalizeQuery(query) {
+function normalizeQuery(query: string | null | undefined) {
   return (query || "").trim().replace(/^\//, "").toLowerCase();
 }
 
-function findCommand(query) {
+function findCommand(query: string | null | undefined) {
   const { commands } = loadCommandIndex();
   const normalized = normalizeQuery(query);
   if (!normalized) return null;
@@ -523,7 +543,7 @@ function buildAutocompleteEntries() {
 }
 
 // 找不到指令時：依名稱與描述比對打分排序，比 charAt(0) 過濾準確很多
-function suggestCommands(query, limit = 5) {
+function suggestCommands(query: string | null | undefined, limit = 5) {
   const { commands } = loadCommandIndex();
   const normalized = normalizeQuery(query);
   if (!normalized) return [];

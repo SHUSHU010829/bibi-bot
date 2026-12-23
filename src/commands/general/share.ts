@@ -18,6 +18,7 @@ import { extractThreadsUrl } from "../../features/threads/threadsScraper";
 import { buildThreadsPreview } from "../../features/threads/threadsPreview";
 import { parseSocialLink } from "../../features/share/socialLinks";
 import type { BibiCommand } from "../../types/command";
+import type { ChatInputCommandInteraction } from "discord.js";
 
 const PLATFORM_LABELS = {
   twitter: "𝕏 貼文",
@@ -47,7 +48,15 @@ const ERRORS = {
   },
 };
 
-function errorContainer({ title, detail, hint }) {
+function errorContainer({
+  title,
+  detail,
+  hint,
+}: {
+  title: string;
+  detail: string;
+  hint?: string;
+}) {
   return new ContainerBuilder()
     .setAccentColor(0xed4245)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${title}`))
@@ -56,16 +65,23 @@ function errorContainer({ title, detail, hint }) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
 }
 
-function socialLinkLabel(link) {
+type SocialLink = NonNullable<ReturnType<typeof parseSocialLink>>;
+
+function socialLinkLabel(link: SocialLink) {
   if (link.platform === "twitter") {
     return link.username ? `𝕏 @${link.username} 的貼文` : PLATFORM_LABELS.twitter;
   }
-  return PLATFORM_LABELS.instagram[link.kind];
+  return PLATFORM_LABELS.instagram[
+    link.kind as keyof typeof PLATFORM_LABELS.instagram
+  ];
 }
 
 // X / IG：不用 Components V2，Discord 才會幫訊息裡的連結產生預覽。
 // 遮罩連結指向 embed 代理拿預覽，乾淨的原始連結用 <> 包起來避免重複預覽。
-async function replySocialLink(interaction, link) {
+async function replySocialLink(
+  interaction: ChatInputCommandInteraction,
+  link: SocialLink,
+) {
   await interaction.reply({
     content: `[${socialLinkLabel(link)}](${link.previewUrl})\n-# <${link.url}>`,
     components: [
@@ -81,7 +97,10 @@ async function replySocialLink(interaction, link) {
 }
 
 // 失敗只給發指令的人看。已經公開 defer 過，先把等待中的訊息收掉再補一則私人的。
-async function replyErrorPrivately(interaction, spec) {
+async function replyErrorPrivately(
+  interaction: ChatInputCommandInteraction,
+  spec: (typeof ERRORS)[keyof typeof ERRORS],
+) {
   await interaction.deleteReply().catch(() => {});
   await interaction.followUp({
     components: [errorContainer(spec)],

@@ -15,16 +15,22 @@ import {
 } from "../../features/reminder/reminderView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 const TIME_EXAMPLES = "`30分鐘後`、`2小時後`、`20:00`、`明天 9:00`、`週五 晚上8點`、`12-25 18:30`";
 const V2_EPHEMERAL = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
 
-function replyError(interaction, title, detail, hint?: string) {
+function replyError(
+  interaction: ChatInputCommandInteraction,
+  title: string,
+  detail: string,
+  hint?: string,
+) {
   return interaction.reply({ components: [errorContainer(title, detail, hint)], flags: V2_EPHEMERAL });
 }
 
 // 共用的時間 / 重複解析。失敗時直接回錯誤並回傳 null。
-async function parseSchedule(interaction) {
+async function parseSchedule(interaction: ChatInputCommandInteraction) {
   const whenRaw = interaction.options.getString("時間", true);
   const when = parseWhen(whenRaw);
   if (!when.ok) {
@@ -74,7 +80,14 @@ async function parseSchedule(interaction) {
   return { at: when.at, repeat, repeatUntil };
 }
 
-function createFailure(interaction, result, schedule) {
+function createFailure(
+  interaction: ChatInputCommandInteraction,
+  result: Extract<
+    Awaited<ReturnType<typeof service.createReminder>>,
+    { ok: false }
+  >,
+  schedule: NonNullable<Awaited<ReturnType<typeof parseSchedule>>>,
+) {
   if (result.reason === "until_before_first" || result.reason === "no_occurrence") {
     return replyError(
       interaction,
@@ -88,7 +101,7 @@ function createFailure(interaction, result, schedule) {
   return replyError(interaction, "❌ 無法建立提醒", "設定有誤，請再確認一次。");
 }
 
-async function handleCreate(client, interaction) {
+async function handleCreate(client: Client, interaction: ChatInputCommandInteraction) {
   const count = await service.countPersonal(client, interaction.user.id);
   const max = cfg?.maxPersonalPerUser || 25;
   if (count >= max) {
@@ -105,7 +118,7 @@ async function handleCreate(client, interaction) {
   const nagMinutes = interaction.options.getInteger("追加提醒") || 0;
   const result = await service.createReminder(client, {
     kind: service.KIND_PERSONAL,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     channelId: interaction.channelId,
     ownerId: interaction.user.id,
     title: interaction.options.getString("內容", true).trim(),
@@ -123,8 +136,8 @@ async function handleCreate(client, interaction) {
   });
 }
 
-async function handleGroup(client, interaction) {
-  const count = await service.countGroups(client, interaction.guildId);
+async function handleGroup(client: Client, interaction: ChatInputCommandInteraction) {
+  const count = await service.countGroups(client, interaction.guildId as string);
   const max = cfg?.maxGroupPerGuild || 25;
   if (count >= max) {
     return replyError(
@@ -139,7 +152,7 @@ async function handleGroup(client, interaction) {
 
   const result = await service.createReminder(client, {
     kind: service.KIND_GROUP,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     channelId: interaction.channelId,
     ownerId: interaction.user.id,
     title: interaction.options.getString("標題", true).trim(),
@@ -160,7 +173,7 @@ async function handleGroup(client, interaction) {
   if (messageId) await service.setMessageId(client, result.reminder._id, messageId);
 }
 
-async function handleList(client, interaction) {
+async function handleList(client: Client, interaction: ChatInputCommandInteraction) {
   const rems = await service.listForUser(client, interaction.user.id);
   return interaction.reply({
     components: [buildListContainer(rems, interaction.user.id)],

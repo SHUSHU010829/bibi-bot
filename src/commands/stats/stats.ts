@@ -11,6 +11,7 @@ import {
 } from "discord.js";
 import { DateTime } from "luxon";
 import type { BibiCommand } from "../../types/command";
+import type { ChatInputCommandInteraction, Client, Guild, User } from "discord.js";
 
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
@@ -79,7 +80,12 @@ const command: BibiCommand = {
       } else if (subcommand === "頻道") {
         const targetChannel =
           interaction.options.getChannel("目標") || interaction.channel;
-        await showChannelStats(client, interaction, targetChannel, period);
+        await showChannelStats(
+          client,
+          interaction,
+          targetChannel as { id: string; name?: string | null },
+          period,
+        );
       }
     } catch (error) {
       console.error(`[ERROR] Stats command error: ${error}`.red);
@@ -90,9 +96,14 @@ const command: BibiCommand = {
 
 export = command;
 
-async function showUserStats(client, interaction, user, period) {
+async function showUserStats(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  user: User,
+  period: string,
+) {
   const dateFilter = getDateFilter(period);
-  const guildId = interaction.guild.id;
+  const guildId = (interaction.guild as Guild).id;
 
   const messageStats = await client.messageStatsCollection
     .aggregate([
@@ -173,9 +184,15 @@ async function showUserStats(client, interaction, user, period) {
   });
 }
 
-async function showChannelStats(client, interaction, channel, period) {
+async function showChannelStats(
+  client: Client,
+  interaction: ChatInputCommandInteraction,
+  // 沒帶「目標」時退回 interaction.channel，兩種形狀都只讀 id / name
+  channel: { id: string; name?: string | null },
+  period: string,
+) {
   const dateFilter = getDateFilter(period);
-  const guildId = interaction.guild.id;
+  const guildId = (interaction.guild as Guild).id;
 
   const channelStats = await client.channelActivityCollection
     .aggregate([
@@ -228,7 +245,7 @@ async function showChannelStats(client, interaction, channel, period) {
   });
 }
 
-function getDateFilter(period) {
+function getDateFilter(period: string) {
   const now = DateTime.now().setZone("Asia/Taipei");
   switch (period) {
     case "today":
@@ -243,7 +260,7 @@ function getDateFilter(period) {
   }
 }
 
-function getPeriodText(period) {
+function getPeriodText(period: string) {
   switch (period) {
     case "today":
       return "今天";

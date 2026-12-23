@@ -23,6 +23,7 @@ import { displayNameOf } from "../../utils/memberRoles";
 import type { ClaimedQuestResult } from "../../features/quests/questService";
 import type { BibiCommand } from "../../types/command";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
 
 const command: BibiCommand = {
   ephemeral: true,
@@ -56,7 +57,7 @@ const command: BibiCommand = {
 
 export = command;
 
-async function runFreezeCard(client, interaction) {
+async function runFreezeCard(client: Client, interaction: ChatInputCommandInteraction) {
   try {
     if (!client.userLevelsCollection) {
       return interaction.reply({
@@ -71,7 +72,7 @@ async function runFreezeCard(client, interaction) {
 
     const doc = await client.userLevelsCollection.findOne({
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     const stock = doc?.streakFreezes || 0;
     const streak = doc?.streak || 0;
@@ -106,19 +107,18 @@ async function runFreezeCard(client, interaction) {
     });
   } catch (error) {
     console.log(`[ERROR] /每日簽到 補簽卡:\n${error}\n${errStack(error)}`.red);
-    const reply = {
-      content: "🔧 載入失敗，請呼叫舒舒！",
-      flags: MessageFlags.Ephemeral,
-    };
+    const content = "🔧 載入失敗，請呼叫舒舒！";
     if (interaction.replied || interaction.deferred) {
-      await interaction.editReply(reply).catch(() => {});
+      await interaction.editReply({ content }).catch(() => {});
     } else {
-      await interaction.reply(reply).catch(() => {});
+      await interaction
+        .reply({ content, flags: MessageFlags.Ephemeral })
+        .catch(() => {});
     }
   }
 }
 
-async function runCheckin(client, interaction) {
+async function runCheckin(client: Client, interaction: ChatInputCommandInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   try {
@@ -294,7 +294,7 @@ async function runCheckin(client, interaction) {
         source: "daily",
         counterField: "xpFromDaily",
         member: interaction.member,
-        channel: interaction.channel,
+        channel: interaction.channel as SendableChannels,
       });
 
       // 每日金幣（與 XP 同步發，使用相同 streak / 倍率邏輯）

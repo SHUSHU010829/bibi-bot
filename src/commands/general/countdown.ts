@@ -20,11 +20,12 @@ import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceI
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import type { ChatInputCommandInteraction, Client } from "discord.js";
 
 // 「還剩 N 天」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上標題
 const COUNTDOWN_STRIP = [/\(還剩[^)]*\)/g];
 
-async function countdownChoices(client, guildId) {
+async function countdownChoices(client: Client, guildId: string) {
   const docs = await countdownService.listCountdowns(client, guildId);
   return buildChoices(docs, (d) => ({
     name: `${d.title}（還剩 ${countdownService.daysUntil(d.targetAt)} 天）`,
@@ -33,7 +34,7 @@ async function countdownChoices(client, guildId) {
   }));
 }
 
-function errorContainer(title, detail, hint?: string) {
+function errorContainer(title: string, detail: string, hint?: string) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
@@ -45,7 +46,7 @@ function errorContainer(title, detail, hint?: string) {
   return c;
 }
 
-async function handleCreate(client, interaction) {
+async function handleCreate(client: Client, interaction: ChatInputCommandInteraction) {
   const title = interaction.options.getString("標題", true).trim();
   const dateStr = interaction.options.getString("日期", true);
   const description = interaction.options.getString("說明") || "";
@@ -79,7 +80,7 @@ async function handleCreate(client, interaction) {
     });
   }
 
-  const count = (await countdownService.listCountdowns(client, interaction.guildId)).length;
+  const count = (await countdownService.listCountdowns(client, interaction.guildId as string)).length;
   const max = cfg?.maxPerGuild || 25;
   if (count >= max) {
     return interaction.reply({
@@ -95,7 +96,7 @@ async function handleCreate(client, interaction) {
   }
 
   const doc = await countdownService.createCountdown(client, {
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     channelId: interaction.channelId,
     createdBy: interaction.user.id,
     title,
@@ -109,9 +110,12 @@ async function handleCreate(client, interaction) {
   });
 }
 
-function intervalPlanError(plan, input) {
+function intervalPlanError(
+  plan: Extract<ReturnType<typeof countdownService.planInterval>, { ok: false }>,
+  input: Parameters<typeof countdownService.planInterval>[0],
+) {
   const icfg = cfg?.interval || {};
-  const t = (at) => `<t:${Math.floor(at.getTime() / 1000)}:f>`;
+  const t = (at: Date) => `<t:${Math.floor(at.getTime() / 1000)}:f>`;
   switch (plan.reason) {
     case "bad_start":
     case "bad_end": {
@@ -159,7 +163,7 @@ function intervalPlanError(plan, input) {
   }
 }
 
-async function handleInterval(client, interaction) {
+async function handleInterval(client: Client, interaction: ChatInputCommandInteraction) {
   const title = interaction.options.getString("標題", true).trim();
   const input = {
     startDate: interaction.options.getString("開始日期", true),
@@ -180,7 +184,7 @@ async function handleInterval(client, interaction) {
     });
   }
 
-  const count = (await countdownService.listCountdowns(client, interaction.guildId)).length;
+  const count = (await countdownService.listCountdowns(client, interaction.guildId as string)).length;
   const max = cfg?.maxPerGuild || 25;
   if (count >= max) {
     return interaction.reply({
@@ -196,7 +200,7 @@ async function handleInterval(client, interaction) {
   }
 
   const doc = await countdownService.createIntervalReminder(client, {
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     channelId: interaction.channelId,
     createdBy: interaction.user.id,
     title,
@@ -215,16 +219,16 @@ async function handleInterval(client, interaction) {
   });
 }
 
-async function handleList(client, interaction) {
-  const docs = await countdownService.listCountdowns(client, interaction.guildId);
+async function handleList(client: Client, interaction: ChatInputCommandInteraction) {
+  const docs = await countdownService.listCountdowns(client, interaction.guildId as string);
   return interaction.reply({
     components: [buildListContainer(docs)],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
   });
 }
 
-async function handleDelete(client, interaction) {
-  const options = await countdownChoices(client, interaction.guildId);
+async function handleDelete(client: Client, interaction: ChatInputCommandInteraction) {
+  const options = await countdownChoices(client, interaction.guildId as string);
   const picked = resolveChoice(interaction.options.getString("倒數", true), options, {
     strip: COUNTDOWN_STRIP,
   });
@@ -242,7 +246,7 @@ async function handleDelete(client, interaction) {
 
   const doc = await countdownService.deleteCountdown(
     client,
-    interaction.guildId,
+    interaction.guildId as string,
     picked.value,
   );
   if (!doc) {
@@ -368,7 +372,7 @@ const command: BibiCommand = {
     try {
       const focused = interaction.options.getFocused(true);
       if (focused.name !== "倒數") return interaction.respond([]).catch(() => {});
-      const options = await countdownChoices(client, interaction.guildId);
+      const options = await countdownChoices(client, interaction.guildId as string);
       return respondChoices(interaction, options, focused.value, { strip: COUNTDOWN_STRIP });
     } catch {
       return interaction.respond([]).catch(() => {});

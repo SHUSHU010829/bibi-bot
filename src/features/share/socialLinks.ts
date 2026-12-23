@@ -14,7 +14,7 @@ function parseTwitter(input: string) {
   const [, username, id] = match;
   const path = `${username || "i"}/status/${id}`;
   return {
-    platform: "twitter",
+    platform: "twitter" as const,
     username: username || null,
     url: `https://x.com/${path}`,
     previewUrl: `https://${share.previewHosts.twitter}/${path}`,
@@ -28,7 +28,7 @@ function parseInstagram(input: string) {
   const kind = raw === "reels" ? "reel" : raw;
   const path = `${kind}/${match[2]}/`;
   return {
-    platform: "instagram",
+    platform: "instagram" as const,
     kind,
     url: `https://www.instagram.com/${path}`,
     previewUrl: `https://${share.previewHosts.instagram}/${path}`,

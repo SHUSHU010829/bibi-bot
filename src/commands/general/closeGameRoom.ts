@@ -17,7 +17,7 @@ import {
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 
-function errorContainer(title, detail, hint) {
+function errorContainer(title: string, detail: string, hint?: string) {
   const container = new ContainerBuilder()
     .setAccentColor(0xed4245)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`## ${title}`))

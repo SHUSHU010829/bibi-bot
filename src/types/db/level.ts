@@ -21,6 +21,10 @@ export interface UserLevels {
   avatarHash?: string | null;
 
   // 簽到
+  /** 最後一次簽到的當地日期（YYYY-MM-DD），不是 Date */
+  lastDailyAt?: string | null;
+  /** 當次簽到有沒有押倍（押倍後隔天沒簽就一律歸零，不能用補簽卡） */
+  lastDailyPledge?: boolean;
   streak?: number;
   streakFreezes?: number;
   longestStreak?: number;
