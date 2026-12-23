@@ -29,7 +29,14 @@ import {
   REPAIR_SHIELD_CONFIRM_PREFIX,
   USE_WHETSTONE_INFERIOR_CONFIRM_PREFIX,
   USE_WHETSTONE_WEAPON_CONFIRM_PREFIX,
-  USE_WHETSTONE_SHIELD_CONFIRM_PREFIX
+  USE_WHETSTONE_SHIELD_CONFIRM_PREFIX,
+  REPAIR_MATERIAL_PREFIX,
+  REPAIR_WEAPON_PREFIX,
+  REPAIR_ROD_PREFIX,
+  REPAIR_SHIELD_PREFIX,
+  USE_WHETSTONE_INFERIOR_PREFIX,
+  USE_WHETSTONE_WEAPON_PREFIX,
+  USE_WHETSTONE_SHIELD_PREFIX
 } from "../../features/shop/backpackView";
 import * as mineService from "../../features/mining/mineService";
 import * as buildingService from "../../features/guild_club/buildingService";
@@ -697,4 +704,12 @@ async function handleMiningWhetstone(client: Client, interaction: ButtonInteract
   }
 }
 
-export = handleMiningWhetstone;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [
+  USE_WHETSTONE_INFERIOR_PREFIX, USE_WHETSTONE_WEAPON_PREFIX, USE_WHETSTONE_SHIELD_PREFIX,
+  REPAIR_WEAPON_PREFIX, REPAIR_ROD_PREFIX, REPAIR_SHIELD_PREFIX, REPAIR_MATERIAL_PREFIX,
+] as const;
+
+export = Object.assign(handleMiningWhetstone, { customIdPrefixes });

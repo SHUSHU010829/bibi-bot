@@ -75,4 +75,11 @@ async function handleSellConfirmButton(client: Client, interaction: ButtonIntera
   }
 }
 
-export = handleSellConfirmButton;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [
+  sellCmd.SELL_CANCEL_PREFIX, sellCmd.SELL_MODAL_OPEN_PREFIX, sellCmd.SELL_CONFIRM_PREFIX,
+] as const;
+
+export = Object.assign(handleSellConfirmButton, { customIdPrefixes });

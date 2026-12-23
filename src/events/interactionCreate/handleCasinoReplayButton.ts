@@ -11,7 +11,7 @@ import { MessageFlags } from "discord.js";
 import { consume } from "../../utils/rateLimiter";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
-import { parseReplayId, getLastBet } from "../../features/casino/replay";
+import { parseReplayId, getLastBet, REPLAY_PREFIX } from "../../features/casino/replay";
 import { isUnknownInteraction } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
@@ -146,4 +146,9 @@ async function handleCasinoReplayButton(client: Client, interaction: ButtonInter
   }
 }
 
-export = handleCasinoReplayButton;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [REPLAY_PREFIX] as const;
+
+export = Object.assign(handleCasinoReplayButton, { customIdPrefixes });

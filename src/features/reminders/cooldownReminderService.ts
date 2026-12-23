@@ -20,7 +20,7 @@ import type { Client } from "discord.js";
 import type { WithId } from "mongodb";
 import type { CooldownReminderDoc } from "../../types/db";
 
-const CUSTOM_ID_PREFIX = "cdnotify";
+export const CUSTOM_ID_PREFIX = "cdnotify";
 
 /** TYPE_META 的 key；同時是 customId 的中段與 DB 的 type 欄位 */
 export type ReminderType =

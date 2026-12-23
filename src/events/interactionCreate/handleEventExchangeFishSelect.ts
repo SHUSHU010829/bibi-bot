@@ -3,7 +3,8 @@ import { MessageFlags } from "discord.js";
 import * as eventExchangeService from "../../features/event/eventExchangeService";
 import {
   buildExchangeView,
-  parseFishSelectId
+  parseFishSelectId,
+  FISH_SELECT_PREFIX
 } from "../../features/event/eventExchangeView";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
@@ -43,4 +44,9 @@ async function handleEventExchangeFishSelect(client: Client, interaction: String
   }
 }
 
-export = handleEventExchangeFishSelect;
+// 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
+// 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
+// handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
+const customIdPrefixes = [FISH_SELECT_PREFIX] as const;
+
+export = Object.assign(handleEventExchangeFishSelect, { customIdPrefixes });
