@@ -39,7 +39,8 @@ async function broadcast(
 }
 
 // 紅色錯誤 Container（對齊 CLAUDE.md UX #2）：標題 + 具體差距 + -# 解決提示。
-function errorContainer(title: string, body?: string, hint?: string): ContainerBuilder {
+// 呼叫端的訊息表常把沒有提示的那一欄寫成 null
+function errorContainer(title: string, body?: string | null, hint?: string | null): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));

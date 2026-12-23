@@ -27,7 +27,7 @@ async function runStats(client: Client, interaction: ChatInputCommandInteraction
   });
 }
 
-async function runInfo(client: Client, interaction: ChatInputCommandInteraction) {
+async function runInfo(client: Client, interaction: CommandEntryInteraction) {
   if (!boss?.enabled) {
     return interaction.editReply({
       components: [
@@ -82,7 +82,7 @@ async function runInfo(client: Client, interaction: ChatInputCommandInteraction)
 }
 
 // 討伐道具面板：哪個道具、丟幾個由玩家在面板上決定，指令層只負責取庫存 → 呈現。
-async function runItems(client: Client, interaction: ChatInputCommandInteraction) {
+async function runItems(client: Client, interaction: CommandEntryInteraction) {
   const inv = await bossItems.inventory(client, {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,
@@ -135,7 +135,7 @@ import toCommandJSON = require("../../utils/commandData");
 import attackCmd = require("./attack");
 import { displayNameOf } from "../../utils/memberRoles";
 import type { APIApplicationCommandSubcommandOption } from "discord.js";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 
 // 把 /攻擊 的 builder 轉成 /魔王 底下的 subcommand
 function toSubcommand(mod: BibiCommand): APIApplicationCommandSubcommandOption {

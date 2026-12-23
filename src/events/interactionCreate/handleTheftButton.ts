@@ -3,14 +3,14 @@
 //   theft_noto_<ownerId>       查看自己的惡名與戰績（owner 限定）
 //   theft_bank_<ownerId>       存款捷徑提示（owner 限定）
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   MessageFlags
 } from "discord.js";
 import * as theftService from "../../features/theft/theftService";
 import * as theftProfile from "../../features/theft/theftProfile";
 import {
-errorContainer,
+  errorContainer,
   huntResultContainer,
   broadcast,
   fleeChaseContainer,
@@ -34,8 +34,13 @@ import { COIN_EMOJI } from "../../constants/coin";
 import logger = require("../../utils/logger");
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, SendableChannels } from "discord.js";
 
-async function handleTheftButton(client, interaction) {
+import { displayNameOf } from "../../utils/memberRoles";
+
+// 失敗訊息表：標題、說明、提示（沒有提示的那一欄寫 null）
+type ErrorLines = [string, string, string | null];
+async function handleTheftButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const id = interaction.customId || "";
@@ -58,15 +63,15 @@ async function handleTheftButton(client, interaction) {
       // 先私人 defer；追捕結果（成功 / 失敗）皆公開推到通緝廣播頻道
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const result = await theftService.huntWanted(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         hunterId: interaction.user.id,
-        hunterName: interaction.member?.displayName || interaction.user.username,
+        hunterName: displayNameOf(interaction.member, interaction.user.username),
         wantedUserId,
         member: interaction.member,
       });
       if (!result.ok) {
         const cdEpoch = "readyAt" in result ? Math.floor(result.readyAt / 1000) : 0;
-        const map = {
+        const map: Record<string, ErrorLines> = {
           self: ["🪞 不能追捕自己", "自首請用 /自首。", null],
           not_wanted: ["🕊️ 對方已不在逃", "這名通緝犯已被處理或自首了。", "刷新 /通緝榜 看看還有誰。"],
           daily_limit: [
@@ -88,7 +93,7 @@ async function handleTheftButton(client, interaction) {
           ],
           race: ["🌀 慢了一步", "這名通緝犯剛剛已被別人處理掉了。", "刷新 /通緝榜 看看還有誰。"],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 追捕失敗", "系統忙碌或未啟動。", "稍後再試。"];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 追捕失敗", "系統忙碌或未啟動。", "稍後再試。"];
         return interaction.editReply({
           components: [errorContainer(t, b, h)],
           flags: MessageFlags.IsComponentsV2,
@@ -115,19 +120,19 @@ async function handleTheftButton(client, interaction) {
       }
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const result = await theftService.revengeDuel(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         victimId,
-        victimName: interaction.member?.displayName || interaction.user.username,
+        victimName: displayNameOf(interaction.member, interaction.user.username),
         culpritId,
         member: interaction.member,
       });
       if (!result.ok) {
-        const map = {
+        const map: Record<string, ErrorLines> = {
           self: ["🪞 不能打自己", "選錯對象了。", null],
           already_done: ["🗡️ 你已經找他算過帳了", "每個兇手只能強制決鬥一次。", "去 /通緝榜 或找別人吧。"],
           no_case: ["🕊️ 查無此帳", "近期沒有他偷你的紀錄可討。", null],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 決鬥失敗", "系統忙碌或未啟動。", "稍後再試。"];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 決鬥失敗", "系統忙碌或未啟動。", "稍後再試。"];
         return interaction.editReply({
           components: [errorContainer(t, b, h)],
           flags: MessageFlags.IsComponentsV2,
@@ -163,17 +168,17 @@ async function handleTheftButton(client, interaction) {
       }
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const result = await theftService.forgiveCulprit(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         victimId,
         culpritId,
       });
       if (!result.ok) {
-        const map = {
+        const map: Record<string, ErrorLines> = {
           self: ["🪞 不能放過自己", "選錯對象了。", null],
           already_done: ["🕊️ 這筆帳已經結清", "你已經決鬥或放過他了。", "去 /通緝榜 或找別人吧。"],
           no_case: ["🕊️ 查無此帳", "近期沒有他偷你的紀錄可勾銷。", null],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"];
         return interaction.editReply({
           components: [errorContainer(t, b, h)],
           flags: MessageFlags.IsComponentsV2,
@@ -201,15 +206,15 @@ async function handleTheftButton(client, interaction) {
         .then((m) => m?.displayName)
         .catch(() => null);
       const result = await theftService.placeBounty(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         victimId,
-        victimName: interaction.member?.displayName || interaction.user.username,
+        victimName: displayNameOf(interaction.member, interaction.user.username),
         culpritId,
         culpritName,
       });
       if (!result.ok) {
         const shortfall = result.reason === "insufficient" ? result : null;
-        const map = {
+        const map: Record<string, ErrorLines> = {
           self: ["🪞 不能懸賞自己", "選錯對象了。", null],
           already_done: ["🎯 這筆帳已經處理過", "你已經對他決鬥 / 放過 / 懸賞了。", "去 /通緝榜 或找別人吧。"],
           no_case: ["🕊️ 查無此帳", "近期沒有他成功偷你的紀錄可懸賞。", null],
@@ -224,7 +229,7 @@ async function handleTheftButton(client, interaction) {
             "先賺點錢，或改用強制決鬥。",
           ],
         };
-        const [t, b, h] = map[result.reason] || ["🔧 懸賞失敗", "系統忙碌或未啟動。", "稍後再試。"];
+        const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 懸賞失敗", "系統忙碌或未啟動。", "稍後再試。"];
         return interaction.editReply({
           components: [errorContainer(t, b, h)],
           flags: MessageFlags.IsComponentsV2,
@@ -234,7 +239,7 @@ async function handleTheftButton(client, interaction) {
       theftBoard.refresh(client).catch(() => {});
       const broadcasted = await broadcast(client, announce);
       if (!broadcasted) {
-        await interaction.channel
+        await (interaction.channel as SendableChannels | null)
           ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
@@ -262,12 +267,12 @@ async function handleTheftButton(client, interaction) {
       }
       const amount = parseInt(amtStr, 10) || 0;
       const base = {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: ownerId,
-        username: interaction.member?.displayName || interaction.user.username,
+        username: displayNameOf(interaction.member, interaction.user.username),
       };
       const V2 = MessageFlags.IsComponentsV2;
-      const show = (container) => interaction.update({ components: [container], flags: V2 });
+      const show = (container: ContainerBuilder) => interaction.update({ components: [container], flags: V2 });
 
       if (action === "giveup") return show(reportGiveupContainer(event));
 
@@ -286,7 +291,7 @@ async function handleTheftButton(client, interaction) {
         return;
       }
       if (action === "shrecruit") {
-        await theftService.recruitInsider(client, { guildId: interaction.guildId, userId: ownerId });
+        await theftService.recruitInsider(client, { guildId: interaction.guildId as string, userId: ownerId });
         return show(reportRecruitContainer());
       }
       if (action === "bet") {
@@ -331,9 +336,9 @@ async function handleTheftButton(client, interaction) {
       }
 
       const result = await theftService.fleeStep(client, {
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         userId: ownerId,
-        username: interaction.member?.displayName || interaction.user.username,
+        username: displayNameOf(interaction.member, interaction.user.username),
         token,
         routeKey,
       });
@@ -369,7 +374,7 @@ async function handleTheftButton(client, interaction) {
         const announce = wantedAnnounceContainer(ownerId, result.bounty, result.expiresAt);
         const broadcasted = await broadcast(client, announce);
         if (!broadcasted) {
-          await interaction.channel
+          await (interaction.channel as SendableChannels | null)
             ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
             .catch(() => {});
         }
@@ -397,8 +402,8 @@ async function handleTheftButton(client, interaction) {
         });
       }
 
-      const prof = await theftProfile.getOrCreate(client, ownerId, interaction.guildId);
-      const wanted = await theftService.activeWanted(client, ownerId, interaction.guildId);
+      const prof = await theftProfile.getOrCreate(client, ownerId, interaction.guildId as string);
+      const wanted = await theftService.activeWanted(client, ownerId, interaction.guildId as string);
       const container = new ContainerBuilder()
         .setAccentColor(0x8e44ad)
         .addTextDisplayComponents(

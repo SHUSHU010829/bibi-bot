@@ -5,7 +5,7 @@
 //   hr_cancel_<gameId>           按鈕：開盤者取消（退款）
 
 import {
-ActionRowBuilder,
+  ActionRowBuilder,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -19,7 +19,7 @@ import parseBetAmount = require("../../utils/parseBetAmount");
 import { HORSES, getHorse } from "../../features/casino/horseRacing/engine";
 import { renderBettingPhase } from "../../features/casino/horseRacing/renderer";
 import {
-startRaceIfDue,
+  startRaceIfDue,
   cancelRace
 } from "../../features/casino/horseRacing/raceRunner";
 import logger = require("../../utils/logger");
@@ -27,12 +27,19 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
+import { displayNameOf } from "../../utils/memberRoles";
+import type { WithId } from "mongodb";
+import type { HorseRaceGameDoc } from "../../types/db/casino";
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 function getCfg() {
   return casino?.horseRacing || {};
 }
 
-async function handleHorseRaceButton(client, interaction) {
+async function handleHorseRaceButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (!interaction.isButton() && !interaction.isModalSubmit()) return;
     const id = interaction.customId || "";
@@ -115,7 +122,7 @@ async function handleHorseRaceButton(client, interaction) {
   }
 };
 
-async function openBetModal(interaction, horseIdStr, gameId) {
+async function openBetModal(interaction: ButtonInteraction | ModalSubmitInteraction, horseIdStr: string, gameId: string) {
   const horseId = Number(horseIdStr);
   const horse = getHorse(horseId);
   if (!horse) {
@@ -155,17 +162,17 @@ async function openBetModal(interaction, horseIdStr, gameId) {
     .setMaxLength(10);
   modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
 
-  await interaction.showModal(modal);
+  await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function submitBet(client, interaction, horseIdStr, gameId) {
+async function submitBet(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, horseIdStr: string, gameId: string) {
   const horseId = Number(horseIdStr);
   const horse = getHorse(horseId);
   if (!horse) {
     return interaction.reply({ content: "❌ 馬匹編號無效", flags: MessageFlags.Ephemeral });
   }
 
-  const raw = interaction.fields.getTextInputValue("amount").trim();
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("amount").trim();
 
   const cfg = getCfg();
   const minBet = cfg.minBet ?? 10;
@@ -173,7 +180,7 @@ async function submitBet(client, interaction, horseIdStr, gameId) {
   // 需先讀餘額才能換算 all / 百分比
   const preDoc = await client.userCoinsCollection.findOne({
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   const preBalance = preDoc?.totalCoins || 0;
   const parsed = parseBetAmount(raw, preBalance);
@@ -200,9 +207,9 @@ async function submitBet(client, interaction, horseIdStr, gameId) {
 
   // 餘額檢查
   const userId = interaction.user.id;
-  const guildId = interaction.guildId;
+  const guildId = interaction.guildId as string;
   const username =
-    interaction.member?.displayName || interaction.user.username;
+    displayNameOf(interaction.member, interaction.user.username);
   const member = interaction.member;
 
   const before = await client.userCoinsCollection.findOne({ userId, guildId });
@@ -244,7 +251,8 @@ async function submitBet(client, interaction, horseIdStr, gameId) {
     },
     { returnDocument: "after" },
   );
-  const doc = updated?.value || updated;
+  // findOneAndUpdate 在這版驅動直接回文件（沒有 .value 包裝）
+  const doc = updated;
   if (!doc) {
     // 同時間售票期剛結束 → 退款
     await grantCoins(client, {
@@ -278,7 +286,7 @@ async function submitBet(client, interaction, horseIdStr, gameId) {
   trackSuccess("horse-bet");
 }
 
-async function earlyStart(client, interaction, gameId) {
+async function earlyStart(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, gameId: string) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) {
     return;
   }
@@ -310,7 +318,7 @@ async function earlyStart(client, interaction, gameId) {
   );
 }
 
-async function hostCancel(client, interaction, gameId) {
+async function hostCancel(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, gameId: string) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) {
     return;
   }
@@ -337,7 +345,7 @@ async function hostCancel(client, interaction, gameId) {
   );
 }
 
-async function editPublicMessage(client, state) {
+async function editPublicMessage(client: Client, state: WithId<HorseRaceGameDoc>) {
   if (!state?.channelId || !state?.messageId) return;
   try {
     const channel = await client.channels.fetch(state.channelId);

@@ -12,8 +12,9 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import dungeonCmd = require("../../commands/mining/dungeon");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -25,7 +26,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleDungeonContinue(client, interaction) {
+async function handleDungeonContinue(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
 
@@ -77,8 +78,8 @@ async function handleDungeonContinue(client, interaction) {
       return;
     }
 
-    if (typeof dungeonCmd.run !== "function") return;
-    await dungeonCmd.run(client, interaction);
+    if (typeof dungeonCmd.runPanel !== "function") return;
+    await dungeonCmd.runPanel(client, interaction);
     trackSuccess("dungeon-continue");
   } catch (err) {
     logger.error(

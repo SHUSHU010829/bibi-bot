@@ -1,19 +1,20 @@
 import "colors";
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags
 } from "discord.js";
 import * as eventExchangeService from "../../features/event/eventExchangeService";
 import {
-buildExchangeView,
+  buildExchangeView,
   parseExchangeButtonId
 } from "../../features/event/eventExchangeView";
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-function errorContainer(title, detail, hint) {
+function errorContainer(title: string, detail?: string | null, hint?: string | null) {
   const c = new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`));
@@ -28,12 +29,12 @@ function errorContainer(title, detail, hint) {
   return c;
 }
 
-function fishLabel(fishDef, fallbackKey) {
+function fishLabel(fishDef: { emoji?: string; name?: string } | null | undefined, fallbackKey: string) {
   return `${fishDef?.emoji || "🐟"} ${fishDef?.name || fallbackKey}`;
 }
 
 // 兌換到限定稱號時，在頻道發個公開小通知（換完不補、值得炫耀一下）。
-function limitedTitleNotice(userId, eventName, titleId) {
+function limitedTitleNotice(userId: string, eventName: string, titleId: string) {
   return new ContainerBuilder()
     .setAccentColor(0xf1c40f)
     .addTextDisplayComponents(
@@ -48,7 +49,7 @@ function limitedTitleNotice(userId, eventName, titleId) {
     );
 }
 
-async function handleEventExchange(client, interaction) {
+async function handleEventExchange(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const parsed = parseExchangeButtonId(interaction.customId || "");
   if (!parsed) return;
@@ -73,7 +74,7 @@ async function handleEventExchange(client, interaction) {
   try {
     const result = await eventExchangeService.redeem(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       username: interaction.user.username,
       member: interaction.member,
       exchangeId,
@@ -120,7 +121,7 @@ async function handleEventExchange(client, interaction) {
       `，獲得 ${result.rewardText}。`;
     const { active, items } = await eventExchangeService.listExchanges(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     const view = buildExchangeView({
       ownerId: interaction.user.id,

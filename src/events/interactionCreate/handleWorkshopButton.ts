@@ -7,8 +7,9 @@
 //   wsCancel_<userId>              — 二次確認取消
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -30,23 +31,37 @@ import * as bossView from "../../features/boss/bossView";
 
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
+
+import type { LooseResult } from "../../types/serviceResult";
+type CraftResult = Awaited<ReturnType<typeof craftService.craftItem>>;
+type CraftFail = LooseResult<Extract<CraftResult, { ok: false }>>;
+// 替換確認卡只在 confirm_needed 這一支組
+type CraftConfirmNeeded = Extract<CraftResult, { reason: "confirm_needed" }>;
+// 材料不足卡只在 insufficient 這一支組
+type CraftInsufficient = Extract<CraftResult, { reason: "insufficient" }>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const { TAB_PREFIX, CRAFT_SUB_PREFIX, REPAIR_TOOL_APPLY_PREFIX, CRAFT_PREFIX, CRAFT_ALL_PREFIX, CONFIRM_PREFIX, CANCEL_PREFIX, REPAIR_TOOL_PREFIX, TABS, CRAFT_SUBS, CRAFT_SUB_IDS } = workshopView;
 
-function gearLabel(type, id) {
+// 沒有裝備時 id 是 null（空手 / 沒鎬子），label 直接走各自的預設 emoji
+function gearLabel(type: string, id: string | null) {
+  const key = id || "";
   if (type === "weapon") {
-    const d = (dungeon?.weapons || {})[id] || {};
+    const d = dungeon?.weapons?.[key as keyof typeof dungeon.weapons] || {};
     return `${d.emoji || "👊"} ${d.name || id}`;
   }
   if (type === "rod") {
-    const d = (fishing?.rods || {})[id] || {};
+    const d = fishing?.rods?.[key as keyof typeof fishing.rods] || {};
     return `${d.emoji || "🎣"} ${d.name || id}`;
   }
-  const d = (mining?.pickaxes || {})[id] || {};
+  const d = mining?.pickaxes?.[key as keyof typeof mining.pickaxes] || {};
   return `${d.emoji || "⛏️"} ${d.name || id}`;
 }
 
-function parseOwnerAndPayload(customId, prefix) {
+function parseOwnerAndPayload(customId: string, prefix: string) {
   const rest = customId.slice(prefix.length);
   const firstUnderscore = rest.indexOf("_");
   if (firstUnderscore < 0) return { ownerId: rest, payload: "" };
@@ -56,7 +71,11 @@ function parseOwnerAndPayload(customId, prefix) {
   };
 }
 
-function buildConfirmContainer(userId, recipeId, result) {
+function buildConfirmContainer(
+  userId: string,
+  recipeId: string,
+  result: CraftConfirmNeeded,
+) {
   const recipeName = result.recipe.name;
   const currentLabel = gearLabel(result.type, result.current.id);
   const currentDurability = result.current.durability;
@@ -123,7 +142,7 @@ function buildConfirmContainer(userId, recipeId, result) {
   return container;
 }
 
-function buildSuccessContainer(result, userId) {
+function buildSuccessContainer(result: Extract<CraftResult, { ok: true }>, userId: string) {
   const matLines = Object.entries(
     result.recipe.materials as Record<string, number>,
   ).map(([mat, qty]) => materialLabel(mat, qty));
@@ -152,7 +171,7 @@ function buildSuccessContainer(result, userId) {
     const qualityTxt = result.quality === "high" ? "優質（diamond 機率 ×2.5）" : "劣質（與普通賭石同表）";
     tail = `**已觸發**　${qualityTxt} ×${result.appraiseQty || 1} 顆\n-# 10 分鐘內按「立刻賭石」一次開出全部，過期就失效（不退碎石）`;
   } else if (isAdvancedTrap) {
-    const dropped = result.blocksAdded < (result.blocksPerCraft ?? 4);
+    const dropped = (result.blocksAdded ?? 0) < (result.blocksPerCraft ?? 4);
     tail = `**效果**　+${result.blocksAdded} 次被動抵擋\n**目前保護**　${result.blocksAfter} / ${result.maxStack} 次`
       + (dropped ? `\n-# 達上限，多餘次數已丟棄` : `\n-# 下次 /農場 來犯時自動抵擋`);
   } else if (isTreasureMap) {
@@ -213,7 +232,7 @@ function buildSuccessContainer(result, userId) {
   return container;
 }
 
-function buildInsufficientContainer(result) {
+function buildInsufficientContainer(result: CraftInsufficient) {
   const lines = result.missing.map(
     (m) => `${materialLabel(m.mat, m.need)}（你有 ${m.have}，還缺 ${m.need - m.have}）`,
   );
@@ -226,11 +245,11 @@ function buildInsufficientContainer(result) {
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join("\n")));
 }
 
-async function postCraftSideEffects(client, interaction) {
+async function postCraftSideEffects(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   gameTitleService
     .check(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
     }, ["mining"])
     .catch(() => {});
@@ -241,7 +260,7 @@ async function postCraftSideEffects(client, interaction) {
       interaction,
       user: interaction.user,
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
     },
@@ -250,21 +269,21 @@ async function postCraftSideEffects(client, interaction) {
 }
 
 // 直接由 CRAFT_SUBS 的 types 推導，避免這裡與分頁定義各維護一份而漂移。
-function craftSubForRecipe(recipeId) {
+function craftSubForRecipe(recipeId: string) {
   const recipe = (craft?.recipes || []).find((r) => r.id === recipeId);
   const type = recipe?.result?.type || "pickaxe";
   return CRAFT_SUBS.find((s) => s.types.includes(type))?.id || "pickaxe";
 }
 
 // 維修工具使用：Select（新）與舊訊息的按鈕共用同一份流程。
-async function runRepairTool(client, interaction, tier, target: EquipSlot = "pickaxe") {
+async function runRepairTool(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, tier: string, target: EquipSlot = "pickaxe") {
   if (!(await deferUpdateSafe(interaction))) return;
   try {
-    const toolName = (craft?.repairTools || {})[tier]?.name;
+    const toolName = craft?.repairTools?.[tier as keyof typeof craft.repairTools]?.name;
     const targetLabel = REPAIR_TOOL_TARGETS[target]?.label || "裝備";
     const result = await useRepairTool(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       tier,
       target,
     });
@@ -334,21 +353,22 @@ async function runRepairTool(client, interaction, tier, target: EquipSlot = "pic
   }
 }
 
-async function refreshWorkshop(client, interaction, tab, craftSub?: string) {
+async function refreshWorkshop(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, tab: string, craftSub?: string) {
   const view = await workshopView.buildView(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     displayName:
-      interaction.member?.displayName ||
-      interaction.user.displayName ||
-      interaction.user.username,
+      displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
     tab,
     craftSub,
   });
   await interaction.editReply(view);
 }
 
-async function handleWorkshopButton(client, interaction) {
+async function handleWorkshopButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 合成分類與維修工具都改用 Select（省元件），其餘工坊互動仍是按鈕
   if (interaction.isStringSelectMenu()) {
     const selectId = interaction.customId;
@@ -361,13 +381,13 @@ async function handleWorkshopButton(client, interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
-    const value = interaction.values?.[0];
+    const value = (interaction as StringSelectMenuInteraction).values?.[0];
     if (prefix === REPAIR_TOOL_PREFIX) {
-      const def = (craft?.repairTools || {})[value];
+      const def = craft?.repairTools?.[value as keyof typeof craft.repairTools];
       if (!def) return;
       if (!(await deferUpdateSafe(interaction))) return;
       try {
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
         await interaction.followUp({
           components: [
             workshopView.buildRepairToolTargetPanel({
@@ -449,7 +469,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       const result = await craftService.craftItem(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         recipeId,
         confirm: false,
       });
@@ -578,7 +598,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       const result = await craftService.craftItem(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         recipeId,
         craftAll: true,
       });
@@ -621,7 +641,7 @@ async function handleWorkshopButton(client, interaction) {
     try {
       const result = await craftService.craftItem(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         recipeId,
         confirm: true,
       });
@@ -659,8 +679,9 @@ async function handleWorkshopButton(client, interaction) {
         flags: MessageFlags.Ephemeral,
       });
     }
+    // customId 由確認面板自己產，target 必定是其中一個裝備欄位
     const [tier, target] = (payload || "").split("_");
-    return runRepairTool(client, interaction, tier, target);
+    return runRepairTool(client, interaction, tier, target as EquipSlot);
   }
 
   // 維修工具（舊訊息殘留的按鈕：直接套用在鎬子上，維持原行為）

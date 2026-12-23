@@ -15,7 +15,7 @@ import { consume } from "../../utils/rateLimiter";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import {
-buildBackpackView,
+  buildBackpackView,
   parseUseWhetstoneInferiorId,
   parseUseWhetstoneWeaponId,
   parseUseWhetstoneShieldId,
@@ -35,36 +35,37 @@ import * as mineService from "../../features/mining/mineService";
 import * as buildingService from "../../features/guild_club/buildingService";
 import { getOrCreate } from "../../features/mining/miningProfile";
 import {
-baseWithBonus,
+  baseWithBonus,
   effectiveMaxOf
 } from "../../features/mining/equipDurability";
 import type { BuildingBuffs } from "../../features/guild_club/buildingService";
 import { mining, fishing, dungeon } from "../../config";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function getRepairDiscountPct(client, userId, guildId) {
+async function getRepairDiscountPct(client: Client, userId: string, guildId: string) {
   const buffs = await buildingService
     .getMemberBuildingBuffs(client, userId, guildId)
     .catch(() => ({}) as BuildingBuffs);
   return buffs.equipment_repair_discount_pct || 0;
 }
 
-function materialLabel(mat) {
-  const fishDef = fishing?.fish?.[mat];
+function materialLabel(mat: string) {
+  const fishDef = fishing?.fish?.[mat as keyof typeof fishing.fish];
   if (fishDef) return `${fishDef.emoji} ${fishDef.name}`;
-  const oreDef = mining?.ores?.[mat];
+  const oreDef = mining?.ores?.[mat as keyof typeof mining.ores];
   if (oreDef) return `${oreDef.emoji} ${oreDef.name}`;
   return mat;
 }
 
-function formatCostLine(cost) {
+function formatCostLine(cost: Record<string, number> | null | undefined) {
   return Object.entries(cost || {})
     .map(([mat, qty]) => `${materialLabel(mat)} ×${qty}`)
     .join("　");
 }
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -76,7 +77,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleMiningWhetstone(client, interaction) {
+async function handleMiningWhetstone(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
 
@@ -104,7 +105,7 @@ async function handleMiningWhetstone(client, interaction) {
       if (!confirm) {
         // ── 預覽：用 ephemeral 純文字提示後果 + 確認鈕 ──
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
         const maxDur = baseWithBonus(profile, "pickaxe");
         if ((profile.whetstone_inferior_count || 0) <= 0) {
           await replyEphemeral(interaction, "🪨 你沒有劣質磨石，可到 /商店 購買。");
@@ -122,11 +123,11 @@ async function handleMiningWhetstone(client, interaction) {
           return;
         }
         // -10 累加到 bonus（不動 base）；顯示補滿目標與上限用「有效上限」（含鐵匠鋪加成 + bonus）。
-        const pickPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const pickPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         // 上面已經確認這個部位有裝備、且上限 ≥ 20，所以有效上限必為數字（空欄位才會是 null）。
         const pickEffMaxNow = effectiveMaxOf(profile, "pickaxe", pickPct) as number;
         const pickEffMaxAfter = pickEffMaxNow - 10;
-        const pickDef = mining?.pickaxes?.[profile.pickaxe] || {};
+        const pickDef = mining?.pickaxes?.[profile.pickaxe as keyof typeof mining.pickaxes] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${USE_WHETSTONE_INFERIOR_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認使用")
@@ -149,7 +150,7 @@ async function handleMiningWhetstone(client, interaction) {
 
       const result = await mineService.useInferiorWhetstone(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
 
       if (!result.ok) {
@@ -161,7 +162,7 @@ async function handleMiningWhetstone(client, interaction) {
           retry: "⏳ 操作衝突，請再試一次。",
         };
         await interaction.editReply({
-          content: messages[result.reason] || "🔧 使用失敗，請稍後再試。",
+          content: messages[result.reason as keyof typeof messages] || "🔧 使用失敗，請稍後再試。",
           components: [],
         });
         return;
@@ -190,7 +191,7 @@ async function handleMiningWhetstone(client, interaction) {
       }
       if (!confirm) {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
         if ((profile.whetstone_inferior_count || 0) <= 0) {
           await replyEphemeral(interaction, "🪨 你沒有劣質磨石，可到 /商店 購買。");
           return;
@@ -205,11 +206,11 @@ async function handleMiningWhetstone(client, interaction) {
           return;
         }
         // -10 累加到 bonus（不動 base）；顯示補滿目標與上限用「有效上限」（含鐵匠鋪加成 + bonus）。
-        const weaponPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const weaponPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         // 上面已經確認這個部位有裝備、且上限 ≥ 20，所以有效上限必為數字（空欄位才會是 null）。
         const effMaxNow = effectiveMaxOf(profile, "weapon", weaponPct) as number;
         const effMaxAfter = effMaxNow - 10;
-        const wdef = dungeon?.weapons?.[profile.weapon] || {};
+        const wdef = dungeon?.weapons?.[profile.weapon as keyof typeof dungeon.weapons] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${USE_WHETSTONE_WEAPON_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認使用")
@@ -226,7 +227,7 @@ async function handleMiningWhetstone(client, interaction) {
       }
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await mineService.useInferiorWhetstoneOnWeapon(client, {
-        userId: interaction.user.id, guildId: interaction.guildId,
+        userId: interaction.user.id, guildId: interaction.guildId as string,
       });
       if (!result.ok) {
         const messages = {
@@ -236,10 +237,10 @@ async function handleMiningWhetstone(client, interaction) {
           max_too_low: `⚔️ 武器的耐久上限只剩 ${result.maxDurability}（不含鐵匠鋪加成），不足 20 無法再使用劣質磨石。快去 /合成 一把新的吧！`,
           retry: "⏳ 操作衝突，請再試一次。",
         };
-        await interaction.editReply({ content: messages[result.reason] || "🔧 使用失敗，請稍後再試。", components: [] });
+        await interaction.editReply({ content: messages[result.reason as keyof typeof messages] || "🔧 使用失敗，請稍後再試。", components: [] });
         return;
       }
-      const wdef = dungeon?.weapons?.[result.weaponKey as string] || {};
+      const wdef = dungeon?.weapons?.[result.weaponKey as string as keyof typeof dungeon.weapons] || {};
       await interaction.editReply({
         content: `🪨 已使用劣質磨石！**${wdef.name || result.weaponKey}** 耐久補滿至 **${result.durabilityAfter}**，最大耐久上限降至 ${result.maxAfter}。（剩餘 ×${result.inferiorLeft}）\n\n-# 重新打開 /背包 可看到最新狀態。`,
         components: [],
@@ -263,7 +264,7 @@ async function handleMiningWhetstone(client, interaction) {
       }
       if (!confirm) {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
         if ((profile.whetstone_inferior_count || 0) <= 0) {
           await replyEphemeral(interaction, "🪨 你沒有劣質磨石，可到 /商店 購買。");
           return;
@@ -278,11 +279,11 @@ async function handleMiningWhetstone(client, interaction) {
           return;
         }
         // -10 累加到 bonus（不動 base）；顯示補滿目標與上限用「有效上限」（含鐵匠鋪加成 + bonus）。
-        const shieldPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const shieldPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         // 上面已經確認這個部位有裝備、且上限 ≥ 20，所以有效上限必為數字（空欄位才會是 null）。
         const shieldEffMaxNow = effectiveMaxOf(profile, "shield", shieldPct) as number;
         const shieldEffMaxAfter = shieldEffMaxNow - 10;
-        const sdef = dungeon?.shields?.[profile.shield] || {};
+        const sdef = dungeon?.shields?.[profile.shield as keyof typeof dungeon.shields] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${USE_WHETSTONE_SHIELD_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認使用")
@@ -299,7 +300,7 @@ async function handleMiningWhetstone(client, interaction) {
       }
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await mineService.useInferiorWhetstoneOnShield(client, {
-        userId: interaction.user.id, guildId: interaction.guildId,
+        userId: interaction.user.id, guildId: interaction.guildId as string,
       });
       if (!result.ok) {
         const messages = {
@@ -309,10 +310,10 @@ async function handleMiningWhetstone(client, interaction) {
           max_too_low: `🛡️ 盾的耐久上限只剩 ${result.maxDurability}（不含鐵匠鋪加成），不足 20 無法再使用劣質磨石。快去 /合成 一面新盾吧！`,
           retry: "⏳ 操作衝突，請再試一次。",
         };
-        await interaction.editReply({ content: messages[result.reason] || "🔧 使用失敗，請稍後再試。", components: [] });
+        await interaction.editReply({ content: messages[result.reason as keyof typeof messages] || "🔧 使用失敗，請稍後再試。", components: [] });
         return;
       }
-      const sdef = dungeon?.shields?.[result.shieldKey as string] || {};
+      const sdef = dungeon?.shields?.[result.shieldKey as string as keyof typeof dungeon.shields] || {};
       await interaction.editReply({
         content: `🪨 已使用劣質磨石！**${sdef.name || result.shieldKey}** 耐久補滿至 **${result.durabilityAfter}**，最大耐久上限降至 ${result.maxAfter}。（剩餘 ×${result.inferiorLeft}）\n\n-# 重新打開 /背包 可看到最新狀態。`,
         components: [],
@@ -340,8 +341,8 @@ async function handleMiningWhetstone(client, interaction) {
 
       if (!confirm) {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId as string);
         const cost = mineService.applyRepairDiscount(
           mineService.getWeaponRepairCost(profile),
           discountPct
@@ -350,7 +351,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "⚔️ 你目前沒有可修復的武器。");
           return;
         }
-        const weaponPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const weaponPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         const effMax = effectiveMaxOf(profile, "weapon", weaponPct);
         if (
           typeof profile.weapon_durability === "number" &&
@@ -360,7 +361,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "✅ 武器耐久已滿，不需要修復！");
           return;
         }
-        const wdef = dungeon?.weapons?.[profile.weapon] || {};
+        const wdef = dungeon?.weapons?.[profile.weapon as keyof typeof dungeon.weapons] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${REPAIR_WEAPON_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認修復")
@@ -375,7 +376,7 @@ async function handleMiningWhetstone(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await mineService.repairWeaponWithMaterials(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!result.ok) {
         const messages = {
@@ -423,8 +424,8 @@ async function handleMiningWhetstone(client, interaction) {
 
       if (!confirm) {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId as string);
         const cost = mineService.applyRepairDiscount(
           mineService.getRodRepairCost(profile),
           discountPct
@@ -433,7 +434,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "🪝 你目前沒有可修復的釣竿。");
           return;
         }
-        const rodPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const rodPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         const rodEffMax = effectiveMaxOf(profile, "rod", rodPct);
         if (
           typeof profile.rod_durability === "number" &&
@@ -443,7 +444,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "✅ 釣竿耐久已滿，不需要修復！");
           return;
         }
-        const rdef = fishing?.rods?.[profile.fishing_rod] || {};
+        const rdef = fishing?.rods?.[profile.fishing_rod as keyof typeof fishing.rods] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${REPAIR_ROD_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認修復")
@@ -458,7 +459,7 @@ async function handleMiningWhetstone(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await mineService.repairRodWithMaterials(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!result.ok) {
         const messages = {
@@ -506,8 +507,8 @@ async function handleMiningWhetstone(client, interaction) {
 
       if (!confirm) {
         if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+        const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId as string);
         const cost = mineService.applyRepairDiscount(
           mineService.getShieldRepairCost(profile),
           discountPct
@@ -516,7 +517,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "🛡️ 你目前沒有裝著可修復的盾。");
           return;
         }
-        const shieldPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+        const shieldPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
         const shieldEffMax = effectiveMaxOf(profile, "shield", shieldPct);
         if (
           typeof profile.shield_durability === "number" &&
@@ -526,7 +527,7 @@ async function handleMiningWhetstone(client, interaction) {
           await replyEphemeral(interaction, "✅ 盾牌耐久已滿，不需要修復！");
           return;
         }
-        const sdef = dungeon?.shields?.[profile.shield] || {};
+        const sdef = dungeon?.shields?.[profile.shield as keyof typeof dungeon.shields] || {};
         const confirmBtn = new ButtonBuilder()
           .setCustomId(`${REPAIR_SHIELD_CONFIRM_PREFIX}${interaction.user.id}`)
           .setLabel("確認修復")
@@ -541,7 +542,7 @@ async function handleMiningWhetstone(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       const result = await mineService.repairShieldWithMaterials(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
       });
       if (!result.ok) {
         const messages = {
@@ -593,8 +594,8 @@ async function handleMiningWhetstone(client, interaction) {
     if (!confirm) {
       // ── 預覽：顯示消耗材料 + 確認鈕（不 deferUpdate，直接 editReply）──
       if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
-      const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
+      const discountPct = await getRepairDiscountPct(client, interaction.user.id, interaction.guildId as string);
       const cost = mineService.applyRepairDiscount(
         mineService.getPickaxeRepairCost(profile),
         discountPct
@@ -604,7 +605,7 @@ async function handleMiningWhetstone(client, interaction) {
         await replyEphemeral(interaction, "⛏️ 你目前沒有可修復的鎬子。");
         return;
       }
-      const pickPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId);
+      const pickPct = await buildingService.getEquipmentMaxDurabilityPct(client, interaction.user.id, interaction.guildId as string);
       const pickEffMax = effectiveMaxOf(profile, "pickaxe", pickPct);
       if (
         typeof profile.pickaxe_durability === "number" &&
@@ -619,12 +620,12 @@ async function handleMiningWhetstone(client, interaction) {
       const ores = mining?.ores || {};
       const costLines = Object.entries(cost)
         .map(([mat, qty]) => {
-          const def = ores[mat];
+          const def = ores[mat as keyof typeof ores];
           return def ? `${def.emoji} ${def.name} ×${qty}` : `${mat} ×${qty}`;
         })
         .join("　");
 
-      const pickDef = mining?.pickaxes?.[profile.pickaxe] || {};
+      const pickDef = mining?.pickaxes?.[profile.pickaxe as keyof typeof mining.pickaxes] || {};
       const confirmBtn = new ButtonBuilder()
         .setCustomId(`${REPAIR_MATERIAL_CONFIRM_PREFIX}${interaction.user.id}`)
         .setLabel("確認修復")
@@ -645,7 +646,7 @@ async function handleMiningWhetstone(client, interaction) {
 
     const result = await mineService.repairPickaxeWithMaterials(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (!result.ok) {
@@ -671,7 +672,7 @@ async function handleMiningWhetstone(client, interaction) {
     const ores = mining?.ores || {};
     const costLines = Object.entries(result.cost || {})
       .map(([mat, qty]) => {
-        const def = ores[mat];
+        const def = ores[mat as keyof typeof ores];
         return def ? `${def.emoji} ${def.name} ×${qty}` : `${mat} ×${qty}`;
       })
       .join("　");

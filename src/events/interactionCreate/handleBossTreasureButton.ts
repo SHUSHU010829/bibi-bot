@@ -6,8 +6,9 @@ import "colors";
 import { MessageFlags } from "discord.js";
 import * as bossTreasure from "../../features/boss/bossTreasure";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleBossTreasureButton(client, interaction) {
+async function handleBossTreasureButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const id = interaction.customId;
   const isOpen = id.startsWith(bossTreasure.PREFIX);
@@ -24,7 +25,10 @@ async function handleBossTreasureButton(client, interaction) {
     }
   } catch (e) {
     console.log(`[BOSS] 寶箱按鈕處理失敗：${errStack(e) || errMessage(e)}`.red);
-    const payload = { content: "❌ 開寶箱時出了點狀況，請稍後再試。", flags: MessageFlags.Ephemeral };
+    const payload = {
+      content: "❌ 開寶箱時出了點狀況，請稍後再試。",
+      flags: MessageFlags.Ephemeral as const,
+    };
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp(payload).catch(() => {});
     } else {

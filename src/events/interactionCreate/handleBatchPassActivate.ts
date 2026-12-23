@@ -2,15 +2,16 @@
 // customId: batch_activate_pass_<ownerId>
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder
 } from "discord.js";
 
 import {
-ACTIVATE_BATCH_PASS_PREFIX,
+  ACTIVATE_BATCH_PASS_PREFIX,
   parseActivateBatchPassId,
   buildBackpackView
 } from "../../features/shop/backpackView";
@@ -18,8 +19,9 @@ import * as mineService from "../../features/mining/mineService";
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleBatchPassActivate(client, interaction) {
+async function handleBatchPassActivate(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   if (!interaction.customId?.startsWith(ACTIVATE_BATCH_PASS_PREFIX)) return;
 
@@ -36,7 +38,7 @@ async function handleBatchPassActivate(client, interaction) {
   try {
     const result = await mineService.activateBatchPass(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (!result.ok) {
@@ -107,12 +109,13 @@ async function handleBatchPassActivate(client, interaction) {
 
     const view = await buildBackpackView(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
       category: "pass",
     });
     appendNav(view, interaction.user.id, "backpack");

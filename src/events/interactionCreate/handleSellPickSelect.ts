@@ -6,13 +6,19 @@ import { MessageFlags } from "discord.js";
 import sellCmd = require("../../commands/mining/sell");
 import { SELL_PICK_PREFIX } from "../../features/shop/sellableItems";
 import { errStack } from "../../utils/errorInfo";
+import type { Client, StringSelectMenuInteraction } from "discord.js";
 
-async function handleSellPickSelect(client, interaction) {
+import type { SellItemType } from "../../features/shop/sellableItems";
+async function handleSellPickSelect(client: Client, interaction: StringSelectMenuInteraction) {
   if (!interaction.isStringSelectMenu()) return;
   const cid = interaction.customId || "";
   if (!cid.startsWith(SELL_PICK_PREFIX)) return;
 
-  const [ownerId, itemType] = cid.slice(SELL_PICK_PREFIX.length).split("_");
+  // customId 是賣出面板自己產的，itemType 必定是四種之一
+  const [ownerId, itemType] = cid.slice(SELL_PICK_PREFIX.length).split("_") as [
+    string,
+    SellItemType,
+  ];
   const itemKey = interaction.values?.[0];
   if (!ownerId || !itemType || !itemKey) return;
 
@@ -23,7 +29,7 @@ async function handleSellPickSelect(client, interaction) {
   try {
     await sellCmd.openSellQtyModal(client, interaction, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       itemType,
       itemKey,
     });

@@ -11,7 +11,7 @@ import * as service from "../../features/reminder/reminderService";
 import * as notifier from "../../features/reminder/reminderNotifier";
 import { leadLabel, nagLabel, snoozeLabel } from "../../features/reminder/reminderLabels";
 import {
-errorContainer,
+  errorContainer,
   buildGroupMessage,
   buildSettingsPanel,
   buildListContainer,
@@ -20,30 +20,38 @@ errorContainer,
   type Delivery,
 } from "../../features/reminder/reminderView";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
+
+import type { LooseResult } from "../../types/serviceResult";
+import type { ReminderDoc } from "../../types/db/reminder";
+type JoinFail = LooseResult<Awaited<ReturnType<typeof service.joinGroup>>>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const V2 = MessageFlags.IsComponentsV2;
 const V2_EPHEMERAL = MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral;
 
 const notFound = () =>
   errorContainer("❌ 找不到這個提醒", "它可能已經被刪除、取消，或結束超過保留期限了。", "用 `/提醒 列表` 看目前還有哪些提醒。");
 
-function ephemeral(interaction, container) {
+function ephemeral(interaction: ButtonInteraction | StringSelectMenuInteraction, container: ContainerBuilder) {
   const payload = { components: [container], flags: V2_EPHEMERAL, allowedMentions: { parse: [] } };
   if (interaction.deferred || interaction.replied) return interaction.followUp(payload);
   return interaction.reply(payload);
 }
 
-function panel(interaction, container) {
+function panel(interaction: ButtonInteraction | StringSelectMenuInteraction, container: ContainerBuilder) {
   return interaction.update({ components: [container], flags: V2, allowedMentions: { parse: [] } });
 }
 
-function simpleContainer(title, body) {
+function simpleContainer(title: string, body: string) {
   return new ContainerBuilder()
     .setAccentColor(0x95a5a6)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}${body ? `\n${body}` : ""}`));
 }
 
-function joinError(result) {
+function joinError(result: JoinFail) {
   if (result.reason === "full") {
     return errorContainer(
       "❌ 揪團已額滿",
@@ -57,7 +65,7 @@ function joinError(result) {
   return notFound();
 }
 
-async function handleGroupButton(client, interaction, action, reminderId) {
+async function handleGroupButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, action: string, reminderId: string) {
   const userId = interaction.user.id;
 
   if (action === "join") {
@@ -121,7 +129,7 @@ async function handleGroupButton(client, interaction, action, reminderId) {
   }
 }
 
-function deliveryState(rem, userId, occTs): Delivery {
+function deliveryState(rem: ReminderDoc, userId: string, occTs: number): Delivery {
   return {
     // kind 固定是 due（這裡是玩家按了到點提醒上的按鈕）
     kind: "due" as const,
@@ -133,7 +141,7 @@ function deliveryState(rem, userId, occTs): Delivery {
   };
 }
 
-async function handleDeliveryButton(client, interaction, action, userId, rem, occKey, minutes) {
+async function handleDeliveryButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, action: string, userId: string, rem: ReminderDoc, occKey: string, minutes: number) {
   const occTs = parseInt(occKey, 36);
   if (!Number.isFinite(occTs)) return panel(interaction, notFound());
   const d = deliveryState(rem, userId, occTs);
@@ -163,13 +171,13 @@ async function handleDeliveryButton(client, interaction, action, userId, rem, oc
   return panel(interaction, buildDeliveryContainer(d, { status }));
 }
 
-async function handleOwnerAction(client, interaction, action, userId, rest) {
+async function handleOwnerAction(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction, action: string, userId: string, rest: string[]) {
   if (action === "list") {
     const rems = await service.listForUser(client, userId);
     return ephemeral(interaction, buildListContainer(rems, userId));
   }
 
-  const reminderId = action === "pick" ? interaction.values?.[0] : rest[0];
+  const reminderId = action === "pick" ? (interaction as StringSelectMenuInteraction).values?.[0] : rest[0];
   const rem = await service.getReminder(client, reminderId);
   if (!rem) return panel(interaction, notFound());
 
@@ -182,7 +190,7 @@ async function handleOwnerAction(client, interaction, action, userId, rest) {
   }
 
   if (action === "lead" || action === "nag" || action === "nagn") {
-    const value = parseInt(interaction.values?.[0], 10);
+    const value = parseInt((interaction as StringSelectMenuInteraction).values?.[0], 10);
     if (!Number.isFinite(value)) return;
     const field = { lead: "leadMinutes", nag: "nagMinutes", nagn: "nagCount" }[action];
     const result = await service.updateParticipant(client, rem._id, userId, field, value);
@@ -223,7 +231,7 @@ async function handleOwnerAction(client, interaction, action, userId, rest) {
   }
 }
 
-async function handleReminderInteraction(client, interaction) {
+async function handleReminderInteraction(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   if (!interaction.isButton() && !interaction.isStringSelectMenu()) return;
   const customId = interaction.customId || "";
   if (!customId.startsWith("rmd_") && !customId.startsWith("rmdg_")) return;

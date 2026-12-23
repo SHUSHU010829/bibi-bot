@@ -5,8 +5,9 @@
 // 成交結果以公開訊息回覆(讓頻道看到動態),不動原本的持股訊息(重新 /股市 持股 就能看到最新數字)。
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -19,7 +20,7 @@ MessageFlags,
 import { stockSystem } from "../../config";
 import { checkServerTenure } from "../../features/economy/eligibility";
 import {
-sellMarket,
+  sellMarket,
   isMarketOpen
 } from "../../features/stock/tradeService";
 import { SELL_BUTTON_PREFIX } from "../../features/profile/views/stockHoldings";
@@ -27,8 +28,9 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-function parseSellButtonId(customId) {
+function parseSellButtonId(customId: string) {
   if (!customId || !customId.startsWith(SELL_BUTTON_PREFIX)) return null;
   const rest = customId.slice(SELL_BUTTON_PREFIX.length);
   const sep = rest.lastIndexOf("_");
@@ -36,7 +38,7 @@ function parseSellButtonId(customId) {
   return { symbol: rest.slice(0, sep), ownerUid: rest.slice(sep + 1) };
 }
 
-async function handleProfileStockSell(client, interaction) {
+async function handleProfileStockSell(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const parsed = parseSellButtonId(interaction.customId);
   if (!parsed) return;
@@ -114,7 +116,7 @@ async function handleProfileStockSell(client, interaction) {
         .catch(() => {});
 
     const rawShares = submitted.fields.getTextInputValue("shares").trim();
-    let shares;
+    let shares: number | "all";
     if (rawShares.toLowerCase() === "all") {
       shares = "all";
     } else {
@@ -141,8 +143,8 @@ async function handleProfileStockSell(client, interaction) {
 
     const result = await sellMarket(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
-      username: interaction.member?.displayName || interaction.user.username,
+      guildId: interaction.guildId as string,
+      username: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
       symbol,
       shares,

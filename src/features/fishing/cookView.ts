@@ -326,13 +326,18 @@ export function buildConfirmView({
 }
 
 // ─── 失敗訊息 ────────────────────────────────────────────────────────────────
+/** reply 與 editReply 都吃得下的最小集合（Components v2 卡片） */
+type CookCardOptions =
+  | { components: ContainerBuilder[]; flags: number; content?: undefined }
+  | { content: string; components?: undefined; flags?: undefined };
+
 export function buildErrorView({
   recipe,
   result,
 }: {
   recipe: CookRecipe;
   result: Extract<CookResult, { ok: false }>;
-}): InteractionEditReplyOptions {
+}): CookCardOptions {
   if (result.reason === "insufficient_fish" || result.reason === "insufficient_veggies") {
     const missing: { key: string; need: number; have: number }[] =
       result.reason === "insufficient_fish"
@@ -394,7 +399,7 @@ export function buildSuccessView({
   recipe: CookRecipe;
   result: Extract<CookResult, { ok: true }>;
   userId: string;
-}): InteractionEditReplyOptions {
+}): CookCardOptions {
   const { isCoalEnhanced, coalUsed, buffDef, instance, qty = 1 } = result;
   const accentColor = isCoalEnhanced ? 0xff6b35 : 0x2ecc71;
   const effectLabel = buffDef?.label || describeBuff(buffDef);

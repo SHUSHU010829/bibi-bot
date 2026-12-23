@@ -3,7 +3,7 @@
 //   duel_decline_<duelId>  對手拒絕 / 挑戰者取消 → 退回賭注
 
 import {
-ContainerBuilder,
+  ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
   MessageFlags
@@ -15,8 +15,11 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleDuelButton(client, interaction) {
+import { displayNameOf } from "../../utils/memberRoles";
+import type { DuelChar, DuelRound } from "../../features/mining/duelService";
+async function handleDuelButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const id = interaction.customId || "";
@@ -82,7 +85,7 @@ async function handleDuelButton(client, interaction) {
     const res = await duelService.acceptDuel(client, {
       duelId,
       opponentId: interaction.user.id,
-      opponentName: interaction.member?.displayName || interaction.user.username,
+      opponentName: displayNameOf(interaction.member, interaction.user.username),
       member: interaction.member,
     });
 
@@ -122,7 +125,7 @@ async function handleDuelButton(client, interaction) {
     const cId = res.duel.challenger_id;
     const oId = res.duel.opponent_id;
 
-    const hitText = (hit) => {
+    const hitText = (hit: DuelRound["cHit"]) => {
       if (hit.event === "dodge") return `${hit.move}，被閃開了！`;
       if (hit.event === "crit") return `${hit.move}・會心一擊 💥 ${hit.dmg}`;
       return `${hit.move}・${hit.dmg} 傷害`;
@@ -144,7 +147,7 @@ async function handleDuelButton(client, interaction) {
       );
     });
 
-    const statLine = (char) =>
+    const statLine = (char: DuelChar) =>
       `${char.weaponEmoji} ${char.name}｜❤️ 體力 **${char.hpMax}**・攻擊 **${char.atk}**・防禦 **${char.def}**・爆擊 **${Math.round((char.critRate || 0) * 100)}%**`;
 
     const resultHeadline = res.mutualKO

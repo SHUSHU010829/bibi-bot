@@ -1,7 +1,7 @@
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import {
-scratch,
+  scratch,
   scratchAll,
   isFullyRevealed,
   settle
@@ -13,12 +13,13 @@ import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { MessageFlags } from "discord.js";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 function getScratchConfig() {
   return casino?.scratch || {};
 }
 
-async function handleScratchButton(client, interaction) {
+async function handleScratchButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("sc_")) return;
@@ -139,7 +140,7 @@ async function handleScratchButton(client, interaction) {
     }
 
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

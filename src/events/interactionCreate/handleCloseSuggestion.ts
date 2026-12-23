@@ -10,8 +10,10 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, GuildTextBasedChannel } from "discord.js";
 
-async function handleCloseSuggestion(client, interaction) {
+import { hasRole } from "../../utils/memberRoles";
+async function handleCloseSuggestion(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   if (interaction.customId !== "close_suggestion") return;
 
@@ -23,7 +25,14 @@ async function handleCloseSuggestion(client, interaction) {
       });
     }
 
-    const channel = interaction.channel;
+    // 建議票務一定開在公會的文字頻道 / 討論串（permissionsFor、delete 都要）
+    const channel = interaction.channel as GuildTextBasedChannel | null;
+    if (!channel) {
+      return await interaction.reply({
+        content: "❌ 找不到這個頻道。",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
 
     if (!(await deferReplySafe(interaction, {}))) return;
 
@@ -39,11 +48,12 @@ async function handleCloseSuggestion(client, interaction) {
       supportRoleId = config.suggestion.supportRoleId;
     }
 
-    const memberPermissions = channel.permissionsFor(interaction.member);
+    // 討論串 / 文字頻道才有 permissionsFor，上面已確認是公會頻道
+    const memberPermissions = interaction.memberPermissions;
     const hasAdminPermission =
       memberPermissions?.has(PermissionFlagsBits.Administrator) ||
       memberPermissions?.has(PermissionFlagsBits.ManageChannels) ||
-      (supportRoleId && interaction.member.roles.cache.has(supportRoleId));
+      (supportRoleId && hasRole(interaction.member, supportRoleId));
 
     if (!hasAdminPermission) {
       const requestContainer = new ContainerBuilder()

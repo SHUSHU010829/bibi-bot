@@ -10,6 +10,8 @@ import { requireIsoDate } from "../../utils/isoDate";
 import { fields } from "../../types/mongo";
 import type { CoinTransaction } from "../../types/db";
 
+import type { APIUser } from "discord.js";
+import type { MemberLike } from "../../utils/memberRoles";
 // 玩家轉帳核心邏輯，/轉帳 指令與 /銀行 轉帳按鈕共用。回傳結構化結果，呈現交給呼叫端。
 
 /** grantCoins 的回傳（`export =` 不能併 export 型別，所以在這裡用簽章取回來） */
@@ -82,7 +84,8 @@ export type PrecheckResult =
       senderId: string;
       guildId: string;
       senderName: string;
-      target: User;
+      // 快取沒命中時 member.user 是 APIUser（id / username / avatar 都在，沒有方法）
+      target: User | APIUser;
       note2: string;
       fee: number;
       feeRate: number;
@@ -104,7 +107,7 @@ export async function precheckTransfer(
     note,
   }: {
     senderMember: GuildMember;
-    targetMember: GuildMember | null | undefined;
+    targetMember: MemberLike;
     amount: number;
     note?: string | null;
   },
@@ -216,7 +219,7 @@ export async function holdTransfer(
     note,
   }: {
     senderMember: GuildMember;
-    targetMember: GuildMember | null | undefined;
+    targetMember: MemberLike;
     amount: number;
     note?: string | null;
   },
@@ -313,7 +316,7 @@ export async function deliverTransfer(
     transferId,
   }: {
     targetUser: User;
-    targetMember: GuildMember | null | undefined;
+    targetMember: MemberLike;
     guildId: string;
     senderId: string;
     amount: number;

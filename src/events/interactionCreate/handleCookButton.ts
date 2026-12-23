@@ -7,8 +7,9 @@
 //   cookCancel_<userId>_<category>               — 取消，回到廚房分頁
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -22,7 +23,11 @@ import { getOrCreate } from "../../features/mining/miningProfile";
 import * as cookView from "../../features/fishing/cookView";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const {
   COOK_TAB_PREFIX,
   COOK_CONFIRM_PREFIX,
@@ -36,7 +41,7 @@ const {
 
 const COAL_YES = /^(是|要|y|yes|true|1|o|ok|煤炭)/i;
 
-function parseOwnerAndRest(customId, prefix) {
+function parseOwnerAndRest(customId: string, prefix: string) {
   const rest = customId.slice(prefix.length);
   const sep = rest.indexOf("_");
   if (sep < 0) return { ownerId: rest, rest: "" };
@@ -44,28 +49,29 @@ function parseOwnerAndRest(customId, prefix) {
 }
 
 // 由 buff.type 反查食譜所屬分類，刷新時停留在同一分頁。
-function categoryForRecipe(recipeId) {
-  const type = fishing?.recipes?.[recipeId]?.buff?.type;
-  const cat = COOK_CATS.find((c) => c.types.includes(type));
+function categoryForRecipe(recipeId: string) {
+  const type = cookService.recipeOf(recipeId)?.buff?.type;
+  const cat = type ? COOK_CATS.find((c) => c.types.includes(type)) : undefined;
   return cat?.id || "mine";
 }
 
-async function refreshKitchen(client, interaction, category) {
+async function refreshKitchen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, category?: string) {
   const view = await cookView.buildWorkshopView(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     displayName:
-      interaction.member?.displayName ||
-      interaction.user.displayName ||
-      interaction.user.username,
+      displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
     category,
   });
   await interaction.editReply(view);
 }
 
 // 執行烹飪並回應（interaction 須已 deferUpdate）：成功/失敗 followUp（ephemeral）＋刷新廚房。
-async function executeCook(client, interaction, recipeId, useCoal, qty) {
-  const recipe = fishing?.recipes?.[recipeId];
+async function executeCook(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, recipeId: string, useCoal: boolean, qty: number) {
+  const recipe = cookService.recipeOf(recipeId);
   if (!recipe) return;
   const category = categoryForRecipe(recipeId);
 
@@ -76,7 +82,7 @@ async function executeCook(client, interaction, recipeId, useCoal, qty) {
 
   const result = await cookService.cook(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     recipeId,
     useCoal,
     qty,
@@ -104,7 +110,7 @@ async function executeCook(client, interaction, recipeId, useCoal, qty) {
       interaction,
       user: interaction.user,
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
     },
@@ -112,10 +118,10 @@ async function executeCook(client, interaction, recipeId, useCoal, qty) {
   ).catch(() => {});
 }
 
-async function showCustomModal(client, interaction, recipeId) {
-  const recipe = fishing?.recipes?.[recipeId];
+async function showCustomModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction, recipeId: string) {
+  const recipe = cookService.recipeOf(recipeId);
   if (!recipe) return;
-  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
   const normalMax = cookService.maxCookable(profile, recipe, { useCoal: false });
   const coalMax = cookService.maxCookable(profile, recipe, { useCoal: true });
 
@@ -145,19 +151,19 @@ async function showCustomModal(client, interaction, recipeId) {
     new ActionRowBuilder<TextInputBuilder>().addComponents(coalInput),
   );
 
-  await interaction.showModal(modal);
+  await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function handleCookButton(client, interaction) {
+async function handleCookButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   // ── Modal 送出：自訂份數 ───────────────────────────────────────────────────
   if (interaction.isModalSubmit()) {
     if (!interaction.customId.startsWith(COOK_MODAL_PREFIX)) return;
     const recipeId = interaction.customId.slice(COOK_MODAL_PREFIX.length);
-    const recipe = fishing?.recipes?.[recipeId];
+    const recipe = cookService.recipeOf(recipeId);
     if (!recipe) return;
 
-    const qtyRaw = (interaction.fields.getTextInputValue("qty") || "").trim();
-    const coalRaw = (interaction.fields.getTextInputValue("coal") || "").trim();
+    const qtyRaw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("qty") || "").trim();
+    const coalRaw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("coal") || "").trim();
     const qty = Number.parseInt(qtyRaw, 10);
     const useCoal = coalRaw !== "" && COAL_YES.test(coalRaw);
 
@@ -186,7 +192,7 @@ async function handleCookButton(client, interaction) {
     if (interaction.user.id !== ownerId) {
       return interaction.reply({ content: "❌ 這不是你的廚房！", flags: MessageFlags.Ephemeral });
     }
-    const category = interaction.values?.[0];
+    const category = (interaction as StringSelectMenuInteraction).values?.[0];
     if (!COOK_CAT_IDS.includes(category)) return;
     if (!(await deferUpdateSafe(interaction))) return;
     try {
@@ -224,12 +230,13 @@ async function handleCookButton(client, interaction) {
     const qtySpec = parts.pop();
     const mode = parts.pop();
     const recipeId = parts.join("_");
-    const recipe = fishing?.recipes?.[recipeId];
-    if (!recipe) return;
+    const recipe = cookService.recipeOf(recipeId);
+    // customId 由這支 bot 自己產，mode / 份數必定在
+    if (!recipe || !mode || !qtySpec) return;
 
     if (!(await deferUpdateSafe(interaction))) return;
     try {
-      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+      const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
       const view = cookView.buildConfirmView({
         recipe,
         recipeId,
@@ -256,15 +263,16 @@ async function handleCookButton(client, interaction) {
     const qtySpec = parts.pop();
     const mode = parts.pop();
     const recipeId = parts.join("_");
-    const recipe = fishing?.recipes?.[recipeId];
-    if (!recipe) return;
+    const recipe = cookService.recipeOf(recipeId);
+    // customId 由這支 bot 自己產，mode / 份數必定在
+    if (!recipe || !mode || !qtySpec) return;
 
     if (!(await deferUpdateSafe(interaction))) return;
     try {
       const useCoal = mode === "c";
       let qty = 1;
       if (qtySpec === "all") {
-        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+        const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
         qty = cookService.maxCookable(profile, recipe, { useCoal });
       } else {
         qty = Math.max(1, Number.parseInt(qtySpec, 10) || 1);

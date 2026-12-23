@@ -1,8 +1,9 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
 import {
-setAnswer,
+  setAnswer,
   lockQuiz,
   settleQuiz,
   setCorrectAnswerAndSettle,
@@ -14,8 +15,10 @@ setAnswer,
 import { deferReplySafe } from "../../utils/safeAck";
 import { consume } from "../../utils/rateLimiter";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
+import type { QuizGameDoc } from "../../types/db/quiz";
 
-function isQuizInteraction(customId) {
+function isQuizInteraction(customId: string) {
   return (
     typeof customId === "string" &&
     (customId.startsWith("quiz_ans_") ||
@@ -27,15 +30,15 @@ function isQuizInteraction(customId) {
   );
 }
 
-async function loadQuiz(client, quizId) {
+async function loadQuiz(client: Client, quizId: string) {
   return client.quizGamesCollection.findOne({ quizId });
 }
 
-function labelOf(doc) {
+function labelOf(doc: QuizGameDoc) {
   return isPrediction(doc) ? "預測" : "問答";
 }
 
-async function handleAnswerButton(client, interaction) {
+async function handleAnswerButton(client: Client, interaction: ButtonInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   // customId: quiz_ans_{quizId}_{key}
@@ -68,7 +71,7 @@ async function handleAnswerButton(client, interaction) {
     doc,
     interaction.user.id,
     key,
-    interaction.member?.displayName || interaction.user.username
+    displayNameOf(interaction.member, interaction.user.username)
   );
 
   if (result.action === "closed") {
@@ -107,7 +110,7 @@ async function handleAnswerButton(client, interaction) {
   );
 }
 
-async function handleLockButton(client, interaction) {
+async function handleLockButton(client: Client, interaction: ButtonInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const quizId = interaction.customId.slice("quiz_lock_".length);
@@ -139,7 +142,7 @@ async function handleLockButton(client, interaction) {
   }
 }
 
-async function handleRevealButton(client, interaction) {
+async function handleRevealButton(client: Client, interaction: ButtonInteraction) {
   // 問答（kind=quiz）：從 ACTIVE 直接結算
   // 舊版資料（沒有 kind 欄位 / 仍在 LOCKED 的問答）也走這條路徑
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
@@ -192,7 +195,7 @@ async function handleRevealButton(client, interaction) {
   }
 }
 
-async function handleSetAnswerButton(client, interaction) {
+async function handleSetAnswerButton(client: Client, interaction: ButtonInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   // customId: quiz_setans_{quizId}_{key}
@@ -250,7 +253,7 @@ async function handleSetAnswerButton(client, interaction) {
   }
 }
 
-async function handleCancelButton(client, interaction) {
+async function handleCancelButton(client: Client, interaction: ButtonInteraction) {
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
 
   const quizId = interaction.customId.slice("quiz_cancel_".length);
@@ -280,7 +283,7 @@ async function handleCancelButton(client, interaction) {
   }
 }
 
-async function handleQuizInteraction(client, interaction) {
+async function handleQuizInteraction(client: Client, interaction: ButtonInteraction) {
   const customId = interaction.customId;
   if (!customId || !isQuizInteraction(customId)) return;
   if (!interaction.isButton()) return;

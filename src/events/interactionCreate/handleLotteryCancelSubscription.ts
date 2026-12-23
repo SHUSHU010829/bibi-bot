@@ -5,8 +5,9 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { MessageFlags } from "discord.js";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleLotteryCancelSubscription(client, interaction) {
+async function handleLotteryCancelSubscription(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("lotterysub_cancel_")) return;
@@ -29,7 +30,9 @@ async function handleLotteryCancelSubscription(client, interaction) {
         content: "🚫 這不是你的訂閱。",
       });
     }
-    if (sub.status !== "active" && sub.status !== "insufficient") {
+    // DB 只會寫 active / completed / cancelled；"insufficient" 是扣款結果的狀態，
+    // 不會存進訂閱文件，這條保留當防衛。
+    if (sub.status !== "active" && (sub.status as string) !== "insufficient") {
       return interaction.editReply({
         content: "這筆訂閱已不在進行中。",
       });

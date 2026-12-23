@@ -39,8 +39,28 @@ import * as warehouseService from "../../features/guild_club/warehouse/warehouse
 import type { InventoryEntry, WarehouseSummary } from "../../features/guild_club/warehouse/warehouseService";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction, UserSelectMenuInteraction } from "discord.js";
 
-async function loadClubAndMembers(client, guild_club_id) {
+
+import type { ManageMode } from "../../features/guild_club/guildClubView";
+import type { LooseResult } from "../../types/serviceResult";
+import type { GuildClub, GuildClubMember } from "../../types/db/guildClub";
+
+// 這些失敗訊息函式的參數一律從 service 的回傳推，不要手抄一份 reason 清單。
+type DisbandFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubService.disband>>, { ok: false }>>;
+type InviteFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.respondInvitation>>, { ok: false }>>;
+type DonateFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubService.donate>>, { ok: false }>>;
+type DescriptionFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubService.setDescription>>, { ok: false }>>;
+type QuestClaimFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubQuest.claimAllReady>>, { ok: false }>>;
+type KickFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.kick>>, { ok: false }>>;
+type TransferFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.transfer>>, { ok: false }>>;
+type PromoteViceFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.promoteViceLeader>>, { ok: false }>>;
+type DemoteViceFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.demoteViceLeader>>, { ok: false }>>;
+type ApplicationFail = LooseResult<Extract<Awaited<ReturnType<typeof guildClubMembership.respondApplication>>, { ok: false }>>;
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function loadClubAndMembers(client: Client, guild_club_id: string) {
   const club = await guildClubService.getClubById(client, guild_club_id);
   if (!club) return null;
   const members = await guildClubService.listMembers(client, guild_club_id);
@@ -49,7 +69,19 @@ async function loadClubAndMembers(client, guild_club_id) {
 
 // 統一組出 /公會 資訊 首頁元件，讓各按鈕刷新路徑與 slash 指令呈現一致
 // （建築等級 / 公會材料 / 倉庫摘要 / 功能快捷鈕）。
-async function buildInfoView(client, interaction, { club, members, viewerMembership }) {
+async function buildInfoView(
+  client: Client,
+  interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction,
+  {
+    club,
+    members,
+    viewerMembership,
+  }: {
+    club: GuildClub;
+    members: GuildClubMember[];
+    viewerMembership: GuildClubMember | null;
+  },
+) {
   const isMember =
     !!viewerMembership && viewerMembership.guild_club_id === club.guild_club_id;
   const viewerRole = isMember ? viewerMembership.role : null;
@@ -87,7 +119,7 @@ async function buildInfoView(client, interaction, { club, members, viewerMembers
   });
 }
 
-async function handleGuildClubButton(client, interaction) {
+async function handleGuildClubButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const id = interaction.customId || "";
   if (!id.startsWith("gc_")) return;
 
@@ -154,7 +186,7 @@ async function handleGuildClubButton(client, interaction) {
   if (id.startsWith("gc_transfer_cancel_")) return handleTransferCancel(client, interaction);
 };
 
-async function handleOpenApplications(client, interaction) {
+async function handleOpenApplications(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_apps_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -166,7 +198,7 @@ async function handleOpenApplications(client, interaction) {
 
   const result = await guildClubMembership.listPendingApplications(client, {
     leaderId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   if (!result.ok) {
     return interaction.editReply({
@@ -196,7 +228,7 @@ async function handleOpenApplications(client, interaction) {
   });
 }
 
-async function handleDisbandConfirm(client, interaction) {
+async function handleDisbandConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const rest = interaction.customId.slice("gc_disband_confirm_".length);
   const sepIdx = rest.indexOf("_");
   const leaderId = sepIdx > 0 ? rest.slice(0, sepIdx) : rest;
@@ -214,7 +246,7 @@ async function handleDisbandConfirm(client, interaction) {
   try {
     const result = await guildClubService.disband(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
     });
 
@@ -223,7 +255,7 @@ async function handleDisbandConfirm(client, interaction) {
         components: [
           guildClubView.buildErrorContainer({
             title: result.reason === "grace_period" ? "🧊 公會冷靜期中" : "❌ 解散失敗",
-            body: disbandFailureBody(result.reason, result),
+            body: disbandFailureBody(result),
           }),
         ],
         flags: MessageFlags.IsComponentsV2,
@@ -257,7 +289,7 @@ async function handleDisbandConfirm(client, interaction) {
   }
 }
 
-async function handleDisbandCancel(client, interaction) {
+async function handleDisbandCancel(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const leaderId = interaction.customId.slice("gc_disband_cancel_".length);
   if (interaction.user.id !== leaderId) {
     return interaction.reply({
@@ -277,17 +309,18 @@ async function handleDisbandCancel(client, interaction) {
   });
 }
 
-function disbandFailureBody(reason, result) {
+function disbandFailureBody(result: DisbandFail) {
+  const { reason } = result;
   if (reason === "not_in_club") return "你已不在任何公會。";
   if (reason === "not_leader") return "你不是會長，無法解散公會。";
   if (reason === "club_missing") return "公會已不存在。";
   if (reason === "already_disbanded") return "公會已被解散。";
-  if (reason === "grace_period")
+  if (result.reason === "grace_period")
     return `公會剛成立還在冷靜期，<t:${Math.floor(result.readyAt / 1000)}:R> 後才能解散。此冷靜期防止「建立→拉人→解散」洗錢循環。`;
   return `原因：${reason}`;
 }
 
-async function handleInviteResponse(client, interaction) {
+async function handleInviteResponse(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const id = interaction.customId;
   const accept = id.startsWith("gc_invite_accept_");
   const prefix = accept ? "gc_invite_accept_" : "gc_invite_decline_";
@@ -309,7 +342,7 @@ async function handleInviteResponse(client, interaction) {
   try {
     const result = await guildClubMembership.respondInvitation(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       invitation_id: invitationId,
       accept,
     });
@@ -319,7 +352,7 @@ async function handleInviteResponse(client, interaction) {
         components: [
           guildClubView.buildErrorContainer({
             title: accept ? "❌ 無法加入" : "❌ 婉拒失敗",
-            body: inviteFailureBody(result.reason, result),
+            body: inviteFailureBody(result),
           }),
         ],
         flags: MessageFlags.IsComponentsV2,
@@ -364,7 +397,8 @@ async function handleInviteResponse(client, interaction) {
   }
 }
 
-function inviteFailureBody(reason, result) {
+function inviteFailureBody(result: InviteFail) {
+  const { reason } = result;
   if (reason === "invitation_missing") return "邀請已不存在。";
   if (reason === "not_invitee") return "這不是寫給你的邀請。";
   if (reason === "invitation_not_pending") return "邀請已被處理過。";
@@ -377,7 +411,7 @@ function inviteFailureBody(reason, result) {
   return `原因：${reason}`;
 }
 
-async function handleApplicationResponse(client, interaction) {
+async function handleApplicationResponse(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const id = interaction.customId;
   const approve = id.startsWith("gc_app_approve_");
   const prefix = approve ? "gc_app_approve_" : "gc_app_reject_";
@@ -399,7 +433,7 @@ async function handleApplicationResponse(client, interaction) {
   try {
     const result = await guildClubMembership.respondApplication(client, {
       leaderId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       application_id: applicationId,
       approve,
     });
@@ -409,7 +443,7 @@ async function handleApplicationResponse(client, interaction) {
         components: [
           guildClubView.buildErrorContainer({
             title: approve ? "❌ 批准失敗" : "❌ 拒絕失敗",
-            body: applicationFailureBody(result.reason, result),
+            body: applicationFailureBody(result),
           }),
         ],
         flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -433,7 +467,7 @@ async function handleApplicationResponse(client, interaction) {
     // 不論批准或拒絕，刷新會長的申請列表（移除已處理那筆）
     const refreshed = await guildClubMembership.listPendingApplications(client, {
       leaderId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     if (refreshed.ok) {
       return interaction.editReply({
@@ -463,7 +497,7 @@ async function handleApplicationResponse(client, interaction) {
   }
 }
 
-async function handleQuickDonate(client, interaction) {
+async function handleQuickDonate(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const rest = interaction.customId.slice("gc_donate_".length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx <= 0) return;
@@ -483,7 +517,7 @@ async function handleQuickDonate(client, interaction) {
   try {
     const result = await guildClubService.donate(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       amount,
     });
@@ -534,7 +568,7 @@ async function handleQuickDonate(client, interaction) {
   }
 }
 
-function donateFailureBody(result) {
+function donateFailureBody(result: DonateFail) {
   const { reason } = result;
   if (reason === "not_in_club") return "你已不在公會。";
   if (reason === "invalid_amount") return "金額無效。";
@@ -544,7 +578,7 @@ function donateFailureBody(result) {
   return `原因：${reason}`;
 }
 
-async function handleQuickView(client, interaction) {
+async function handleQuickView(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_view_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -558,7 +592,7 @@ async function handleQuickView(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return interaction.editReply({
@@ -602,7 +636,7 @@ async function handleQuickView(client, interaction) {
   });
 }
 
-async function handleContributionRank(client, interaction) {
+async function handleContributionRank(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_contrib_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -615,7 +649,7 @@ async function handleContributionRank(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return interaction.editReply({
@@ -662,7 +696,7 @@ async function handleContributionRank(client, interaction) {
   });
 }
 
-async function handleQuestClaim(client, interaction) {
+async function handleQuestClaim(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const leaderId = interaction.customId.slice("gc_quest_claim_".length);
   if (interaction.user.id !== leaderId) {
     return interaction.reply({
@@ -676,7 +710,7 @@ async function handleQuestClaim(client, interaction) {
   try {
     const result = await guildClubQuest.claimAllReady(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     if (!result.ok) {
@@ -707,7 +741,7 @@ async function handleQuestClaim(client, interaction) {
 
     const refreshed = await guildClubQuest.getQuestStatus(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     if (refreshed.ok) {
       return interaction.editReply({
@@ -739,7 +773,7 @@ async function handleQuestClaim(client, interaction) {
   }
 }
 
-async function handleViewClub(client, interaction) {
+async function handleViewClub(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const rest = interaction.customId.slice("gc_view_club_".length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx <= 0) return;
@@ -767,7 +801,7 @@ async function handleViewClub(client, interaction) {
   const myMembership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   return interaction.editReply({
     components: [
@@ -781,7 +815,7 @@ async function handleViewClub(client, interaction) {
   });
 }
 
-async function handleQuickRank(client, interaction) {
+async function handleQuickRank(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_rank_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -791,13 +825,13 @@ async function handleQuickRank(client, interaction) {
   }
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
   const clubs = await guildClubQuest.getLeaderboard(client, {
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     limit: 10,
   });
   const myMembership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   return interaction.editReply({
     components: [
@@ -811,7 +845,7 @@ async function handleQuickRank(client, interaction) {
   });
 }
 
-async function handleQuickKick(client, interaction) {
+async function handleQuickKick(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const rest = interaction.customId.slice("gc_kick_".length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx <= 0) return;
@@ -827,7 +861,7 @@ async function handleQuickKick(client, interaction) {
   try {
     const result = await guildClubMembership.kick(client, {
       leaderId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       targetId,
     });
     if (!result.ok) {
@@ -852,7 +886,7 @@ async function handleQuickKick(client, interaction) {
     const myMembership = await guildClubService.getMembership(
       client,
       interaction.user.id,
-      interaction.guildId
+      interaction.guildId as string
     );
     return interaction.editReply({
       components: [
@@ -869,7 +903,7 @@ async function handleQuickKick(client, interaction) {
   }
 }
 
-async function handleEditDescriptionButton(client, interaction) {
+async function handleEditDescriptionButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_edit_desc_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -880,7 +914,7 @@ async function handleEditDescriptionButton(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership || !guildClubService.isManager(membership.role)) {
     return interaction.reply({
@@ -905,7 +939,7 @@ async function handleEditDescriptionButton(client, interaction) {
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   }
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     guildClubView.buildEditDescriptionModal({
       userId: interaction.user.id,
       club,
@@ -913,7 +947,7 @@ async function handleEditDescriptionButton(client, interaction) {
   );
 }
 
-async function handleEditDescriptionSubmit(client, interaction) {
+async function handleEditDescriptionSubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice(guildClubView.EDIT_DESC_MODAL_PREFIX.length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -922,11 +956,11 @@ async function handleEditDescriptionSubmit(client, interaction) {
     });
   }
   if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
-  const raw = interaction.fields.getTextInputValue("gc_desc_text");
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("gc_desc_text");
   try {
     const result = await guildClubService.setDescription(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       description: raw,
     });
     if (!result.ok) {
@@ -959,7 +993,7 @@ async function handleEditDescriptionSubmit(client, interaction) {
   }
 }
 
-function editDescriptionFailureView(result) {
+function editDescriptionFailureView(result: DescriptionFail) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -988,7 +1022,7 @@ function editDescriptionFailureView(result) {
   });
 }
 
-function questClaimFailureBody(result) {
+function questClaimFailureBody(result: QuestClaimFail) {
   if (result.reason === "not_leader") return "只有會長能領獎。";
   if (result.reason === "nothing_to_claim") return "目前沒有可領取的任務。";
   if (result.reason === "all_claimed_by_other") return "別的途徑剛剛領完了。";
@@ -996,7 +1030,7 @@ function questClaimFailureBody(result) {
   return `原因：${result.reason}`;
 }
 
-async function handleManageOpen(client, interaction, mode) {
+async function handleManageOpen(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction, mode: ManageMode) {
   const prefix = `gc_manage_${mode}_`;
   const ownerId = interaction.customId.slice(prefix.length);
   if (interaction.user.id !== ownerId) {
@@ -1010,7 +1044,7 @@ async function handleManageOpen(client, interaction, mode) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return interaction.editReply({
@@ -1070,7 +1104,7 @@ async function handleManageOpen(client, interaction, mode) {
   });
 }
 
-async function handleManageDisband(client, interaction) {
+async function handleManageDisband(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_manage_disband_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -1083,7 +1117,7 @@ async function handleManageDisband(client, interaction) {
   const membership = await guildClubService.getMembership(
     client,
     interaction.user.id,
-    interaction.guildId
+    interaction.guildId as string
   );
   if (!membership) {
     return interaction.editReply({
@@ -1167,7 +1201,7 @@ async function handleManageDisband(client, interaction) {
   });
 }
 
-async function handleManageSelect(client, interaction, mode) {
+async function handleManageSelect(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction, mode: ManageMode) {
   const prefix = `gc_select_${mode}_`;
   const ownerId = interaction.customId.slice(prefix.length);
   if (interaction.user.id !== ownerId) {
@@ -1176,7 +1210,7 @@ async function handleManageSelect(client, interaction, mode) {
       flags: MessageFlags.Ephemeral,
     });
   }
-  const targetId = interaction.values?.[0];
+  const targetId = (interaction as UserSelectMenuInteraction).values?.[0];
   if (!targetId) return;
   if (!(await deferUpdateSafe(interaction))) return;
 
@@ -1184,7 +1218,7 @@ async function handleManageSelect(client, interaction, mode) {
     if (mode === "kick") {
       const result = await guildClubMembership.kick(client, {
         leaderId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         targetId,
       });
       if (!result.ok) {
@@ -1213,7 +1247,7 @@ async function handleManageSelect(client, interaction, mode) {
       const membership = await guildClubService.getMembership(
         client,
         interaction.user.id,
-        interaction.guildId
+        interaction.guildId as string
       );
       const club = membership
         ? await guildClubService.getClubById(client, membership.guild_club_id)
@@ -1243,7 +1277,7 @@ async function handleManageSelect(client, interaction, mode) {
     if (mode === "promote_vice") {
       const result = await guildClubMembership.promoteViceLeader(client, {
         leaderId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         targetId,
       });
       if (!result.ok) {
@@ -1266,7 +1300,7 @@ async function handleManageSelect(client, interaction, mode) {
     if (mode === "demote_vice") {
       const result = await guildClubMembership.demoteViceLeader(client, {
         leaderId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         targetId,
       });
       if (!result.ok) {
@@ -1300,7 +1334,7 @@ async function handleManageSelect(client, interaction, mode) {
   }
 }
 
-async function handleTransferConfirm(client, interaction) {
+async function handleTransferConfirm(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const rest = interaction.customId.slice("gc_transfer_confirm_".length);
   const sepIdx = rest.indexOf("_");
   if (sepIdx <= 0) return;
@@ -1316,7 +1350,7 @@ async function handleTransferConfirm(client, interaction) {
   try {
     const result = await guildClubMembership.transfer(client, {
       leaderId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       newLeaderId: targetId,
     });
     if (!result.ok) {
@@ -1349,7 +1383,7 @@ async function handleTransferConfirm(client, interaction) {
   }
 }
 
-async function handleTransferCancel(client, interaction) {
+async function handleTransferCancel(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | UserSelectMenuInteraction) {
   const ownerId = interaction.customId.slice("gc_transfer_cancel_".length);
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
@@ -1369,7 +1403,7 @@ async function handleTransferCancel(client, interaction) {
   });
 }
 
-function kickFailureBody(result, targetId) {
+function kickFailureBody(result: KickFail, targetId: string) {
   const { reason } = result;
   if (reason === "not_in_club") return "你已不在公會。";
   if (reason === "not_leader") return "你不是會長 / 副會長。";
@@ -1378,7 +1412,7 @@ function kickFailureBody(result, targetId) {
   return `原因：${reason}`;
 }
 
-function transferFailureView(result, targetId) {
+function transferFailureView(result: TransferFail, targetId: string) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -1406,7 +1440,7 @@ function transferFailureView(result, targetId) {
   });
 }
 
-function promoteViceFailureView(result, targetId) {
+function promoteViceFailureView(result: PromoteViceFail, targetId: string) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -1444,7 +1478,7 @@ function promoteViceFailureView(result, targetId) {
   });
 }
 
-function demoteViceFailureView(result, targetId) {
+function demoteViceFailureView(result: DemoteViceFail, targetId: string) {
   const { reason } = result;
   if (reason === "not_in_club")
     return guildClubView.buildErrorContainer({
@@ -1472,7 +1506,8 @@ function demoteViceFailureView(result, targetId) {
   });
 }
 
-function applicationFailureBody(reason, result) {
+function applicationFailureBody(result: ApplicationFail) {
+  const { reason } = result;
   if (reason === "application_missing") return "申請已不存在。";
   if (reason === "not_your_club_application") return "這不是你公會的申請。";
   if (reason === "application_not_pending") return "申請已被處理過。";

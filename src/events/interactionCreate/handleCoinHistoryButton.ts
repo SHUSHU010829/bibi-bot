@@ -1,15 +1,17 @@
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 import {
-BUTTON_PREFIX,
+  BUTTON_PREFIX,
   queryHistory,
   buildContainer,
   parsePagerCustomId
 } from "../../features/economy/coinHistory";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleCoinHistoryButton(client, interaction) {
+async function handleCoinHistoryButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const cid = interaction.customId;
   if (!cid?.startsWith(`${BUTTON_PREFIX}_`)) return;
@@ -34,7 +36,7 @@ async function handleCoinHistoryButton(client, interaction) {
 
     const result = await queryHistory(client, {
       userId: parsed.ownerId,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       direction: parsed.direction,
       category: parsed.category,
       period: parsed.period,
@@ -42,7 +44,7 @@ async function handleCoinHistoryButton(client, interaction) {
     });
 
     const displayName =
-      interaction.member?.displayName || interaction.user.username;
+      displayNameOf(interaction.member, interaction.user.username);
 
     const container = buildContainer({
       result,

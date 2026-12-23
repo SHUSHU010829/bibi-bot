@@ -13,8 +13,16 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function interactionCreate(client, interaction) {
+import { fetchGuildMember } from "../../utils/memberRoles";
+import type { WithId } from "mongodb";
+import type { VotingProposalDoc } from "../../types/db";
+import type { VoteTemplate } from "../../features/voting/types";
+
+// 同 finalizeProposal：JSON 推論出的逐條字面值型別在這裡統一收斂成 VoteTemplate
+const voteTemplates = config.voting.templates as unknown as Record<string, VoteTemplate | undefined>;
+async function interactionCreate(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
 
@@ -49,7 +57,7 @@ async function interactionCreate(client, interaction) {
     if (!interaction.customId.startsWith("role_btn_")) return;
 
     const roleId = interaction.customId.slice("role_btn_".length);
-    const role = interaction.guild.roles.cache.get(roleId);
+    const role = interaction.guild?.roles.cache.get(roleId);
     if (!role) {
       return interaction.reply({
         content: "無法找到該身份組！",
@@ -57,15 +65,28 @@ async function interactionCreate(client, interaction) {
       });
     }
 
-    const hasRole = interaction.member.roles.cache.has(role.id);
+    // 快取沒命中時 interaction.member 的 roles 只是 string[]，不能加減身分組
+    const member = await fetchGuildMember(
+      role.guild,
+      interaction.member,
+      interaction.user.id,
+    );
+    if (!member) {
+      return interaction.reply({
+        content: "❌ 無法獲取你的身份組資訊，請稍後再試。",
+        flags: MessageFlags.Ephemeral,
+      });
+    }
+
+    const hasRole = member.roles.cache.has(role.id);
     if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) return;
     if (hasRole) {
-      await interaction.member.roles.remove(role);
+      await member.roles.remove(role);
       return interaction.editReply({
         content: `已經移除了身份組：${role.name}`,
       });
     } else {
-      await interaction.member.roles.add(role);
+      await member.roles.add(role);
       return interaction.editReply({
         content: `已經成功給予身份組：${role.name}`,
       });
@@ -79,7 +100,7 @@ async function interactionCreate(client, interaction) {
   }
 };
 
-async function handleVoteButton(client, interaction) {
+async function handleVoteButton(client: Client, interaction: ButtonInteraction) {
   try {
     // 先 defer，避免 DB 查詢 + 多次 updateOne 讓 3 秒 token 過期觸發 10062
     if (!(await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral }))) {
@@ -109,7 +130,7 @@ async function handleVoteButton(client, interaction) {
     // templateKey 本身含底線（game_create 等），不能靠 split("_") 拆，
     // 直接用提案記錄存的 templateKey，buttonId 切掉 vote_{templateKey}_ 前綴。
     const templateKey = proposal.templateKey;
-    const template = config.voting.templates[templateKey];
+    const template = voteTemplates[templateKey];
     if (!template) {
       return interaction.editReply({
         content: "❌ 找不到對應的投票模板！",
@@ -127,7 +148,7 @@ async function handleVoteButton(client, interaction) {
     }
 
     // 步驟 1：從所有按鈕類別中移除用戶（互斥邏輯）
-    const pullUpdate = {};
+    const pullUpdate: Record<string, string> = {};
     for (const btn of template.buttons) {
       pullUpdate[`votes.${btn.id}`] = userId;
     }
@@ -176,7 +197,7 @@ async function handleVoteButton(client, interaction) {
   }
 }
 
-function getTemplateColor(templateKey) {
+function getTemplateColor(templateKey: string) {
   const colors = {
     game_create: 0x00ff00,
     game_archive: 0xff9900,
@@ -184,10 +205,10 @@ function getTemplateColor(templateKey) {
     rule_change: 0x3498db,
     general: 0x95a5a6,
   };
-  return colors[templateKey] || 0x0099ff;
+  return colors[templateKey as keyof typeof colors] || 0x0099ff;
 }
 
-function rebuildVoteContainer(proposal, template) {
+function rebuildVoteContainer(proposal: VotingProposalDoc, template: VoteTemplate) {
   const title = proposal.title || proposal.gameName || "提案";
   const description =
     proposal.customDescription
@@ -279,14 +300,14 @@ function rebuildVoteContainer(proposal, template) {
   return container;
 }
 
-async function updateVoteMessage(client, interaction, proposal) {
+async function updateVoteMessage(client: Client, interaction: ButtonInteraction, proposal: WithId<VotingProposalDoc>) {
   try {
     const updatedProposal = await client.votingProposalsCollection.findOne({
       _id: proposal._id,
     });
     if (!updatedProposal) return;
 
-    const template = config.voting.templates[updatedProposal.templateKey];
+    const template = voteTemplates[updatedProposal.templateKey];
     if (!template) {
       logger.error(
         { source: "vote-update", templateKey: updatedProposal.templateKey },

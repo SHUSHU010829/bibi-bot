@@ -17,8 +17,9 @@ import * as notifySettingsView from "../../features/reminders/notifySettingsView
 import * as questNotifyPref from "../../features/quests/questNotifyPref";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -30,7 +31,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleNotifySettingsButton(client, interaction) {
+async function handleNotifySettingsButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = notifySettingsView.parseCustomId(interaction.customId);
@@ -62,7 +63,7 @@ async function handleNotifySettingsButton(client, interaction) {
     if (!(await deferUpdateSafe(interaction))) return;
 
     const userId = interaction.user.id;
-    const guildId = interaction.guildId;
+    const guildId = interaction.guildId as string;
 
     let note: string | null = null;
 

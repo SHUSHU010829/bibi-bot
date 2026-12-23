@@ -8,12 +8,16 @@ import { consume } from "../../utils/rateLimiter";
 import { MessageFlags } from "discord.js";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
+import type { WithId } from "mongodb";
+import type { MinesGameDoc } from "../../types/db/casino";
+import type { MinesState } from "../../features/casino/mines/engine";
 function getMinesConfig() {
   return casino?.mines || {};
 }
 
-async function handleMinesButton(client, interaction) {
+async function handleMinesButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("mn_")) return;
@@ -50,7 +54,10 @@ async function handleMinesButton(client, interaction) {
       return;
     }
 
-    const state = await client.minesGamesCollection.findOne({ gameId });
+    // DB 的 status / result 多了逾時用的 abandoned；下面確認過還在 playing
+    const state = (await client.minesGamesCollection.findOne({ gameId })) as
+      | (WithId<MinesGameDoc> & MinesState)
+      | null;
     if (!state) {
       return interaction.followUp({
         content: "💣 這局已過期或找不到了。",
@@ -139,7 +146,7 @@ async function handleMinesButton(client, interaction) {
     }
 
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

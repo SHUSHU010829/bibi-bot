@@ -1,17 +1,19 @@
 // 狀態面板分類下拉切換：customId 為 pStatSec_<userId>，value 為 section id。
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
 import { buildStatusView } from "../../features/buff/buffView";
 import {
-appendNav,
+  appendNav,
   SEC_PREFIX,
   SECTIONS
 } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
-async function handlePlayerStatusSection(client, interaction) {
+async function handlePlayerStatusSection(client: Client, interaction: StringSelectMenuInteraction) {
   if (!interaction.isStringSelectMenu?.()) return;
   const { customId } = interaction;
   if (!customId || !customId.startsWith(SEC_PREFIX)) return;
@@ -32,12 +34,13 @@ async function handlePlayerStatusSection(client, interaction) {
   try {
     const view = await buildStatusView(client, {
       userId: ownerId,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
       section,
     });
     appendNav(view, ownerId, "buff");

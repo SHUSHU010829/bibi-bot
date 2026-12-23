@@ -13,6 +13,7 @@ import type {
   PendingTransferStatus,
 } from "../../types/db";
 
+import type { MemberLike } from "../../utils/memberRoles";
 // 待收轉帳 / 贈送：寄件方送出時先「託管」（扣款 / 扣物），收件方在 24 小時內
 // 可選擇「收下」或「拒收」，逾時未答覆由 scheduler 自動退回。
 //
@@ -276,7 +277,7 @@ export async function acceptOffer(
     offerId,
     actorUser,
     actorMember,
-  }: { offerId: string; actorUser: User; actorMember?: GuildMember | null },
+  }: { offerId: string; actorUser: User; actorMember?: MemberLike },
 ) {
   if (!client.pendingTransfersCollection) return { ok: false as const, reason: "no_db" as const };
   const offer = await lockOffer(client, offerId);

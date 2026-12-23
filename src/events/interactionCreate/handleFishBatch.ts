@@ -5,7 +5,7 @@
 //   4. 按鈕 fish_toolfix_<owner>_<tier>_<loc>   → 低耐久停止時，用維修工具修釣竿
 
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
@@ -25,8 +25,12 @@ import * as freeActions from "../../features/mining/freeActions";
 import { repairRodWithMaterials, useRepairTool } from "../../features/mining/mineService";
 import { materialLabel } from "../../features/mining/craftMaterials";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function replyEphemeral(interaction: ButtonInteraction | ModalSubmitInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -38,7 +42,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function replyEphemeralView(interaction, container) {
+async function replyEphemeralView(interaction: ButtonInteraction | ModalSubmitInteraction, container: ContainerBuilder) {
   const payload = {
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -54,7 +58,7 @@ async function replyEphemeralView(interaction, container) {
   }
 }
 
-async function handleFishBatch(client, interaction) {
+async function handleFishBatch(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (interaction.isButton()) {
       const batch = fishCmd.parseFishBatchId?.(interaction.customId);
@@ -85,7 +89,7 @@ async function handleFishBatch(client, interaction) {
   }
 };
 
-async function doRodRepair(client, interaction, { ownerId, location }) {
+async function doRodRepair(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, location }: { ownerId: string; location: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的釣竿。");
   }
@@ -93,7 +97,7 @@ async function doRodRepair(client, interaction, { ownerId, location }) {
 
   const result = await repairRodWithMaterials(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
 
   if (!result.ok) {
@@ -118,7 +122,7 @@ async function doRodRepair(client, interaction, { ownerId, location }) {
       no_recipe: "🔧 這支釣竿沒有可用的修理配方。",
       already_full: "🎣 你的釣竿耐久已經是滿的。",
     };
-    return replyEphemeral(interaction, messages[result.reason] || "🔧 修理失敗，請稍後再試。");
+    return replyEphemeral(interaction, messages[result.reason as keyof typeof messages] || "🔧 修理失敗，請稍後再試。");
   }
 
   const container = new ContainerBuilder()
@@ -143,8 +147,8 @@ async function doRodRepair(client, interaction, { ownerId, location }) {
   trackSuccess("fish-batch-repair");
 }
 
-function continueFishingRow(userId, location) {
-  const loc = fishing?.locations?.[location] ? location : "stream";
+function continueFishingRow(userId: string, location: string) {
+  const loc = fishing?.locations?.[location as keyof typeof fishing.locations] ? location : "stream";
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()
       .setCustomId(`${fishCmd.FISH_BATCH_PREFIX}${userId}_${loc}`)
@@ -155,7 +159,7 @@ function continueFishingRow(userId, location) {
 }
 
 // 用維修工具原地修釣竿（跟鎬子共用同一批工具，只是 target 換成 rod）。
-async function doRodToolRepair(client, interaction, { ownerId, tier, location }) {
+async function doRodToolRepair(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, tier, location }: { ownerId: string; tier: string; location: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的釣竿。");
   }
@@ -163,13 +167,13 @@ async function doRodToolRepair(client, interaction, { ownerId, tier, location })
 
   const result = await useRepairTool(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
     tier,
     target: "rod",
   });
 
   if (!result.ok) {
-    const toolName = (craft?.repairTools || {})[tier]?.name || "維修工具";
+    const toolName = craft?.repairTools?.[tier as keyof typeof craft.repairTools]?.name || "維修工具";
     const err = {
       no_tool: {
         title: "❌ 沒有維修工具",
@@ -232,7 +236,7 @@ async function doRodToolRepair(client, interaction, { ownerId, tier, location })
   trackSuccess("fish-batch-tool-repair");
 }
 
-async function openBatchCountModal(client, interaction, { ownerId, location }) {
+async function openBatchCountModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, location }: { ownerId: string; location: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這是別人的釣魚訊息按鈕，請呼叫自己的 /釣魚～");
   }
@@ -242,13 +246,13 @@ async function openBatchCountModal(client, interaction, { ownerId, location }) {
     return replyEphemeral(interaction, `⏳ 點太快了，等 ${Math.ceil(rl.retryAfterMs / 1000)} 秒。`);
   }
 
-  const loc = fishing?.locations?.[location] ? location : "stream";
-  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId);
+  const loc = fishing?.locations?.[location as keyof typeof fishing.locations] ? location : "stream";
+  const profile = await getOrCreate(client, interaction.user.id, interaction.guildId as string);
 
   const unlockLevel = fishCmd.batchUnlockLevel();
   if (unlockLevel > 0 && !isBatchPassActive(profile)) {
     const userLevel = await client.userLevelsCollection
-      ?.findOne({ userId: interaction.user.id, guildId: interaction.guildId })
+      ?.findOne({ userId: interaction.user.id, guildId: interaction.guildId as string })
       .catch(() => null);
     const lvl = userLevel?.level ?? 0;
     if (lvl < unlockLevel) {
@@ -268,21 +272,21 @@ async function openBatchCountModal(client, interaction, { ownerId, location }) {
   }
 
   const maxCount = fishing?.batch?.maxCount || 1;
-  return interaction.showModal(
+  return (interaction as ButtonInteraction).showModal(
     fishCmd.buildBatchCountModal({ ownerId: interaction.user.id, location: loc, maxCount }),
   );
 }
 
-async function submitBatchCount(client, interaction, { ownerId, location }) {
+async function submitBatchCount(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, { ownerId, location }: { ownerId: string; location: string }) {
   if (interaction.user.id !== ownerId) {
     return replyEphemeral(interaction, "🚫 這不是你的連續釣魚。");
   }
-  const raw = (interaction.fields.getTextInputValue("count") || "").trim();
+  const raw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("count") || "").trim();
   const n = Number(raw);
   if (!Number.isInteger(n) || n <= 0) {
     return replyEphemeral(interaction, `❌ 竿數無效：「${raw}」。請輸入正整數。`);
   }
-  const loc = fishing?.locations?.[location] ? location : "stream";
+  const loc = fishing?.locations?.[location as keyof typeof fishing.locations] ? location : "stream";
   if (!(await deferReplySafe(interaction))) return;
   await fishCmd.runFishBatch(client, interaction, { location: loc, count: n });
   trackSuccess("fish-batch");

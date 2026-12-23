@@ -105,7 +105,7 @@ type FertSkipReason =
   | "yield_cap_reached"
   | "growth_cap_reached";
 
-interface FertSkip {
+export interface FertSkip {
   plotIndex: number;
   reason: FertSkipReason;
 }

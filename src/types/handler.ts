@@ -22,3 +22,16 @@ export type InteractionHandler = (
 
 /** ready 底下的排程註冊器 */
 export type ReadyHandler = (client: Client) => unknown | Promise<unknown>;
+
+/**
+ * 原訊息 component 的 JSON 形狀，用來就地改／濾掉某顆按鈕後原樣送回。
+ * discord.js 的 API 型別是逐種元件的聯集，走訪巢狀結構時用這個寬鬆型別比較實際。
+ */
+export type MessageComponentNode = {
+  type?: number;
+  custom_id?: string;
+  label?: string;
+  style?: number;
+  components?: MessageComponentNode[];
+  accessory?: MessageComponentNode;
+};

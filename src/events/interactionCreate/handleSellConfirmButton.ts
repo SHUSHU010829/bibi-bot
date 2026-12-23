@@ -4,8 +4,10 @@ import sellCmd = require("../../commands/mining/sell");
 import { parseSellTarget } from "../../features/shop/sellableItems";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleSellConfirmButton(client, interaction) {
+import type { SellItemType } from "../../features/shop/sellableItems";
+async function handleSellConfirmButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const cid = interaction.customId || "";
 
@@ -26,7 +28,7 @@ async function handleSellConfirmButton(client, interaction) {
       }
       return await sellCmd.openSellQtyModal(client, interaction, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         itemType: target.itemType,
         itemKey: target.itemKey,
       });
@@ -37,7 +39,13 @@ async function handleSellConfirmButton(client, interaction) {
       const parts = rest.split("_");
       if (parts.length < 4) return;
 
-      const [ownerId, itemType, qtyToken, ...keyParts] = parts;
+      // customId 是賣出確認卡自己產的，itemType 必定是四種之一
+      const [ownerId, itemType, qtyToken, ...keyParts] = parts as [
+        string,
+        SellItemType,
+        string,
+        ...string[],
+      ];
       const itemKey = keyParts.join("_");
       const qtyArg = qtyToken === "all" ? null : Number(qtyToken);
 
@@ -49,7 +57,7 @@ async function handleSellConfirmButton(client, interaction) {
       if (!(await deferUpdateSafe(interaction))) return;
       return await sellCmd.executeSell(client, interaction, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         itemType,
         itemKey,
         qtyArg,

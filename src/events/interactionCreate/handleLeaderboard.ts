@@ -2,7 +2,7 @@
 import "colors";
 
 import {
-parseSelectCustomId,
+  parseSelectCustomId,
   parsePeriodCustomId,
   renderLeaderboard,
   SELECT_PREFIX,
@@ -12,8 +12,12 @@ import logger = require("../../utils/logger");
 import { trackError } from "../../utils/errorTracker";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
 
-async function handleLeaderboard(client, interaction) {
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function handleLeaderboard(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   const cid = interaction.customId;
   if (!cid) return;
 
@@ -23,7 +27,7 @@ async function handleLeaderboard(client, interaction) {
   if (interaction.isStringSelectMenu?.() && cid.startsWith(SELECT_PREFIX)) {
     const parsed = parseSelectCustomId(cid);
     if (!parsed) return;
-    categoryKey = interaction.values?.[0];
+    categoryKey = (interaction as StringSelectMenuInteraction).values?.[0];
     period = parsed.period;
   } else if (interaction.isButton?.() && cid.startsWith(PERIOD_PREFIX)) {
     const parsed = parsePeriodCustomId(cid);

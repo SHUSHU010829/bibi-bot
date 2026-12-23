@@ -1,6 +1,6 @@
 import "colors";
 import {
-MessageFlags,
+  MessageFlags,
   PermissionFlagsBits,
   EmbedBuilder,
   ActionRowBuilder,
@@ -10,9 +10,10 @@ MessageFlags,
 import * as creditService from "../../features/bank/creditService";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 // 可疑金流告警的「誤報，復原扣分」按鈕：管理員點擊後把扣掉的信用分補回。
-async function handleCreditRestoreButton(client, interaction) {
+async function handleCreditRestoreButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const cid = interaction.customId;
   if (!cid?.startsWith("creditrestore_")) return;

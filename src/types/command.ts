@@ -7,7 +7,10 @@
 
 import type {
   AutocompleteInteraction,
+  ButtonInteraction,
   ChatInputCommandInteraction,
+  ModalSubmitInteraction,
+  StringSelectMenuInteraction,
   Client,
   SlashCommandBuilder,
   SlashCommandOptionsOnlyBuilder,
@@ -25,6 +28,17 @@ export type CommandData =
   | SlashCommandOptionsOnlyBuilder
   | SlashCommandSubcommandsOnlyBuilder
   | RESTPostAPIChatInputApplicationCommandsJSONBody;
+
+/**
+ * 指令裡被按鈕 / select / modal 重用的進入點（「再挖一次」鈕、魔王看板攻擊鈕、
+ * 批次數量 modal…）參數一律用這個別名：那些函式只用到 reply / editReply / user /
+ * guildId 這類共通 API，寫死 ChatInputCommandInteraction 跟實際呼叫端對不起來。
+ */
+export type CommandEntryInteraction =
+  | ChatInputCommandInteraction
+  | ButtonInteraction
+  | StringSelectMenuInteraction
+  | ModalSubmitInteraction;
 
 export interface BibiCommand {
   data: CommandData;

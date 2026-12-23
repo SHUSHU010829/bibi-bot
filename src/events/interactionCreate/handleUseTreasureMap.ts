@@ -2,15 +2,16 @@
 // customId: use_treasure_map_<ownerId>
 
 import "colors";
+import { displayNameOf } from "../../utils/memberRoles";
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder
 } from "discord.js";
 
 import {
-USE_TREASURE_MAP_PREFIX,
+  USE_TREASURE_MAP_PREFIX,
   parseUseTreasureMapId,
   buildBackpackView
 } from "../../features/shop/backpackView";
@@ -18,8 +19,9 @@ import * as treasureMapService from "../../features/treasure/treasureMapService"
 import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleUseTreasureMap(client, interaction) {
+async function handleUseTreasureMap(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   if (!interaction.customId?.startsWith(USE_TREASURE_MAP_PREFIX)) return;
 
@@ -36,7 +38,7 @@ async function handleUseTreasureMap(client, interaction) {
   try {
     const result = await treasureMapService.useMap(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       username: interaction.user.username,
       member: interaction.member,
     });
@@ -86,12 +88,13 @@ async function handleUseTreasureMap(client, interaction) {
     // 主訊息（背包）重抓 → 反映扣掉的藏寶圖
     const view = await buildBackpackView(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       displayName:
-        interaction.member?.displayName ||
-        interaction.user.displayName ||
-        interaction.user.username,
+        displayNameOf(
+        interaction.member,
+        interaction.user.displayName || interaction.user.username,
+      ),
       category: "explore",
     });
     appendNav(view, interaction.user.id, "backpack");

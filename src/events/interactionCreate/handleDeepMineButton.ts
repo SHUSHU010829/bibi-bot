@@ -12,10 +12,11 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import deepMineCommand = require("../../commands/mining/deepMine");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const PREFIX = "deepmine_again_";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -27,7 +28,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleDeepMineButton(client, interaction) {
+async function handleDeepMineButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId.startsWith(PREFIX)) return;

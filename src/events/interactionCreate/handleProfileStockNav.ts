@@ -5,20 +5,21 @@
 
 import "colors";
 import {
-MessageFlags,
+  MessageFlags,
   ContainerBuilder,
   TextDisplayBuilder
 } from "discord.js";
 
 import { stockSystem } from "../../config";
 import {
-buildStockHoldingsView,
+  buildStockHoldingsView,
   parseNavCustomId
 } from "../../features/profile/views/stockHoldings";
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleProfileStockNav(client, interaction) {
+async function handleProfileStockNav(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const parsed = parseNavCustomId(interaction.customId);
   if (!parsed) return;
@@ -57,7 +58,7 @@ async function handleProfileStockNav(client, interaction) {
     const view = await buildStockHoldingsView(client, {
       target: interaction.user,
       member: interaction.member,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       tab,
       page,
     });

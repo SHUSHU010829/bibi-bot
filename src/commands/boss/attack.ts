@@ -12,11 +12,11 @@ import bossAnnouncer = require("../../features/boss/bossAnnouncer");
 import { settleAndAnnounce } from "../../features/boss/bossSettlement";
 import bossBoard = require("../../features/boss/bossBoard");
 import { displayNameOf } from "../../utils/memberRoles";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
 
-async function runAttack(client: Client, interaction: ChatInputCommandInteraction, forcedCount?: number) {
+async function runAttack(client: Client, interaction: CommandEntryInteraction, forcedCount?: number) {
   if (!boss?.enabled) {
     return interaction.editReply({
       components: [
@@ -30,7 +30,9 @@ async function runAttack(client: Client, interaction: ChatInputCommandInteractio
   }
 
   const maxHits = boss?.maxHitsPerCommand ?? 3;
-  const count = Math.max(1, Math.min(maxHits, forcedCount ?? interaction.options?.getInteger?.("次數") ?? 1));
+  // 看板按鈕走 forcedCount，指令才有 options
+  const optionCount = "options" in interaction ? interaction.options.getInteger("次數") : null;
+  const count = Math.max(1, Math.min(maxHits, forcedCount ?? optionCount ?? 1));
   const params = {
     userId: interaction.user.id,
     guildId: interaction.guildId as string,

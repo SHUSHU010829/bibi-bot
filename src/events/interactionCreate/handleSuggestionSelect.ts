@@ -15,8 +15,12 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction, User } from "discord.js";
 
-async function handleSuggestionSelect(client, interaction) {
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+async function handleSuggestionSelect(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 步驟 1：選擇類別後，先請使用者選擇公開或私密
   if (interaction.isStringSelectMenu() && interaction.customId === "suggestion_select") {
     return presentVisibilityChoice(client, interaction);
@@ -29,7 +33,7 @@ async function handleSuggestionSelect(client, interaction) {
 };
 
 // 步驟 1：顯示「私密 / 公開」選擇按鈕
-async function presentVisibilityChoice(client, interaction) {
+async function presentVisibilityChoice(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   try {
     if (!interaction.guild) {
       logger.warn({ source: "suggestion-select" }, "interaction.guild 不存在,可能在 DM 中");
@@ -40,9 +44,9 @@ async function presentVisibilityChoice(client, interaction) {
     }
 
     if (
-      !interaction.values ||
-      !Array.isArray(interaction.values) ||
-      interaction.values.length === 0
+      !(interaction as StringSelectMenuInteraction).values ||
+      !Array.isArray((interaction as StringSelectMenuInteraction).values) ||
+      (interaction as StringSelectMenuInteraction).values.length === 0
     ) {
       logger.error({ source: "suggestion-select" }, "interaction.values 不存在或為空");
       trackError("suggestion-select", new Error("invalid interaction.values"));
@@ -52,8 +56,8 @@ async function presentVisibilityChoice(client, interaction) {
       });
     }
 
-    const selectedType = interaction.values[0];
-    const suggestionType = config.suggestion.types[selectedType];
+    const selectedType = (interaction as StringSelectMenuInteraction).values[0];
+    const suggestionType = config.suggestion.types[selectedType as keyof typeof config.suggestion.types];
 
     if (!suggestionType) {
       logger.error({ source: "suggestion-select", selectedType }, "無效的建議類型");
@@ -108,7 +112,7 @@ async function presentVisibilityChoice(client, interaction) {
 }
 
 // 步驟 2：依公開／私密建立討論頻道
-async function createSuggestionChannel(client, interaction) {
+async function createSuggestionChannel(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   try {
     if (!interaction.guild) {
       return await interaction.reply({
@@ -120,7 +124,7 @@ async function createSuggestionChannel(client, interaction) {
     // customId 格式：suggestion_open:{typeKey}:{private|public}
     const [, selectedType, visibility] = interaction.customId.split(":");
     const isPublic = visibility === "public";
-    const suggestionType = config.suggestion.types[selectedType];
+    const suggestionType = config.suggestion.types[selectedType as keyof typeof config.suggestion.types];
 
     if (!suggestionType) {
       logger.error({ source: "suggestion-open", selectedType }, "無效的建議類型");
@@ -143,7 +147,7 @@ async function createSuggestionChannel(client, interaction) {
 
     // 獲取此頻道的面板配置（如果存在）
     const panels = await loadPanels(client);
-    const panelConfig = panels.panels[interaction.channel.id];
+    const panelConfig = panels.panels[interaction.channelId];
 
     const suggestionConfig = panelConfig
       ? {
@@ -160,8 +164,8 @@ async function createSuggestionChannel(client, interaction) {
     if (!isPublic) {
       const existingSuggestion = interaction.guild.channels.cache.find(
         (channel) =>
-          channel.topic === `建議創建者：${interaction.user.id}` &&
-          channel.type === ChannelType.GuildText,
+          channel.type === ChannelType.GuildText &&
+          channel.topic === `建議創建者：${interaction.user.id}`,
       );
 
       if (existingSuggestion) {
@@ -213,7 +217,8 @@ async function createSuggestionChannel(client, interaction) {
             ],
           },
           {
-            id: client.user.id,
+            // ready 之後 client.user 必定存在
+            id: (client.user as User).id,
             allow: [
               PermissionFlagsBits.ViewChannel,
               PermissionFlagsBits.SendMessages,
@@ -235,7 +240,8 @@ async function createSuggestionChannel(client, interaction) {
             ],
           },
           {
-            id: client.user.id,
+            // ready 之後 client.user 必定存在
+            id: (client.user as User).id,
             allow: [
               PermissionFlagsBits.ViewChannel,
               PermissionFlagsBits.SendMessages,

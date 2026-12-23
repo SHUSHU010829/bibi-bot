@@ -4,7 +4,7 @@
 // roundId 為 uuid（含 "-" 不含 "_"），直接取前綴後的字串即是 roundId。
 
 import {
-MessageFlags,
+  MessageFlags,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -13,7 +13,7 @@ MessageFlags,
 import { MONEY_EMOJI } from "../../constants/coin";
 import { casino } from "../../config";
 import {
-buyCards,
+  buyCards,
   getOpenRound
 } from "../../features/casino/bingoHall/service";
 import { buildBuyReply } from "../../features/casino/bingoHall/render";
@@ -22,12 +22,17 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
+import { displayNameOf } from "../../utils/memberRoles";
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 function maxPerRound() {
   return casino?.bingoHall?.maxCardsPerRound ?? 20;
 }
 
-async function ephemeral(interaction, content) {
+async function ephemeral(interaction: ButtonInteraction | ModalSubmitInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply(content);
@@ -37,7 +42,7 @@ async function ephemeral(interaction, content) {
   } catch (_) { /* noop */ }
 }
 
-async function openBuyModal(interaction) {
+async function openBuyModal(interaction: ButtonInteraction | ModalSubmitInteraction) {
   const roundId = interaction.customId.slice("bh_buy_".length);
   if (!roundId) return;
 
@@ -57,12 +62,12 @@ async function openBuyModal(interaction) {
     .setRequired(true)
     .setMaxLength(3);
   modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
-  await interaction.showModal(modal);
+  await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function handleBuySubmit(client, interaction) {
+async function handleBuySubmit(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   const roundId = interaction.customId.slice("bh_buymodal_".length);
-  const raw = (interaction.fields.getTextInputValue("count") || "").trim();
+  const raw = ((interaction as ModalSubmitInteraction).fields.getTextInputValue("count") || "").trim();
   const count = parseInt(raw, 10);
 
   if (!Number.isInteger(count) || count <= 0) {
@@ -81,8 +86,8 @@ async function handleBuySubmit(client, interaction) {
 
   const res = await buyCards(client, {
     userId: interaction.user.id,
-    guildId: interaction.guildId,
-    username: interaction.member?.displayName || interaction.user.username,
+    guildId: interaction.guildId as string,
+    username: displayNameOf(interaction.member, interaction.user.username),
     count,
     member: interaction.member,
   });
@@ -110,7 +115,7 @@ async function handleBuySubmit(client, interaction) {
   trackSuccess("bingohall-button");
 }
 
-async function handleBingoHallButton(client, interaction) {
+async function handleBingoHallButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (!client.bingoHallRoundsCollection) return;
     if (interaction.isButton() && interaction.customId?.startsWith("bh_buy_")) {

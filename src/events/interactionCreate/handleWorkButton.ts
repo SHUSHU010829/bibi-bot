@@ -13,10 +13,11 @@ import * as workView from "../../features/work/workView";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 const { PICK_PREFIX } = workView;
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -28,7 +29,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleWorkButton(client, interaction) {
+async function handleWorkButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
   const { customId } = interaction;
   if (!customId.startsWith(PICK_PREFIX)) return;
@@ -54,7 +55,7 @@ async function handleWorkButton(client, interaction) {
   try {
     const result = await workService.doWork(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       member: interaction.member,
       username: interaction.user.username,
       workTypeKey,
@@ -72,14 +73,14 @@ async function handleWorkButton(client, interaction) {
 
     const notifyState = await reminder.getState(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type: "work",
     });
     const notifyEnabled = !!notifyState?.enabled;
     if (notifyEnabled) {
       await reminder.refreshIfEnabled(client, {
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         type: "work",
         readyAt: result.newCooldownAt,
       });
@@ -94,7 +95,7 @@ async function handleWorkButton(client, interaction) {
         interaction,
         user: interaction.user,
         userId: interaction.user.id,
-        guildId: interaction.guildId,
+        guildId: interaction.guildId as string,
         member: interaction.member,
         username: interaction.user.username,
       },

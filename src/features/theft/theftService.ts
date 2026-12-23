@@ -1784,7 +1784,7 @@ async function placeBounty(
     victimId: string;
     victimName?: string;
     culpritId: string;
-    culpritName?: string;
+    culpritName?: string | null;
   }
 ): Promise<PlaceBountyResult> {
   const c = cfg();

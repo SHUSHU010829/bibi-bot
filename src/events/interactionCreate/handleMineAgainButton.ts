@@ -14,9 +14,10 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import mineCommand = require("../../commands/mining/mine");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 const { parseMineAgainId, executeMine } = mineCommand;
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -28,7 +29,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleMineAgainButton(client, interaction) {
+async function handleMineAgainButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = parseMineAgainId(interaction.customId);

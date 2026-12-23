@@ -24,6 +24,8 @@ import { categoryLabel } from "./hand";
 import type { PokerGameDoc, PokerPlayer } from "../../../types/db/casino";
 import { errMessage } from "../../../utils/errorInfo";
 
+import { displayNameOf } from "../../../utils/memberRoles";
+import type { CommandEntryInteraction } from "../../../types/command";
 /** 從 mongo 讀回來的牌桌 */
 type PokerDoc = WithId<PokerGameDoc>;
 
@@ -603,10 +605,10 @@ export async function createTable(
 
 export async function joinTable(
   client: Client,
-  interaction: ChatInputCommandInteraction<"cached">
+  interaction: CommandEntryInteraction
 ): Promise<Fail | { doc: PokerDoc }> {
   if (!client.pokerGamesCollection) return { error: "🔧 撲克系統未啟動。" };
-  const channelId = interaction.channelId;
+  const channelId = interaction.channelId as string;
   const game = await findActiveGameInChannel(client, channelId);
   if (!game) return { error: "🃏 這個執行緒沒有等候中的撲克桌。" };
   if (game.status !== "waiting") {
@@ -625,8 +627,8 @@ export async function joinTable(
     return { error: "🃏 你已經在另一張撲克桌上了。" };
   }
 
-  const username = interaction.member?.displayName || interaction.user.username;
-  const guildId = interaction.guildId;
+  const username = displayNameOf(interaction.member, interaction.user.username);
+  const guildId = interaction.guildId as string;
   const buyIn = game.buyIn;
 
   const userDoc = await client.userCoinsCollection.findOne({ userId, guildId });

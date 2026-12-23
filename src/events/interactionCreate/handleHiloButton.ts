@@ -7,12 +7,16 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { MessageFlags } from "discord.js";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
+import type { WithId } from "mongodb";
+import type { HiloGameDoc } from "../../types/db/casino";
+import type { HiloGuess, HiloState } from "../../features/casino/hilo/engine";
 function getHiloConfig() {
   return casino?.hilo || {};
 }
 
-async function handleHiloButton(client, interaction) {
+async function handleHiloButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("hl_")) return;
@@ -57,7 +61,10 @@ async function handleHiloButton(client, interaction) {
       throw deferErr;
     }
 
-    const state = await client.hiloGamesCollection.findOne({ gameId });
+    // DB 的 status / result 多了逾時用的 abandoned；下面確認過還在 playing
+    const state = (await client.hiloGamesCollection.findOne({ gameId })) as
+      | (WithId<HiloGameDoc> & HiloState)
+      | null;
     if (!state) {
       return interaction.followUp({
         content: "🎴 這局已過期或找不到了。",
@@ -92,7 +99,8 @@ async function handleHiloButton(client, interaction) {
       }
       next = cashOut(state);
     } else {
-      next = guess(state, action);
+      // 上面的白名單已經確認 action 是 hi / lo / same / cash
+      next = guess(state, action as HiloGuess);
     }
 
     const cfg = getHiloConfig();
@@ -143,7 +151,7 @@ async function handleHiloButton(client, interaction) {
     }
 
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

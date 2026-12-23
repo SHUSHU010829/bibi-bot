@@ -27,7 +27,7 @@ import eventEngine = require("../../features/event/eventEngine");
 import reminder = require("../../features/reminders/cooldownReminderService");
 import type { QuestHook } from "../../features/quests/types";
 import type { FreeActionState } from "../../features/mining/freeActions";
-import type { BibiCommand } from "../../types/command";
+import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import type { FishBatchStep } from "../../features/fishing/fishService";
 
 // config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
@@ -595,7 +595,7 @@ function buildCooldownView({
 }
 
 async function dmRodLowDurability(
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   rodKey: string,
   durabilityAfter: number,
   level: "critical" | "low",
@@ -639,7 +639,7 @@ async function dmRodLowDurability(
   });
 }
 
-async function executeFish(client: Client, interaction: ChatInputCommandInteraction, { location = "stream" } = {}) {
+async function executeFish(client: Client, interaction: CommandEntryInteraction, { location = "stream" } = {}) {
   try {
     const result = await fishService.fish(client, {
       userId: interaction.user.id,
@@ -1205,7 +1205,7 @@ function buildFishProgressView(p: FishProgress, steps: FishBatchStep[]) {
 // 執行連續釣魚並呈現匯總結果。假設 interaction 已 deferReply（公開）。
 async function runFishBatch(
   client: Client,
-  interaction: ChatInputCommandInteraction,
+  interaction: CommandEntryInteraction,
   { location = "stream", count }: { location?: string; count?: number },
 ) {
   try {

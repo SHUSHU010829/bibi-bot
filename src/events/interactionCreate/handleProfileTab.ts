@@ -3,15 +3,16 @@ import "colors";
 import { MessageFlags } from "discord.js";
 
 import {
-parseCustomId,
+  parseCustomId,
   CUSTOM_ID_PREFIX,
   renderTab
 } from "../../features/profile/render";
 import logger = require("../../utils/logger");
 import { trackError } from "../../utils/errorTracker";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function handleProfileTab(client, interaction) {
+async function handleProfileTab(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   const cid = interaction.customId;
   if (!cid || !cid.startsWith(CUSTOM_ID_PREFIX)) return;
@@ -44,7 +45,7 @@ async function handleProfileTab(client, interaction) {
       tabKey,
       target: interaction.user,
       member,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
 
     await interaction.editReply(payload);

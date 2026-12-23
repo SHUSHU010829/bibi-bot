@@ -14,9 +14,11 @@ import * as fishService from "../../features/fishing/fishService";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import fishCommand = require("../../commands/fishing/fish");
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, Message, TopLevelComponent } from "discord.js";
+import type { MessageComponentNode } from "../../types/handler";
 const { parseFishBaitAutoId, rareBaitToggleLabel } = fishCommand;
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -30,9 +32,9 @@ async function replyEphemeral(interaction, content) {
 
 // 在原訊息的 component JSON 裡找到這顆開關按鈕（可能在 ActionRow 或 Section accessory 內），
 // 換掉 label / style，其餘內容原樣送回。
-function repaintToggleButton(message, customId, enabled) {
+function repaintToggleButton(message: Message, customId: string, enabled: boolean) {
   let changed = false;
-  const paint = (node) => {
+  const paint = (node: MessageComponentNode | null | undefined) => {
     if (!node || typeof node !== "object") return;
     if (node.type === 2 && node.custom_id === customId) {
       node.label = rareBaitToggleLabel(enabled);
@@ -44,14 +46,14 @@ function repaintToggleButton(message, customId, enabled) {
     if (node.accessory) paint(node.accessory);
   };
   const components = message.components.map((top) => {
-    const json = top.toJSON();
+    const json = top.toJSON() as MessageComponentNode;
     paint(json);
     return json;
-  });
+  }) as unknown as TopLevelComponent[];
   return { changed, components };
 }
 
-async function handleFishBaitAuto(client, interaction) {
+async function handleFishBaitAuto(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = parseFishBaitAutoId(interaction.customId);
@@ -82,7 +84,7 @@ async function handleFishBaitAuto(client, interaction) {
 
     const result = await fishService.toggleRareBaitAuto(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
     });
     if (!result.ok) {
       await replyEphemeral(interaction, "🔧 魚餌開關暫時無法使用，請稍後再試。");

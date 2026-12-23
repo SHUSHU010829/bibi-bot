@@ -1,7 +1,7 @@
 import "colors";
 
 import {
-ActionRowBuilder,
+  ActionRowBuilder,
   ModalBuilder,
   TextInputBuilder,
   TextInputStyle,
@@ -11,19 +11,28 @@ ActionRowBuilder,
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { TYPES } from "../../constants/recommendationCategories";
 import {
-buildClassifyComponents,
+  buildClassifyComponents,
   buildClassifyContainer,
   buildConfirmedContainer
 } from "../../features/recommendation/classifyUI";
+import type { ButtonInteraction, Client, ContainerBuilder, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
+import type { MessageActionRowComponentBuilder } from "discord.js";
+import type { RecommendationDoc } from "../../types/db/recommendation";
 
-function withRows(container, rows) {
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
+function withRows(
+  container: ContainerBuilder,
+  rows: ActionRowBuilder<MessageActionRowComponentBuilder>[],
+) {
   for (const row of rows) container.addActionRowComponents(row);
   return container;
 }
 
 const PREFIX = "rec_class_";
 
-function parseCustomId(customId) {
+function parseCustomId(customId: string) {
   if (!customId || !customId.startsWith(PREFIX)) return null;
   const rest = customId.slice(PREFIX.length);
   const colonIdx = rest.indexOf(":");
@@ -34,7 +43,7 @@ function parseCustomId(customId) {
   };
 }
 
-function buildEditModal(messageId, doc) {
+function buildEditModal(messageId: string, doc: RecommendationDoc) {
   const modal = new ModalBuilder()
     .setCustomId(`rec_class_modal:${messageId}`)
     .setTitle("編輯推薦資訊");
@@ -60,13 +69,13 @@ function buildEditModal(messageId, doc) {
   return modal;
 }
 
-function normalizeField(raw) {
+function normalizeField(raw: string) {
   if (raw === undefined || raw === null) return null;
   const trimmed = String(raw).trim();
   return trimmed.length === 0 ? null : trimmed;
 }
 
-async function handleRecommendationClassify(client, interaction) {
+async function handleRecommendationClassify(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction | StringSelectMenuInteraction) {
   if (
     !interaction.isButton() &&
     !interaction.isStringSelectMenu() &&
@@ -101,7 +110,7 @@ async function handleRecommendationClassify(client, interaction) {
     if (!doc) {
       const notFound = {
         content: "找不到對應的推薦紀錄，可能已被刪除。",
-        flags: MessageFlags.Ephemeral,
+        flags: MessageFlags.Ephemeral as const,
       };
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp(notFound).catch(() => {});
@@ -112,8 +121,8 @@ async function handleRecommendationClassify(client, interaction) {
     }
 
     if (action === "select" && interaction.isStringSelectMenu()) {
-      const newType = interaction.values?.[0];
-      if (!newType || !TYPES[newType]) {
+      const newType = (interaction as StringSelectMenuInteraction).values?.[0];
+      if (!newType || !TYPES[newType as keyof typeof TYPES]) {
         await interaction
           .followUp({
             content: "無效的分類選項。",
@@ -150,19 +159,19 @@ async function handleRecommendationClassify(client, interaction) {
     }
 
     if (action === "edit" && interaction.isButton()) {
-      await interaction.showModal(buildEditModal(messageId, doc));
+      await (interaction as ButtonInteraction).showModal(buildEditModal(messageId, doc));
       return;
     }
 
     if (action === "modal" && interaction.isModalSubmit()) {
       const update = {
-        name: normalizeField(interaction.fields.getTextInputValue("name")),
+        name: normalizeField((interaction as ModalSubmitInteraction).fields.getTextInputValue("name")),
         cuisine: normalizeField(
-          interaction.fields.getTextInputValue("cuisine"),
+          (interaction as ModalSubmitInteraction).fields.getTextInputValue("cuisine"),
         ),
-        area: normalizeField(interaction.fields.getTextInputValue("area")),
+        area: normalizeField((interaction as ModalSubmitInteraction).fields.getTextInputValue("area")),
         summary: normalizeField(
-          interaction.fields.getTextInputValue("summary"),
+          (interaction as ModalSubmitInteraction).fields.getTextInputValue("summary"),
         ),
         updatedAt: new Date(),
       };
@@ -227,7 +236,7 @@ async function handleRecommendationClassify(client, interaction) {
     try {
       const payload = {
         content: "🔧 處理分類時發生錯誤，請稍後再試。",
-        flags: MessageFlags.Ephemeral,
+        flags: MessageFlags.Ephemeral as const,
       };
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp(payload);

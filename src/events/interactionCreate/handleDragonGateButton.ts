@@ -17,12 +17,19 @@ import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
+
+import type { WithId } from "mongodb";
+import type { DragonGateGameDoc } from "../../types/db/casino";
+import type { DragonGateState } from "../../features/casino/dragonGate/engine";
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 function getDragonGateConfig() {
   return casino?.dragonGate || {};
 }
 
-async function handleDragonGateButton(client, interaction) {
+async function handleDragonGateButton(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction) {
   try {
     if (!interaction.isButton() && !interaction.isModalSubmit()) return;
     if (!interaction.customId?.startsWith("dg_")) return;
@@ -87,9 +94,16 @@ async function handleDragonGateButton(client, interaction) {
   }
 };
 
-async function loadGameForUser(client, interaction, gameId, replyEphemeral) {
+// 回傳值收窄成引擎的 DragonGateState：DB 的 status / result 多了逾時退款用的 abandoned，
+// 下面已確認這局還在 awaitingChoice，那種局的 result 一定還是引擎的那幾種。
+async function loadGameForUser(
+  client: Client,
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+  gameId: string,
+  replyEphemeral: boolean,
+): Promise<(WithId<DragonGateGameDoc> & DragonGateState) | null> {
   const state = await client.dragonGateGamesCollection.findOne({ gameId });
-  const reply = async (content) => {
+  const reply = async (content: string) => {
     if (replyEphemeral) {
       return interaction.reply({ content, flags: MessageFlags.Ephemeral });
     }
@@ -107,10 +121,10 @@ async function loadGameForUser(client, interaction, gameId, replyEphemeral) {
     await reply("🐉 這局已結束或無法操作。");
     return null;
   }
-  return state;
+  return state as WithId<DragonGateGameDoc> & DragonGateState;
 }
 
-async function openBetModal(client, interaction, gameId) {
+async function openBetModal(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, gameId: string) {
   const state = await loadGameForUser(client, interaction, gameId, true);
   if (!state) return;
 
@@ -130,10 +144,10 @@ async function openBetModal(client, interaction, gameId) {
     .setMaxLength(10);
   modal.addComponents(new ActionRowBuilder<TextInputBuilder>().addComponents(input));
 
-  await interaction.showModal(modal);
+  await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function handleFold(client, interaction, gameId) {
+async function handleFold(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, gameId: string) {
   if (!(await deferUpdateSafe(interaction))) {
     logger.warn(
       { source: "dragonGate-button", gameId },
@@ -183,8 +197,8 @@ async function handleFold(client, interaction, gameId) {
   trackSuccess("dragonGate-button");
 }
 
-async function submitBet(client, interaction, gameId) {
-  const raw = interaction.fields.getTextInputValue("amount").trim();
+async function submitBet(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, gameId: string) {
+  const raw = (interaction as ModalSubmitInteraction).fields.getTextInputValue("amount").trim();
 
   const cfg = getDragonGateConfig();
   const minBet = cfg.minBet ?? 50;
@@ -192,7 +206,7 @@ async function submitBet(client, interaction, gameId) {
   // 需先讀餘額才能換算 all / 百分比
   const preDoc = await client.userCoinsCollection.findOne({
     userId: interaction.user.id,
-    guildId: interaction.guildId,
+    guildId: interaction.guildId as string,
   });
   const preBalance = preDoc?.totalCoins || 0;
   const parsed = parseBetAmount(raw, preBalance);

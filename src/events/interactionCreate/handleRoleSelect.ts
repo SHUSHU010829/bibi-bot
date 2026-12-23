@@ -11,10 +11,16 @@ import { loadPanels } from "../../utils/rolePanelsStore";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, GuildMember, StringSelectMenuInteraction } from "discord.js";
+import { fetchGuildMember } from "../../utils/memberRoles";
+import type { RolePanelsDoc } from "../../types/db";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const ITEMS_PER_MENU = 25; // Discord StringSelectMenu 每頁最多 25 個選項
 
-function buildPersonalizedRows(allRoles, currentRoleIdSet: Set<string>) {
+function buildPersonalizedRows(allRoles: RolePanelsDoc["roles"], currentRoleIdSet: Set<string>) {
   const rows: ActionRowBuilder<StringSelectMenuBuilder>[] = [];
   const totalPages = Math.max(1, Math.ceil(allRoles.length / ITEMS_PER_MENU));
 
@@ -55,7 +61,7 @@ function buildPersonalizedRows(allRoles, currentRoleIdSet: Set<string>) {
   return rows;
 }
 
-async function safeUserReply(interaction, content) {
+async function safeUserReply(interaction: ButtonInteraction | StringSelectMenuInteraction, content: string) {
   const payload = { content, flags: 64 };
   try {
     if (interaction.deferred || interaction.replied) {
@@ -66,28 +72,29 @@ async function safeUserReply(interaction, content) {
   } catch (_) { /* noop */ }
 }
 
-async function ensureMember(interaction) {
+async function ensureMember(
+  interaction: ButtonInteraction | StringSelectMenuInteraction,
+): Promise<GuildMember | null> {
   if (!interaction.guild) {
     await safeUserReply(interaction, "❌ 此功能只能在伺服器中使用。");
     return null;
   }
 
-  let member = interaction.member;
+  // 快取沒命中時 interaction.member 是 APIInteractionGuildMember（roles 只是 string[]，
+  // 不能加減身分組），fetchGuildMember 會補抓一次真的 GuildMember。
+  const member = await fetchGuildMember(
+    interaction.guild,
+    interaction.member,
+    interaction.user.id,
+  );
   if (!member) {
-    try {
-      member = await interaction.guild.members.fetch(interaction.user.id);
-    } catch (error) {
-      logger.error(
-        { source: "role-select", userId: interaction.user?.id, err: errMessage(error) },
-        "無法獲取 member"
-      );
-      trackError("role-select", error, { phase: "ensureMember" });
-      await safeUserReply(interaction, "❌ 無法獲取你的身份組資訊，請稍後再試。");
-      return null;
-    }
-  }
-
-  if (!member.roles || !member.roles.cache) {
+    logger.error(
+      { source: "role-select", userId: interaction.user?.id },
+      "無法獲取 member"
+    );
+    trackError("role-select", new Error("member fetch failed"), {
+      phase: "ensureMember",
+    });
     await safeUserReply(interaction, "❌ 無法獲取你的身份組資訊，請稍後再試。");
     return null;
   }
@@ -95,7 +102,7 @@ async function ensureMember(interaction) {
   return member;
 }
 
-async function handleOpenPanel(client, interaction) {
+async function handleOpenPanel(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 先 defer，避免 members.fetch + loadPanels 讓 3 秒 token 過期觸發 10062
   try {
     await interaction.deferReply({ flags: 64 });
@@ -168,7 +175,7 @@ async function handleOpenPanel(client, interaction) {
   }
 }
 
-async function handleRoleSubmit(interaction) {
+async function handleRoleSubmit(interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 先 defer，避免 members.fetch + roles.add/remove 讓 3 秒 token 過期觸發 10062
   try {
     await interaction.deferReply({ flags: 64 });
@@ -193,7 +200,8 @@ async function handleRoleSubmit(interaction) {
     const member = await ensureMember(interaction);
     if (!member) return;
 
-    if (!interaction.values || !Array.isArray(interaction.values)) {
+    const values = (interaction as StringSelectMenuInteraction).values;
+    if (!values || !Array.isArray(values)) {
       logger.error(
         { source: "role-submit", userId: interaction.user?.id },
         "interaction.values 不存在或不是陣列"
@@ -206,9 +214,8 @@ async function handleRoleSubmit(interaction) {
 
     // 只針對本次選單實際顯示的角色做加減 — 避免分頁時 A 頁提交誤刪 B 頁的角色，
     // 也讓個人化選單的「未勾選」只代表「想取消這頁的這幾個」。
-    const menuOptionRoleIds = (interaction.component?.options || []).map(
-      (opt) => opt.value,
-    );
+    const component = (interaction as StringSelectMenuInteraction).component;
+    const menuOptionRoleIds = (component?.options || []).map((opt) => opt.value);
 
     if (menuOptionRoleIds.length === 0) {
       logger.warn(
@@ -222,7 +229,7 @@ async function handleRoleSubmit(interaction) {
     }
 
     const menuOptionRoleIdSet = new Set(menuOptionRoleIds);
-    const selectedRoleIdSet = new Set<string>(interaction.values);
+    const selectedRoleIdSet = new Set<string>(values);
 
     const currentRoleIdSet = new Set<string>();
     member.roles.cache.forEach((role) => {
@@ -244,7 +251,7 @@ async function handleRoleSubmit(interaction) {
 
     await Promise.all([
       ...toAdd.map(async (roleId) => {
-        const role = interaction.guild.roles.cache.get(roleId);
+        const role = member.guild.roles.cache.get(roleId);
         if (!role) {
           failedRoles.push(roleId);
           logger.warn({ source: "role-submit", roleId }, "找不到角色");
@@ -263,7 +270,7 @@ async function handleRoleSubmit(interaction) {
         }
       }),
       ...toRemove.map(async (roleId) => {
-        const role = interaction.guild.roles.cache.get(roleId);
+        const role = member.guild.roles.cache.get(roleId);
         if (!role) {
           logger.warn({ source: "role-submit", roleId }, "找不到角色");
           return;
@@ -321,7 +328,7 @@ async function handleRoleSubmit(interaction) {
   }
 }
 
-async function handleRoleSelect(client, interaction) {
+async function handleRoleSelect(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
   // 處理「打開個人化選單」按鈕
   if (interaction.isButton() && interaction.customId === "role_panel_open") {
     return handleOpenPanel(client, interaction);

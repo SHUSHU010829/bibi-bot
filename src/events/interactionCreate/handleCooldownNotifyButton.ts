@@ -17,8 +17,9 @@ import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import * as reminder from "../../features/reminders/cooldownReminderService";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
-async function replyEphemeral(interaction, content) {
+async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   try {
     if (interaction.deferred || interaction.replied) {
       await interaction.followUp({ content, flags: MessageFlags.Ephemeral });
@@ -30,7 +31,7 @@ async function replyEphemeral(interaction, content) {
   }
 }
 
-async function handleCooldownNotifyButton(client, interaction) {
+async function handleCooldownNotifyButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     const parsed = reminder.parseCustomId(interaction.customId);
@@ -63,13 +64,13 @@ async function handleCooldownNotifyButton(client, interaction) {
 
     const readyAt = await reminder.currentCooldownAt(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type,
     });
 
     const result = await reminder.toggle(client, {
       userId: interaction.user.id,
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       type,
       readyAt,
     });

@@ -10,9 +10,13 @@ import { buildModal, buildTransferModal } from "../../features/bank/bankModals";
 import { fmt } from "../../features/bank/bankView";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, StringSelectMenuInteraction, UserSelectMenuInteraction } from "discord.js";
 
+
+// 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
+// TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 // /銀行 Hub 的下拉導覽、使用者選擇與快捷按鈕：全部原地更新同一則 ephemeral 訊息。
-async function handleBankButton(client, interaction) {
+async function handleBankButton(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction | UserSelectMenuInteraction) {
   const isButton = interaction.isButton?.();
   const isSelect = interaction.isStringSelectMenu?.();
   const isUserSelect = interaction.isUserSelectMenu?.();
@@ -37,15 +41,16 @@ async function handleBankButton(client, interaction) {
   if (isButton && action.startsWith("open_")) {
     const modal = buildModal(ownerId, action.slice(5));
     if (!modal) return;
-    return interaction.showModal(modal).catch((e) => {
+    return (interaction as ButtonInteraction).showModal(modal).catch((e) => {
       console.log(`[ERROR] handleBankButton showModal: ${e.message}`.red);
     });
   }
   // 選定收款人 → 跳出轉帳金額 Modal
   if (isUserSelect && action === "xferuser") {
-    const targetId = interaction.values?.[0];
+    const targetId = (interaction as UserSelectMenuInteraction).values?.[0];
     if (!targetId) return;
-    return interaction.showModal(buildTransferModal(ownerId, targetId)).catch((e) => {
+    return (interaction as UserSelectMenuInteraction)
+      .showModal(buildTransferModal(ownerId, targetId)).catch((e) => {
       console.log(`[ERROR] handleBankButton transfer modal: ${e.message}`.red);
     });
   }
@@ -61,7 +66,7 @@ async function handleBankButton(client, interaction) {
 
     // 下拉導覽
     if (isSelect && action === "nav") {
-      const tab = interaction.values?.[0] || "overview";
+      const tab = (interaction as StringSelectMenuInteraction).values?.[0] || "overview";
       return show(tab);
     }
 

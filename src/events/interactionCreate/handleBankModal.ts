@@ -1,5 +1,5 @@
 import "colors";
-import { MessageFlags, type Message } from "discord.js";
+import { MessageFlags, type Message, type SendableChannels } from "discord.js";
 
 import { coinSystem } from "../../config";
 import { ctxOf, renderTab, payload } from "../../features/bank/bankHandlers";
@@ -9,8 +9,16 @@ import { buildOfferContainer } from "../../features/economy/pendingTransferView"
 import { fmt } from "../../features/bank/bankView";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 
-function transferNote(res) {
+import { fetchGuildMember } from "../../utils/memberRoles";
+import type { LooseResult } from "../../types/serviceResult";
+
+type CoinOfferFail = LooseResult<
+  Extract<Awaited<ReturnType<typeof pendingTransferService.createCoinOffer>>, { ok: false }>
+>;
+
+function transferNote(res: CoinOfferFail) {
   switch (res.reason) {
     case "tenure_sender":
       return "⚠️ " + (res.message || "你尚未符合轉帳資格");
@@ -38,7 +46,7 @@ function transferNote(res) {
 }
 
 // /銀行 Modal 送出：解析輸入 → 呼叫對應動作 → 原地更新 Hub 訊息。
-async function handleBankModal(client, interaction) {
+async function handleBankModal(client: Client, interaction: ModalSubmitInteraction) {
   if (!interaction.isModalSubmit?.()) return;
   const cid = interaction.customId;
   if (!cid?.startsWith("bankmodal_")) return;
@@ -70,9 +78,22 @@ async function handleBankModal(client, interaction) {
       if (!(amount >= 1)) {
         return interaction.editReply(payload(await renderTab(client, ctx, "overview", "⚠️ 請輸入有效金額")));
       }
-      const targetMember = await interaction.guild.members.fetch(targetId).catch(() => null);
+      const guild = interaction.guild;
+      // 快取沒命中時 interaction.member 是 APIInteractionGuildMember，託管轉帳要讀
+      // guild / displayName，必須是真的 GuildMember
+      const senderMember = guild
+        ? await fetchGuildMember(guild, interaction.member, interaction.user.id)
+        : null;
+      const targetMember = guild
+        ? await guild.members.fetch(targetId).catch(() => null)
+        : null;
+      if (!senderMember || !targetMember) {
+        return interaction.editReply(
+          payload(await renderTab(client, ctx, "overview", "⚠️ 找不到成員，可能已退出伺服器")),
+        );
+      }
       const res = await pendingTransferService.createCoinOffer(client, {
-        senderMember: interaction.member,
+        senderMember,
         targetMember,
         amount,
         note,
@@ -90,11 +111,11 @@ async function handleBankModal(client, interaction) {
       } else {
         let posted: Message | null = null;
         try {
-          posted = await interaction.channel?.send({
+          posted = (await (interaction.channel as SendableChannels | null)?.send({
             components: [buildOfferContainer(offer, { includeCancel: true })],
             flags: MessageFlags.IsComponentsV2,
             allowedMentions: { users: [offer.recipient_id] },
-          });
+          })) ?? null;
         } catch (_) {
           posted = null;
         }

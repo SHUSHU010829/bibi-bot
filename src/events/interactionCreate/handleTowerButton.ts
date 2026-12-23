@@ -8,12 +8,16 @@ import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { MessageFlags } from "discord.js";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
+import type { WithId } from "mongodb";
+import type { TowerGameDoc } from "../../types/db/casino";
+import type { TowerState } from "../../features/casino/tower/engine";
 function getTowerConfig() {
   return casino?.tower || {};
 }
 
-async function handleTowerButton(client, interaction) {
+async function handleTowerButton(client: Client, interaction: ButtonInteraction) {
   try {
     if (!interaction.isButton()) return;
     if (!interaction.customId?.startsWith("tw_")) return;
@@ -52,7 +56,11 @@ async function handleTowerButton(client, interaction) {
       return;
     }
 
-    const state = await client.towerGamesCollection.findOne({ gameId });
+    // DB 的 status / result 多了逾時用的 abandoned；下面確認過還在 playing，
+    // 那種局的 result 一定還是引擎的那幾種
+    const state = (await client.towerGamesCollection.findOne({ gameId })) as
+      | (WithId<TowerGameDoc> & TowerState)
+      | null;
     if (!state) {
       return interaction.followUp({
         content: "🗼 這局已過期或找不到了。",
@@ -138,7 +146,7 @@ async function handleTowerButton(client, interaction) {
     }
 
     const payload = await renderMessage(
-      { ...next, gameId, userId },
+      { ...state, ...next },
       {
         username,
         balance: balanceAfter,

@@ -2,14 +2,15 @@ import "colors";
 import { MessageFlags } from "discord.js";
 
 import {
-HALL_BUTTON_ID,
+  HALL_BUTTON_ID,
   buildHallContainer
 } from "../../features/stock/stockKingView";
 import { deferReplySafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
+import type { ButtonInteraction, Client } from "discord.js";
 
 // 公開訊息（週冠公告 / 排行榜）上的名人堂按鈕，任何人都能按，結果只回給自己。
-async function handleStockKingButton(client, interaction) {
+async function handleStockKingButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton?.()) return;
   if (interaction.customId !== HALL_BUTTON_ID) return;
 
@@ -19,7 +20,7 @@ async function handleStockKingButton(client, interaction) {
       return interaction.editReply("🔧 股市系統尚未就緒。");
     }
     const container = await buildHallContainer(client, {
-      guildId: interaction.guildId,
+      guildId: interaction.guildId as string,
       viewerId: interaction.user.id,
     });
     await interaction.editReply({
