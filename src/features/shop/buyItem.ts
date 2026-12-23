@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
 import { fishing } from "../../config";
@@ -20,6 +19,7 @@ import { ROD_TIER } from "../mining/craftService";
 import * as backpackExpansion from "./backpackExpansion";
 import type { BackpackBlockDetail, BackpackErrorKind, BackpackQuote } from "./backpackExpansion";
 import type { MiningProfileDoc, TheftProfileDoc, UserInventoryDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const THEFT_ITEM_TYPES: ShopItemType[] = ["theft_watchdog", "theft_safebox", "theft_cloak"];
 // 帶持有上限、寫進 TheftProfiles 的防身道具：type → 對應欄位
@@ -420,12 +420,11 @@ async function buyItem(
         balanceAfter: grant.doc?.totalCoins || 0,
         createdAt: now,
       })
-      .catch((e) => console.log(`[ERROR] insert shop tx: ${e}`.red));
+      .catch((e) => logger.error(`insert shop tx: ${e}`));
   }
 
-  console.log(
-    `[SHOP] ${username || userId} bought ${item.name} (${itemId}) x${qty} for ${totalPrice}`.cyan,
-  );
+  logger.info(
+    `[SHOP] ${username || userId} bought ${item.name} (${itemId}) x${qty} for ${totalPrice}`);
 
   return {
     ok: true,

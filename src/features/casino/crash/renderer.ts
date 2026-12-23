@@ -17,6 +17,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { CrashGameDoc } from "../../../types/db/casino";
 import generateCrashCard = require("../../../utils/generateCrashCard");
+import logger = require("../../../utils/logger");
 
 /**
  * renderer 同時吃「剛開局的引擎 state（＋gameId）」與「mongo doc」：
@@ -267,9 +268,8 @@ export async function buildSettledPayload(
     imageName = `crash-${state.gameId || "result"}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(
-      `[WARN] crash card render failed, falling back to text: ${(e as Error).message}`,
-    );
+    logger.warn(
+      `crash card render failed, falling back to text: ${(e as Error).message}`);
     fallbackLines = settledLines(state); // 沒有圖時改用文字呈現本局結果
   }
 

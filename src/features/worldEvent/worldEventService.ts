@@ -1,4 +1,3 @@
-import "colors";
 import crypto from "crypto";
 import { DateTime } from "luxon";
 import { worldEvents } from "../../config";
@@ -16,6 +15,7 @@ import type {
   WorldEventState,
 } from "../../types/db";
 import { errMessage } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 /** world_events.json 的一筆活動設定。 */
 export interface WorldEventDefConfig {
@@ -584,7 +584,7 @@ async function applyProgress(
       // 主線活動達標 → 依貢獻量發稱號（fire-and-forget，不擋捐獻回應）
       if (updDoc.kind === "mainline") {
         awardContributionTitles(client, updDoc, guildId).catch((e) =>
-          console.log(`[WORLD_EVENT] 發稱號失敗：${e.message}`.yellow),
+          logger.warn(`[WORLD_EVENT] 發稱號失敗：${e.message}`),
         );
       }
       // 主線活動達標 → 寫入永久解鎖旗標（不是會過期的 buff）

@@ -1,4 +1,3 @@
-import "colors";
 import grantCoins from "../economy/grantCoins";
 import { inviteSystem } from "../../config";
 import {
@@ -8,6 +7,7 @@ import {
   getDailyCap,
 } from "./rewardFormula";
 import type { Client, Guild, GuildMember, User } from "discord.js";
+import logger = require("../../utils/logger");
 
 /** export = 不能與其他 export 並存，所以這個 input 型別不對外 export。 */
 interface GrantInviteRewardInput {
@@ -35,10 +35,9 @@ const grantInviteReward = async (
     .findOne({ guildId, inviteeId })
     .catch(() => null);
   if (existing) {
-    console.log(
+    logger.warn(
       `[INVITE] ${inviteeId} 已有邀請紀錄 (status=${existing.status})，不重複發獎`
-        .yellow,
-    );
+        );
     return null;
   }
 
@@ -79,7 +78,7 @@ const grantInviteReward = async (
       avatarHash: inviterMember?.user?.avatar || inviter.avatar,
       meta: { inviteeId, inviteCode },
     }).catch((e) => {
-      console.log(`[INVITE] grantCoins failed: ${e.message}`.red);
+      logger.error(`[INVITE] grantCoins failed: ${e.message}`);
       return null;
     });
   }
@@ -99,19 +98,17 @@ const grantInviteReward = async (
       clawedBackAt: null,
     })
     .catch((e) => {
-      console.log(`[INVITE] insert record failed: ${e.message}`.red);
+      logger.error(`[INVITE] insert record failed: ${e.message}`);
     });
 
   if (cappedByDaily) {
-    console.log(
+    logger.warn(
       `[INVITE] ${inviter.username || inviterId} 邀請 ${invitee.username || inviteeId}（第 ${activeCount + 1} 人）今日已達上限 ${dailyCap}，不發獎`
-        .yellow,
-    );
+        );
   } else {
-    console.log(
+    logger.info(
       `[INVITE] ${inviter.username || inviterId} 邀請 ${invitee.username || inviteeId} 加入（第 ${activeCount + 1} 人）+${granted?.granted || amount}`
-        .green,
-    );
+        );
   }
 
   let welcomeGranted = 0;
@@ -131,16 +128,14 @@ const grantInviteReward = async (
       avatarHash: inviteeMember?.user?.avatar || invitee.avatar,
       meta: { inviterId, inviteCode },
     }).catch((e) => {
-      console.log(
-        `[INVITE] invitee welcome grantCoins failed: ${e.message}`.yellow,
-      );
+      logger.warn(
+        `[INVITE] invitee welcome grantCoins failed: ${e.message}`);
       return null;
     });
     welcomeGranted = w?.granted || 0;
-    console.log(
+    logger.info(
       `[INVITE] 被邀請者 ${invitee.username || inviteeId} 獲得歡迎金 +${welcomeGranted}`
-        .cyan,
-    );
+        );
   }
 
   return {

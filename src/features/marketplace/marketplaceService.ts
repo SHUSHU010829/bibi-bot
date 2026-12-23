@@ -1,4 +1,3 @@
-import "colors";
 import crypto from "crypto";
 import { MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
@@ -14,6 +13,7 @@ import { buildLiveListingCard } from "./marketplaceView";
 import * as guildWarehouseListingService from "../guildClub/warehouse/guildWarehouseListingService";
 import type { MarketItemType, MarketListing } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 type ListingDoc = WithId<MarketListing>;
 
@@ -52,9 +52,8 @@ export async function dmUser(
     const user = await client.users.fetch(userId);
     await user.send(content);
   } catch (err) {
-    console.log(
-      `[WARN] marketplace DM 失敗（${userId}）：${(err as Error)?.message || err}`.yellow,
-    );
+    logger.warn(
+      `marketplace DM 失敗（${userId}）：${(err as Error)?.message || err}`);
   }
 }
 
@@ -74,7 +73,7 @@ export async function setListingCardRef(
       { guild_id: guildId, listing_id: listingId },
       { $set: { card_channel_id: channelId, card_message_id: messageId } },
     )
-    .catch((e) => console.log(`[WARN] setListingCardRef: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`setListingCardRef: ${e?.message || e}`));
 }
 
 // 就地更新公開掛單卡（傳入最新 listing doc）。訊息被刪/無權限就靜默略過。
@@ -93,9 +92,8 @@ export async function refreshListingCard(
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(
-      `[WARN] refreshListingCard #${listing.listing_id}: ${(e as Error)?.message || e}`.yellow,
-    );
+    logger.warn(
+      `refreshListingCard #${listing.listing_id}: ${(e as Error)?.message || e}`);
   }
 }
 
@@ -243,7 +241,7 @@ async function deliverItem(
         reason: reason || "refund",
       })
       .catch((e) => {
-        console.log(`[ERROR] deliverItem ore: ${e}`.red);
+        logger.error(`deliverItem ore: ${e}`);
         return null;
       });
     return { delivered: res?.delivered || 0, mailed: res?.mailed || 0 };
@@ -260,7 +258,7 @@ async function deliverItem(
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[ERROR] deliverItem ${itemType}: ${e}`.red));
+    .catch((e) => logger.error(`deliverItem ${itemType}: ${e}`));
   return { delivered: qty, mailed: 0 };
 }
 
@@ -864,7 +862,7 @@ export async function createBulkListing(
       amount: -tier.fee,
       source: "listing_fee",
       meta: { listingId, type: "bulk", days: tier.days },
-    }).catch((e) => console.log(`[ERROR] bulk listing_fee: ${e}`.red));
+    }).catch((e) => logger.error(`bulk listing_fee: ${e}`));
   }
 
   const now = new Date();
@@ -1075,7 +1073,7 @@ export async function fulfillBulk(
     source: "bulk_payout",
     member,
     meta: { listingId, unitPrice: unit, qty: sold },
-  }).catch((e) => console.log(`[ERROR] bulk payout seller: ${e}`.red));
+  }).catch((e) => logger.error(`bulk payout seller: ${e}`));
 
   marketSaleMonitor.recordAndCheck(client, {
     guildId,
@@ -1221,7 +1219,7 @@ export async function createBulkSellListing(
       amount: -tier.fee,
       source: "listing_fee",
       meta: { listingId, type: "bulk_sell", days: tier.days },
-    }).catch((e) => console.log(`[ERROR] bulk_sell listing_fee: ${e}`.red));
+    }).catch((e) => logger.error(`bulk_sell listing_fee: ${e}`));
   }
 
   const escrow: Pick<MarketListing, "escrow_ore" | "escrow_fish" | "escrow_veggie"> = {};
@@ -1461,7 +1459,7 @@ export async function fulfillBulkSell(
     amount: proceeds,
     source: "bulk_sell_payout",
     meta: { listingId, unitPrice: unit, qty: bought, fee },
-  }).catch((e) => console.log(`[ERROR] bulk_sell payout seller: ${e}`.red));
+  }).catch((e) => logger.error(`bulk_sell payout seller: ${e}`));
 
   marketSaleMonitor.recordAndCheck(client, {
     guildId,
@@ -1633,7 +1631,7 @@ export async function createSwapListing(
       amount: -tier.fee,
       source: "listing_fee",
       meta: { listingId, type: "swap", days: tier.days },
-    }).catch((e) => console.log(`[ERROR] swap listing_fee: ${e}`.red));
+    }).catch((e) => logger.error(`swap listing_fee: ${e}`));
   }
 
   const now = new Date();
@@ -1917,7 +1915,7 @@ export async function fulfillSwap(
         amount: -fee,
         source: "swap_fee",
         meta: { listingId, sold, giveOut },
-      }).catch((e) => console.log(`[ERROR] swap fee: ${e}`.red));
+      }).catch((e) => logger.error(`swap fee: ${e}`));
     }
   }
 
@@ -2077,7 +2075,7 @@ export async function buyNow(
     amount: proceeds,
     source: "market_payout",
     meta: { listingId, fee, gross: price, feePaidBy: "buyer" },
-  }).catch((e) => console.log(`[ERROR] market buyNow payout: ${e}`.red));
+  }).catch((e) => logger.error(`market buyNow payout: ${e}`));
 
   // 交貨給買家：依 item_type 直接寫入對應袋子（ore 容量已預先驗證、fish/veggie 無上限）
   const field = itemAccess.bagField(item.item_type, item.item_key);
@@ -2092,7 +2090,7 @@ export async function buyNow(
         },
         { upsert: true },
       )
-      .catch((e) => console.log(`[ERROR] market buyNow deliver: ${e}`.red));
+      .catch((e) => logger.error(`market buyNow deliver: ${e}`));
   }
 
   // 標記 sold
@@ -2209,7 +2207,7 @@ export async function acceptBarter(
       { userId: acceptorId, guildId },
       { $inc: { [`backpack.${wantOre}`]: -wantQty }, $set: { updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[ERROR] barter debit acceptor: ${e}`.red));
+    .catch((e) => logger.error(`barter debit acceptor: ${e}`));
 
   // 加掛單者 want_ore（掛單者收到想要的礦）
   await client.miningProfilesCollection
@@ -2217,7 +2215,7 @@ export async function acceptBarter(
       { userId: listing.seller_id, guildId },
       { $inc: { [`backpack.${wantOre}`]: wantQty }, $set: { updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[ERROR] barter credit seller: ${e}`.red));
+    .catch((e) => logger.error(`barter credit seller: ${e}`));
 
   // 加接受者 give_ore（從託管交貨）
   await client.miningProfilesCollection
@@ -2225,7 +2223,7 @@ export async function acceptBarter(
       { userId: acceptorId, guildId },
       { $inc: { [`backpack.${listing.ore}`]: listing.qty }, $set: { updatedAt: new Date() } },
     )
-    .catch((e) => console.log(`[ERROR] barter deliver acceptor: ${e}`.red));
+    .catch((e) => logger.error(`barter deliver acceptor: ${e}`));
 
   await client.marketListingsCollection.updateOne(
     { guild_id: guildId, listing_id: listingId },
@@ -2339,7 +2337,7 @@ export async function fulfillWant(
     itemType: wantItem.item_type,
     itemKey: wantItem.item_key,
     qty: listing.qty,
-  }).catch((e) => console.log(`[ERROR] want debit seller: ${e}`.red));
+  }).catch((e) => logger.error(`want debit seller: ${e}`));
 
   // 給買方（掛單者）want item
   const buyerField = itemAccess.bagField(wantItem.item_type, wantItem.item_key) as string;
@@ -2353,7 +2351,7 @@ export async function fulfillWant(
       },
       { upsert: true },
     )
-    .catch((e) => console.log(`[ERROR] want deliver buyer: ${e}`.red));
+    .catch((e) => logger.error(`want deliver buyer: ${e}`));
 
   let fee = 0;
   let proceeds = 0;
@@ -2369,7 +2367,7 @@ export async function fulfillWant(
       source: "market_payout",
       member,
       meta: { listingId, fee, gross: proceeds, feePaidBy: "buyer" },
-    }).catch((e) => console.log(`[ERROR] want payout seller: ${e}`.red));
+    }).catch((e) => logger.error(`want payout seller: ${e}`));
   } else {
     // 付物品：從託管交給賣方（ore 容量已預先驗證，可直接 inc）
     const payField = itemAccess.bagField(payItem.item_type, payItem.item_key) as string;
@@ -2378,7 +2376,7 @@ export async function fulfillWant(
         { userId: sellerId, guildId },
         { $inc: { [payField]: payItem.qty }, $set: { updatedAt: new Date() } },
       )
-      .catch((e) => console.log(`[ERROR] want deliver pay item: ${e}`.red));
+      .catch((e) => logger.error(`want deliver pay item: ${e}`));
   }
 
   await client.marketListingsCollection.updateOne(
@@ -2723,7 +2721,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
         reason: listing.status === "settling" ? "expired_or_cancelled" : "refund",
       })
       .catch((e) => {
-        console.log(`[ERROR] market refund ore: ${e}`.red);
+        logger.error(`market refund ore: ${e}`);
         return null;
       });
     if (res?.mailed) mailedSummary.push({ ore: listing.escrow_ore.ore, qty: res.mailed });
@@ -2739,7 +2737,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
           $set: { updatedAt: new Date() },
         },
       )
-      .catch((e) => console.log(`[ERROR] market refund fish: ${e}`.red));
+      .catch((e) => logger.error(`market refund fish: ${e}`));
   }
 
   // 退農產品（veggie sell）— 菜籃無容量上限，直接寫回
@@ -2752,7 +2750,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
           $set: { updatedAt: new Date() },
         },
       )
-      .catch((e) => console.log(`[ERROR] market refund veggie: ${e}`.red));
+      .catch((e) => logger.error(`market refund veggie: ${e}`));
   }
 
   // 退付款物（want 付物品）— 走通用 deliverItem，ore 容量滿會進信箱
@@ -2786,7 +2784,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
         reason: "cancelled_or_expired",
         fee: listing.escrow_fee || 0,
       },
-    }).catch((e) => console.log(`[ERROR] market refund coin: ${e}`.red));
+    }).catch((e) => logger.error(`market refund coin: ${e}`));
   }
 
   // 退公會寄售託管 → 退回公會倉庫 available_qty
@@ -2799,7 +2797,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
         listing_id: listing.listing_id,
         price: listing.price || 0,
       })
-      .catch((e) => console.log(`[ERROR] market refund guild_sell: ${e}`.red));
+      .catch((e) => logger.error(`market refund guild_sell: ${e}`));
   }
 
   // 退付的礦（want 付礦）— 背包放不下的進信箱
@@ -2816,7 +2814,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
         reason: listing.status === "settling" ? "expired_or_cancelled" : "refund",
       })
       .catch((e) => {
-        console.log(`[ERROR] market refund pay_ore: ${e}`.red);
+        logger.error(`market refund pay_ore: ${e}`);
         return null;
       });
     if (res?.mailed) mailedSummary.push({ ore: listing.escrow_pay_ore.ore, qty: res.mailed });

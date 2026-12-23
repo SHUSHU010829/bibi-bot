@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import type { Client, SendableChannels } from "discord.js";
 import { boss, guildClub } from "../../config";
@@ -14,6 +13,7 @@ interface QuestRewardAnnouncement {
   leaderId: string;
 }
 import type { LevelUp } from "./guildClubService";
+import logger = require("../../utils/logger");
 
 export async function resolveAnnounceChannel(
   client: Client,
@@ -46,7 +46,7 @@ export async function announceLevelUp(
       allowedMentions: { parse: [] },
     })
     .catch((e: Error) =>
-      console.log(`[GUILD_CLUB] announceLevelUp 失敗：${e.message}`.yellow),
+      logger.warn(`[GUILD_CLUB] announceLevelUp 失敗：${e.message}`),
     );
 }
 
@@ -64,7 +64,7 @@ export async function announceQuestReward(
       allowedMentions: { parse: [] },
     })
     .catch((e: Error) =>
-      console.log(`[GUILD_CLUB] announceQuestReward 失敗：${e.message}`.yellow),
+      logger.warn(`[GUILD_CLUB] announceQuestReward 失敗：${e.message}`),
     );
 }
 
@@ -84,7 +84,7 @@ export async function announceLargeDeposit(
       allowedMentions: { parse: [] },
     })
     .catch((e: Error) =>
-      console.log(`[GUILD_CLUB] announceLargeDeposit 失敗：${e.message}`.yellow),
+      logger.warn(`[GUILD_CLUB] announceLargeDeposit 失敗：${e.message}`),
     );
 }
 
@@ -119,6 +119,6 @@ export async function announceBanquetStart(
       allowedMentions: { parse: [] },
     })
     .catch((e: Error) =>
-      console.log(`[GUILD_CLUB] announceBanquetStart 失敗：${e.message}`.yellow),
+      logger.warn(`[GUILD_CLUB] announceBanquetStart 失敗：${e.message}`),
     );
 }

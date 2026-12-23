@@ -1,4 +1,3 @@
-import "colors";
 import type { Client } from "discord.js";
 import type { MatchKeysAndValues } from "mongodb";
 import { mining, dungeon, shop, guildClub } from "../../config";
@@ -30,6 +29,7 @@ import * as swordBreakService from "../dungeon/swordBreakService";
 import { getFoodDefBonus, getFoodHpMaxBonus } from "../fishing/cookService";
 import { ObjectId } from "mongodb";
 import type { OreDef } from "./dropTable";
+import logger = require("../../utils/logger");
 
 // config 查表在這個檔只讀少數欄位，統一在這裡 cast 一次。
 interface WeaponDef {
@@ -936,7 +936,7 @@ export async function rollbackDungeon(
 
   await client.miningProfilesCollection
     .updateOne({ userId, guildId }, { $inc: inc, $set: set })
-    .catch((e) => console.log(`[ERROR] rollbackDungeon profile: ${e}`.red));
+    .catch((e) => logger.error(`rollbackDungeon profile: ${e}`));
 
   if (result.coinsGained > 0) {
     await grantCoins(client, {
@@ -947,7 +947,7 @@ export async function rollbackDungeon(
       source: "admin",
       member,
       meta: { reason: "dungeon_rollback" as const, monster: result.monster?.name },
-    }).catch((e) => console.log(`[ERROR] rollbackDungeon coins: ${e}`.red));
+    }).catch((e) => logger.error(`rollbackDungeon coins: ${e}`));
   }
 }
 
@@ -1455,7 +1455,7 @@ export async function enterDungeonHp(
       rewards: { coinsGained: coinsGrantedTotal, oreGained, legendaryGained, slimeGained, seedGained },
       started_at: startedAt,
       ended_at: endedAt,
-    }).catch((e) => console.log(`[WARN] DungeonRuns insert: ${e.message}`.yellow));
+    }).catch((e) => logger.warn(`DungeonRuns insert: ${e.message}`));
   }
 
   const base = {

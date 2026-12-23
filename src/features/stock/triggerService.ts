@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -13,6 +12,7 @@ import * as tradeService from "./tradeService";
 import { fields } from "../../types/mongo";
 import type { StockMarketDoc, UserPortfolioDoc } from "../../types/db";
 import type { SellResult } from "./tradeService";
+import logger = require("../../utils/logger");
 
 // 停損 / 停利距現價要保留的最小百分比距離（避免抖動立刻觸發）
 const MIN_GAP_PCT = 0.01;
@@ -230,9 +230,8 @@ async function notifyLimitLockedOnce(
       );
     await user.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
   } catch (err) {
-    console.log(
-      `[stock.trigger] 跌停通知 DM 失敗 user=${userId}: ${(err as Error)?.message || err}`.yellow,
-    );
+    logger.warn(
+      `[stock.trigger] 跌停通知 DM 失敗 user=${userId}: ${(err as Error)?.message || err}`);
   }
 }
 
@@ -281,9 +280,8 @@ async function evaluateAndTrigger(
     if (result.reason === "limit_down") {
       await notifyLimitLockedOnce(client, position, market, kind, price);
     } else {
-      console.log(
-        `[stock.trigger] 自動${kind === "stop_loss" ? "停損" : "停利"}賣出失敗 user=${userId} ${symbol}@${price}: ${result.reason || "unknown"}`.yellow,
-      );
+      logger.warn(
+        `[stock.trigger] 自動${kind === "stop_loss" ? "停損" : "停利"}賣出失敗 user=${userId} ${symbol}@${price}: ${result.reason || "unknown"}`);
     }
     return null;
   }
@@ -329,7 +327,7 @@ async function evaluateAndTrigger(
       );
     await user.send({ components: [container], flags: MessageFlags.IsComponentsV2 });
   } catch (err) {
-    console.log(`[stock.trigger] DM 失敗 user=${userId}: ${(err as Error)?.message || err}`.yellow);
+    logger.warn(`[stock.trigger] DM 失敗 user=${userId}: ${(err as Error)?.message || err}`);
   }
 
   return { userId, guildId, symbol, kind, price, result };
@@ -361,7 +359,7 @@ async function runScan(client: Client): Promise<{ scanned: number; triggered: nu
   let triggered = 0;
   for (const position of positions) {
     const hit = await evaluateAndTrigger(client, position, marketByKey).catch((err) => {
-      console.log(`[stock.trigger] eval err: ${(err as Error)?.stack || err}`.red);
+      logger.error(`[stock.trigger] eval err: ${(err as Error)?.stack || err}`);
       return null;
     });
     if (hit) triggered++;

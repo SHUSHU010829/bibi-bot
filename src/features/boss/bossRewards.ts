@@ -1,4 +1,3 @@
-import "colors";
 import type { Client, Guild, GuildMember } from "discord.js";
 import type { UpdateFilter } from "mongodb";
 import { boss, guildClub } from "../../config";
@@ -8,6 +7,7 @@ import * as gameTitleService from "../gameTitles/gameTitleService";
 import * as guildClubContribution from "../guildClub/guildClubContribution";
 import type { GuildClub } from "../../types/db";
 import type { BossGuildAggregate, BossGuildSyncCfg, BossSettlement } from "./bossTypes";
+import logger = require("../../utils/logger");
 
 const RARE_KEY = "legendary_fragments";
 
@@ -165,7 +165,7 @@ async function grantParticipation(
         member,
         amount: tier.coins,
         source: "boss_participation",
-      }).catch((e: Error) => console.log(`[BOSS] grant participation fail ${p.userId}: ${e.message}`.red));
+      }).catch((e: Error) => logger.error(`[BOSS] grant participation fail ${p.userId}: ${e.message}`));
     }
     if (tier.xp > 0) {
       p.participationXp = await grantActivityXp(client, "boss", {
@@ -247,7 +247,7 @@ export async function distribute(
         member,
         amount: p.share,
         source: "boss_loot",
-      }).catch((e: Error) => console.log(`[BOSS] grant share fail ${p.userId}: ${e.message}`.red));
+      }).catch((e: Error) => logger.error(`[BOSS] grant share fail ${p.userId}: ${e.message}`));
     }
     if (p.killBonus > 0) {
       await grantCoins(client, {

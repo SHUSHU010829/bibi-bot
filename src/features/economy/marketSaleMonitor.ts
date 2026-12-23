@@ -1,8 +1,8 @@
-import "colors";
 import type { Client } from "discord.js";
 import { coinSystem } from "../../config";
 import * as itemAccess from "../marketplace/itemAccess";
 import { raiseSuspicion } from "./suspiciousAlert";
+import logger = require("../../utils/logger");
 
 // 市集/拍賣反洗幣：記錄每筆成交單價樣本，並以「近期成交中位數」為合理價，
 // 抓「買方明顯超額付款給賣方」的變相轉帳（樣本不足時退回 basePrice）。
@@ -176,7 +176,7 @@ export function recordAndCheck(
         })
         .catch(() => {});
     })
-    .catch((e) => console.log(`[MKT-LAUNDER] 偵測失敗: ${e?.message || e}`.red));
+    .catch((e) => logger.error(`[MKT-LAUNDER] 偵測失敗: ${e?.message || e}`));
 }
 
 // 物物交換：估兩邊總價值，偵測「嚴重不對等」的變相贈與／轉帳。
@@ -278,5 +278,5 @@ export function checkSwapTransfer(
         ],
       });
     })
-    .catch((e) => console.log(`[MKT-LAUNDER] swap 偵測失敗: ${e?.message || e}`.red));
+    .catch((e) => logger.error(`[MKT-LAUNDER] swap 偵測失敗: ${e?.message || e}`));
 }

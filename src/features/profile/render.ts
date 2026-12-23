@@ -1,7 +1,6 @@
 // /檔案 dispatcher：永遠以本人、公開訊息呈現，按鈕只限本人切換分頁。
 // customId 格式：pf|<tab>|<ownerUid>，handler 會比對 interaction.user.id === ownerUid。
 
-import "colors";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -20,6 +19,7 @@ import { buildWalletView } from "./views/wallet";
 import { buildCasinoStatsView } from "./views/casinoStats";
 import { buildAchievementsView } from "./views/achievements";
 import { errStack } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 const BUILDERS: Record<
   string,
@@ -102,10 +102,9 @@ async function renderTab(
   try {
     view = await build(client, { target, member, guildId });
   } catch (error) {
-    console.log(
-      `[ERROR] /檔案 tab=${tabKey} build failed:\n${error}\n${errStack(error)}`
-        .red
-    );
+    logger.error(
+      `/檔案 tab=${tabKey} build failed:\n${error}\n${errStack(error)}`
+        );
     view = { content: "🔧 載入失敗，請稍後再試！" };
   }
 

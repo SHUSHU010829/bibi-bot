@@ -10,7 +10,6 @@
 // - 效果套用只碰 miningProfiles + 金幣，狀態（體力 / HP 上限）由呼叫端帶入的 status 提供，
 //   避免和 dungeonService 互相 require 形成循環。
 
-import "colors";
 import type { Client } from "discord.js";
 import { dungeon } from "../../config";
 import { weightedRandom } from "./../mining/weightedRandom";
@@ -21,6 +20,7 @@ import { potionTierLabel } from "./equipDurabilityView";
 import type { MiningProfile } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { PotionTier } from "./battleEngine";
+import logger = require("../../utils/logger");
 
 /** 一個 outcome 的效果（config: dungeon.choiceEvents.events[].options[].outcomes[].effect） */
 export type ChoiceEffect =
@@ -264,7 +264,7 @@ export async function resolveOption(
   try {
     lines = await applyEffect(client, { userId, guildId, member, username }, outcome.effect || {}, status);
   } catch (e) {
-    console.log(`[WARN] 選擇事件 ${eventId}/${optionId} 套用失敗：${(e as Error).message}`.yellow);
+    logger.warn(`選擇事件 ${eventId}/${optionId} 套用失敗：${(e as Error).message}`);
     return { ok: false, reason: "apply_failed" };
   }
 

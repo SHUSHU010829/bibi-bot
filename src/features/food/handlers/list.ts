@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -15,6 +13,7 @@ import {
 import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 const PAGE_TEXT_LIMIT = 3500;
 const ITEMS_PER_PAGE = 50;
@@ -314,9 +313,8 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
         .catch(() => {});
     });
   } catch (error) {
-    console.log(
-      `[ERROR] An error occurred inside the food list:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the food list:\n${error}`);
     await interaction
       .editReply("🔧 獲取食物清單失敗，請呼叫舒舒！")
       .catch(() => {});

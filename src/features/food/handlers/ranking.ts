@@ -1,4 +1,3 @@
-import "colors";
 import type { Filter, WithId } from "mongodb";
 import type { FoodCategory, FoodDoc } from "../../../types/db";
 
@@ -12,6 +11,7 @@ import {
 
 import { CATEGORY_DISPLAY } from "../../../constants/foodCategories";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.collection;
@@ -102,8 +102,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     });
   } catch (error) {
     await interaction.editReply("🔧 獲取排行榜失敗，請呼叫舒舒！");
-    console.log(
-      `[ERROR] An error occurred inside the food ranking:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the food ranking:\n${error}`);
   }
 }

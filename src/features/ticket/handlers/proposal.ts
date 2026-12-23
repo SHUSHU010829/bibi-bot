@@ -1,4 +1,3 @@
-import "colors";
 import {
   PermissionFlagsBits,
   ContainerBuilder,
@@ -15,6 +14,7 @@ import { finalizeProposal } from "../../voting/finalizeProposal";
 import { errStack } from "../../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client, Guild, SendableChannels } from "discord.js";
 import type { VoteTemplate } from "../../voting/types";
+import logger = require("../../../utils/logger");
 
 const PROPOSAL_TYPE_TO_TEMPLATE: Record<string, string> = {
   create: "game_create",
@@ -265,9 +265,8 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       await handleProposalCancelCommand(client, interaction);
     }
   } catch (error) {
-    console.log(
-      `[ERROR] proposal 指令執行時出錯：\n${error}\n${errStack(error)}`.red,
-    );
+    logger.error(
+      `proposal 指令執行時出錯：\n${error}\n${errStack(error)}`);
 
     if (interaction.deferred || interaction.replied) {
       await interaction

@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client, GuildMember, SendableChannels } from "discord.js";
 import type { MatchKeysAndValues, UpdateFilter } from "mongodb";
@@ -16,6 +15,7 @@ import syncLevelRoles = require("./levelRoles");
 import announceLevelUp = require("./levelUpAnnouncer");
 import checkBadges = require("./badgeChecker");
 import grantCoins = require("../economy/grantCoins");
+import logger = require("../../utils/logger");
 
 async function grantXp(
   client: Client,
@@ -72,7 +72,7 @@ async function grantXp(
         date: today,
         createdAt: new Date(),
       })
-      .catch((e) => console.log(`[ERROR] insert level transaction: ${e}`.red));
+      .catch((e) => logger.error(`insert level transaction: ${e}`));
   }
 
   const counterField = opts.counterField || `xpFrom_${opts.source}`;
@@ -143,14 +143,13 @@ async function grantXp(
       after.badges = [...(after.badges || []), ...newlyUnlocked.map((b) => b.id)];
     }
   } catch (e) {
-    console.log(`[ERROR] checkBadges: ${e}`.red);
+    logger.error(`checkBadges: ${e}`);
   }
 
   if (afterLevel > beforeLevel) {
-    console.log(
+    logger.info(
       `[LEVEL] ${opts.username} ${beforeLevel} → ${afterLevel} (+${opts.amount} from ${opts.source})`
-        .cyan,
-    );
+        );
 
     // 升級金幣獎勵（每升一級 → level × coinsPerLevel；觸到 milestone → 額外發放）
     if (coinSystem?.enabled && client.userCoinsCollection) {
@@ -176,7 +175,7 @@ async function grantXp(
             source: "levelup",
             meta: { level: lv },
             member: opts.member,
-          }).catch((e) => console.log(`[ERROR] grantCoins levelup: ${e}`.red));
+          }).catch((e) => logger.error(`grantCoins levelup: ${e}`));
         }
         const msReward = milestones[String(lv)];
         if (msReward && msReward > 0) {
@@ -189,7 +188,7 @@ async function grantXp(
             source: "milestone",
             meta: { level: lv },
             member: opts.member,
-          }).catch((e) => console.log(`[ERROR] grantCoins milestone: ${e}`.red));
+          }).catch((e) => logger.error(`grantCoins milestone: ${e}`));
         }
       }
     }
@@ -197,7 +196,7 @@ async function grantXp(
     // 等級身分組同步（fire-and-forget，失敗不影響回傳）
     if (opts.member) {
       syncLevelRoles(client, opts.member, afterLevel).catch((e) =>
-        console.log(`[ERROR] syncLevelRoles: ${e}`.red),
+        logger.error(`syncLevelRoles: ${e}`),
       );
     }
 
@@ -210,7 +209,7 @@ async function grantXp(
       afterLevel,
       after,
       newBadges: newlyUnlocked,
-    }).catch((e) => console.log(`[ERROR] announceLevelUp: ${e}`.red));
+    }).catch((e) => logger.error(`announceLevelUp: ${e}`));
   }
 
   return {

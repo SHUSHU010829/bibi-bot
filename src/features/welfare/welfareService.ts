@@ -1,10 +1,10 @@
-import "colors";
 import { DateTime } from "luxon";
 import { welfareSystem } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import { errCode } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 const getTz = () => welfareSystem?.resetTimezone || "Asia/Taipei";
 
@@ -222,7 +222,7 @@ export const claim = async (
   if (!coinResult) {
     // grantCoins 失敗（理論上不會，因為 amount > 0 且 source 已被允許）→ rollback claim？
     // 採保守做法：留紀錄但回失敗，下次仍可再嘗試（lastClaimDate 已寫入會擋當天）
-    console.log(`[WARNING] welfare grantCoins returned null for ${userId}`.yellow);
+    logger.warn(`welfare grantCoins returned null for ${userId}`);
     return { ok: false as const, reason: "grant_failed" as const, streak, amount };
   }
 

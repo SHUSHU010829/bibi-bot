@@ -1,8 +1,8 @@
-import "colors";
 import type { Client } from "discord.js";
 import * as questService from "./questService";
 import type { QuestHook, QuestHookCtx } from "./types";
 import notifyQuestClaim = require("./notifyQuestClaim");
+import logger = require("../../utils/logger");
 
 // 在指令層套用一組任務進度，並對「自動入帳」的任務送出通知。
 //
@@ -54,7 +54,7 @@ async function applyQuestHooks(
         await notifyQuestClaim(client, ctx, res.autoClaimed);
       }
     } catch (e) {
-      console.log(`[ERROR] applyQuestHooks ${hook?.questId}: ${e}`.red);
+      logger.error(`applyQuestHooks ${hook?.questId}: ${e}`);
     }
   }
 }

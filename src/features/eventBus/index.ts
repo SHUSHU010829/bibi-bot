@@ -1,6 +1,6 @@
-import "colors";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { BossPhase } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 極輕量跨系統事件匯流排。新玩法（圖鑑 / 寵物 / 賽季通行證…）以訂閱方式接事件，
 // 不在各 service 裡互相寫死 hook。
@@ -90,11 +90,11 @@ export function emit<K extends BusEventName>(event: K, payload: BusEvents[K]): v
       const r = fn(payload) as { catch?: (cb: (e: unknown) => void) => void };
       if (r && typeof r.catch === "function") {
         r.catch((e) =>
-          console.log(`[eventBus] async listener ${event} rejected: ${e}`.red)
+          logger.error(`[eventBus] async listener ${event} rejected: ${e}`)
         );
       }
     } catch (e) {
-      console.log(`[eventBus] listener ${event} threw: ${e}`.red);
+      logger.error(`[eventBus] listener ${event} threw: ${e}`);
     }
   }
 }

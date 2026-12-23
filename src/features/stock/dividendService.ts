@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -13,6 +12,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 import { calcDividendTax, routeToTreasury } from "./stockTax";
 import type { PoolEntry } from "./priceEngine";
 import type { StockMarketDoc } from "../../types/db";
+import logger = require("../../utils/logger");
 
 interface DividendCfg {
   enabled?: boolean;
@@ -153,9 +153,8 @@ async function payoutForStock(
           .catch(() => {});
       }
     } catch (e) {
-      console.log(
-        `[DIV] grantCoins failed user=${h.userId} symbol=${stockDoc.symbol}: ${(e as Error)?.message || e}`.yellow,
-      );
+      logger.warn(
+        `[DIV] grantCoins failed user=${h.userId} symbol=${stockDoc.symbol}: ${(e as Error)?.message || e}`);
     }
   }
 
@@ -319,7 +318,7 @@ async function sendDmNotifications(
         })
         .catch(() => {});
     } catch (e) {
-      console.log(`[DIV] DM 失敗 user=${entry.userId}: ${(e as Error)?.message || e}`.yellow);
+      logger.warn(`[DIV] DM 失敗 user=${entry.userId}: ${(e as Error)?.message || e}`);
     }
   }
 }

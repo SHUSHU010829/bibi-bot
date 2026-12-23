@@ -1,4 +1,3 @@
-import "colors";
 import type { Filter } from "mongodb";
 import type { MiningProfileDoc } from "../../types/db";
 import { gameTitles, farming } from "../../config";
@@ -9,6 +8,7 @@ import * as gameTitleService from "../gameTitles/gameTitleService";
 import type { Client } from "discord.js";
 import type { EventExchange } from "./eventEngine";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 type EventFishDef = ReturnType<typeof eventEngine.resolveFishDef>;
 
@@ -154,7 +154,7 @@ async function grantReward(
         announce: false,
         source: "event",
       })
-      .catch((e) => console.log(`[ERROR] event exchange grant title: ${e}`.red));
+      .catch((e) => logger.error(`event exchange grant title: ${e}`));
     return {
       text: `🏅 稱號「${titleName(rw.titleId)}」`,
       titleAward: { titleId: rw.titleId, newlyAdded: !!res?.newlyAdded },

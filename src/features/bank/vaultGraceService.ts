@@ -1,9 +1,9 @@
-import "colors";
 import type { Client, GuildMember } from "discord.js";
 import type { Collection } from "mongodb";
 import * as goldService from "./goldService";
 import type { GoldHoldingDoc } from "../../types/db";
 import { errMessage } from "../../utils/errorInfo";
+import logger = require("../../utils/logger");
 
 // 金庫容量上限上線時，既有持有者一定有人已經超出上限。不直接沒收 / 折現，
 // 而是給一段寬限期：先通知，期限內自己處理（賣出或提升信用評等擴容），
@@ -162,7 +162,7 @@ async function sweep(
   const results: Awaited<ReturnType<typeof step>>[] = [];
   for (const entry of entries) {
     const res = await step(client, entry).catch((e) => {
-      console.log(`[GOLD-CAP] ${entry.userId} 處理失敗：${e.message}`.red);
+      logger.error(`[GOLD-CAP] ${entry.userId} 處理失敗：${e.message}`);
       return { action: "failed" as const, entry, reason: "error" as const };
     });
     results.push(res);
@@ -170,7 +170,7 @@ async function sweep(
       try {
         await onResult(res);
       } catch (e) {
-        console.log(`[GOLD-CAP] ${entry.userId} 通知失敗：${errMessage(e)}`.yellow);
+        logger.warn(`[GOLD-CAP] ${entry.userId} 通知失敗：${errMessage(e)}`);
       }
     }
   }

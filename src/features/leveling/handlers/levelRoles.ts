@@ -1,10 +1,10 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import type { ChatInputCommandInteraction, Client, Role } from "discord.js";
 import pLimit from "p-limit";
 
 import syncLevelRoles = require("../levelRoles");
 import { getLevelProgress } from "../../../utils/levelMath";
+import logger = require("../../../utils/logger");
 
 type Ctx = ChatInputCommandInteraction;
 
@@ -40,9 +40,8 @@ async function runSet(client: Client, interaction: Ctx): Promise<unknown> {
         `-# 既有成員的身分組不會自動套用，要全部同步請用 \`/level-admin roles apply\``
     );
   } catch (error) {
-    console.log(
-      `[ERROR] /level-admin roles set:\n${error}\n${(error as Error).stack}`.red,
-    );
+    logger.error(
+      `/level-admin roles set:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 設定失敗，看 console").catch(() => {});
   }
 }
@@ -65,9 +64,8 @@ async function runRemove(client: Client, interaction: Ctx): Promise<unknown> {
         `-# 既有持有該 role 的成員身分組沒有被動掉，要清掉請手動或下次升級時 sync`
     );
   } catch (error) {
-    console.log(
-      `[ERROR] /level-admin roles remove:\n${error}\n${(error as Error).stack}`.red,
-    );
+    logger.error(
+      `/level-admin roles remove:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 移除失敗，看 console").catch(() => {});
   }
 }
@@ -98,9 +96,8 @@ async function runList(client: Client, interaction: Ctx): Promise<unknown> {
         `-# 共 ${docs.length} 筆 ・ 升級到對應等級時自動套用，舊成員可用 \`/level-admin roles apply\` 補上`
     );
   } catch (error) {
-    console.log(
-      `[ERROR] /level-admin roles list:\n${error}\n${(error as Error).stack}`.red,
-    );
+    logger.error(
+      `/level-admin roles list:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 載入失敗，看 console").catch(() => {});
   }
 }
@@ -188,9 +185,8 @@ async function runApply(client: Client, interaction: Ctx): Promise<unknown> {
         `跳過（已離開伺服器或失敗）：${skipped} 位`
     );
   } catch (error) {
-    console.log(
-      `[ERROR] /level-admin roles apply:\n${error}\n${(error as Error).stack}`.red,
-    );
+    logger.error(
+      `/level-admin roles apply:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 同步失敗，看 console").catch(() => {});
   }
 }

@@ -1,6 +1,5 @@
 // 拉霸 Jackpot Pool 里程碑播報：彩池跨閾值時即時播報。
 
-import "colors";
 import {
   ContainerBuilder,
   MessageFlags,
@@ -12,6 +11,7 @@ import type { WithId } from "mongodb";
 
 import { casino } from "../../../config";
 import type { JackpotPoolDoc } from "../../../types/db/casino";
+import logger = require("../../../utils/logger");
 
 /** 一個里程碑的文案模板；threshold 以下用前一個模板 */
 interface MilestoneTemplate {
@@ -120,7 +120,7 @@ async function announcePoolMilestone(
     | SendableChannels
     | null;
   if (!channel) {
-    console.log(`[SLOT] 找不到 jackpot 播報頻道 ${channelId}`.red);
+    logger.error(`[SLOT] 找不到 jackpot 播報頻道 ${channelId}`);
     return;
   }
 
@@ -139,11 +139,10 @@ async function announcePoolMilestone(
       components: [container],
       flags: MessageFlags.IsComponentsV2,
     });
-    console.log(
-      `[SLOT] 廣播 jackpot 里程碑 ${milestone}(實際彩池 ${doc.amount})`.cyan
-    );
+    logger.info(
+      `[SLOT] 廣播 jackpot 里程碑 ${milestone}(實際彩池 ${doc.amount})`);
   } catch (err) {
-    console.log(`[ERROR] 廣播拉霸里程碑失敗:${err}`.red);
+    logger.error(`廣播拉霸里程碑失敗:${err}`);
   }
 }
 

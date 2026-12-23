@@ -6,7 +6,6 @@
 //   - 真寶箱 → 金幣（可再「賭一把」翻倍或歸零）＋機率碎片/鑽石。
 //   - 擬態怪 → 多半反咬一口只給安慰獎，但有機率被你反殺爆一筆。
 // 狀態存在 boss doc 的 active_treasure，搶奪 / 賭局 / 過期都用原子更新避免重複。
-import "colors";
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -20,6 +19,7 @@ import * as bossBoard from "./bossBoard";
 import { fmt } from "./bossText";
 import { resultDoc } from "../../utils/mongoDoc";
 import type { BossEventDoc, BossTreasure } from "../../types/db";
+import logger = require("../../utils/logger");
 
 export const PREFIX = "boss_chest_";
 export const TAKE_PREFIX = "boss_gtake_";
@@ -214,7 +214,7 @@ async function spawnTreasure(client: Client, bossDoc: BossEventDoc) {
       { boss_id: bossDoc.boss_id, "active_treasure.id": treasureId },
       { $set: { "active_treasure.message_id": msg.id } },
     ).catch(() => {});
-    console.log(`[BOSS] treasure spawned ${treasureId} tier=${tier.key} mimic=${isMimic}`.cyan);
+    logger.info(`[BOSS] treasure spawned ${treasureId} tier=${tier.key} mimic=${isMimic}`);
     bossBoard.scheduleRefresh(client, bossDoc.guild_id, true);
   }
 }

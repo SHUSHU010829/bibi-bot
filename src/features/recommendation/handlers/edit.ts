@@ -1,10 +1,9 @@
-import "colors";
-
 import { MessageFlags } from "discord.js";
 import { TYPES, TYPE_LABEL } from "../../../constants/recommendationCategories";
 import type { MatchKeysAndValues } from "mongodb";
 import type { RecommendationDoc } from "../../../types/db";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 // 支援訊息連結（https://discord.com/channels/<guildId>/<channelId>/<messageId>）
 // 或直接的 message ID（純數字 snowflake）
@@ -95,7 +94,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       `✅ 已更新：${doc.name || "(未命名)"}（${TYPE_LABEL[doc.type] || doc.type}）`,
     );
   } catch (error) {
-    console.log(`[ERROR] 推薦編輯失敗：\n${error}`.red);
+    logger.error(`推薦編輯失敗：\n${error}`);
     await interaction.editReply("🔧 編輯失敗，請稍後再試。").catch(() => {});
   }
 }

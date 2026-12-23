@@ -1,6 +1,5 @@
 // 開獎公告 + 結果圖卡發送。
 
-import "colors";
 import { AttachmentBuilder, type Client, type SendableChannels } from "discord.js";
 import { DateTime } from "luxon";
 
@@ -8,6 +7,7 @@ import { casino } from "../../../config";
 import generateLotteryResultCard = require("../../../utils/generateLotteryResultCard");
 import type { LotteryDrawDoc } from "../../../types/db/casino";
 import { getLotteryConfig } from "./numbers";
+import logger = require("../../../utils/logger");
 
 
 const TZ = "Asia/Taipei";
@@ -35,7 +35,7 @@ export async function announceDrawResult(
   const cfg = casino?.lottery || {};
   const channelId = cfg.announceChannelId;
   if (!channelId) {
-    console.log(`[LOTTERY] 無 announceChannelId,跳過公告`.yellow);
+    logger.warn(`[LOTTERY] 無 announceChannelId,跳過公告`);
     return;
   }
   // 啟動補開獎時頻道可能還沒進 cache,fetch 回來保底。
@@ -45,7 +45,7 @@ export async function announceDrawResult(
   // isTextBased() 窄化的結果含 PartialGroupDMChannel，它沒有 send()
   const channel = fetched?.isTextBased() ? (fetched as SendableChannels) : null;
   if (!channel) {
-    console.log(`[LOTTERY] 找不到公告頻道 ${channelId}`.red);
+    logger.error(`[LOTTERY] 找不到公告頻道 ${channelId}`);
     return;
   }
 
@@ -99,9 +99,8 @@ export async function announceDrawResult(
     ];
   } catch (e) {
     cardFailed = true;
-    console.log(
-      `[LOTTERY] 開獎圖算圖失敗 ${draw.drawId},改發純文字公告:${(e as Error).message}`.yellow
-    );
+    logger.warn(
+      `[LOTTERY] 開獎圖算圖失敗 ${draw.drawId},改發純文字公告:${(e as Error).message}`);
   }
 
   const winnerLine = (() => {
@@ -158,7 +157,7 @@ export async function announceDrawResult(
 
   // DM 通知頭獎得主(補發時略過,避免重複私訊)
   if (skipWinnerDm) {
-    console.log(`[LOTTERY] 開獎公告已重發 ${draw.drawId}(略過得主 DM)`.cyan);
+    logger.info(`[LOTTERY] 開獎公告已重發 ${draw.drawId}(略過得主 DM)`);
     return;
   }
   // 同一位玩家可能有多張頭獎票（不同號碼各一筆 doc），合併成一封 DM
@@ -192,9 +191,9 @@ export async function announceDrawResult(
         `獎金:**${totalWon.toLocaleString()}** credits${qtyNote} 已入帳。`
       ).catch(() => {});
     } catch (err) {
-      console.log(`[LOTTERY] 頭獎 DM 失敗 ${d.userId}:${(err as Error).message}`.yellow);
+      logger.warn(`[LOTTERY] 頭獎 DM 失敗 ${d.userId}:${(err as Error).message}`);
     }
   }
 
-  console.log(`[LOTTERY] 開獎公告已發 ${draw.drawId}`.cyan);
+  logger.info(`[LOTTERY] 開獎公告已發 ${draw.drawId}`);
 }

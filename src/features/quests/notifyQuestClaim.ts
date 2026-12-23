@@ -1,10 +1,10 @@
-import "colors";
 import { EmbedBuilder, MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
 import * as questRewards from "./questRewards";
 import * as questNotifyPref from "./questNotifyPref";
 import * as notifyPrefs from "../notify/notifyPrefs";
 import type { QuestHookCtx, QuestNotifyPayload } from "./types";
+import logger = require("../../utils/logger");
 
 // 獎勵文字（金幣 + 道具）走 questRewards.rewardText；標題／footer 用 🪙 文字。
 // optOut：被動任務的 DM 才附「如何關閉提醒」的 footer；ephemeral 私人回覆不附。
@@ -67,7 +67,7 @@ async function notifyQuestClaim(
       .send({ embeds: [buildClaimEmbed(claimed, { optOut: true })] })
       .catch(() => {});
   } catch (e) {
-    console.log(`[ERROR] notifyQuestClaim: ${e}`.red);
+    logger.error(`notifyQuestClaim: ${e}`);
   }
 }
 

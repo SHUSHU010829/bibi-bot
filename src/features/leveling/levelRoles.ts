@@ -1,7 +1,7 @@
-import "colors";
 import type { Client, GuildMember } from "discord.js";
 import { levelSystem } from "../../config";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 interface LevelRoleMapping {
   level: number;
@@ -25,7 +25,7 @@ async function getMappingForGuild(
         .map((d) => ({ level: d.level, roleId: d.roleId }));
     }
   } catch (e) {
-    console.log(`[WARNING] levelRoles DB read: ${(e as Error).message}`.yellow);
+    logger.warn(`levelRoles DB read: ${(e as Error).message}`);
   }
 
   if (mapping.length === 0) {
@@ -55,7 +55,7 @@ async function syncLevelRoles(
 
   const me = gm.guild.members.me;
   if (!me?.permissions?.has?.("ManageRoles")) {
-    console.log(`[WARNING] levelRoles: bot 沒有 ManageRoles 權限，跳過`.yellow);
+    logger.warn(`levelRoles: bot 沒有 ManageRoles 權限，跳過`);
     return;
   }
 
@@ -70,14 +70,14 @@ async function syncLevelRoles(
     if (rid === targetRoleId) continue;
     if (gm.roles.cache.has(rid)) {
       await gm.roles.remove(rid).catch((e) => {
-        console.log(`[WARNING] levelRoles remove ${rid}: ${e.message}`.yellow);
+        logger.warn(`levelRoles remove ${rid}: ${e.message}`);
       });
     }
   }
 
   if (targetRoleId && !gm.roles.cache.has(targetRoleId)) {
     await gm.roles.add(targetRoleId).catch((e) => {
-      console.log(`[WARNING] levelRoles add ${targetRoleId}: ${e.message}`.yellow);
+      logger.warn(`levelRoles add ${targetRoleId}: ${e.message}`);
     });
   }
 }

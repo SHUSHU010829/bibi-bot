@@ -4,7 +4,6 @@
 // 同一場若 setTimeout 跟 cron 同時觸發、或主機剛重啟 cron 又抓到一次，
 // 只有第一個拿到 "betting" 狀態的呼叫者會繼續跑動畫，其它直接 no-op。
 
-import "colors";
 
 import {
   AttachmentBuilder,
@@ -36,6 +35,7 @@ import {
 import grantCoins = require("../../economy/grantCoins");
 import generateHorseRaceResultCard = require("../../../utils/generateHorseRaceResultCard");
 import generateHorseRaceGif = require("../../../utils/generateHorseRaceGif");
+import logger = require("../../../utils/logger");
 
 type HrDoc = WithId<HorseRaceGameDoc>;
 
@@ -149,13 +149,12 @@ async function runRaceAnimation(client: Client, state: HrDoc): Promise<void> {
       await message
         .edit({ ...renderRunningPhase(state, { withImage: true }), files: [attachment] })
         .catch((e: unknown) =>
-          console.log(
-            `[HORSE] race gif edit failed (size=${buffer.length}B): ${e}`.yellow,
-          ),
+          logger.warn(
+            `[HORSE] race gif edit failed (size=${buffer.length}B): ${e}`),
         );
       waitMs = durationMs;
     } catch (err) {
-      console.log(`[HORSE] race gif render failed: ${err}`.yellow);
+      logger.warn(`[HORSE] race gif render failed: ${err}`);
     }
     await sleep(waitMs);
   }
@@ -184,7 +183,7 @@ async function runRaceAnimation(client: Client, state: HrDoc): Promise<void> {
           bet: bet.amount,
         },
       }).catch((e: unknown) =>
-        console.log(`[HORSE] payout failed for ${bet.userId}: ${e}`.red),
+        logger.error(`[HORSE] payout failed for ${bet.userId}: ${e}`),
       );
     }
 
@@ -243,7 +242,7 @@ async function runRaceAnimation(client: Client, state: HrDoc): Promise<void> {
       new AttachmentBuilder(buf, { name: `race-${state.gameId}.png` }),
     ];
   } catch (err) {
-    console.log(`[HORSE] result card render failed: ${err}`.yellow);
+    logger.warn(`[HORSE] result card render failed: ${err}`);
   }
 
   // attachments: [] 清掉跑賽用的 GIF；files 換成結果卡。
@@ -301,7 +300,7 @@ export async function cancelRace(
         horseId: bet.horseId,
       },
     }).catch((e: unknown) =>
-      console.log(`[HORSE] refund failed for ${bet.userId}: ${e}`.red),
+      logger.error(`[HORSE] refund failed for ${bet.userId}: ${e}`),
     );
   }
   await dmHorseRefunds(client, doc, "這場取消了");

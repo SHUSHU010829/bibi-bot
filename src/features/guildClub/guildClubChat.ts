@@ -1,9 +1,9 @@
-import "colors";
 import { ChannelType } from "discord.js";
 import type { Client, PrivateThreadChannel, TextChannel } from "discord.js";
 import { guildClub } from "../../config";
 import { fields } from "../../types/mongo";
 import type { GuildClub } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // 公會聊天串：每個公會自動建立一條 Private Thread 當內部聊天室。
 // 加入 / 退會 / 解散都會自動同步 thread members 與發送提示訊息。
@@ -74,7 +74,7 @@ async function createThread(
       reason: `公會聊天串：${club.name}`,
     })
     .catch((e: Error) => {
-      console.log(`[GUILD_CHAT] 建串失敗（${club.name}）：${e.message}`.yellow);
+      logger.warn(`[GUILD_CHAT] 建串失敗（${club.name}）：${e.message}`);
       return null;
     });
   if (!thread) return null;
@@ -136,7 +136,7 @@ export async function addMemberWithWelcome(
   if (!thread) return;
 
   await thread.members.add(userId).catch((e: Error) => {
-    console.log(`[GUILD_CHAT] 加成員失敗（${userId}）：${e.message}`.yellow);
+    logger.warn(`[GUILD_CHAT] 加成員失敗（${userId}）：${e.message}`);
   });
 
   const buildMsg =
@@ -147,7 +147,7 @@ export async function addMemberWithWelcome(
       allowedMentions: { users: [userId] },
     })
     .catch((e: Error) => {
-      console.log(`[GUILD_CHAT] 歡迎訊息失敗：${e.message}`.yellow);
+      logger.warn(`[GUILD_CHAT] 歡迎訊息失敗：${e.message}`);
     });
 }
 

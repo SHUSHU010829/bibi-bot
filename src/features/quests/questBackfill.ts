@@ -7,7 +7,6 @@
 // 不是所有任務都能回填（地下城、合成、人氣、農場目前沒有可查的 log），
 // 對應 questId 不在 BACKFILL_MAP 裡 → 就跳過、維持 0。
 
-import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import type { MatchKeysAndValues, WithId } from "mongodb";
@@ -15,6 +14,7 @@ import type { MatchKeysAndValues, WithId } from "mongodb";
 import { questSystem } from "../../config";
 import { getQuestById } from "./questDefinitions";
 import type { MessageStat, QuestProgress, VoiceStat } from "../../types/db";
+import logger = require("../../utils/logger");
 
 const TZ = (): string => questSystem?.resetTimezone || "Asia/Taipei";
 
@@ -276,9 +276,8 @@ async function backfillQuestProgress(
   try {
     result = await fn(client, userId, guildId);
   } catch (e) {
-    console.log(
-      `[WARN] quest backfill ${questId} failed: ${(e as Error)?.message || e}`.yellow,
-    );
+    logger.warn(
+      `quest backfill ${questId} failed: ${(e as Error)?.message || e}`);
     return;
   }
   if (!result) return;
@@ -332,9 +331,8 @@ async function backfillQuestProgress(
       { upsert: true },
     )
     .catch((e) =>
-      console.log(
-        `[WARN] backfill upsert ${questId}: ${(e as Error)?.message || e}`.yellow,
-      ),
+      logger.warn(
+        `backfill upsert ${questId}: ${(e as Error)?.message || e}`),
     );
 }
 

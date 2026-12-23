@@ -1,5 +1,3 @@
-import "colors";
-
 import {
   ActionRowBuilder,
   ButtonBuilder,
@@ -19,6 +17,7 @@ import {
 import type { Filter } from "mongodb";
 import type { RecommendationDoc } from "../../../types/db";
 import type { ChatInputCommandInteraction, Client, InteractionEditReplyOptions } from "discord.js";
+import logger = require("../../../utils/logger");
 
 const ITEMS_PER_PAGE = 5;
 const PAGINATION_TIMEOUT = 5 * 60 * 1000;
@@ -233,7 +232,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
         .catch(() => {});
     });
   } catch (error) {
-    console.log(`[ERROR] 推薦查詢失敗：\n${error}`.red);
+    logger.error(`推薦查詢失敗：\n${error}`);
     await interaction
       .editReply("🔧 查詢推薦失敗，請稍後再試。")
       .catch(() => {});

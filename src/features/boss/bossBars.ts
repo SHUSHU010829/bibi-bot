@@ -5,7 +5,6 @@
 // 存來源不存結果：doc 只存 bars_total（出場時決定）、bars_broken（原子搶公告用）、
 // bar_damage.<條>.<userId>（每條血各自的傷害），階段 / 反擊加成 / 號角次數一律讀取端換算。
 // 本模組不碰 Discord，也不 require bossEngine（engine 會 require 這裡）。
-import "colors";
 import type { Client } from "discord.js";
 import { boss } from "../../config";
 import grantCoins = require("../economy/grantCoins");
@@ -13,6 +12,7 @@ import { skillDef } from "./bossSkillDefs";
 import { fmt } from "./bossText";
 import type { Filter, UpdateFilter } from "mongodb";
 import type { BossEventDoc, BossSpawnSource } from "../../types/db";
+import logger = require("../../utils/logger");
 
 /** config: boss.bars */
 interface BarsCfg {
@@ -258,7 +258,7 @@ async function payBar(
         username: names.get(r.userId),
         amount: coins,
         source: "boss_loot",
-      }).catch((e: Error) => console.log(`[BOSS] bar reward fail ${r.userId}: ${e.message}`.red));
+      }).catch((e: Error) => logger.error(`[BOSS] bar reward fail ${r.userId}: ${e.message}`));
       inc[`bar_coins_by_user.${r.userId}`] = coins;
     }
     if (r.share >= (c.rareMinShare ?? 0) && Math.random() < (c.rareChance || 0)) {

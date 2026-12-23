@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -43,6 +42,7 @@ import * as fundraise from "./fundraiseService";
 import * as fundraiseSplit from "./fundraiseSplit";
 import * as fundraiseView from "./fundraiseView";
 import type { FundraiseDoc } from "./fundraiseTypes";
+import logger = require("../../utils/logger");
 
 export const EVENT_CHANNEL_ID =
   hostedEventsConfig?.publishChannelId || "1174352640210124877";
@@ -897,9 +897,8 @@ export async function cancelEvent(
         feeRate: rate,
       },
     }).catch((e) => {
-      console.log(
-        `[ERROR] event refund failed for ${eventDoc.eventId}: ${e}`.red,
-      );
+      logger.error(
+        `event refund failed for ${eventDoc.eventId}: ${e}`);
     });
   }
 
@@ -1031,20 +1030,18 @@ export async function settleEvent(
           fee: w.prizeFee,
         },
       }).catch((e) => {
-        console.log(
-          `[ERROR] event prize payout failed (${eventDoc.eventId} rank ${w.rank}): ${e}`
-            .red,
-        );
+        logger.error(
+          `event prize payout failed (${eventDoc.eventId} rank ${w.rank}): ${e}`
+            );
       });
     }
     for (const item of w.items) {
       await itemRegistry
         .grant(client, w.userId, eventDoc.guildId, item.value, item.qty)
         .catch((e) => {
-          console.log(
-            `[ERROR] event item payout failed (${eventDoc.eventId} rank ${w.rank} ${item.value}): ${e}`
-              .red,
-          );
+          logger.error(
+            `event item payout failed (${eventDoc.eventId} rank ${w.rank} ${item.value}): ${e}`
+              );
         });
     }
   }
@@ -1073,7 +1070,7 @@ export async function settleEvent(
         feeRate: rate,
       },
     }).catch((e) => {
-      console.log(`[ERROR] event leftover refund failed: ${e}`.red);
+      logger.error(`event leftover refund failed: ${e}`);
     });
   }
 

@@ -3,11 +3,11 @@
 //
 // 為什麼不直接讀 BossEvents / BossDamageLogs：前者 30 天就清掉、後者是逐刀紀錄，
 // 拿來算「每人近 5 場平均」又慢又短。這裡一場一人一筆，保留 180 天（TTL 錨在 settledAt）。
-import "colors";
 import type { Client } from "discord.js";
 import type { AnyBulkWriteOperation, Collection, WithId } from "mongodb";
 import { DateTime } from "luxon";
 import { boss } from "../../config";
+import logger = require("../../utils/logger");
 import type {
   BossDamageLogDoc,
   BossEventDoc,
@@ -155,7 +155,7 @@ export async function recordFight(
     },
   });
   await c.bulkWrite(ops, { ordered: false })
-    .catch((e: Error) => console.log(`[BOSS] 戰績寫入失敗 ${bossDoc.boss_id}: ${e.message}`.red));
+    .catch((e: Error) => logger.error(`[BOSS] 戰績寫入失敗 ${bossDoc.boss_id}: ${e.message}`));
 }
 
 // 平日 / 週末：上線人數差很多，出席率要分開算。時區跟排程同一個。

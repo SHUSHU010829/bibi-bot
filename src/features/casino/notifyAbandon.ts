@@ -1,10 +1,10 @@
 // 賭場牌局被自動清理 / 退款後，主動 DM 通知玩家款項去向。
 // 用 Embed 呈現，乾淨好看；不丟例外、不阻塞結算流程。
 
-import "colors";
 import { EmbedBuilder, type Client } from "discord.js";
 import { MONEY_EMOJI } from "../../constants/coin";
 import { gameShortLabel } from "./gameLabels";
+import logger = require("../../utils/logger");
 
 /** 清理的原因，決定標題與顏色 */
 export type AbandonKind = "refund" | "cashout" | "win" | "lose" | "bust";
@@ -76,7 +76,7 @@ export async function notifyAbandon(
     if (!user) return;
     await user.send({ embeds: [buildAbandonEmbed(opts)] }).catch(() => {});
   } catch (e) {
-    console.log(`[CASINO] 清理 DM 失敗 ${userId}:${(e as Error).message}`.yellow);
+    logger.warn(`[CASINO] 清理 DM 失敗 ${userId}:${(e as Error).message}`);
   }
 }
 
@@ -98,6 +98,6 @@ export async function notifyEmbed(
     if (description) embed.setDescription(description);
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(`[CASINO] DM 失敗 ${userId}:${(e as Error).message}`.yellow);
+    logger.warn(`[CASINO] DM 失敗 ${userId}:${(e as Error).message}`);
   }
 }

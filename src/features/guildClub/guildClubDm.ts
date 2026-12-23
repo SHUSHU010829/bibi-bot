@@ -1,7 +1,7 @@
-import "colors";
 import { EmbedBuilder } from "discord.js";
 import type { Client } from "discord.js";
 import * as notifyPrefs from "../notify/notifyPrefs";
+import logger = require("../../utils/logger");
 
 export async function notifyNewApplication(
   client: Client,
@@ -41,9 +41,8 @@ export async function notifyNewApplication(
 
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] notifyNewApplication 失敗：${(e as Error).message}`.yellow,
-    );
+    logger.warn(
+      `[GUILD_CLUB] notifyNewApplication 失敗：${(e as Error).message}`);
   }
 }
 
@@ -87,9 +86,8 @@ export async function notifyLeaverCooldown(
 
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
-    console.log(
-      `[GUILD_CLUB] notifyLeaverCooldown 失敗：${(e as Error).message}`.yellow,
-    );
+    logger.warn(
+      `[GUILD_CLUB] notifyLeaverCooldown 失敗：${(e as Error).message}`);
   }
 }
 
@@ -131,11 +129,10 @@ export async function notifyManagersOfLeave(
 
         await user.send({ embeds: [embed] }).catch(() => {});
       } catch (e) {
-        console.log(
+        logger.warn(
           `[GUILD_CLUB] notifyManagersOfLeave 失敗（${managerId}）：${
             (e as Error).message
-          }`.yellow,
-        );
+          }`);
       }
     }),
   );

@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -10,6 +9,7 @@ import {
 import { welcomeSystem } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
 import * as notifyPrefs from "../notify/notifyPrefs";
+import logger = require("../../utils/logger");
 import type {
   Client,
   Guild,
@@ -235,7 +235,7 @@ const sendWelcome = async (
           allowedMentions: { users: mentions },
         })
         .catch((e) =>
-          console.log(`[INVITE] welcome announce failed: ${e.message}`.yellow),
+          logger.warn(`[INVITE] welcome announce failed: ${e.message}`),
         );
     }
   }

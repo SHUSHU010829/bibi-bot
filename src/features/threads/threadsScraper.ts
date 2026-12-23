@@ -3,6 +3,8 @@
 // 輕量版：HTTP fetch + 多種 UA
 // ============================================================
 
+import logger = require("../../utils/logger");
+
 /** 解析出來的一篇 Threads 貼文。og:meta 備援拿不到 code，所以 code 是選填。 */
 export interface ThreadsPost {
   code?: string | null;
@@ -244,7 +246,7 @@ async function fetchHtml(url: string, userAgent: string) {
       signal: controller.signal,
     });
     if (!response.ok) {
-      console.log(`[Threads] HTTP ${response.status} for ${url}`);
+      logger.warn(`[Threads] HTTP ${response.status} for ${url}`);
       return null;
     }
     return { html: await response.text(), finalUrl: response.url || url };
@@ -306,9 +308,9 @@ async function scrapePage(url: string, knownCode?: string | null) {
       fetched = await fetchHtml(url, ua);
     } catch (error) {
       if ((error as Error).name === "AbortError") {
-        console.log(`[Threads] 請求超時：${url}`);
+        logger.warn(`[Threads] 請求超時：${url}`);
       } else {
-        console.log(`[Threads] 抓取失敗：${(error as Error).message}`);
+        logger.warn(`[Threads] 抓取失敗：${(error as Error).message}`);
       }
       continue;
     }
@@ -399,7 +401,7 @@ export async function fetchThreadsData(url: string) {
   }
 
   if (first.og) {
-    console.log(`[Threads] 只拿到 og:meta 備援（沒有多圖 / 互動數）：${url}`);
+    logger.debug(`[Threads] 只拿到 og:meta 備援（沒有多圖 / 互動數）：${url}`);
   }
 
   return {
@@ -443,7 +445,7 @@ export function recordFailure() {
   if (circuit.failures.length >= CB_FAIL_THRESHOLD) {
     circuit.pausedUntil = now + CB_PAUSE_MS;
     circuit.failures = [];
-    console.log(
+    logger.warn(
       `[Threads] 連續 ${CB_FAIL_THRESHOLD} 次抓取失敗，暫停 ${CB_PAUSE_MS / 60000} 分鐘`,
     );
   }

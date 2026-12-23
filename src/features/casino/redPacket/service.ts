@@ -1,13 +1,13 @@
 // 搶紅包共用收尾邏輯：把一包紅包關閉、退回未搶金額給發包人、更新訊息。
 // 由按鈕處理器（搶光時）與到期排程共用，靠 atomic update 防重複關閉。
 
-import "colors";
 import type { Client, SendableChannels } from "discord.js";
 
 import { notifyEmbed } from "../notifyAbandon";
 import { MONEY_EMOJI } from "../../../constants/coin";
 import { buildClosedPayload } from "./render";
 import grantCoins = require("../../economy/grantCoins");
+import logger = require("../../../utils/logger");
 
 // 嘗試把一包 open 的紅包關閉。回傳 { closed, refunded }。
 // atomic：findOneAndUpdate 只在 status 仍為 "open" 時搶到關閉權，確保退款只跑一次。
@@ -40,7 +40,7 @@ export async function closeRedPacket(
       source: "payout",
       meta: { game: "redPacket", gameId, kind: "refund", reason },
     }).catch((e: unknown) =>
-      console.log(`[REDPACKET] refund failed ${gameId}: ${e}`.yellow)
+      logger.warn(`[REDPACKET] refund failed ${gameId}: ${e}`)
     );
     await notifyEmbed(client, state.hostUserId, {
       title: "🧧 紅包退回",
@@ -71,7 +71,7 @@ export async function closeRedPacket(
       if (msg) await msg.edit(buildClosedPayload(state, { refunded }));
     }
   } catch (e) {
-    console.log(`[REDPACKET] edit message failed ${gameId}: ${e}`.yellow);
+    logger.warn(`[REDPACKET] edit message failed ${gameId}: ${e}`);
   }
 
   return { closed: true, refunded };

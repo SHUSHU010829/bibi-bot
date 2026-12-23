@@ -1,7 +1,6 @@
-import "colors";
-
 import { MessageFlags } from "discord.js";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.recommendationsCollection;
@@ -28,7 +27,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
     }
     await interaction.editReply(`🗑️ 已刪除：${doc.name || "(未命名)"}`);
   } catch (error) {
-    console.log(`[ERROR] 推薦刪除失敗：\n${error}`.red);
+    logger.error(`推薦刪除失敗：\n${error}`);
     await interaction.editReply("🔧 刪除失敗，請稍後再試。").catch(() => {});
   }
 }

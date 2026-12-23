@@ -7,6 +7,7 @@ import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { play } from "./engine";
 import generatePlinkoCard = require("../../../utils/generatePlinkoCard");
 import generatePlinkoGif = require("../../../utils/generatePlinkoGif");
+import logger = require("../../../utils/logger");
 
 /** renderer 直接吃 engine.play() 的回傳，不經過 DB */
 type PlinkoResult = ReturnType<typeof play>;
@@ -67,13 +68,13 @@ export async function renderMessage(
     imageName = `plinko-${bucket}-${rows}.gif`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (gifErr) {
-    console.log(`[WARN] plinko GIF render failed, trying static card: ${(gifErr as Error).message}`);
+    logger.warn(`plinko GIF render failed, trying static card: ${(gifErr as Error).message}`);
     try {
       const buf = await generatePlinkoCard(result, { username, balance });
       imageName = `plinko-${bucket}-${rows}.png`;
       files = [new AttachmentBuilder(buf, { name: imageName })];
     } catch (e) {
-      console.log(`[WARN] plinko card render failed, falling back to text: ${(e as Error).message}`);
+      logger.warn(`plinko card render failed, falling back to text: ${(e as Error).message}`);
       fallbackLines = [
         `風險：**${RISK_LABEL[risk] || risk}**　・　排數：**${rows}**　・　落點：第 ${bucket + 1} 格`,
         "```",

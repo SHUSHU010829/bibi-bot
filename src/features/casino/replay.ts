@@ -6,6 +6,7 @@
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Client } from "discord.js";
 import type { WithId } from "mongodb";
 import type { CasinoLastBetDoc } from "../../types/db/casino";
+import logger = require("../../utils/logger");
 
 export const REPLAY_PREFIX = "rb_";
 
@@ -60,7 +61,7 @@ export async function saveLastBet(
       { upsert: true }
     );
   } catch (e) {
-    console.log(`[WARN] casino saveLastBet(${game}) failed: ${(e as Error).message}`);
+    logger.warn(`casino saveLastBet(${game}) failed: ${(e as Error).message}`);
   }
 }
 
@@ -76,7 +77,7 @@ export async function getLastBet(
       game,
     });
   } catch (e) {
-    console.log(`[WARN] casino getLastBet(${game}) failed: ${(e as Error).message}`);
+    logger.warn(`casino getLastBet(${game}) failed: ${(e as Error).message}`);
     return null;
   }
 }

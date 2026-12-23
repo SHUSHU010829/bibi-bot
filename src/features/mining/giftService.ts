@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import { mining, gift } from "../../config";
@@ -8,6 +7,7 @@ import * as itemRegistry from "../economy/itemRegistry";
 import type { RegistryEntry, ResolvedItem } from "../economy/itemRegistry";
 import grantCoins = require("../economy/grantCoins");
 import { requireIsoDate } from "../../utils/isoDate";
+import logger = require("../../utils/logger");
 
 const TZ = "Asia/Taipei";
 const DEFAULT_CATEGORIES = ["ore", "crop", "fish", "seed", "fertilizer", "material"];
@@ -202,7 +202,7 @@ export async function deliverGift(
       amount: overflowCoins,
       source: "gift_overflow",
       meta: { value, overflowQty },
-    }).catch((e) => console.log(`[ERROR] gift overflow grantCoins: ${e}`.red));
+    }).catch((e) => logger.error(`gift overflow grantCoins: ${e}`));
   }
 
   return { ok: true, item, label: item.label, deliveredQty, overflowQty, overflowCoins };

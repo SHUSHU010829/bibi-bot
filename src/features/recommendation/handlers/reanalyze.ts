@@ -1,9 +1,8 @@
-import "colors";
-
 import { MessageFlags } from "discord.js";
 import { analyzeRecommendation } from "../../../services/recommendationClassifier";
 import { TYPE_LABEL } from "../../../constants/recommendationCategories";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../../utils/logger");
 
 export async function run(client: Client, interaction: ChatInputCommandInteraction) {
   const collection = client.recommendationsCollection;
@@ -54,7 +53,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
         (analysis.area ? `　📍 ${analysis.area}` : ""),
     );
   } catch (error) {
-    console.log(`[ERROR] 推薦重新分析失敗：\n${error}`.red);
+    logger.error(`推薦重新分析失敗：\n${error}`);
     await interaction
       .editReply("🔧 重新分析失敗，請稍後再試。")
       .catch(() => {});

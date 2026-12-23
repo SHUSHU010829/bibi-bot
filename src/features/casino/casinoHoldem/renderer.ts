@@ -17,6 +17,7 @@ import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import { MONEY_EMOJI } from "../../../constants/coin";
 import type { CasinoHoldemGameDoc } from "../../../types/db/casino";
 import generateCasinoHoldemCard = require("../../../utils/generateCasinoHoldemCard");
+import logger = require("../../../utils/logger");
 
 export { anteOddsMultiplier };
 
@@ -192,8 +193,8 @@ export async function renderMessage(
       name: `holdem-${state.gameId || "x"}-${state.stage || "flop"}.png`,
     });
   } catch (cardErr) {
-    console.log(
-      `[WARN] casinoHoldem card render failed, falling back to text: ${(cardErr as Error).message}`
+    logger.warn(
+      `casinoHoldem card render failed, falling back to text: ${(cardErr as Error).message}`
     );
   }
 

@@ -16,6 +16,7 @@ import { buildReplayRow } from "../replay";
 import { buildCasinoEmbed, type CasinoOutcome } from "../casinoEmbed";
 import type { HiloGameDoc } from "../../../types/db/casino";
 import generateHiloCard = require("../../../utils/generateHiloCard");
+import logger = require("../../../utils/logger");
 
 /** renderer 吃的是 mongo doc（引擎 state + gameId / userId 等綁定欄位） */
 type HlDoc = HiloGameDoc & { _id?: ObjectId };
@@ -223,8 +224,8 @@ export async function renderMessage(
     imageName = `hilo-${state.gameId}.png`;
     files = [new AttachmentBuilder(buf, { name: imageName })];
   } catch (e) {
-    console.log(
-      `[WARN] hilo card render failed, falling back to text: ${(e as Error).message}`
+    logger.warn(
+      `hilo card render failed, falling back to text: ${(e as Error).message}`
     );
     fallbackLines = gameStatusLines(state); // 沒有圖時改用文字呈現牌況
   }

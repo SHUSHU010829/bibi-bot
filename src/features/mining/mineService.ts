@@ -1,4 +1,3 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import { mining, craft, fishing } from "../../config";
@@ -37,6 +36,7 @@ const fishDefs = (fishing?.fish || {}) as unknown as Record<string, unknown>;
 import type { MiningProfile, MiningProfileDoc, MineLog } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { MatchKeysAndValues } from "mongodb";
+import logger = require("../../utils/logger");
 
 /** profile 的 $set / $inc 累積物件（欄位多為動態路徑） */
 type ProfileSet = {
@@ -312,7 +312,7 @@ export async function mine(
       source: "mine_overflow",
       member,
       meta: { ore, overflowQty, deliveredQty: qty },
-    }).catch((e) => console.log(`[ERROR] mine overflow grantCoins: ${e}`.red));
+    }).catch((e) => logger.error(`mine overflow grantCoins: ${e}`));
   }
 
   if (client.mineLogsCollection) {
@@ -323,7 +323,7 @@ export async function mine(
     } else {
       client.mineLogsCollection
         .insertOne(logDoc)
-        .catch((e) => console.log(`[ERROR] insert mine log: ${e}`.red));
+        .catch((e) => logger.error(`insert mine log: ${e}`));
     }
   }
 
@@ -681,7 +681,7 @@ export async function mineBatch(
   if (client.mineLogsCollection && logSink.length > 0) {
     client.mineLogsCollection
       .insertMany(logSink, { ordered: false })
-      .catch((e) => console.log(`[ERROR] insert mine logs (batch): ${e}`.red));
+      .catch((e) => logger.error(`insert mine logs (batch): ${e}`));
   }
 
   // 整批經驗一次授予：等同逐次授予的總量，但只打一次 UserLevels，升級 / 金幣獎勵照常結算。

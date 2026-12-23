@@ -9,6 +9,7 @@ import { cfg, computeFee, totalValue } from "./barterFees";
 import { buildSoldDmMessage } from "./barterView";
 import type { BarterItemType, BarterListing } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
+import logger = require("../../utils/logger");
 
 export { cfg, computeFee, totalValue };
 
@@ -46,7 +47,7 @@ async function _refundOffer(
       listingId: listing.listing_id,
       listingType: "barter",
       reason,
-    }).catch((e) => { console.log(`[ERROR] barter refund ore: ${e}`.red); return null; });
+    }).catch((e) => { logger.error(`barter refund ore: ${e}`); return null; });
     if (res?.mailed && client.users) {
       const oreDef = getItemDef("ore", key);
       client.users.fetch(listing.seller_id)
