@@ -509,6 +509,8 @@ async function h() {}; export = h;     →  typeof = function                   
 
 ### Phase 6 — 收尾（1–2 天）
 
+> 已完成（2026-12-23），實際做法與驗收結果見 §10.2。
+
 1. `src/index.js` → `src/index.ts`（含那段 undici multipart patch，`client.rest.options.makeRequest` 的覆寫需要 `@ts-expect-error` 或型別斷言）。
 2. `scripts/` 與 `src/scripts/` 維運腳本轉換（或維持 `.js` 並在 tsconfig 排除）。
 3. 移除所有 `// @ts-check` 註解（此時已無 `.js`）。
@@ -1984,6 +1986,46 @@ TS7053（用字串 index 存取沒有 index signature 的物件）394、TS2339�
 （Phase 5 第一批刻意沒轉）。它們是 50 幾個 JSON 的 `...spread` 匯總，轉 `export =`
 會讓 270 處 `import { shop } from "../config"` 全部報 TS2497，所以要連 `module` /
 `esModuleInterop` 的設定一起重新決定，不能單獨轉。
+
+### 10.2 Phase 6（strict）完成紀錄（2026-12-23）
+
+`tsconfig.json` 的 `"strict": true` 已正式打開，子選項那串列舉同時刪掉
+（全開之後是多餘的）。`tsc --noEmit --incremental false` 0 錯。
+
+分七個 PR 推進，每一批都獨立驗證＋合併部署：
+
+| PR | 範圍 | 規模 |
+|---|---|---|
+| #881 | `config/index.ts` + `config/server.ts` | 2 檔（§10.1 最後一段的待辦） |
+| #882 | `useUnknownInCatchVariables`（catch 變數改 `unknown`） | 210 檔，新增 `src/utils/errorInfo.ts` |
+| #883 | `src/features` 的 `noImplicitAny` | 109 檔 |
+| #884 | `src/commands` 的 `noImplicitAny` | 19 個分類 72 檔，約 800 處 |
+| #885 | `src/events/interactionCreate` | 89 檔，約 1,000 處 |
+| #886 | 其餘事件目錄 + `src/httpServer` | 110 檔，466 處 |
+| #887 | 打開 `"strict": true` + 本節 | tsconfig 與本文件 |
+
+實際做法與 §10.1 的預估一致：96% 是機械式補參數標註（腳本依 TS7006 的
+行列位置就地插入，再跑一次 `tsc` 把標錯的揪回來），真正要動腦的是剩下那些
+判別聯集、`$set` 相關性、以及「config 根本沒有這個 key」的讀取。
+
+**這一輪額外抽出來的共用型別**：`src/types/serviceResult.ts` 的 `LooseResult`
+（把失敗分支獨有的欄位轉成選填，讓「一次組好所有 reason 訊息」的寫法吃得下
+聯集）、`src/types/command.ts` 的 `CommandEntryInteraction`、
+`src/types/handler.ts` 的 `MessageComponentNode`、`src/utils/memberRoles.ts`
+的 `fetchGuildMember`。
+
+**順手修掉的既有 bug** 共 20 幾個，集中在三類：
+
+1. **成員快取沒命中時 `interaction.member` 是 `APIInteractionGuildMember`**
+   （沒有頂層 `id` / `displayName`、`permissions` 是字串沒有 `has()`、
+   `roles` 只是 `string[]`）。入伺年資檢查、`/setup-roles` 的管理員判定、
+   身分組增刪、`/指令` 驗證層的開發者與權限檢查都踩過。
+2. **`findOneAndUpdate` 的 `.value` 包裝殘留**（driver v6 直接回文件）共 20 幾處。
+3. **名稱表複製多份而其中一份漏更新**，把 snake_case key 印給玩家。
+
+**接下來可以考慮的**（都不在 `strict` 裡，§10.1 已盤點）：
+`noUncheckedIndexedAccess` 910、`exactOptionalPropertyTypes` 289、
+`noImplicitReturns` 83、`noUnusedLocals` 59。Phase 7（結構重構）是另一個專案。
 
 ---
 
