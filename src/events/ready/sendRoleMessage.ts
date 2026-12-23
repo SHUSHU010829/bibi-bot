@@ -1,8 +1,7 @@
-import "colors";
-
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 import { roleMessageChannelId, roles, roleMessageContent } from "../../config";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function sendRoleMessage(client: Client) {
   try {
@@ -25,7 +24,7 @@ async function sendRoleMessage(client: Client) {
     //   components: [row],
     // });
   } catch (error) {
-    console.log(`[ERROR] 身份訊息無法找到該頻道：\n${error}`.red);
+    logger.error(`身份訊息無法找到該頻道：\n${error}`);
   }
 }
 

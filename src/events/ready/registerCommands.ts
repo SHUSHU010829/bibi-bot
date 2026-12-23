@@ -1,14 +1,14 @@
-import "colors";
 import type { Client, RESTPostAPIChatInputApplicationCommandsJSONBody } from "discord.js";
 
 import { serverId } from "../../config";
 import getApplicationCommands = require("../../utils/getApplicationCommands");
 import getLocalCommands = require("../../utils/getLocalCommands");
 import toCommandJSON = require("../../utils/commandData");
+import logger = require("../../utils/logger");
 
 async function registerCommands(client: Client) {
   try {
-    console.log("🔄 [COMMAND REGISTRY] Starting command registration...".cyan);
+    logger.info("🔄 [COMMAND REGISTRY] Starting command registration...");
     const localCommands = await getLocalCommands();
     const applicationCommands = await getApplicationCommands(client, serverId);
 
@@ -29,9 +29,8 @@ async function registerCommands(client: Client) {
 
       // 跳過已標記為刪除的指令
       if (deleted) {
-        console.log(
-          `[COMMAND REGISTRY] Skipping ${commandName} (marked as deleted)`.grey
-        );
+        logger.debug(
+          `[COMMAND REGISTRY] Skipping ${commandName} (marked as deleted)`);
         continue;
       }
 
@@ -40,17 +39,15 @@ async function registerCommands(client: Client) {
 
     // 使用批量覆蓋 API - Discord 會自動處理差異（新增/更新/刪除）
     await applicationCommands.set(commandsToRegister);
-    console.log(
-      `✅ [COMMAND REGISTRY] Successfully registered ${commandsToRegister.length} commands (bulk update)`.green
-    );
+    logger.info(
+      `✅ [COMMAND REGISTRY] Successfully registered ${commandsToRegister.length} commands (bulk update)`);
 
     commandsToRegister.forEach(cmd => {
-      console.log(`   ✓ ${cmd.name}`.grey);
+      logger.debug(`   ✓ ${cmd.name}`);
     });
   } catch (error) {
-    console.log(
-      `[ERROR] An error occurred inside the command registry:\n${error}`.red
-    );
+    logger.error(
+      `An error occurred inside the command registry:\n${error}`);
     // DiscordAPIError / HTTPError 都可能帶這兩個欄位，所以維持鴨子型別取用，
     // 不用 instanceof 把其中一種擋掉。
     const apiError = error as {
@@ -58,14 +55,12 @@ async function registerCommands(client: Client) {
       requestBody?: { json?: unknown };
     };
     if (apiError.rawError) {
-      console.log(
-        `[ERROR] Discord API rawError:\n${JSON.stringify(apiError.rawError, null, 2)}`.red
-      );
+      logger.error(
+        `Discord API rawError:\n${JSON.stringify(apiError.rawError, null, 2)}`);
     }
     if (apiError.requestBody) {
-      console.log(
-        `[ERROR] Request body json (truncated 4000):\n${JSON.stringify(apiError.requestBody.json).slice(0, 4000)}`.red
-      );
+      logger.error(
+        `Request body json (truncated 4000):\n${JSON.stringify(apiError.requestBody.json).slice(0, 4000)}`);
     }
   }
 }

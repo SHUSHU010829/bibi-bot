@@ -6,7 +6,6 @@
 //   wsConfirm_<userId>_<recipeId>  — 二次確認替換現有裝備
 //   wsCancel_<userId>              — 二次確認取消
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   MessageFlags,
@@ -35,6 +34,7 @@ import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "dis
 
 
 import type { LooseResult } from "../../types/serviceResult";
+import logger = require("../../utils/logger");
 type CraftResult = Awaited<ReturnType<typeof craftService.craftItem>>;
 type CraftFail = LooseResult<Extract<CraftResult, { ok: false }>>;
 // 替換確認卡只在 confirm_needed 這一支組
@@ -349,7 +349,7 @@ async function runRepairTool(client: Client, interaction: ButtonInteraction | St
     });
     await refreshWorkshop(client, interaction, "repair").catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] wsRepairTool handler:\n${err}\n${errStack(err)}`.red);
+    logger.error(`wsRepairTool handler:\n${err}\n${errStack(err)}`);
   }
 }
 
@@ -400,7 +400,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
           flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
         });
       } catch (err) {
-        console.log(`[ERROR] wsRepairTool select handler:\n${err}\n${errStack(err)}`.red);
+        logger.error(`wsRepairTool select handler:\n${err}\n${errStack(err)}`);
       }
       return;
     }
@@ -409,7 +409,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
     try {
       await refreshWorkshop(client, interaction, "craft", value);
     } catch (err) {
-      console.log(`[ERROR] wsCraftSub select handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsCraftSub select handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -430,7 +430,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
     try {
       await refreshWorkshop(client, interaction, tab);
     } catch (err) {
-      console.log(`[ERROR] wsTab handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsTab handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -449,7 +449,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
     try {
       await refreshWorkshop(client, interaction, "craft", sub);
     } catch (err) {
-      console.log(`[ERROR] wsCraftSub handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsCraftSub handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -579,7 +579,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
       await refreshWorkshop(client, interaction, "craft", craftSubForRecipe(recipeId)).catch(() => {});
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsCraft handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsCraft handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -623,7 +623,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
       await refreshWorkshop(client, interaction, "craft", craftSubForRecipe(recipeId)).catch(() => {});
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsCraftAll handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsCraftAll handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -665,7 +665,7 @@ async function handleWorkshopButton(client: Client, interaction: ButtonInteracti
       });
       postCraftSideEffects(client, interaction);
     } catch (err) {
-      console.log(`[ERROR] wsConfirm handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`wsConfirm handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }

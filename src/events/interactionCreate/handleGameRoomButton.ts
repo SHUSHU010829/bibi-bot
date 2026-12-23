@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags, PermissionFlagsBits } from "discord.js";
 
 import {
@@ -8,6 +7,7 @@ import {
 } from "../../features/gameRoom/service";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleGameRoomButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -42,7 +42,7 @@ async function handleGameRoomButton(client: Client, interaction: ButtonInteracti
       reason: "button",
     });
   } catch (err) {
-    console.log(`[ERROR] handleGameRoomButton:\n${err}\n${errStack(err)}`.red);
+    logger.error(`handleGameRoomButton:\n${err}\n${errStack(err)}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.followUp({

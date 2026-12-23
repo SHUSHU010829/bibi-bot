@@ -1,7 +1,7 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { finalizeProposal } from "../../features/voting/finalizeProposal";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function processExpiredVotes(client: Client) {
   if (!client.votingProposalsCollection) return { finalized: 0 };
@@ -15,9 +15,8 @@ async function processExpiredVotes(client: Client) {
 
   if (expiredProposals.length === 0) return { finalized: 0 };
 
-  console.log(
-    `[VOTE] 發現 ${expiredProposals.length} 個過期的投票，開始處理...`.yellow,
-  );
+  logger.warn(
+    `[VOTE] 發現 ${expiredProposals.length} 個過期的投票，開始處理...`);
 
   let finalized = 0;
   for (const proposal of expiredProposals) {
@@ -25,9 +24,8 @@ async function processExpiredVotes(client: Client) {
       await finalizeProposal(client, proposal, { reason: "expired" });
       finalized += 1;
     } catch (error) {
-      console.log(
-        `[ERROR] 處理投票 ${proposal.voteId} 時出錯：\n${error}`.red,
-      );
+      logger.error(
+        `處理投票 ${proposal.voteId} 時出錯：\n${error}`);
     }
   }
   return { finalized };

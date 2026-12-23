@@ -1,10 +1,10 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 import { marketplace } from "../../config";
 import * as listingConfirm from "../../features/marketplace/listingConfirm";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, ModalSubmitInteraction, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -115,7 +115,7 @@ async function handleMarketListingConfirm(client: Client, interaction: ButtonInt
         ? target.send(publicMsg)
         : interaction.followUp(publicMsg)
       ).catch((e) => {
-        console.log(`[ERROR] listing public card: ${e.message}`.red);
+        logger.error(`listing public card: ${e.message}`);
         return null;
       });
       // 有進度的單型記下訊息位置，之後成交/收滿/下架時就地更新這張公開卡
@@ -139,7 +139,7 @@ async function handleMarketListingConfirm(client: Client, interaction: ButtonInt
       if (!pending) return expired(interaction);
       if (pending.kind === "swap") return; // 物物交換的預覽卡沒有改價鈕
       return (interaction as ButtonInteraction).showModal(listingConfirm.buildEditModal(pending)).catch((e) => {
-        console.log(`[ERROR] listing edit modal: ${e.message}`.red);
+        logger.error(`listing edit modal: ${e.message}`);
       });
     }
 
@@ -155,7 +155,7 @@ async function handleMarketListingConfirm(client: Client, interaction: ButtonInt
       });
     }
   } catch (error) {
-    console.log(`[ERROR] handleMarketListingConfirm:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleMarketListingConfirm:\n${error}\n${errStack(error)}`);
     if (interaction.isButton?.() && !interaction.replied && !interaction.deferred) {
       await interaction.reply({ content: "🔧 操作失敗，請稍後再試。", flags: MessageFlags.Ephemeral }).catch(() => {});
     } else {

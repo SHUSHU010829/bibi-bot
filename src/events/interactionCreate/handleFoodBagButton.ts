@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags } from "discord.js";
 
 import { fishing } from "../../config";
@@ -9,6 +8,7 @@ import { getOrCreate as getMiningProfile } from "../../features/mining/miningPro
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, StringSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -244,7 +244,7 @@ async function handleFoodBagButton(client: Client, interaction: ButtonInteractio
       return;
     }
   } catch (error) {
-    console.log(`[ERROR] handleFoodBagButton (${customId}):\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleFoodBagButton (${customId}):\n${error}\n${errStack(error)}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply(foodBagView.buildErrorView());

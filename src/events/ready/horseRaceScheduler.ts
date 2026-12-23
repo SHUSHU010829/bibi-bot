@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
@@ -8,6 +6,7 @@ startRaceIfDue,
   abandonStaleRace
 } from "../../features/casino/horseRacing/raceRunner";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 賽馬定時排程：
 //   1) status: betting 且 expiresAt 已過 → 觸發開賽（0 人下注就取消）
@@ -35,7 +34,7 @@ async function sweepOnce(client: Client) {
     await startRaceIfDue(client, g.gameId)
       .then(() => (started += 1))
       .catch((e) =>
-        console.log(`[HORSE] sweep startRaceIfDue ${g.gameId} fail: ${e}`.yellow),
+        logger.warn(`[HORSE] sweep startRaceIfDue ${g.gameId} fail: ${e}`),
       );
   }
 
@@ -51,7 +50,7 @@ async function sweepOnce(client: Client) {
     await abandonStaleRace(client, g.gameId)
       .then(() => (abandoned += 1))
       .catch((e) =>
-        console.log(`[HORSE] sweep abandon ${g.gameId} fail: ${e}`.yellow),
+        logger.warn(`[HORSE] sweep abandon ${g.gameId} fail: ${e}`),
       );
   }
 

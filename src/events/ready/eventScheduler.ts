@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -11,6 +9,7 @@ ContainerBuilder,
 import * as eventEngine from "../../features/event/eventEngine";
 import { errCode, errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 // Phase S5 — 限時活動排程：每分鐘掃描設定檔，活動開始 / 結束時發一次公告。
 //
@@ -50,7 +49,7 @@ async function claimAnnouncement(
     return true;
   } catch (e) {
     if (errCode(e) === 11000) return false; // 已公告過
-    console.log(`[EVENT] 公告去重寫入失敗 ${eventId}/${phase}: ${errMessage(e)}`.yellow);
+    logger.warn(`[EVENT] 公告去重寫入失敗 ${eventId}/${phase}: ${errMessage(e)}`);
     return false;
   }
 }
@@ -96,7 +95,7 @@ async function sendAnnouncement(client: Client, event: EventDef, phase: string) 
 
   await channel
     .send(payload)
-    .catch((e) => console.log(`[EVENT] 公告發送失敗 ${event.id}/${phase}: ${e.message}`.yellow));
+    .catch((e) => logger.warn(`[EVENT] 公告發送失敗 ${event.id}/${phase}: ${e.message}`));
   return true;
 }
 
@@ -109,7 +108,7 @@ async function announceOnce(
   const claimed = await claimAnnouncement(client, event.id, phase, occurrence);
   if (!claimed) return false;
   await sendAnnouncement(client, event, phase);
-  console.log(`[EVENT] 已公告 ${event.id} ${phase}`.cyan);
+  logger.info(`[EVENT] 已公告 ${event.id} ${phase}`);
   return true;
 }
 
@@ -138,7 +137,7 @@ async function scanOnce(client: Client) {
 
 async function eventScheduler(client: Client) {
   if (!eventEngine.isSystemEnabled()) {
-    console.log(`[EVENT] 限時活動系統未啟用，跳過排程`.gray);
+    logger.debug(`[EVENT] 限時活動系統未啟用，跳過排程`);
     return;
   }
 

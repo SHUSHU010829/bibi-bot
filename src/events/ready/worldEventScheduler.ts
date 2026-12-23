@@ -1,4 +1,3 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -19,6 +18,7 @@ import { formatBuff } from "../../features/buff/buffLabels";
 import { itemLabel } from "../../features/worldEvent/worldEventItems";
 import { errCode } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const eventDef = (id: string) => worldEventService.eventDef(id);
 
@@ -247,7 +247,7 @@ async function sendAnnounce(client: Client, channelId: string, container: Contai
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: roleId ? { roles: [roleId] } : { parse: [] },
     })
-    .catch((e) => console.log(`[WORLD_EVENT] 公告失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`[WORLD_EVENT] 公告失敗：${e.message}`));
 }
 
 async function scanOnce(client: Client) {
@@ -303,7 +303,7 @@ async function scanOnce(client: Client) {
 
 async function worldEventScheduler(client: Client) {
   if (!worldEventService.isEnabled()) {
-    console.log(`[WORLD_EVENT] 系統未啟用，跳過排程`.gray);
+    logger.debug(`[WORLD_EVENT] 系統未啟用，跳過排程`);
     return;
   }
   // 啟動時先 refresh 一次

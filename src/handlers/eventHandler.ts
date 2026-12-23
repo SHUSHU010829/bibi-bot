@@ -5,6 +5,7 @@ import type { Client, ClientEvents, Interaction } from "discord.js";
 import getAllFiles = require("../utils/getAllFiles");
 import loadModule = require("../utils/loadModule");
 import * as maintenanceMode from "../utils/maintenanceMode";
+import logger = require("../utils/logger");
 import {
   InteractionRouter,
   hasCustomId,
@@ -31,7 +32,7 @@ function lazyLoader(eventFiles: readonly string[]) {
       if (typeof fn === "function") {
         loaded.push({ file, fn: fn as EventFunction });
       } else {
-        console.log(`[ERROR] File ${file} does not export a function`.red);
+        logger.error(`File ${file} does not export a function`);
       }
     }
     return loaded;
@@ -49,7 +50,7 @@ async function runHandler(
     await fn(client, ...args);
   } catch (err) {
     // 單一 handler 失敗不該讓整個 client 進 'error' 事件而 crash
-    console.error(`[ERROR] event ${eventName} handler ${file} threw:`.red, err);
+    logger.error({ err }, `event ${eventName} handler ${file} threw`);
   }
 }
 

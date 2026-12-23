@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import { DateTime } from "luxon";
 import { requireIsoDate } from "../../utils/isoDate";
 import { aggregateFlow, getTopHolders } from "../../features/economy/economyDashboard";
 import { errCode, errMessage } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每天 00:05 Asia/Taipei 對每個 guild 計算金幣總量、active 存款本金、active 玩家數、
 // 昨日 flow（minted/burned by source）、Top10 集中度。
@@ -65,11 +64,11 @@ async function snapshotGuild(client: Client, guildId: string) {
   // 昨日 flow 與 Top10 集中度（凍結，避免 CoinTransactions TTL 30 天後丟失歷史）
   const [yesterdayFlow, topHolders] = await Promise.all([
     aggregateFlow(client, guildId, yesterdayIso, yesterdayIso).catch((e) => {
-      console.log(`[ECON-SNAP] ${guildId} flow aggregate 失敗：${e.message}`.yellow);
+      logger.warn(`[ECON-SNAP] ${guildId} flow aggregate 失敗：${e.message}`);
       return { days: [], totals: { mintedTotal: 0, burnedTotal: 0, netFlow: 0, mintedBySource: {}, burnedBySource: {} } };
     }),
     getTopHolders(client, guildId, 10).catch((e) => {
-      console.log(`[ECON-SNAP] ${guildId} top holders 失敗：${e.message}`.yellow);
+      logger.warn(`[ECON-SNAP] ${guildId} top holders 失敗：${e.message}`);
       return { top10Share: 0, top10Coins: 0 };
     }),
   ]);
@@ -103,14 +102,13 @@ async function snapshotGuild(client: Client, guildId: string) {
 
   try {
     await client.economySnapshotsCollection.insertOne(doc);
-    console.log(
-      `[ECON-SNAP] ${guildId} ${date}：流通 ${doc.totalCirculation.toLocaleString()}（錢包 ${doc.totalWalletCoins.toLocaleString()} + 存款 ${doc.totalDepositPrincipal.toLocaleString()}），active ${doc.activeUsers}/${doc.userCount} 人，昨日淨流動 ${doc.flow.netFlow.toLocaleString()}（+${doc.flow.mintedTotal.toLocaleString()} / -${doc.flow.burnedTotal.toLocaleString()}）`.cyan,
-    );
+    logger.info(
+      `[ECON-SNAP] ${guildId} ${date}：流通 ${doc.totalCirculation.toLocaleString()}（錢包 ${doc.totalWalletCoins.toLocaleString()} + 存款 ${doc.totalDepositPrincipal.toLocaleString()}），active ${doc.activeUsers}/${doc.userCount} 人，昨日淨流動 ${doc.flow.netFlow.toLocaleString()}（+${doc.flow.mintedTotal.toLocaleString()} / -${doc.flow.burnedTotal.toLocaleString()}）`);
     return doc;
   } catch (e) {
     if (errCode(e) === 11000) {
       // 同 guild 同日已有 snapshot（補跑或重複觸發）→ skip
-      console.log(`[ECON-SNAP] ${guildId} ${date} 已存在，略過`.gray);
+      logger.debug(`[ECON-SNAP] ${guildId} ${date} 已存在，略過`);
       return null;
     }
     throw e;
@@ -127,9 +125,8 @@ async function runSweep(client: Client) {
       const doc = await snapshotGuild(client, guildId);
       if (doc) snapshots += 1;
     } catch (e) {
-      console.log(
-        `[ECON-SNAP] guild=${guildId} snapshot 失敗：${errMessage(e)}`.red,
-      );
+      logger.error(
+        `[ECON-SNAP] guild=${guildId} snapshot 失敗：${errMessage(e)}`);
     }
   }
   return { snapshots };

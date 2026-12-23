@@ -1,40 +1,37 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import config = require("../../config");
 import { runTwitchLiveJob, ensureIndexes } from "../../features/twitch";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function twitchLiveScheduler(client: Client) {
   const cfg = config.twitch;
 
   if (!cfg) {
-    console.log(`[WARNING] config.twitch 不存在，Twitch 開台通知未啟用`.yellow);
+    logger.warn(`config.twitch 不存在，Twitch 開台通知未啟用`);
     return;
   }
 
   const enabledByEnv = process.env.TWITCH_LIVE_ENABLED !== "false";
   if (!cfg.enabled || !enabledByEnv) {
-    console.log(`[INFO] Twitch 開台通知未啟用 (config.enabled=${cfg.enabled})`.gray);
+    logger.debug(`Twitch 開台通知未啟用 (config.enabled=${cfg.enabled})`);
     return;
   }
 
   if (!process.env.TWITCH_CLIENT_ID || !process.env.TWITCH_CLIENT_SECRET) {
-    console.log(
-      `[ERROR] Twitch 開台通知：TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET 未設定`.red
-    );
+    logger.error(
+      `Twitch 開台通知：TWITCH_CLIENT_ID / TWITCH_CLIENT_SECRET 未設定`);
     return;
   }
 
   const channelId =
     process.env.DISCORD_TWITCH_CHANNEL_ID || cfg.channelId;
   if (!channelId) {
-    console.log(
-      `[ERROR] Twitch 開台通知：DISCORD_TWITCH_CHANNEL_ID / config.twitch.channelId 未設定`
-        .red
-    );
+    logger.error(
+      `Twitch 開台通知：DISCORD_TWITCH_CHANNEL_ID / config.twitch.channelId 未設定`
+        );
     return;
   }
 
@@ -46,7 +43,7 @@ async function twitchLiveScheduler(client: Client) {
   const streamers = envStreamers.length > 0 ? envStreamers : cfg.streamers || [];
 
   if (!streamers.length) {
-    console.log(`[ERROR] Twitch 開台通知：沒有設定任何 streamer`.red);
+    logger.error(`Twitch 開台通知：沒有設定任何 streamer`);
     return;
   }
 
@@ -68,9 +65,8 @@ async function twitchLiveScheduler(client: Client) {
       });
       return r ?? null;
     } catch (error) {
-      console.log(
-        `[ERROR] Twitch 開台通知例外:\n${errStack(error) || errMessage(error)}`.red
-      );
+      logger.error(
+        `Twitch 開台通知例外:\n${errStack(error) || errMessage(error)}`);
       throw error;
     }
   };

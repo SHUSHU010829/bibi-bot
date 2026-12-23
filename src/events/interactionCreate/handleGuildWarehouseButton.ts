@@ -9,7 +9,6 @@
 //   gcw_settings_<userId>                     — 開倉庫設定 modal（會長 / 副會長）
 //   gcw_help_<userId>                         — 顯示存入說明
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
@@ -27,6 +26,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.
 
 import type { LooseResult } from "../../types/serviceResult";
 import type { ContainerBuilder } from "discord.js";
+import logger = require("../../utils/logger");
 type SettingsFail = LooseResult<Extract<Awaited<ReturnType<typeof warehouseSettingsService.updateSettings>>, { ok: false }>>;
 type WithdrawFail = LooseResult<Extract<Awaited<ReturnType<typeof warehouseService.withdraw>>, { ok: false }>>;
 
@@ -176,7 +176,7 @@ async function handleTakeModalSubmit(client: Client, interaction: ButtonInteract
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_WAREHOUSE] take modal 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_WAREHOUSE] take modal 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         warehouseView.buildErrorContainer({
@@ -301,7 +301,7 @@ async function handleConsignModalSubmit(client: Client, interaction: ButtonInter
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (e) {
-    console.log(`[GUILD_WAREHOUSE] consign modal 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_WAREHOUSE] consign modal 失敗：${errStack(e) || errMessage(e)}`);
     return interaction.editReply({
       components: [
         warehouseView.buildErrorContainer({

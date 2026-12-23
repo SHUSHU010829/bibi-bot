@@ -1,4 +1,3 @@
-import "colors";
 import { MessageFlags, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import {
@@ -22,6 +21,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, Guild, GuildMember, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
 import type { WithId } from "mongodb";
 import type { HostedEventDoc } from "../../types/db/hostedEvent";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -130,7 +130,7 @@ async function handleCreateConfirm(client: Client, interaction: ButtonInteractio
       flags: MessageFlags.IsComponentsV2,
     });
   } catch (err) {
-    console.log(`[ERROR] event create confirm: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`event create confirm: ${err}\n${errStack(err) || ""}`);
     await interaction
       .editReply({
         components: [buildNoticeContainer(`❌ ${errMessage(err) || err}`, "cancel")],
@@ -248,7 +248,7 @@ async function handleToggleOpenButton(client: Client, interaction: ButtonInterac
       components: [buildManagePanel(updated)],
     });
   } catch (err) {
-    console.log(`[ERROR] event toggle recruitment: ${err}`.red);
+    logger.error(`event toggle recruitment: ${err}`);
     await interaction.editReply({ content: `❌ ${errMessage(err) || err}`, components: [] });
   }
 }
@@ -282,7 +282,7 @@ async function handleCancelButton(client: Client, interaction: ButtonInteraction
       components: [],
     });
   } catch (err) {
-    console.log(`[ERROR] event cancel: ${err}`.red);
+    logger.error(`event cancel: ${err}`);
     await interaction.editReply({ content: `❌ ${errMessage(err) || err}`, components: [] });
   }
 }
@@ -534,7 +534,7 @@ async function finishSettle(client: Client, interaction: ButtonInteraction | Mod
       components: [],
     });
   } catch (err) {
-    console.log(`[ERROR] event settle: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`event settle: ${err}\n${errStack(err) || ""}`);
     await interaction
       .editReply({ content: `❌ ${errMessage(err) || err}`, components: [] })
       .catch(() => {});
@@ -608,7 +608,7 @@ async function handleEventInteraction(client: Client, interaction: ButtonInterac
       if (customId.startsWith("event_amounts_")) return await handleAmountsModal(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleEventInteraction (${customId}): ${error}\n${errStack(error) || ""}`.red);
+    logger.error(`handleEventInteraction (${customId}): ${error}\n${errStack(error) || ""}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: "❌ 處理活動互動時發生錯誤。" });

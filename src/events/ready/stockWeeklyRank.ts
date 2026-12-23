@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -16,6 +14,7 @@ import { hallButtonRow } from "../../features/stock/stockKingView";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const MEDALS = ["🥇", "🥈", "🥉"];
 
@@ -79,12 +78,12 @@ async function announceKing(
   const channelId = stockSystem?.reportChannelId || gameTitleService.announceChannelId();
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch((e) => {
-    console.log(`[STOCK] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
+    logger.warn(`[STOCK] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);
     return null;
   })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
-    console.log(`[STOCK] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`.yellow);
+    logger.warn(`[STOCK] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`);
     return;
   }
 
@@ -129,7 +128,7 @@ async function announceKing(
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   });
-  console.log(`[STOCK] 週冠公告已送出 guild=${guildId} channel=${channelId}`.cyan);
+  logger.info(`[STOCK] 週冠公告已送出 guild=${guildId} channel=${channelId}`);
 }
 
 async function processGuild(client: Client, guildId: string) {
@@ -174,13 +173,13 @@ async function processGuild(client: Client, guildId: string) {
 
   await stockKingService
     .recordAward(client, { guildId, window, ranking, dethroned, source: "weekly_cron" })
-    .catch((e) => console.log(`[STOCK] 週冠紀錄寫入失敗 guild=${guildId}: ${e?.message || e}`.yellow));
+    .catch((e) => logger.warn(`[STOCK] 週冠紀錄寫入失敗 guild=${guildId}: ${e?.message || e}`));
   // 紀錄寫入失敗時 count 會是 0，公告 / 私訊至少要算這次
   const reigns = Math.max(1, (await stockKingService.myReigns(client, guildId, winnerId)).reigns);
 
   if (stockSystem?.leaderboard?.announce !== false) {
     await announceKing(client, guildId, ranking, dethroned, reigns).catch((e) =>
-      console.log(`[STOCK] 週冠公告失敗 guild=${guildId}: ${e?.message || e}`.yellow),
+      logger.warn(`[STOCK] 週冠公告失敗 guild=${guildId}: ${e?.message || e}`),
     );
   }
 
@@ -197,7 +196,7 @@ async function processGuild(client: Client, guildId: string) {
     /* noop */
   }
 
-  console.log(`[STOCK] 操盤週冠結算 guild=${guildId} winner=${winnerId}（+${ranking[0].pnl}）`.cyan);
+  logger.info(`[STOCK] 操盤週冠結算 guild=${guildId} winner=${winnerId}（+${ranking[0].pnl}）`);
   return { guildId, winnerId };
 }
 
@@ -205,7 +204,7 @@ async function runWeeklyRank(client: Client) {
   const window = leaderboardService.previousWeekWindow();
   const guildIds = await guildsWithTrades(client, window);
   if (!guildIds.length) {
-    console.log(`[STOCK] 上週無成交紀錄，跳過操盤週冠結算`.gray);
+    logger.debug(`[STOCK] 上週無成交紀錄，跳過操盤週冠結算`);
     return { processed: 0 };
   }
   let processed = 0;
@@ -214,7 +213,7 @@ async function runWeeklyRank(client: Client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[STOCK] 操盤週冠結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
+      logger.warn(`[STOCK] 操盤週冠結算失敗 guild=${guildId}: ${errMessage(e)}`);
     }
   }
   return { processed };
@@ -249,7 +248,7 @@ async function stockWeeklyRank(client: Client) {
 
   setTimeout(() => {
     runWeeklyRank(client).catch((e) =>
-      console.log(`[STOCK] 開機補跑週冠結算失敗：${e?.message || e}`.yellow),
+      logger.warn(`[STOCK] 開機補跑週冠結算失敗：${e?.message || e}`),
     );
   }, cfg.catchupBootDelayMs || 2 * 60 * 1000).unref?.();
 }

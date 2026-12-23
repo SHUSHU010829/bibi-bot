@@ -1,9 +1,8 @@
-import "colors";
-
 import { bank } from "../../config";
 import * as goldService from "../../features/bank/goldService";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 一次性回填舊金庫成本基準。
 //
@@ -41,11 +40,10 @@ async function goldCostBackfill(client: Client) {
       { costBasis: { $exists: false } },
       { $set: { costBasis: 0, costBackfilledAt: new Date() } },
     );
-    console.log(
-      `[GOLD] 回填舊金庫成本基準 ${filled.modifiedCount} 筆（以今日賣出價 ${sell}/${bank.gold.unitLabel || "克"}）`.green,
-    );
+    logger.info(
+      `[GOLD] 回填舊金庫成本基準 ${filled.modifiedCount} 筆（以今日賣出價 ${sell}/${bank.gold.unitLabel || "克"}）`);
   } catch (e) {
-    console.log(`[GOLD] 金庫成本回填失敗：${errMessage(e) || e}`.yellow);
+    logger.warn(`[GOLD] 金庫成本回填失敗：${errMessage(e) || e}`);
   }
 }
 

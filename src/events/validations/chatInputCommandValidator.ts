@@ -1,5 +1,3 @@
-import "colors";
-
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -38,6 +36,7 @@ import { isGameRoom } from "../../features/gameRoom/service";
 import { recordUsage } from "../../utils/commandUsageTracker";
 import { errCode, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 賭場類指令冷卻較短，避免打斷遊戲節奏
 const CASINO_COMMANDS = new Set(["賭場"]);
@@ -62,7 +61,7 @@ async function safeReply(
     }
   } catch (replyErr) {
     if (errCode(replyErr) !== UNKNOWN_INTERACTION) {
-      console.log(`[ERROR] 回覆驗證訊息失敗：${replyErr}`.red);
+      logger.error(`回覆驗證訊息失敗：${replyErr}`);
     }
   }
 }
@@ -199,17 +198,15 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
     if (errCode(err) === UNKNOWN_INTERACTION) {
       // 互動已逾期，通常是指令在 3 秒內沒有 defer/reply。
       // 不要再嘗試回覆，避免再次拋出 10062 連鎖。
-      console.log(
-        `[WARN] ${cmdLabel} 互動已逾期（10062）— 指令在 3 秒內未呼叫 deferReply/reply。user=${userLabel}`
-          .yellow
-      );
+      logger.warn(
+        `${cmdLabel} 互動已逾期（10062）— 指令在 3 秒內未呼叫 deferReply/reply。user=${userLabel}`
+          );
       return;
     }
 
-    console.log(
-      `[ERROR] ${cmdLabel} 執行失敗 user=${userLabel}\n${errStack(err) || err}`
-        .red
-    );
+    logger.error(
+      `${cmdLabel} 執行失敗 user=${userLabel}\n${errStack(err) || err}`
+        );
     await safeReply(interaction, {
       content: "🔧 指令執行時發生錯誤，請稍後再試或呼叫舒舒！",
     });

@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -15,6 +14,7 @@ import {
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 function errorContainer(title: string, detail?: string | null, hint?: string | null) {
   const c = new ContainerBuilder()
@@ -151,7 +151,7 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
     }
     return;
   } catch (error) {
-    console.log(`[ERROR] 兌換所按鈕:\n${error}\n${errStack(error)}`.red);
+    logger.error(`兌換所按鈕:\n${error}\n${errStack(error)}`);
     return interaction
       .reply({ content: "🔧 兌換失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral })
       .catch(() => {});

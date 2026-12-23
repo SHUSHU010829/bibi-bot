@@ -12,7 +12,6 @@
 //   gcx_bld_cancel|<viewerId>                                     — 取消
 //   gcx_bld_back|<guildClubId>                                    — 回建築主面板
 
-import "colors";
 import { MessageFlags } from "discord.js";
 import { deferUpdateSafe } from "../../utils/safeAck";
 
@@ -32,6 +31,7 @@ import type { LooseResult } from "../../types/serviceResult";
 import type { ContainerBuilder } from "discord.js";
 import type { WithId } from "mongodb";
 import type { GuildClub } from "../../types/db/guildClub";
+import logger = require("../../utils/logger");
 // 失敗訊息的參數一律從 service 的回傳推
 // 熔爐的錯誤訊息同時服務「打造 / 升熔爐 / 升精煉」三支
 type ForgeResults =
@@ -682,7 +682,7 @@ async function handleGuildExpansionButton(client: Client, interaction: ButtonInt
     if (prefix === "gcx_banquet_open") return await handleBanquetOpen(client, interaction);
     if (prefix === "gcx_banquet_confirm") return await handleBanquetConfirm(client, interaction);
   } catch (e) {
-    console.log(`[GUILD_EXPANSION] ${id} 失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[GUILD_EXPANSION] ${id} 失敗：${errStack(e) || errMessage(e)}`);
     try {
       const view = expansionView.buildSimpleError({
         title: "❌ 操作出錯",

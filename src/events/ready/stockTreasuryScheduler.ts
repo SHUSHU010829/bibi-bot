@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -15,6 +13,7 @@ import { rollingWindow } from "../../features/stock/leaderboardService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 function treasuryCfg() {
   return stockSystem?.treasury || {};
@@ -205,11 +204,10 @@ async function processGuild(client: Client, guildId: string) {
 
   const after = await treasuryService.getTreasury(client, guildId);
   await announce(client, guildId, raffle, rebate, after.balance || 0).catch((e) =>
-    console.log(`[STOCK] treasury 回饋公告失敗 guild=${guildId}: ${e?.message || e}`.yellow),
+    logger.warn(`[STOCK] treasury 回饋公告失敗 guild=${guildId}: ${e?.message || e}`),
   );
-  console.log(
-    `[STOCK] 國庫回饋 guild=${guildId} 抽獎 ${raffle.paid} / 回饋 ${rebate.paid}`.cyan,
-  );
+  logger.info(
+    `[STOCK] 國庫回饋 guild=${guildId} 抽獎 ${raffle.paid} / 回饋 ${rebate.paid}`);
   return { guildId };
 }
 
@@ -224,7 +222,7 @@ async function runTreasuryDraw(client: Client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[STOCK] 國庫回饋失敗 guild=${guildId}: ${errMessage(e) || e}`.yellow);
+      logger.warn(`[STOCK] 國庫回饋失敗 guild=${guildId}: ${errMessage(e) || e}`);
     }
   }
   return { processed };

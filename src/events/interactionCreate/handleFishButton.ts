@@ -4,7 +4,6 @@
 //   fish_sell_<ownerId>_<fishKey>   — 從 /釣魚 或 /魚袋 的結果直接賣掉一種魚（全部）
 //   fish_bag_<ownerId>              — 顯示目前魚袋（ephemeral follow-up）
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   ContainerBuilder,
@@ -23,6 +22,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { deferReplySafe } from "../../utils/safeAck";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 const SELL_PREFIX = "fish_sell_";
 const BAG_PREFIX  = "fish_bag_";
 
@@ -105,7 +105,7 @@ async function handleFishButton(client: Client, interaction: ButtonInteraction) 
       });
 
     } catch (err) {
-      console.log(`[ERROR] fish_sell button:\n${err}`.red);
+      logger.error(`fish_sell button:\n${err}`);
       await interaction.editReply("🔧 賣魚失敗，請稍後再試。").catch(() => {});
     }
     return;
@@ -137,7 +137,7 @@ async function handleFishButton(client: Client, interaction: ButtonInteraction) 
       });
       await interaction.editReply(view);
     } catch (err) {
-      console.log(`[ERROR] fish_bag button:\n${err}`.red);
+      logger.error(`fish_bag button:\n${err}`);
       await interaction.editReply("🔧 查詢失敗，請稍後再試。").catch(() => {});
     }
     return;

@@ -1,4 +1,3 @@
-import "colors";
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -14,6 +13,7 @@ type VaultStatus = Awaited<ReturnType<typeof goldService.getVaultStatus>>;
 type GraceAction = Awaited<ReturnType<typeof vaultGraceService.step>>;
 import * as vaultGraceService from "../../features/bank/vaultGraceService";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 金庫容量上限的寬限期執行：每天掃一次超出上限的金庫，
 // 第一次發 DM 通知並開始倒數，期限內每天提醒，期限到把賣得掉的超額克數強制折現。
@@ -152,17 +152,16 @@ async function sweepOnce(client: Client) {
     if (!sent) tally.dmFailed += 1;
   });
 
-  console.log(
+  logger.info(
     `[GOLD-CAP] 寬限期掃描完成：通知 ${tally.notice}、提醒 ${tally.remind}、折現 ${tally.liquidated}、失敗 ${tally.failed}（DM 失敗 ${tally.dmFailed}）`
-      .cyan,
-  );
+      );
 }
 
 async function goldVaultGraceScheduler(client: Client) {
   if (!bank?.gold?.enabled) return;
   const g = vaultGraceService.graceCfg();
   if (g.enabled === false) {
-    console.log(`[GOLD-CAP] 金庫寬限期未啟用，跳過排程`.gray);
+    logger.debug(`[GOLD-CAP] 金庫寬限期未啟用，跳過排程`);
     return;
   }
 
@@ -176,7 +175,7 @@ async function goldVaultGraceScheduler(client: Client) {
 
   // 啟動後補跑一次：上線當天就把通知發出去、開始倒數，不必等到隔天。
   setTimeout(() => {
-    sweepOnce(client).catch((e) => console.log(`[GOLD-CAP] 啟動補跑失敗：${e.message}`.red));
+    sweepOnce(client).catch((e) => logger.error(`[GOLD-CAP] 啟動補跑失敗：${e.message}`));
   }, g.startupDelayMs ?? 60000);
 }
 

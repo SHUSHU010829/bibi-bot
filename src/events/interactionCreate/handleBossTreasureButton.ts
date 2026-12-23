@@ -2,11 +2,11 @@
 //
 // 開寶箱：boss_chest_<bossId>_<treasureId>（公用，先搶先贏，無 owner 鎖）
 // 賭局：boss_gtake_ / boss_groll_ <bossId>_<treasureId>_<userId>（owner 鎖，只有戰利品擁有者能操作）
-import "colors";
 import { MessageFlags } from "discord.js";
 import * as bossTreasure from "../../features/boss/bossTreasure";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleBossTreasureButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -24,7 +24,7 @@ async function handleBossTreasureButton(client: Client, interaction: ButtonInter
       await bossTreasure.claim(client, interaction);
     }
   } catch (e) {
-    console.log(`[BOSS] 寶箱按鈕處理失敗：${errStack(e) || errMessage(e)}`.red);
+    logger.error(`[BOSS] 寶箱按鈕處理失敗：${errStack(e) || errMessage(e)}`);
     const payload = {
       content: "❌ 開寶箱時出了點狀況，請稍後再試。",
       flags: MessageFlags.Ephemeral as const,

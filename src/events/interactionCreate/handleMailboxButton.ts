@@ -1,4 +1,3 @@
-import "colors";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -14,6 +13,7 @@ const { buildMailboxView } = mailboxCommand;
 import { deferReplySafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 const CLAIM_PREFIX = "mailbox_claim_";
 
@@ -115,7 +115,7 @@ async function handleMailboxButton(client: Client, interaction: ButtonInteractio
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   } catch (error) {
-    console.log(`[ERROR] handleMailboxButton:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleMailboxButton:\n${error}\n${errStack(error)}`);
     if (interaction.deferred || interaction.replied) {
       await interaction.editReply({ content: "🔧 領取失敗，請呼叫舒舒！" }).catch(() => {});
     } else {

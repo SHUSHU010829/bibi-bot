@@ -1,4 +1,3 @@
-import "colors";
 import axios from "axios";
 import {
 AttachmentBuilder,
@@ -14,6 +13,7 @@ import { weekWindowsFor } from "../../features/rssWeeklyThreads/weekWindow";
 import { getOrCreateWeeklyThread } from "../../features/rssWeeklyThreads/threadManager";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, Message, TextChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 const MAX_IMAGES = 4;
 
@@ -45,7 +45,7 @@ const downloadImage = async (url: string, filename: string) => {
     });
     return new AttachmentBuilder(Buffer.from(res.data), { name: filename });
   } catch (err) {
-    console.log(`[WARN] 周表轉貼圖片下載失敗 ${url}: ${errMessage(err)}`.yellow);
+    logger.warn(`周表轉貼圖片下載失敗 ${url}: ${errMessage(err)}`);
     return null;
   }
 };
@@ -88,7 +88,7 @@ async function weeklyScheduleForward(client: Client, message: Message) {
     rssWeeklySchedule.timezone,
   );
   if (!range) {
-    console.log(`[WEEKLY] 轉貼訊息首行無法解析日期，略過：${firstLine}`.gray);
+    logger.debug(`[WEEKLY] 轉貼訊息首行無法解析日期，略過：${firstLine}`);
     return;
   }
 
@@ -97,7 +97,7 @@ async function weeklyScheduleForward(client: Client, message: Message) {
 
   const imageUrls = collectImageUrls(message).slice(0, MAX_IMAGES);
   if (!imageUrls.length) {
-    console.log(`[WEEKLY] 轉貼週表無圖片，略過：${firstLine}`.gray);
+    logger.debug(`[WEEKLY] 轉貼週表無圖片，略過：${firstLine}`);
     return;
   }
 
@@ -106,9 +106,8 @@ async function weeklyScheduleForward(client: Client, message: Message) {
     | TextChannel
     | undefined;
   if (!channel) {
-    console.log(
-      `[ERROR] 周表轉貼: 找不到目標頻道 ${rssWeeklySchedule.channelId}`.red,
-    );
+    logger.error(
+      `周表轉貼: 找不到目標頻道 ${rssWeeklySchedule.channelId}`);
     return;
   }
 
@@ -147,17 +146,15 @@ async function weeklyScheduleForward(client: Client, message: Message) {
           })
           .catch((err) => {
             if (err.code !== 11000) {
-              console.log(`[WARN] 周表轉貼 dedup 寫入失敗 ${err.message}`.yellow);
+              logger.warn(`周表轉貼 dedup 寫入失敗 ${err.message}`);
             }
           });
       }
-      console.log(
-        `[WEEKLY] Discord 轉貼 → ${win.label} 已貼 (${imageUrls.length} 張)`.cyan,
-      );
+      logger.info(
+        `[WEEKLY] Discord 轉貼 → ${win.label} 已貼 (${imageUrls.length} 張)`);
     } catch (err) {
-      console.log(
-        `[ERROR] 周表轉貼貼文失敗 thread=${win.label}: ${errMessage(err)}`.red,
-      );
+      logger.error(
+        `周表轉貼貼文失敗 thread=${win.label}: ${errMessage(err)}`);
     }
   }
 }

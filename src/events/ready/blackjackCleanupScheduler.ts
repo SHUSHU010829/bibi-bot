@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每分鐘掃 expiresAt 過期但 status 還是 playing 的局，
 // 視為玩家中途跑掉 → 退回 bet（含 double 過的部分）並標記 abandoned。
@@ -66,9 +65,8 @@ async function sweepOnce(client: Client) {
     });
 
     refunded += 1;
-    console.log(
-      `[BJ] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`.gray
-    );
+    logger.debug(
+      `[BJ] 退回未完成局 user=${g.userId} game=${g.gameId} refund=${refund}`);
   }
   return { refunded };
 }

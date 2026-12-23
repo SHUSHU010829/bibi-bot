@@ -1,4 +1,3 @@
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   ActionRowBuilder,
@@ -46,6 +45,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMen
 import { fetchGuildMember } from "../../utils/memberRoles";
 import type { LooseResult } from "../../types/serviceResult";
 import type { ShopItem } from "../../features/shop/catalog";
+import logger = require("../../utils/logger");
 type BuyResult = LooseResult<Awaited<ReturnType<typeof buyItem>>>;
 type BuySuccess = Extract<Awaited<ReturnType<typeof buyItem>>, { ok: true }>;
 
@@ -516,7 +516,7 @@ async function handleEquipFromInventorySelect(
     });
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] refresh backpack view: ${err}`.red);
+    logger.error(`refresh backpack view: ${err}`);
   }
 
   await interaction
@@ -723,7 +723,7 @@ async function handleShopInteraction(client: Client, interaction: ButtonInteract
       return handleCustomColorModalSubmit(client, interaction);
     }
   } catch (error) {
-    console.log(`[ERROR] handleShopInteraction:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleShopInteraction:\n${error}\n${errStack(error)}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: "🔧 處理商店互動時發生錯誤" });

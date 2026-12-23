@@ -1,7 +1,6 @@
 // 從 /背包 探險道具區點「使用 1 張」藏寶圖
 // customId: use_treasure_map_<ownerId>
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   MessageFlags,
@@ -20,6 +19,7 @@ import { appendNav } from "../../features/playerStatus/statusNav";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleUseTreasureMap(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -100,7 +100,7 @@ async function handleUseTreasureMap(client: Client, interaction: ButtonInteracti
     appendNav(view, interaction.user.id, "backpack");
     await interaction.editReply(view).catch(() => {});
   } catch (err) {
-    console.log(`[ERROR] use_treasure_map handler:\n${err}\n${errStack(err)}`.red);
+    logger.error(`use_treasure_map handler:\n${err}\n${errStack(err)}`);
     await interaction.followUp({
       content: "🔧 使用失敗，請呼叫舒舒！",
       flags: MessageFlags.Ephemeral,

@@ -1,4 +1,3 @@
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
@@ -17,6 +16,7 @@ import { consume } from "../../utils/rateLimiter";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 import type { QuizGameDoc } from "../../types/db/quiz";
+import logger = require("../../utils/logger");
 
 function isQuizInteraction(customId: string) {
   return (
@@ -137,7 +137,7 @@ async function handleLockButton(client: Client, interaction: ButtonInteraction) 
       `🔒 已截止作答。請按訊息上的「公布 A/B/C/D」公布正確答案並結算。`
     );
   } catch (err) {
-    console.log(`[ERROR] quiz lock: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`quiz lock: ${err}\n${errStack(err) || ""}`);
     await interaction.editReply(`❌ ${errMessage(err) || err}`).catch(() => {});
   }
 }
@@ -190,7 +190,7 @@ async function handleRevealButton(client: Client, interaction: ButtonInteraction
       );
     }
   } catch (err) {
-    console.log(`[ERROR] quiz reveal: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`quiz reveal: ${err}\n${errStack(err) || ""}`);
     await interaction.editReply(`❌ ${errMessage(err) || err}`).catch(() => {});
   }
 }
@@ -248,7 +248,7 @@ async function handleSetAnswerButton(client: Client, interaction: ButtonInteract
       );
     }
   } catch (err) {
-    console.log(`[ERROR] prediction setans: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`prediction setans: ${err}\n${errStack(err) || ""}`);
     await interaction.editReply(`❌ ${errMessage(err) || err}`).catch(() => {});
   }
 }
@@ -278,7 +278,7 @@ async function handleCancelButton(client: Client, interaction: ButtonInteraction
       `🚫 ${labelOf(cancelled)}已取消，獎金 ${net.toLocaleString()} credits 已退還。${feeLine}`
     );
   } catch (err) {
-    console.log(`[ERROR] quiz cancel: ${err}\n${errStack(err) || ""}`.red);
+    logger.error(`quiz cancel: ${err}\n${errStack(err) || ""}`);
     await interaction.editReply(`❌ ${errMessage(err) || err}`).catch(() => {});
   }
 }
@@ -310,7 +310,7 @@ async function handleQuizInteraction(client: Client, interaction: ButtonInteract
     if (customId.startsWith("quiz_end_")) return handleRevealButton(client, interaction);
     if (customId.startsWith("quiz_cancel_")) return handleCancelButton(client, interaction);
   } catch (error) {
-    console.log(`[ERROR] handleQuizInteraction (${customId}): ${error}\n${errStack(error) || ""}`.red);
+    logger.error(`handleQuizInteraction (${customId}): ${error}\n${errStack(error) || ""}`);
     try {
       if (interaction.deferred || interaction.replied) {
         await interaction.editReply({ content: "❌ 處理互動時發生錯誤。" });

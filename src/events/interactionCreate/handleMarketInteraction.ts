@@ -1,4 +1,3 @@
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   ActionRowBuilder,
@@ -66,6 +65,7 @@ import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMen
 
 
 import type { LooseResult } from "../../types/serviceResult";
+import logger = require("../../utils/logger");
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
 // TS 沒辦法在使用處跟著窄化，所以 values / fields / showModal 維持 as 轉型。
 const PAGE_SIZE = 5;
@@ -872,7 +872,7 @@ async function handleMarketInteraction(client: Client, interaction: ButtonIntera
     }
 
   } catch (error) {
-    console.log(`[ERROR] handleMarketInteraction:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleMarketInteraction:\n${error}\n${errStack(error)}`);
     try {
       const errMsg = {
         content: "🔧 操作失敗，請稍後再試。",

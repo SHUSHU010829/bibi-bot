@@ -1,8 +1,8 @@
-import "colors";
 import { levelSystem } from "../../config";
 import grantXp = require("../../features/leveling/grantXp");
 import { errStack } from "../../utils/errorInfo";
 import type { Client, GuildMember, PartialGuildMember } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function serverBoostGrant(
   client: Client,
@@ -52,13 +52,12 @@ async function serverBoostGrant(
     });
 
     if (result) {
-      console.log(
+      logger.info(
         `[BOOST] ${newMember.user.username} 加成伺服器 (+${cfg.grantOnBoost} XP) Lv.${result.before} → Lv.${result.after}`
-          .magenta,
-      );
+          );
     }
   } catch (error) {
-    console.log(`[ERROR] serverBoostGrant:\n${error}\n${errStack(error)}`.red);
+    logger.error(`serverBoostGrant:\n${error}\n${errStack(error)}`);
   }
 }
 

@@ -1,5 +1,3 @@
-import "colors";
-
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -11,6 +9,7 @@ import { mining } from "../../config";
 import * as orePriceEngine from "../../features/oreMarket/orePriceEngine";
 import { registerCron } from "../../utils/cronRegistry";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 function fmtDate(dateStr: string | null | undefined) {
   if (!dateStr || dateStr.length !== 8) return dateStr || "";
@@ -52,7 +51,7 @@ async function announce(client: Client, date: string, prices: Record<string, num
 
   await channel
     .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
-    .catch((e) => console.log(`[MARKET] 行情公告發送失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`[MARKET] 行情公告發送失敗：${e.message}`));
 }
 
 async function runDailyMarket(client: Client) {

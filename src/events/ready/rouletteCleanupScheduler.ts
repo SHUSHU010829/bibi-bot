@@ -1,11 +1,10 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
 import { notifyAbandon } from "../../features/casino/notifyAbandon";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每分鐘掃 expiresAt 過期但 status 還是 'betting' 的局，
 // 視為玩家放棄 → 全額退回 totalBudget 並標記 abandoned。
@@ -60,9 +59,8 @@ async function sweepOnce(client: Client) {
     });
 
     refunded += 1;
-    console.log(
-      `[ROULETTE] 退回逾時局 user=${g.userId} game=${g.gameId} refund=${g.totalBudget}`.gray
-    );
+    logger.debug(
+      `[ROULETTE] 退回逾時局 user=${g.userId} game=${g.gameId} refund=${g.totalBudget}`);
   }
   return { refunded };
 }

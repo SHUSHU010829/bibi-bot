@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 
 import { casino } from "../../config";
@@ -10,6 +8,7 @@ closeTable,
 } from "../../features/casino/poker/service";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function sweepTables(client: Client) {
   if (!client.pokerGamesCollection) return { closed: 0 };
@@ -23,14 +22,13 @@ async function sweepTables(client: Client) {
     const doc = await cursor.next();
     // hasNext() 已經確認還有文件，next() 不會回 null
     if (!doc) break;
-    console.log(
-      `[POKER] 牌桌逾時 gameId=${doc.gameId} status=${doc.status} thread=${doc.threadId}`.gray
-    );
+    logger.debug(
+      `[POKER] 牌桌逾時 gameId=${doc.gameId} status=${doc.status} thread=${doc.threadId}`);
     try {
       await closeTable(client, doc, { reason: "abandoned_timeout" });
       closed += 1;
     } catch (e) {
-      console.log(`[POKER] closeTable 失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
+      logger.error(`[POKER] closeTable 失敗 gameId=${doc.gameId}: ${errMessage(e)}`);
     }
   }
   return { closed };
@@ -71,7 +69,7 @@ async function sweepActions(client: Client) {
       );
       warned += 1;
     } catch (e) {
-      console.log(`[POKER] 倒數提醒失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
+      logger.error(`[POKER] 倒數提醒失敗 gameId=${doc.gameId}: ${errMessage(e)}`);
     }
   }
 
@@ -89,7 +87,7 @@ async function sweepActions(client: Client) {
       await autoActOnTimeout(client, doc);
       autoActed += 1;
     } catch (e) {
-      console.log(`[POKER] auto-fold 失敗 gameId=${doc.gameId}: ${errMessage(e)}`.red);
+      logger.error(`[POKER] auto-fold 失敗 gameId=${doc.gameId}: ${errMessage(e)}`);
     }
   }
   return { warned, autoActed };

@@ -21,7 +21,6 @@
 //   farm_fertsel_<ownerId>_<plotIndex>   — 玩家選擇要施的肥料
 //   farm_fertallsel_<ownerId>            — 一鍵施肥的肥料選擇
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   ContainerBuilder,
@@ -64,6 +63,7 @@ import { deferReplySafe } from "../../utils/safeAck";
 import type { MiningProfileDoc } from "../../types/db";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, SendableChannels, StringSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 失敗訊息表：標題、說明、提示（沒有提示的那一欄寫 null）
 type ErrorLines = [string, string, string | null];
@@ -1574,7 +1574,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       });
     }
   } catch (error) {
-    console.log(`[ERROR] handleFarmButton:\n${error}\n${errStack(error)}`.red);
+    logger.error(`handleFarmButton:\n${error}\n${errStack(error)}`);
     const fallback = errContainer("🔧 操作失敗", "發生未預期錯誤。", "請呼叫舒舒！");
     await replyEphemeralContainer(interaction, fallback).catch(() => {});
   }

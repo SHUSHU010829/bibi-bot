@@ -3,12 +3,12 @@
 // 2. 已記錄且為空的頻道 → 刪除頻道與紀錄
 // 3. 同分類底下存在但未記錄的疑似動態頻道 → adopt 進紀錄（owner 改為 bot 自己，
 //    避免冷啟動後孤兒頻道再也無法自動清理）
-import "colors";
 
 import { ChannelType } from "discord.js";
 import { createVoiceChannelId, voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
 import type { Client, ClientUser, VoiceBasedChannel } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function reconcileDynamicVoice(client: Client) {
   if (!createVoiceChannelId) return;
@@ -48,9 +48,8 @@ async function reconcileDynamicVoice(client: Client) {
         deleted++;
       }
     } catch (error) {
-      console.log(
-        `[ERROR] reconcile dynamic voice ${channelId}: ${error}`.red,
-      );
+      logger.error(
+        `reconcile dynamic voice ${channelId}: ${error}`);
     }
   }
 
@@ -91,17 +90,16 @@ async function reconcileDynamicVoice(client: Client) {
       }
     }
   } catch (error) {
-    console.log(`[ERROR] adopt orphan voice channels: ${error}`.red);
+    logger.error(`adopt orphan voice channels: ${error}`);
   }
 
   if (removed || deleted || adopted) {
-    console.log(
+    logger.info(
       `[VOICE] reconcile：刪除 ${deleted} / 清紀錄 ${removed} / adopt ${adopted}`
-        .cyan,
-    );
+        );
   }
 
-  console.log(`[SYSTEM] 動態語音頻道對齊完成！`.green);
+  logger.info(`[SYSTEM] 動態語音頻道對齊完成！`);
 }
 
 export = reconcileDynamicVoice;

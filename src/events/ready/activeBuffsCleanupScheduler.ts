@@ -1,7 +1,6 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每 30 分鐘從 userCoinsCollection.activeBuffs 移除已過期項目，避免 array 無限膨脹。
 // 過期 buff 在讀取（getActiveBuffMultiplier）時本來就會被忽略，這個 job 只處理儲存清理。
@@ -19,9 +18,8 @@ async function sweepOnce(client: Client) {
   );
 
   if (result.modifiedCount > 0) {
-    console.log(
-      `[BUFFS] 清掉過期 activeBuffs：${result.modifiedCount} 位玩家`.gray,
-    );
+    logger.debug(
+      `[BUFFS] 清掉過期 activeBuffs：${result.modifiedCount} 位玩家`);
   }
   return { cleaned: result.modifiedCount || 0 };
 }

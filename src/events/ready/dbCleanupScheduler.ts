@@ -1,7 +1,7 @@
-import "colors";
 import { registerCron } from "../../utils/cronRegistry";
 import { dbMaintenance, casino } from "../../config";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每日資料庫瘦身：處理「無法用純 TTL 索引清理」的終態資料。
 //
@@ -39,9 +39,8 @@ async function cleanupLotteryTickets(client: Client) {
     const res = await client.lotteryTicketsCollection
       .deleteMany({ drawId: draw.drawId })
       .catch((e) => {
-        console.log(
-          `[DB-CLEANUP] LotteryTickets ${draw.drawId} 清理失敗：${e.message}`.red,
-        );
+        logger.error(
+          `[DB-CLEANUP] LotteryTickets ${draw.drawId} 清理失敗：${e.message}`);
         return { deletedCount: 0 };
       });
     removed += res.deletedCount || 0;
@@ -61,7 +60,7 @@ async function cleanupOnce(client: Client) {
         settled_at: { $lt: cutoff },
       })
       .catch((e) => {
-        console.log(`[DB-CLEANUP] BossEvents 清理失敗：${e.message}`.red);
+        logger.error(`[DB-CLEANUP] BossEvents 清理失敗：${e.message}`);
         return { deletedCount: 0 };
       });
     result.boss = res.deletedCount || 0;
@@ -78,7 +77,7 @@ async function cleanupOnce(client: Client) {
         updated_at: { $lt: cutoff },
       })
       .catch((e) => {
-        console.log(`[DB-CLEANUP] WantedList 清理失敗：${e.message}`.red);
+        logger.error(`[DB-CLEANUP] WantedList 清理失敗：${e.message}`);
         return { deletedCount: 0 };
       });
     result.wanted = res.deletedCount || 0;
@@ -88,10 +87,9 @@ async function cleanupOnce(client: Client) {
   result.lotteryTickets = await cleanupLotteryTickets(client);
 
   if (result.boss || result.wanted || result.lotteryTickets) {
-    console.log(
+    logger.info(
       `[DB-CLEANUP] 清理終態資料：BossEvents ${result.boss} 筆、WantedList ${result.wanted} 筆、樂透舊票 ${result.lotteryTickets} 筆`
-        .cyan,
-    );
+        );
   }
   return result;
 }
@@ -109,7 +107,7 @@ function dbCleanupScheduler(client: Client) {
   // 延遲讓 connectDb 掛好 collection、避開啟動當下的負載尖峰。
   setTimeout(() => {
     cleanupOnce(client).catch((err) => {
-      console.log(`[DB-CLEANUP] 啟動補跑失敗：${err.message}`.red);
+      logger.error(`[DB-CLEANUP] 啟動補跑失敗：${err.message}`);
     });
   }, 30 * 1000);
 }

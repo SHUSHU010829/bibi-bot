@@ -6,7 +6,6 @@
 //   cookGo_<userId>_<recipeId>_<mode>_<amt>      — 確認後真正烹飪
 //   cookCancel_<userId>_<category>               — 取消，回到廚房分頁
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import {
   MessageFlags,
@@ -24,6 +23,7 @@ import * as cookView from "../../features/fishing/cookView";
 import applyQuestHooks = require("../../features/quests/applyQuestHooks");
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, ModalSubmitInteraction, StringSelectMenuInteraction } from "discord.js";
+import logger = require("../../utils/logger");
 
 
 // 這支 handler 同時吃多種互動；isBtn / isSelect 之類的旗標在函式開頭就算好，
@@ -178,7 +178,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
     try {
       await executeCook(client, interaction, recipeId, useCoal, qty);
     } catch (err) {
-      console.log(`[ERROR] cookModal handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookModal handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -198,7 +198,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
     try {
       await refreshKitchen(client, interaction, category);
     } catch (err) {
-      console.log(`[ERROR] cookTab handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookTab handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -215,7 +215,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
     try {
       await showCustomModal(client, interaction, recipeId);
     } catch (err) {
-      console.log(`[ERROR] cookCustom handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookCustom handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -248,7 +248,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
       });
       await interaction.editReply(view);
     } catch (err) {
-      console.log(`[ERROR] cookConfirm handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookConfirm handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -279,7 +279,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
       }
       await executeCook(client, interaction, recipeId, useCoal, qty);
     } catch (err) {
-      console.log(`[ERROR] cookGo handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookGo handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }
@@ -294,7 +294,7 @@ async function handleCookButton(client: Client, interaction: ButtonInteraction |
     try {
       await refreshKitchen(client, interaction, COOK_CAT_IDS.includes(category) ? category : undefined);
     } catch (err) {
-      console.log(`[ERROR] cookCancel handler:\n${err}\n${errStack(err)}`.red);
+      logger.error(`cookCancel handler:\n${err}\n${errStack(err)}`);
     }
     return;
   }

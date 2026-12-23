@@ -1,7 +1,6 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每 10 分鐘掃過期 inventory：
 // - role_color: 拔掉 Discord 身份組 + 標記 inventory expired
@@ -59,11 +58,10 @@ async function sweepOnce(client: Client) {
       );
 
       expired += 1;
-      console.log(
-        `[SHOP] 過期道具：user=${inv.userId} item=${inv.itemId} type=${inv.type}`.gray,
-      );
+      logger.debug(
+        `[SHOP] 過期道具：user=${inv.userId} item=${inv.itemId} type=${inv.type}`);
     } catch (e) {
-      console.log(`[ERROR] shop expiry handle inv ${inv._id}: ${e}`.red);
+      logger.error(`shop expiry handle inv ${inv._id}: ${e}`);
     }
   }
   return { expired };

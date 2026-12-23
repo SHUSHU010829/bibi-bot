@@ -1,22 +1,21 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import { stockSystem } from "../../config";
 import { runDailyScan } from "../../features/stock/delistService";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function stockDelistScheduler(client: Client) {
   if (!stockSystem?.enabled) {
-    console.log(`[STOCK-DELIST] 股市系統未啟用，跳過下市排程`.gray);
+    logger.debug(`[STOCK-DELIST] 股市系統未啟用，跳過下市排程`);
     return;
   }
   const cfg = stockSystem?.delisting;
   if (!cfg?.enabled) {
-    console.log(`[STOCK-DELIST] 下市機制未啟用，跳過排程`.gray);
+    logger.debug(`[STOCK-DELIST] 下市機制未啟用，跳過排程`);
     return;
   }
   if (!client.stockMarketCollection) {
-    console.log(`[STOCK-DELIST] DB 未連線，跳過下市排程`.yellow);
+    logger.warn(`[STOCK-DELIST] DB 未連線，跳過下市排程`);
     return;
   }
 

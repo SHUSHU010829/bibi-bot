@@ -1,11 +1,10 @@
-import "colors";
-
 import config = require("../../config");
 import * as store from "../../features/kobo99/store";
 import { parseInboxMessage } from "../../features/kobo99/inbox";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client, Message } from "discord.js";
 import type { Kobo99Book } from "../../types/db";
+import logger = require("../../utils/logger");
 
 // ============================================================
 // 每日 99 書單收件頻道（Kobo / Readmoo）
@@ -80,9 +79,9 @@ async function kobo99Inbox(client: Client, message: Message) {
 
     await message.react("✅").catch(() => {});
     await message.reply([...saved, ...notes].join("\n")).catch(() => {});
-    console.log(`[INFO] Kobo99 收件頻道：${saved.join("；")}`.cyan);
+    logger.info(`Kobo99 收件頻道：${saved.join("；")}`);
   } catch (err) {
-    console.log(`[ERROR] Kobo99 收件頻道處理失敗：${errStack(err) || errMessage(err)}`.red);
+    logger.error(`Kobo99 收件頻道處理失敗：${errStack(err) || errMessage(err)}`);
     await message.react("❌").catch(() => {});
   }
 }

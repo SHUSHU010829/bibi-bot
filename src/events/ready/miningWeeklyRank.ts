@@ -1,5 +1,3 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import {
 ContainerBuilder,
@@ -14,6 +12,7 @@ import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import logger = require("../../utils/logger");
 
 const KING_TITLE = "mine_king";
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -71,12 +70,12 @@ async function announceKing(
   const channelId = gameTitleService.announceChannelId();
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch((e) => {
-    console.log(`[MINING] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`.yellow);
+    logger.warn(`[MINING] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);
     return null;
   })) as SendableChannels | null;
   if (!channel) return;
   if (!channel.isTextBased?.()) {
-    console.log(`[MINING] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`.yellow);
+    logger.warn(`[MINING] 週冠公告頻道 ${channelId} 不是文字頻道，公告未發出`);
     return;
   }
 
@@ -164,7 +163,7 @@ async function processGuild(client: Client, guildId: string) {
   const winnerLabel = plainifyUserMentions(guild, `<@${winnerId}>`);
   const dethroned = await dethronePrevious(client, guildId, winnerId, winnerLabel);
   await announceKing(client, guildId, winnerId, ranking, championCount, dethroned).catch((e) =>
-    console.log(`[MINING] 週冠公告失敗 guild=${guildId}: ${e?.message || e}`.yellow),
+    logger.warn(`[MINING] 週冠公告失敗 guild=${guildId}: ${e?.message || e}`),
   );
 
   // 新王 DM 通知
@@ -186,7 +185,7 @@ async function processGuild(client: Client, guildId: string) {
     .check(client, { userId: winnerId, guildId }, ["mining"])
     .catch(() => {});
 
-  console.log(`[MINING] 週冠結算 guild=${guildId} winner=${winnerId}（第 ${championCount} 次）`.cyan);
+  logger.info(`[MINING] 週冠結算 guild=${guildId} winner=${winnerId}（第 ${championCount} 次）`);
   return { guildId, winnerId, championCount };
 }
 
@@ -194,7 +193,7 @@ async function runWeeklyRank(client: Client) {
   const window = rankService.previousWeekWindow();
   const guildIds = await guildsWithLogs(client, window);
   if (!guildIds.length) {
-    console.log(`[MINING] 上週無挖礦紀錄，跳過週冠結算`.gray);
+    logger.debug(`[MINING] 上週無挖礦紀錄，跳過週冠結算`);
     return { processed: 0 };
   }
   let processed = 0;
@@ -203,7 +202,7 @@ async function runWeeklyRank(client: Client) {
       const r = await processGuild(client, guildId);
       if (r) processed += 1;
     } catch (e) {
-      console.log(`[MINING] 週冠結算失敗 guild=${guildId}: ${errMessage(e)}`.yellow);
+      logger.warn(`[MINING] 週冠結算失敗 guild=${guildId}: ${errMessage(e)}`);
     }
   }
   return { processed };
@@ -236,7 +235,7 @@ async function miningWeeklyRank(client: Client) {
 
   setTimeout(() => {
     runWeeklyRank(client).catch((e) =>
-      console.log(`[MINING] 開機補跑週冠結算失敗：${e?.message || e}`.yellow),
+      logger.warn(`[MINING] 開機補跑週冠結算失敗：${e?.message || e}`),
     );
   }, cfg.catchupBootDelayMs || 2 * 60 * 1000).unref?.();
 }

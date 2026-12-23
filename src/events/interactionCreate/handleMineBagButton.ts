@@ -3,7 +3,6 @@
 // 按鈕 customId = mine_bag_<ownerId>（見 commands/mining/mine.js）。
 // 以 ephemeral follow-up 顯示礦石分類的背包，不覆蓋原本的挖礦結果訊息。
 
-import "colors";
 import { displayNameOf } from "../../utils/memberRoles";
 import { MessageFlags } from "discord.js";
 
@@ -13,6 +12,7 @@ const { parseMineBagId } = mineCommand;
 import { buildBackpackView } from "../../features/shop/backpackView";
 import { deferReplySafe } from "../../utils/safeAck";
 import type { ButtonInteraction, Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function handleMineBagButton(client: Client, interaction: ButtonInteraction) {
   if (!interaction.isButton()) return;
@@ -43,7 +43,7 @@ async function handleMineBagButton(client: Client, interaction: ButtonInteractio
     });
     await interaction.editReply(view);
   } catch (err) {
-    console.log(`[ERROR] mine_bag button:\n${err}`.red);
+    logger.error(`mine_bag button:\n${err}`);
     await interaction.editReply("🔧 查詢失敗，請稍後再試。").catch(() => {});
   }
 }

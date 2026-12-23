@@ -1,8 +1,7 @@
-import "colors";
-
 import { Collection, Db } from "mongodb";
 import { errMessage } from "../utils/errorInfo";
 import type { DbCollections } from "./collections";
+import logger = require("../utils/logger");
 
 // 索引之間夾著幾段 idempotent 的一次性資料修補，順序與拆分前一致，不要重排：
 // 部分修補要先於它依賴的唯一索引建立，否則重複資料會讓建索引失敗。
@@ -54,15 +53,15 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
 
   await kobo99WeeksCollection
     .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "kobo99_week_ttl" })
-    .catch((e) => console.log(`[WARN] Kobo99Weeks 索引建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Kobo99Weeks 索引建立失敗：${e.message}`));
   await readmoo99WeeksCollection
     .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: "readmoo99_week_ttl" })
-    .catch((e) => console.log(`[WARN] Readmoo99Weeks 索引建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Readmoo99Weeks 索引建立失敗：${e.message}`));
 
   // 提醒事項索引：tick 每分鐘掃 fireAt 已到的任務；完成 / 延後 / 退出依 (提醒, 使用者, 第幾次) 刪任務
   await reminderJobsCollection
     .createIndex({ fireAt: 1 }, { name: "reminder_job_fire" })
-    .catch((e) => console.log(`[WARN] ReminderJobs 索引建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`ReminderJobs 索引建立失敗：${e.message}`));
   await reminderJobsCollection
     .createIndex(
       { reminderId: 1, userId: 1, occurrenceAt: 1 },
@@ -74,7 +73,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { "participants.userId": 1, finished: 1, dueAt: 1 },
       { name: "reminder_participant_active" },
     )
-    .catch((e) => console.log(`[WARN] Reminders 索引建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Reminders 索引建立失敗：${e.message}`));
   await remindersCollection
     .createIndex({ kind: 1, ownerId: 1, finished: 1 }, { name: "reminder_owner_active" })
     .catch(() => {});
@@ -93,7 +92,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
             collMod: "Reminders",
             index: { name: "reminder_finished_ttl", expireAfterSeconds: keepSec },
           })
-          .catch(() => console.log(`[WARN] Reminders TTL 索引建立失敗：${e.message}`.yellow));
+          .catch(() => logger.warn(`Reminders TTL 索引建立失敗：${e.message}`));
       });
   }
 
@@ -104,7 +103,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "countdown_active_target" },
     )
     .catch((e) =>
-      console.log(`[WARN] Countdowns 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`Countdowns 索引建立失敗：${e.message}`),
     );
   await countdownsCollection
     .createIndex({ guildId: 1, createdAt: -1 }, { name: "countdown_guild_recent" })
@@ -116,12 +115,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "countdown_interval_next" },
     )
     .catch((e) =>
-      console.log(`[WARN] Countdowns 期間提醒索引建立失敗：${e.message}`.yellow),
+      logger.warn(`Countdowns 期間提醒索引建立失敗：${e.message}`),
     );
   await serverFlagsCollection
     .createIndex({ guildId: 1, key: 1 }, { unique: true, name: "server_flag_unique" })
     .catch((e) =>
-      console.log(`[WARN] ServerFlags 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`ServerFlags 索引建立失敗：${e.message}`),
     );
   // 到期後保留 keepAfterDays 天再由 TTL 自動清掉。只有已結束（有 finishedAt）
   // 的 doc 會被掃到，進行中的（無此欄位）不受影響。改設定值後用 collMod 更新秒數。
@@ -140,7 +139,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
             index: { name: "countdown_finished_ttl", expireAfterSeconds: keepSec },
           })
           .catch(() =>
-            console.log(`[WARN] Countdowns TTL 索引建立失敗：${e.message}`.yellow),
+            logger.warn(`Countdowns TTL 索引建立失敗：${e.message}`),
           );
       });
   }
@@ -154,24 +153,24 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   await donationSessionsCollection
     .createIndex({ code: 1 }, { unique: true, name: "uniq_donation_session_code" })
     .catch((e) =>
-      console.log(`[WARN] DonationSessions code 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationSessions code 索引建立失敗：${e.message}`),
     );
   // sessionId index：website /api/donation/status/[id] 用這個查
   await donationSessionsCollection
     .createIndex({ sessionId: 1 }, { unique: true, name: "uniq_donation_session_id" })
     .catch((e) =>
-      console.log(`[WARN] DonationSessions sessionId 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationSessions sessionId 索引建立失敗：${e.message}`),
     );
   // donation_records.sessionId 同樣讓 website 反查 perks
   await donationRecordsCollection
     .createIndex({ sessionId: 1 }, { name: "donation_record_sessionId", sparse: true })
     .catch((e) =>
-      console.log(`[WARN] DonationRecords sessionId 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationRecords sessionId 索引建立失敗：${e.message}`),
     );
   await donationSessionsCollection
     .createIndex({ status: 1, createdAt: 1 }, { name: "donation_session_status_time" })
     .catch((e) =>
-      console.log(`[WARN] DonationSessions status 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationSessions status 索引建立失敗：${e.message}`),
     );
   await donationSessionsCollection
     .createIndex(
@@ -179,14 +178,14 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { expireAfterSeconds: 24 * 60 * 60, name: "donation_session_ttl_24h" },
     )
     .catch((e) =>
-      console.log(`[WARN] DonationSessions TTL 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationSessions TTL 索引建立失敗：${e.message}`),
     );
 
   // donation_records：tradeNo unique 為冪等鍵；歷史永久保留不設 TTL
   await donationRecordsCollection
     .createIndex({ tradeNo: 1 }, { unique: true, name: "uniq_donation_record_trade" })
     .catch((e) =>
-      console.log(`[WARN] DonationRecords tradeNo 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationRecords tradeNo 索引建立失敗：${e.message}`),
     );
   await donationRecordsCollection
     .createIndex(
@@ -194,7 +193,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "donation_record_user_guild_time" },
     )
     .catch((e) =>
-      console.log(`[WARN] DonationRecords 玩家索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationRecords 玩家索引建立失敗：${e.message}`),
     );
   await donationRecordsCollection
     .createIndex(
@@ -202,7 +201,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "donation_record_guild_time" },
     )
     .catch((e) =>
-      console.log(`[WARN] DonationRecords guild 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DonationRecords guild 索引建立失敗：${e.message}`),
     );
 
   // unmatched_donations：code 找不到 session 時的備援。tradeNo 仍然 unique
@@ -213,7 +212,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { unique: true, name: "uniq_unmatched_trade" },
     )
     .catch((e) =>
-      console.log(`[WARN] UnmatchedDonations tradeNo 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`UnmatchedDonations tradeNo 索引建立失敗：${e.message}`),
     );
   await unmatchedDonationsCollection
     .createIndex(
@@ -221,7 +220,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "unmatched_resolved_time" },
     )
     .catch((e) =>
-      console.log(`[WARN] UnmatchedDonations resolved 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`UnmatchedDonations resolved 索引建立失敗：${e.message}`),
     );
 
   // Dashboard 稽核日誌索引：依 admin / action 篩、90 天 TTL 自動清。
@@ -229,12 +228,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   await dashboardAuditLogCollection
     .createIndex({ adminId: 1, ts: -1 }, { name: "audit_admin_time" })
     .catch((e) =>
-      console.log(`[WARN] DashboardAuditLog admin 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DashboardAuditLog admin 索引建立失敗：${e.message}`),
     );
   await dashboardAuditLogCollection
     .createIndex({ action: 1, ts: -1 }, { name: "audit_action_time" })
     .catch((e) =>
-      console.log(`[WARN] DashboardAuditLog action 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DashboardAuditLog action 索引建立失敗：${e.message}`),
     );
   await dashboardAuditLogCollection
     .createIndex(
@@ -242,7 +241,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "audit_ttl_90d" },
     )
     .catch((e) =>
-      console.log(`[WARN] DashboardAuditLog TTL 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`DashboardAuditLog TTL 索引建立失敗：${e.message}`),
     );
 
   // Cron 任務紀錄索引：依任務名 + 時間倒序查（唯一讀取路徑）、30 天 TTL 自動清。
@@ -251,7 +250,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   await cronJobLogCollection
     .createIndex({ name: 1, startedAt: -1 }, { name: "cron_log_name_time" })
     .catch((e) =>
-      console.log(`[WARN] CronJobLog name 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`CronJobLog name 索引建立失敗：${e.message}`),
     );
   await cronJobLogCollection
     .createIndex(
@@ -259,7 +258,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { expireAfterSeconds: 30 * 24 * 60 * 60, name: "cron_log_ttl_30d" },
     )
     .catch((e) =>
-      console.log(`[WARN] CronJobLog TTL 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`CronJobLog TTL 索引建立失敗：${e.message}`),
     );
 
   // UserSettings：(userId, guildId) 唯一
@@ -269,19 +268,19 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { unique: true, name: "uniq_user_settings" },
     )
     .catch((e) =>
-      console.log(`[WARN] UserSettings 唯一索引建立失敗：${e.message}`.yellow),
+      logger.warn(`UserSettings 唯一索引建立失敗：${e.message}`),
     );
 
   // CommandStats：name 唯一（一個指令一筆）；排行查詢靠 count 索引
   await commandStatsCollection
     .createIndex({ name: 1 }, { unique: true, name: "uniq_command_stats_name" })
     .catch((e) =>
-      console.log(`[WARN] CommandStats name 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`CommandStats name 索引建立失敗：${e.message}`),
     );
   await commandStatsCollection
     .createIndex({ count: -1 }, { name: "command_stats_count_desc" })
     .catch((e) =>
-      console.log(`[WARN] CommandStats count 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`CommandStats count 索引建立失敗：${e.message}`),
     );
 
   // SurveyResponses：(userId, guildId) 唯一；統計查詢靠 (guildId, completedAt)
@@ -291,7 +290,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { unique: true, name: "uniq_survey_user_guild" },
     )
     .catch((e) =>
-      console.log(`[WARN] SurveyResponses 唯一索引建立失敗：${e.message}`.yellow),
+      logger.warn(`SurveyResponses 唯一索引建立失敗：${e.message}`),
     );
   await surveyResponsesCollection
     .createIndex(
@@ -299,57 +298,57 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "survey_guild_completed" },
     )
     .catch((e) =>
-      console.log(`[WARN] SurveyResponses 統計索引建立失敗：${e.message}`.yellow),
+      logger.warn(`SurveyResponses 統計索引建立失敗：${e.message}`),
     );
 
   await economySnapshotsCollection
     .createIndex({ guildId: 1, date: 1 }, { unique: true })
     .catch((e) =>
-      console.log(`[WARN] EconomySnapshots index 建立失敗：${e.message}`.yellow),
+      logger.warn(`EconomySnapshots index 建立失敗：${e.message}`),
     );
 
   // 銀行系統索引
   await coinDepositsCollection
     .createIndex({ userId: 1, guildId: 1, status: 1 }, { name: "coin_deposit_user_status" })
-    .catch((e) => console.log(`[WARN] CoinDeposits index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`CoinDeposits index 建立失敗：${e.message}`));
   await coinDepositsCollection
     .createIndex({ depositId: 1 }, { unique: true, name: "uniq_coin_deposit_id" })
-    .catch((e) => console.log(`[WARN] CoinDeposits depositId index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`CoinDeposits depositId index 建立失敗：${e.message}`));
   await creditProfilesCollection
     .createIndex({ userId: 1, guildId: 1 }, { unique: true, name: "uniq_credit_user_guild" })
-    .catch((e) => console.log(`[WARN] CreditProfiles index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`CreditProfiles index 建立失敗：${e.message}`));
   await goldHoldingsCollection
     .createIndex({ userId: 1, guildId: 1 }, { unique: true, name: "uniq_gold_holding_user_guild" })
-    .catch((e) => console.log(`[WARN] GoldHoldings index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`GoldHoldings index 建立失敗：${e.message}`));
   await goldDepositsCollection
     .createIndex({ depositId: 1 }, { unique: true, name: "uniq_gold_deposit_id" })
-    .catch((e) => console.log(`[WARN] GoldDeposits index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`GoldDeposits index 建立失敗：${e.message}`));
   await goldDepositsCollection
     .createIndex({ userId: 1, guildId: 1, status: 1 }, { name: "gold_deposit_user_status" })
-    .catch((e) => console.log(`[WARN] GoldDeposits user index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`GoldDeposits user index 建立失敗：${e.message}`));
   await savingsAccountsCollection
     .createIndex({ userId: 1, guildId: 1 }, { unique: true, name: "uniq_savings_user_guild" })
-    .catch((e) => console.log(`[WARN] SavingsAccounts index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`SavingsAccounts index 建立失敗：${e.message}`));
   await loansCollection
     .createIndex({ loanId: 1 }, { unique: true, name: "uniq_loan_id" })
-    .catch((e) => console.log(`[WARN] Loans index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Loans index 建立失敗：${e.message}`));
   await loansCollection
     .createIndex({ userId: 1, guildId: 1, status: 1 }, { name: "loan_user_status" })
-    .catch((e) => console.log(`[WARN] Loans user index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Loans user index 建立失敗：${e.message}`));
   await loansCollection
     .createIndex({ status: 1, dueAt: 1 }, { name: "loan_status_due" })
-    .catch((e) => console.log(`[WARN] Loans due index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`Loans due index 建立失敗：${e.message}`));
   await creditFlagsCollection
     .createIndex({ flagId: 1 }, { unique: true, name: "uniq_credit_flag_id" })
-    .catch((e) => console.log(`[WARN] CreditFlags index 建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`CreditFlags index 建立失敗：${e.message}`));
   await creditFlagsCollection
     .createIndex({ createdAt: 1 }, { expireAfterSeconds: 90 * 24 * 60 * 60, name: "credit_flag_ttl_90d" })
-    .catch((e) => console.log(`[WARN] CreditFlags TTL 索引建立失敗：${e.message}`.yellow));
+    .catch((e) => logger.warn(`CreditFlags TTL 索引建立失敗：${e.message}`));
   // 礦石市價：date unique 作冪等鍵（freeze 當日只寫一次），走勢查詢靠 date 排序
   await oreMarketPricesCollection
     .createIndex({ date: 1 }, { unique: true, name: "uniq_ore_market_date" })
     .catch((e) =>
-      console.log(`[WARN] OreMarketPrices index 建立失敗：${e.message}`.yellow),
+      logger.warn(`OreMarketPrices index 建立失敗：${e.message}`),
     );
   // 限時活動公告去重：同活動同階段同實例只發一次；createdAt TTL 400 天清理
   await eventAnnouncementsCollection
@@ -358,7 +357,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { unique: true, name: "uniq_event_announce" },
     )
     .catch((e) =>
-      console.log(`[WARN] EventAnnouncements index 建立失敗：${e.message}`.yellow),
+      logger.warn(`EventAnnouncements index 建立失敗：${e.message}`),
     );
 
   // 周表 RSS 已貼文記錄：同 feed × 同貼文 × 同 thread 唯一（跨週貼兩個 thread 各記一筆）
@@ -368,12 +367,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { unique: true, name: "uniq_weekly_post_thread" },
     )
     .catch((e) =>
-      console.log(`[WARN] RssWeeklyPosts uniq index 建立失敗：${e.message}`.yellow),
+      logger.warn(`RssWeeklyPosts uniq index 建立失敗：${e.message}`),
     );
   await rssWeeklyPostsCollection
     .createIndex({ weekStart: 1 }, { name: "weekly_post_weekStart" })
     .catch((e) =>
-      console.log(`[WARN] RssWeeklyPosts weekStart index 建立失敗：${e.message}`.yellow),
+      logger.warn(`RssWeeklyPosts weekStart index 建立失敗：${e.message}`),
     );
   await eventAnnouncementsCollection
     .createIndex(
@@ -381,22 +380,22 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { expireAfterSeconds: 400 * 24 * 60 * 60, name: "event_announce_ttl_400d" },
     )
     .catch((e) =>
-      console.log(`[WARN] EventAnnouncements TTL 索引建立失敗：${e.message}`.yellow),
+      logger.warn(`EventAnnouncements TTL 索引建立失敗：${e.message}`),
     );
   await cooldownRemindersCollection
     .createIndex({ userId: 1, guildId: 1, type: 1 }, { unique: true })
     .catch((e) =>
-      console.log(`[WARN] CooldownReminders index 建立失敗：${e.message}`.yellow),
+      logger.warn(`CooldownReminders index 建立失敗：${e.message}`),
     );
   await cooldownRemindersCollection
     .createIndex({ enabled: 1, notified: 1, readyAt: 1 })
     .catch((e) =>
-      console.log(`[WARN] CooldownReminders 掃描索引建立失敗：${e.message}`.yellow),
+      logger.warn(`CooldownReminders 掃描索引建立失敗：${e.message}`),
     );
   await notifySettingsCollection
     .createIndex({ userId: 1, guildId: 1 }, { unique: true })
     .catch((e) =>
-      console.log(`[WARN] NotifySettings index 建立失敗：${e.message}`.yellow),
+      logger.warn(`NotifySettings index 建立失敗：${e.message}`),
     );
 
   // === 資料庫瘦身：補上遺漏的 TTL，讓「用完即丟」的資料自動過期 ===
@@ -419,7 +418,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
           { expireAfterSeconds: days(retDays), name, ...extra },
         )
         .catch((e: Error) =>
-          console.log(`[WARN] TTL 索引 ${name} 建立失敗：${e.message}`.yellow),
+          logger.warn(`TTL 索引 ${name} 建立失敗：${e.message}`),
         );
     };
 
@@ -464,7 +463,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   // 現行額度改由 CoinTransactions 即時聚合（見 transferService），全 codebase 已無讀寫。
   await database
     .dropCollection("CoinTransfers")
-    .then(() => console.log(`[DATA] 已移除孤兒 collection：CoinTransfers`.cyan))
+    .then(() => logger.info(`[DATA] 已移除孤兒 collection：CoinTransfers`))
     .catch(() => {});
 
   // 移除冗餘索引：讓既有部署也真的把不再建立的索引清掉，回收儲存 + 少一份寫入放大。
@@ -480,11 +479,11 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   for (const [coll, idx] of redundantIndexes) {
     await coll
       .dropIndex(idx)
-      .then(() => console.log(`[DATA] 已移除冗餘索引：${idx}`.cyan))
+      .then(() => logger.info(`[DATA] 已移除冗餘索引：${idx}`))
       .catch(() => {});
   }
 
-  console.log(`[DATA] Successfully connected to MongoDB!`.cyan);
+  logger.info(`[DATA] Successfully connected to MongoDB!`);
 
   // 自動修補沒有 category / drawCount 的舊資料（idempotent，沒事就不動）
   try {
@@ -498,14 +497,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { $set: { drawCount: 0 } }
     );
     if (missingCategory.modifiedCount > 0 || missingDrawCount.modifiedCount > 0) {
-      console.log(
-        `[DATA] 自動修補舊資料：補 category ${missingCategory.modifiedCount} 筆（預設 lunch）、補 drawCount ${missingDrawCount.modifiedCount} 筆`.cyan
-      );
+      logger.info(
+        `[DATA] 自動修補舊資料：補 category ${missingCategory.modifiedCount} 筆（預設 lunch）、補 drawCount ${missingDrawCount.modifiedCount} 筆`);
     }
   } catch (migrateError) {
-    console.log(
-      `[WARNING] 修補舊資料失敗：${errMessage(migrateError)}`.yellow
-    );
+    logger.warn(
+      `修補舊資料失敗：${errMessage(migrateError)}`);
   }
 
   // 建立 FoodList 索引（防止同名同類別重複，加速排行榜排序）
@@ -519,9 +516,8 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { name: "drawCount_desc" }
     );
   } catch (indexError) {
-    console.log(
-      `[WARNING] Failed to create FoodList index (可能有重複資料需要先清理):\n${errMessage(indexError)}`.yellow
-    );
+    logger.warn(
+      `Failed to create FoodList index (可能有重複資料需要先清理):\n${errMessage(indexError)}`);
   }
 
   // 等級系統索引
@@ -1177,65 +1173,65 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     await fishLogsCollection.createIndex(
       { guild_id: 1, ts: -1 },
       { name: "fish_logs_guild_time" }
-    ).catch((e) => console.log(`[WARN] FishLogs index: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`FishLogs index: ${e.message}`));
 
     // 農場系統索引（Phase D）：每位玩家每地塊唯一；cron 用 status + 時間索引掃過期
     await farmPlotsCollection.createIndex(
       { userId: 1, guildId: 1, plotIndex: 1 },
       { unique: true, name: "uniq_farm_user_guild_plot" }
-    ).catch((e) => console.log(`[WARN] FarmPlots uniq index: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`FarmPlots uniq index: ${e.message}`));
     await farmPlotsCollection.createIndex(
       { status: 1, ready_at: 1 },
       { name: "farm_status_ready" }
-    ).catch((e) => console.log(`[WARN] FarmPlots ready 索引: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`FarmPlots ready 索引: ${e.message}`));
     await farmPlotsCollection.createIndex(
       { status: 1, expires_at: 1 },
       { name: "farm_status_expiry" }
-    ).catch((e) => console.log(`[WARN] FarmPlots expiry 索引: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`FarmPlots expiry 索引: ${e.message}`));
 
     // BOSS 共鬥索引（Phase C）
     await bossEventsCollection.createIndex(
       { guild_id: 1, status: 1 },
       { name: "boss_guild_status" }
-    ).catch((e) => console.log(`[WARN] BossEvents guild_status: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossEvents guild_status: ${e.message}`));
     await bossEventsCollection.createIndex(
       { status: 1, ends_at: 1 },
       { name: "boss_status_ends" }
-    ).catch((e) => console.log(`[WARN] BossEvents status_ends: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossEvents status_ends: ${e.message}`));
     // 血量換算要撈「最近幾場的參戰人數」
     await bossEventsCollection.createIndex(
       { guild_id: 1, started_at: -1 },
       { name: "boss_guild_started" }
-    ).catch((e) => console.log(`[WARN] BossEvents guild_started: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossEvents guild_started: ${e.message}`));
     await bossDamageLogsCollection.createIndex(
       { boss_id: 1, user_id: 1 },
       { name: "boss_dmg_boss_user" }
-    ).catch((e) => console.log(`[WARN] BossDamageLogs boss_user: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossDamageLogs boss_user: ${e.message}`));
     await bossDamageLogsCollection.createIndex(
       { boss_id: 1, ts: -1 },
       { name: "boss_dmg_boss_ts" }
-    ).catch((e) => console.log(`[WARN] BossDamageLogs boss_ts: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossDamageLogs boss_ts: ${e.message}`));
     await bossDamageLogsCollection.createIndex(
       { ts: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "boss_dmg_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] BossDamageLogs TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossDamageLogs TTL: ${e.message}`));
     await bossPlayerStatsCollection.createIndex(
       { boss_id: 1, user_id: 1 },
       { unique: true, name: "boss_pstats_boss_user" }
-    ).catch((e) => console.log(`[WARN] BossPlayerStats boss_user: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossPlayerStats boss_user: ${e.message}`));
     await bossPlayerStatsCollection.createIndex(
       { guild_id: 1, user_id: 1, fight_started_at: -1 },
       { name: "boss_pstats_guild_user_started" }
-    ).catch((e) => console.log(`[WARN] BossPlayerStats guild_user_started: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossPlayerStats guild_user_started: ${e.message}`));
     await bossSummonStateCollection.createIndex(
       { guild_id: 1 },
       { unique: true, name: "boss_summon_guild" }
-    ).catch((e) => console.log(`[WARN] BossSummonState guild: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BossSummonState guild: ${e.message}`));
     // 公會系統索引（Phase A）
     await guildsClubCollection.createIndex(
       { guild_club_id: 1 },
       { unique: true, name: "uniq_gc_id" }
-    ).catch((e) => console.log(`[WARN] GuildsClub id: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildsClub id: ${e.message}`));
     // 同伺服器、未解散公會的名稱不可重複；已解散的允許同名（歷史保留）
     await guildsClubCollection.createIndex(
       { guildId: 1, name: 1 },
@@ -1244,149 +1240,149 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
         partialFilterExpression: { disbanded_at: null },
         name: "uniq_gc_guild_name_active",
       }
-    ).catch((e) => console.log(`[WARN] GuildsClub name: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildsClub name: ${e.message}`));
     await guildsClubCollection.createIndex(
       { guildId: 1, disbanded_at: 1, treasury: -1 },
       { name: "gc_guild_disbanded_treasury" }
-    ).catch((e) => console.log(`[WARN] GuildsClub rank: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildsClub rank: ${e.message}`));
 
     // 成員：一個玩家在同伺服器最多屬於一個公會
     await guildClubMembersCollection.createIndex(
       { userId: 1, guildId: 1 },
       { unique: true, name: "uniq_gcm_user_guild" }
-    ).catch((e) => console.log(`[WARN] GuildClubMembers uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubMembers uniq: ${e.message}`));
     await guildClubMembersCollection.createIndex(
       { guild_club_id: 1 },
       { name: "gcm_club" }
-    ).catch((e) => console.log(`[WARN] GuildClubMembers club: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubMembers club: ${e.message}`));
 
     // 金庫流水：90 天 TTL
     await guildClubLogsCollection.createIndex(
       { guild_club_id: 1, createdAt: -1 },
       { name: "gcl_club_time" }
-    ).catch((e) => console.log(`[WARN] GuildClubLogs idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubLogs idx: ${e.message}`));
     // 防洗錢冷卻查詢：(user_id, source, createdAt -1) 取最後一筆 leave / kicked / disbanded
     await guildClubLogsCollection.createIndex(
       { user_id: 1, source: 1, createdAt: -1 },
       { name: "gcl_user_source_time", sparse: true }
-    ).catch((e) => console.log(`[WARN] GuildClubLogs user_source idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubLogs user_source idx: ${e.message}`));
     await guildClubLogsCollection.createIndex(
       { createdAt: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "gcl_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] GuildClubLogs TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubLogs TTL: ${e.message}`));
 
     // 邀請：pending 查詢 + 過期自動清
     await guildClubInvitationsCollection.createIndex(
       { invitee_id: 1, guildId: 1, status: 1 },
       { name: "gci_invitee_status" }
-    ).catch((e) => console.log(`[WARN] GuildClubInvitations idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubInvitations idx: ${e.message}`));
     await guildClubInvitationsCollection.createIndex(
       { expiresAt: 1 },
       { expireAfterSeconds: 0, name: "gci_ttl" }
-    ).catch((e) => console.log(`[WARN] GuildClubInvitations TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubInvitations TTL: ${e.message}`));
 
     // 申請：會長列出 pending + 防同玩家重複申請同公會
     await guildClubApplicationsCollection.createIndex(
       { guild_club_id: 1, status: 1, createdAt: -1 },
       { name: "gca_club_status" }
-    ).catch((e) => console.log(`[WARN] GuildClubApplications idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubApplications idx: ${e.message}`));
     await guildClubApplicationsCollection.createIndex(
       { applicant_id: 1, guildId: 1, status: 1 },
       { name: "gca_applicant_status" }
-    ).catch((e) => console.log(`[WARN] GuildClubApplications applicant: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubApplications applicant: ${e.message}`));
     await guildClubApplicationsCollection.createIndex(
       { expiresAt: 1 },
       { expireAfterSeconds: 0, name: "gca_ttl" }
-    ).catch((e) => console.log(`[WARN] GuildClubApplications TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubApplications TTL: ${e.message}`));
 
     // 週任務領取：(公會、任務、週期) 唯一防重複領取
     await guildClubQuestClaimsCollection.createIndex(
       { guild_club_id: 1, questId: 1, period: 1 },
       { unique: true, name: "uniq_gcqc_club_quest_period" }
-    ).catch((e) => console.log(`[WARN] GuildClubQuestClaims uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubQuestClaims uniq: ${e.message}`));
 
     // BOSS 公會貢獻：(userId, guildId) 唯一，累計 + 週度
     await guildClubContributionsCollection.createIndex(
       { userId: 1, guildId: 1 },
       { unique: true, name: "uniq_gcc_user_guild" }
-    ).catch((e) => console.log(`[WARN] GuildClubContributions uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubContributions uniq: ${e.message}`));
     await guildClubContributionsCollection.createIndex(
       { guild_club_id: 1, weekKey: 1, weeklyContribution: -1 },
       { name: "gcc_club_week_rank" }
-    ).catch((e) => console.log(`[WARN] GuildClubContributions rank: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubContributions rank: ${e.message}`));
     await guildClubContributionsCollection.createIndex(
       { guild_club_id: 1, totalContribution: -1 },
       { name: "gcc_club_total_rank" }
-    ).catch((e) => console.log(`[WARN] GuildClubContributions total: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubContributions total: ${e.message}`));
 
     // 公會倉庫：(公會, 物品) 唯一
     await guildClubWarehouseCollection.createIndex(
       { guild_club_id: 1, item_id: 1 },
       { unique: true, name: "uniq_gcw_club_item" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouse uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouse uniq: ${e.message}`));
 
     // 倉庫流水：90 天 TTL；公會時間軸 + 24h 自存自領查詢用
     await guildClubWarehouseLogsCollection.createIndex(
       { guild_club_id: 1, created_at: -1 },
       { name: "gcwl_club_time" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouseLogs idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouseLogs idx: ${e.message}`));
     await guildClubWarehouseLogsCollection.createIndex(
       { user_id: 1, item_id: 1, action: 1, created_at: -1 },
       { name: "gcwl_user_item_action" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouseLogs user_item idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouseLogs user_item idx: ${e.message}`));
     await guildClubWarehouseLogsCollection.createIndex(
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "gcwl_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouseLogs TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouseLogs TTL: ${e.message}`));
 
     // 每日領取額度：(userId, guildId, day_key) 唯一；7 天 TTL 自動清舊
     await guildClubWarehouseDailyCollection.createIndex(
       { user_id: 1, guildId: 1, day_key: 1 },
       { unique: true, name: "uniq_gcwd_user_guild_day" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouseDaily uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouseDaily uniq: ${e.message}`));
     await guildClubWarehouseDailyCollection.createIndex(
       { updated_at: 1 },
       { expireAfterSeconds: 7 * 24 * 60 * 60, name: "gcwd_ttl_7d" }
-    ).catch((e) => console.log(`[WARN] GuildClubWarehouseDaily TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GuildClubWarehouseDaily TTL: ${e.message}`));
 
     // 世界事件索引
     await worldEventsCollection.createIndex(
       { event_db_id: 1 },
       { unique: true, name: "uniq_we_event_db_id" }
-    ).catch((e) => console.log(`[WARN] WorldEvents id: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEvents id: ${e.message}`));
     await worldEventsCollection.createIndex(
       { state: 1, ends_at: 1 },
       { name: "we_state_ends_at" }
-    ).catch((e) => console.log(`[WARN] WorldEvents state: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEvents state: ${e.message}`));
     await worldEventsCollection.createIndex(
       { event_id: 1, ended_at: -1 },
       { name: "we_event_ended_at" }
-    ).catch((e) => console.log(`[WARN] WorldEvents cooldown: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEvents cooldown: ${e.message}`));
     await worldEventContributionsCollection.createIndex(
       { event_db_id: 1, created_at: -1 },
       { name: "wec_event_time" }
-    ).catch((e) => console.log(`[WARN] WorldEventContributions idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEventContributions idx: ${e.message}`));
     await worldEventContributionsCollection.createIndex(
       { user_id: 1, created_at: -1 },
       { name: "wec_user_time" }
-    ).catch((e) => console.log(`[WARN] WorldEventContributions user: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEventContributions user: ${e.message}`));
     await worldEventContributionsCollection.createIndex(
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "wec_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] WorldEventContributions TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEventContributions TTL: ${e.message}`));
     await worldEventAnnouncementsCollection.createIndex(
       { event_db_id: 1, phase: 1 },
       { unique: true, name: "uniq_wea_event_phase" }
-    ).catch((e) => console.log(`[WARN] WorldEventAnnouncements uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEventAnnouncements uniq: ${e.message}`));
     await worldEventAnnouncementsCollection.createIndex(
       { created_at: 1 },
       { expireAfterSeconds: 30 * 24 * 60 * 60, name: "wea_ttl_30d" }
-    ).catch((e) => console.log(`[WARN] WorldEventAnnouncements TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WorldEventAnnouncements TTL: ${e.message}`));
 
     await fishLogsCollection.createIndex(
       { ts: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "fish_logs_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] FishLogs TTL index: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`FishLogs TTL index: ${e.message}`));
     // 挖礦記錄：排行榜 / 成就 / 彩虹石計數用，TTL 90 天
     await mineLogsCollection.createIndex(
       { guild_id: 1, ts: -1 },
@@ -1430,7 +1426,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     await theftProfilesCollection.createIndex(
       { userId: 1, guildId: 1 },
       { unique: true, name: "uniq_theft_profile_user_guild" }
-    ).catch((e) => console.log(`[WARN] TheftProfiles uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`TheftProfiles uniq: ${e.message}`));
     // 通緝榜：一人同時只有一筆 active 通緝（partial unique）；榜單排序 + cron 掃到期
     await wantedListCollection.createIndex(
       { userId: 1, guildId: 1, status: 1 },
@@ -1439,46 +1435,46 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
         partialFilterExpression: { status: "wanted" },
         name: "uniq_wanted_active",
       }
-    ).catch((e) => console.log(`[WARN] WantedList active uniq: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WantedList active uniq: ${e.message}`));
     await wantedListCollection.createIndex(
       { guildId: 1, status: 1, bounty: -1 },
       { name: "wanted_guild_status_bounty" }
-    ).catch((e) => console.log(`[WARN] WantedList list idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WantedList list idx: ${e.message}`));
     await wantedListCollection.createIndex(
       { status: 1, expires_at: 1 },
       { name: "wanted_status_expiry" }
-    ).catch((e) => console.log(`[WARN] WantedList expiry idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`WantedList expiry idx: ${e.message}`));
     // 竊案 / 追捕紀錄：每日計數、同對象冷卻、報案查兇手；90 天 TTL
     await theftLogsCollection.createIndex(
       { guildId: 1, type: 1, actor_id: 1, ts: -1 },
       { name: "theft_logs_actor" }
-    ).catch((e) => console.log(`[WARN] TheftLogs actor idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`TheftLogs actor idx: ${e.message}`));
     await theftLogsCollection.createIndex(
       { guildId: 1, type: 1, target_id: 1, success: 1, ts: -1 },
       { name: "theft_logs_target" }
-    ).catch((e) => console.log(`[WARN] TheftLogs target idx: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`TheftLogs target idx: ${e.message}`));
     await theftLogsCollection.createIndex(
       { ts: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "theft_logs_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] TheftLogs TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`TheftLogs TTL: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(
       { user_id: 1, ended_at: -1 },
       { name: "dungeon_runs_user_time" }
-    ).catch((e) => console.log(`[WARN] DungeonRuns user_time: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`DungeonRuns user_time: ${e.message}`));
     await dungeonRunsCollection.createIndex(
       { user_id: 1, theme: 1, floor: 1, ended_at: -1 },
       { name: "dungeon_runs_user_theme_floor" }
-    ).catch((e) => console.log(`[WARN] DungeonRuns user_theme_floor: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`DungeonRuns user_theme_floor: ${e.message}`));
     await dungeonRunsCollection.createIndex(
       { guild_id: 1, theme: 1, floor: 1, ended_at: -1 },
       { name: "dungeon_runs_guild_theme_floor" }
-    ).catch((e) => console.log(`[WARN] DungeonRuns guild_theme_floor: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`DungeonRuns guild_theme_floor: ${e.message}`));
     await dungeonRunsCollection.createIndex(
       { run_id: 1 },
       { unique: true, name: "uniq_dungeon_run_id" }
-    ).catch((e) => console.log(`[WARN] DungeonRuns run_id: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`DungeonRuns run_id: ${e.message}`));
     // mini-BOSS 戰鬥用 is_milestone 標記，TTL 跳過（紀念意義 1 年由 cron 自行清）。
     // partialFilterExpression 不支援 $ne（Mongo 會展開成 $not → 直接拒收），
     // 而 is_milestone 每筆一定有且為 boolean（見 dungeonService `!!isMiniBoss`），
@@ -1490,7 +1486,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
         name: "dungeon_runs_ttl_30d",
         partialFilterExpression: { is_milestone: false },
       }
-    ).catch((e) => console.log(`[WARN] DungeonRuns TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`DungeonRuns TTL: ${e.message}`));
 
     // 傳說之劍斷裂紀錄：雙週榜聚合 (guild, broken_at)；TTL 依 config（預設 120 天）
     const swordBreakTtlDays =
@@ -1498,88 +1494,87 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     await swordBreaksCollection.createIndex(
       { guild_id: 1, broken_at: -1 },
       { name: "sword_breaks_guild_time" }
-    ).catch((e) => console.log(`[WARN] SwordBreaks guild_time: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`SwordBreaks guild_time: ${e.message}`));
     await swordBreaksCollection.createIndex(
       { guild_id: 1, user_id: 1, broken_at: -1 },
       { name: "sword_breaks_guild_user_time" }
-    ).catch((e) => console.log(`[WARN] SwordBreaks guild_user_time: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`SwordBreaks guild_user_time: ${e.message}`));
     await swordBreaksCollection.createIndex(
       { broken_at: 1 },
       { expireAfterSeconds: swordBreakTtlDays * 24 * 60 * 60, name: "sword_breaks_ttl" }
-    ).catch((e) => console.log(`[WARN] SwordBreaks TTL: ${e.message}`.yellow));
+    ).catch((e) => logger.warn(`SwordBreaks TTL: ${e.message}`));
 
     // 市集索引：(guild, listing_id) 唯一；cron 用 (status, expires_at)；type 篩選
     await marketListingsCollection.createIndex(
       { guild_id: 1, listing_id: 1 },
       { unique: true, name: "uniq_market_guild_listing" }
-    ).catch((e) => console.log(`[WARN] MarketListings uniq 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketListings uniq 索引：${e.message}`));
     await marketListingsCollection.createIndex(
       { guild_id: 1, status: 1, expires_at: 1 },
       { name: "market_guild_status_expiry" }
-    ).catch((e) => console.log(`[WARN] MarketListings status 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketListings status 索引：${e.message}`));
     await marketListingsCollection.createIndex(
       { guild_id: 1, listing_type: 1, status: 1 },
       { name: "market_guild_type_status" }
-    ).catch((e) => console.log(`[WARN] MarketListings type 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketListings type 索引：${e.message}`));
     await marketListingsCollection.createIndex(
       { guild_id: 1, seller_id: 1, status: 1 },
       { name: "market_guild_seller_status" }
-    ).catch((e) => console.log(`[WARN] MarketListings seller 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketListings seller 索引：${e.message}`));
     await marketListingsCollection.createIndex(
       { settled_at: 1 },
       { expireAfterSeconds: 7 * 24 * 60 * 60, name: "market_ttl_7d", sparse: true }
-    ).catch((e) => console.log(`[WARN] MarketListings TTL 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketListings TTL 索引：${e.message}`));
 
     // 市集成交樣本索引：依物品查近期單價；90 天 TTL 自動清
     await marketSalesCollection.createIndex(
       { guildId: 1, item_type: 1, item_key: 1, settledAt: -1 },
       { name: "market_sales_item_time" }
-    ).catch((e) => console.log(`[WARN] MarketSales item 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketSales item 索引：${e.message}`));
     await marketSalesCollection.createIndex(
       { settledAt: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "market_sales_ttl_90d" }
-    ).catch((e) => console.log(`[WARN] MarketSales TTL 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketSales TTL 索引：${e.message}`));
 
     // 交易所掛單索引
     await barterListingsCollection.createIndex(
       { guild_id: 1, listing_id: 1 },
       { unique: true, name: "uniq_barter_guild_listing" }
-    ).catch((e) => console.log(`[WARN] BarterListings uniq 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BarterListings uniq 索引：${e.message}`));
     await barterListingsCollection.createIndex(
       { guild_id: 1, status: 1, created_at: -1 },
       { name: "barter_guild_status_created" }
-    ).catch((e) => console.log(`[WARN] BarterListings status 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BarterListings status 索引：${e.message}`));
     await barterListingsCollection.createIndex(
       { guild_id: 1, seller_id: 1, status: 1 },
       { name: "barter_guild_seller_status" }
-    ).catch((e) => console.log(`[WARN] BarterListings seller 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BarterListings seller 索引：${e.message}`));
     await barterListingsCollection.createIndex(
       { settled_at: 1 },
       { expireAfterSeconds: 7 * 24 * 60 * 60, name: "barter_ttl_7d", sparse: true }
-    ).catch((e) => console.log(`[WARN] BarterListings TTL 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`BarterListings TTL 索引：${e.message}`));
 
     // 退款信箱：mail_id 唯一；玩家查信靠 (user, guild) 索引；不設 TTL（玩家未領就一直留著）
     await marketplaceMailboxCollection.createIndex(
       { mail_id: 1 },
       { unique: true, name: "uniq_mailbox_id" }
-    ).catch((e) => console.log(`[WARN] MarketplaceMailbox uniq 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketplaceMailbox uniq 索引：${e.message}`));
     await marketplaceMailboxCollection.createIndex(
       { user_id: 1, guild_id: 1, created_at: 1 },
       { name: "mailbox_user_guild_time" }
-    ).catch((e) => console.log(`[WARN] MarketplaceMailbox user 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`MarketplaceMailbox user 索引：${e.message}`));
 
     await gameRoomsCollection.createIndex(
       { threadId: 1 },
       { unique: true, name: "uniq_gameroom_thread" }
-    ).catch((e) => console.log(`[WARN] GameRooms thread 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GameRooms thread 索引：${e.message}`));
     await gameRoomsCollection.createIndex(
       { guildId: 1, ownerId: 1, status: 1 },
       { name: "gameroom_owner_status" }
-    ).catch((e) => console.log(`[WARN] GameRooms owner 索引：${e.message}`.yellow));
+    ).catch((e) => logger.warn(`GameRooms owner 索引：${e.message}`));
   } catch (indexError) {
-    console.log(
-      `[WARNING] Failed to create LevelSystem indexes:\n${errMessage(indexError)}`.yellow
-    );
+    logger.warn(
+      `Failed to create LevelSystem indexes:\n${errMessage(indexError)}`);
   }
 
   // 一次性遷移：把舊版存在 MiningProfiles 的稱號解鎖清單搬到 UserLevels.gameTitles
@@ -1603,7 +1598,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       migrated += 1;
     }
     if (migrated > 0) {
-      console.log(`[DATA] 遊戲稱號遷移：搬移 ${migrated} 位玩家的稱號到 UserLevels`.cyan);
+      logger.info(`[DATA] 遊戲稱號遷移：搬移 ${migrated} 位玩家的稱號到 UserLevels`);
     }
     // 清掉 MiningProfiles 上已搬走的稱號欄位（保留 weekly_champion_count / lifetime_ore）
     await miningProfilesCollection.updateMany(
@@ -1611,7 +1606,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { $unset: { unlocked_titles: "", active_title: "" } }
     );
   } catch (migrateError) {
-    console.log(`[WARNING] 遊戲稱號遷移失敗：${errMessage(migrateError)}`.yellow);
+    logger.warn(`遊戲稱號遷移失敗：${errMessage(migrateError)}`);
   }
 
   // 修補：舊版採集陷阱把 HP 打到 0 時錯把 hp_updated_at 設為 0，被 resolveHp 當成
@@ -1623,10 +1618,10 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { $set: { hp_updated_at: Date.now(), updatedAt: new Date() } }
     );
     if (stuck.modifiedCount > 0) {
-      console.log(`[DATA] HP 回復修補：重啟 ${stuck.modifiedCount} 位玩家的自然回復計時`.cyan);
+      logger.info(`[DATA] HP 回復修補：重啟 ${stuck.modifiedCount} 位玩家的自然回復計時`);
     }
   } catch (migrateError) {
-    console.log(`[WARNING] HP 回復修補失敗：${errMessage(migrateError)}`.yellow);
+    logger.warn(`HP 回復修補失敗：${errMessage(migrateError)}`);
   }
 
   // 一次性遷移：把 UserLevels.cardAccent 對應的等級卡顏色補進 UserInventory，
@@ -1681,20 +1676,18 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       accentMigrated += 1;
     }
     if (accentMigrated > 0) {
-      console.log(
+      logger.info(
         `[DATA] 等級卡顏色遷移：補發 ${accentMigrated} 位玩家的顏色到背包`
-          .cyan
-      );
+          );
     }
   } catch (migrateError) {
-    console.log(
-      `[WARNING] 等級卡顏色遷移失敗：${errMessage(migrateError)}`.yellow
-    );
+    logger.warn(
+      `等級卡顏色遷移失敗：${errMessage(migrateError)}`);
   }
 
   // 確認有多少飲料店資料
   const beverageStoreCount = await collection.distinct("beverageStore", {
     category: "beverage",
   });
-  console.log(`[DATA] Found ${beverageStoreCount.length} beverage stores in database`.cyan);
+  logger.info(`[DATA] Found ${beverageStoreCount.length} beverage stores in database`);
 }

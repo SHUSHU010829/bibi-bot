@@ -1,10 +1,9 @@
-import "colors";
-
 import { registerCron } from "../../utils/cronRegistry";
 import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
 import { broadcast, wantedAnnounceContainer } from "../../features/theft/theftView";
 import type { Client } from "discord.js";
+import logger = require("../../utils/logger");
 
 // 每分鐘掃到期的通緝：退回託管賞金、惡名 −1、標記 expired（潛伏成功）。
 async function sweepOnce(client: Client) {
@@ -13,7 +12,7 @@ async function sweepOnce(client: Client) {
   // 先處理逾時未逃成的逃亡：送上通緝榜並公開通緝令
   const listed = await theftService.sweepFleeingTimeouts(client).catch(() => []);
   for (const l of listed) {
-    console.log(`[THEFT] 逃亡逾時，送上通緝榜：user=${l.userId}`.gray);
+    logger.debug(`[THEFT] 逃亡逾時，送上通緝榜：user=${l.userId}`);
     await broadcast(client, wantedAnnounceContainer(l.userId, l.bounty, l.expiresAt)).catch(() => {});
   }
 
@@ -32,10 +31,10 @@ async function sweepOnce(client: Client) {
       const didExpire = await theftService.expireWanted(client, wanted);
       if (didExpire) {
         expired += 1;
-        console.log(`[THEFT] 通緝時效到期洗白：user=${wanted.userId}`.gray);
+        logger.debug(`[THEFT] 通緝時效到期洗白：user=${wanted.userId}`);
       }
     } catch (e) {
-      console.log(`[ERROR] theft expiry handle ${wanted.userId}: ${e}`.red);
+      logger.error(`theft expiry handle ${wanted.userId}: ${e}`);
     }
   }
   // 每分鐘重繪置頂看板：處理「時效到期 / 躲藏冷卻結束」這類沒有玩家事件的狀態變化

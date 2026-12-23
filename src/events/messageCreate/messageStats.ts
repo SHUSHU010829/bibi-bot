@@ -1,6 +1,6 @@
-import "colors";
 import { DateTime } from "luxon";
 import type { Client, Message } from "discord.js";
+import logger = require("../../utils/logger");
 
 async function messageStats(client: Client, message: Message) {
   // 忽略機器人的訊息
@@ -59,7 +59,7 @@ async function messageStats(client: Client, message: Message) {
       { upsert: true }
     );
   } catch (error) {
-    console.log(`[ERROR] Message stats tracking error:\n${error}`.red);
+    logger.error(`Message stats tracking error:\n${error}`);
   }
 }
 
