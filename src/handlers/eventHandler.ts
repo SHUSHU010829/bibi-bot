@@ -5,6 +5,53 @@ import type { Client, ClientEvents, Interaction } from "discord.js";
 import getAllFiles = require("../utils/getAllFiles");
 import loadModule = require("../utils/loadModule");
 import * as maintenanceMode from "../utils/maintenanceMode";
+import {
+  InteractionRouter,
+  hasCustomId,
+  type InteractionHandler,
+} from "./interactionRouter";
+
+type EventFunction = (client: Client, ...args: unknown[]) => unknown;
+
+/**
+ * 把一個資料夾裡的 handler 檔載入成函式清單。
+ *
+ * 刻意維持「第一次觸發事件時才載入」：有些 handler 用函式內 lazy require 斷循環
+ * 依賴，啟動時就全部載入會改變模組載入順序（connectDb 之前），風險遠大於省下的
+ * 那幾毫秒。Node 的 require 本身有快取，這裡只是不要每次事件都再跑一遍
+ * require + loadModule。
+ */
+function lazyLoader(eventFiles: readonly string[]) {
+  let loaded: { file: string; fn: EventFunction }[] | null = null;
+  return () => {
+    if (loaded) return loaded;
+    loaded = [];
+    for (const file of eventFiles) {
+      const fn = loadModule(file);
+      if (typeof fn === "function") {
+        loaded.push({ file, fn: fn as EventFunction });
+      } else {
+        console.log(`[ERROR] File ${file} does not export a function`.red);
+      }
+    }
+    return loaded;
+  };
+}
+
+async function runHandler(
+  eventName: string,
+  file: string,
+  fn: EventFunction,
+  client: Client,
+  args: unknown[],
+) {
+  try {
+    await fn(client, ...args);
+  } catch (err) {
+    // 單一 handler 失敗不該讓整個 client 進 'error' 事件而 crash
+    console.error(`[ERROR] event ${eventName} handler ${file} threw:`.red, err);
+  }
+}
 
 function eventHandler(client: Client): void {
   const eventFolders = getAllFiles(join(__dirname, "..", "events"), true);
@@ -18,6 +65,25 @@ function eventHandler(client: Client): void {
     const eventName = (
       folderName === "validations" ? "interactionCreate" : folderName
     ) as keyof ClientEvents;
+
+    const load = lazyLoader(eventFiles);
+
+    // interactionCreate/ 底下的 handler 全部是元件互動（按鈕 / 選單 / Modal）的
+    // 處理器，而且各自只認特定的 customId 前綴 —— 改用派發表只叫該叫的那幾支。
+    // validations/ 不走派發表（它處理的是斜線指令與 autocomplete）。
+    const useRouter = folderName === "interactionCreate";
+    let router: InteractionRouter | null = null;
+    const getRouter = () => {
+      if (!router) {
+        router = new InteractionRouter(
+          load().map(({ file, fn }) => ({
+            file,
+            fn: fn as unknown as InteractionHandler,
+          })),
+        );
+      }
+      return router;
+    };
 
     // discord.js 在新版會同時 emit 舊的 "ready" 跟 "clientReady"，所以這個
     // listener 若用 client.on 會被觸發兩次，造成 connectDb 同時跑兩條連線、
@@ -37,23 +103,17 @@ function eventHandler(client: Client): void {
         }
       }
 
-      for (const eventFile of eventFiles) {
-        const eventFunction = loadModule(eventFile);
-        if (typeof eventFunction === "function") {
-          try {
-            await eventFunction(client, ...args);
-          } catch (err) {
-            // 單一 handler 失敗不該讓整個 client 進 'error' 事件而 crash
-            console.error(
-              `[ERROR] event ${eventName} handler ${eventFile} threw:`.red,
-              err,
-            );
-          }
-        } else {
-          console.log(
-            `[ERROR] File ${eventFile} does not export a function`.red
-          );
+      if (useRouter) {
+        const interaction = args[0] as Interaction;
+        if (!hasCustomId(interaction)) return;
+        for (const { file, fn } of getRouter().matchedRoutes(interaction.customId)) {
+          await runHandler(eventName, file, fn as unknown as EventFunction, client, args);
         }
+        return;
+      }
+
+      for (const { file, fn } of load()) {
+        await runHandler(eventName, file, fn, client, args);
       }
     });
   }
