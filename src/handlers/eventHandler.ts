@@ -1,6 +1,8 @@
 import "colors";
 import { join } from "path";
-import type { Client, ClientEvents, Interaction } from "discord.js";
+import { MessageFlags } from "discord.js";
+import type { Client, ClientEvents, Interaction, RepliableInteraction } from "discord.js";
+import { buildRedirect, isReplacedComponent } from "../features/town/cutover";
 
 import getAllFiles = require("../utils/getAllFiles");
 import loadModule = require("../utils/loadModule");
@@ -100,6 +102,18 @@ function eventHandler(client: Client): void {
         const interaction = args[0] as Interaction;
         if (maintenanceMode.isBlockedInteraction(interaction)) {
           await maintenanceMode.sendNotice(interaction);
+          return;
+        }
+        // 舊玩法的按鈕在派發前就攔下，各 handler 不用各自判斷
+        if (useRouter && hasCustomId(interaction) && isReplacedComponent(interaction.customId)) {
+          // 有 customId 的互動（按鈕／選單／Modal）一定可以回覆
+          const repliable = interaction as unknown as RepliableInteraction;
+          await repliable
+            .reply({
+              components: [buildRedirect(repliable.user.id)],
+              flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+            })
+            .catch((e: Error) => logger.warn(`town redirect: ${e.message}`));
           return;
         }
       }

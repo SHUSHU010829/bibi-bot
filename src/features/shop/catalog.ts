@@ -1,4 +1,5 @@
 import { shop } from "../../config";
+import { isRetiredShopType } from "../town/liveRules";
 
 /** shop.json 的商品 type。config 目前沒有 role_color_custom / custom_title / casino_token
  *  的商品條目，但購買與背包流程都還在處理它們（歷史商品仍存在玩家的 UserInventory 裡），
@@ -108,9 +109,12 @@ export const STACKABLE_TYPES: ShopItemType[] = [
   "coin_boost",
 ];
 
+/** 架上的商品（下架的不列） */
 export function getCatalog(): ShopItem[] {
-  return Array.isArray(ITEMS) ? ITEMS : [];
+  return allItems().filter((i) => !isRetiredShopType(i.type));
 }
+
+const allItems = (): ShopItem[] => (Array.isArray(ITEMS) ? ITEMS : []);
 
 export function isStackable(item: ShopItem | null | undefined): boolean {
   return !!item && STACKABLE_TYPES.includes(item.type);
@@ -130,7 +134,8 @@ export function stackMax(item: ShopItem | null | undefined): number {
 }
 
 export function getItem(itemId: string): ShopItem | null {
-  return getCatalog().find((i) => i.id === itemId) || null;
+  // 含下架商品：背包裡已持有的還要查得到名稱
+  return allItems().find((i) => i.id === itemId) || null;
 }
 
 export function getCategories(): string[] {

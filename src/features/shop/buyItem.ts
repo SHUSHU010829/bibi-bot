@@ -20,6 +20,7 @@ import * as backpackExpansion from "./backpackExpansion";
 import type { BackpackBlockDetail, BackpackErrorKind, BackpackQuote } from "./backpackExpansion";
 import type { MiningProfileDoc, TheftProfileDoc, UserInventoryDoc } from "../../types/db";
 import logger = require("../../utils/logger");
+import { isRetiredShopType } from "../town/liveRules";
 
 const THEFT_ITEM_TYPES: ShopItemType[] = ["theft_watchdog", "theft_safebox", "theft_cloak"];
 // 帶持有上限、寫進 TheftProfiles 的防身道具：type → 對應欄位
@@ -108,6 +109,7 @@ async function buyItem(
 ): Promise<BuyItemResult> {
   const item = getItem(itemId);
   if (!item) return { ok: false, error: "找不到商品" };
+  if (isRetiredShopType(item.type)) return { ok: false, error: "這項商品已經下架（冷卻和體力改成行動力了）" };
 
   if (!client.userCoinsCollection || !client.userInventoryCollection) {
     return { ok: false, error: "商店系統尚未就緒" };

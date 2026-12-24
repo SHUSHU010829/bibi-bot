@@ -32,6 +32,7 @@ import type {
   ParticipationTier,
 } from "./bossTypes";
 import type { RankingRow } from "./bossPlayerStats";
+import { bossFloor } from "../town/liveRules";
 
 /** 這些查表函式餵的常常是「組到一半 / 剛 $set 回來」的 doc */
 type BossDocLike = Partial<BossEventDoc> | null | undefined;
@@ -229,7 +230,8 @@ export async function expectedParticipants(client: Client, guildId: string, acti
   const history = await recentParticipantAvg(client, guildId);
   const fromActive = (activeCount || 0) * (p.activeParticipationRatio ?? 0.45);
   const raw = history > 0 ? history : Math.max(fromActive, online);
-  const count = Math.min(p.max ?? 45, Math.max(p.min ?? 6, Math.round(raw)));
+  const min = bossFloor(activeCount)?.minParticipants ?? p.min ?? 6;
+  const count = Math.min(p.max ?? 45, Math.max(min, Math.round(raw)));
   return { count, history, fromActive, online, source: history > 0 ? "history" : "active" };
 }
 
@@ -551,6 +553,7 @@ export async function computeScaledHp(client: Client, guildId: string, hpMult = 
   const stats = await activePlayerStats(client, guildId);
   const participants = await expectedParticipants(client, guildId, stats.activeCount);
   const adaptive = await computeAdaptiveHp(client, guildId, spawnSource, participants);
+  const minHp = bossFloor(stats.activeCount)?.minHp ?? cfg().minHp ?? 3000;
   if (adaptive) {
     return {
       onlineCount: participants.online,
@@ -558,7 +561,7 @@ export async function computeScaledHp(client: Client, guildId: string, hpMult = 
       scaling: adaptive.info,
       hpRatio: adaptive.ratio,
       adjust: adaptive.adjust,
-      finalHp: Math.round(Math.max(cfg().minHp ?? 3000, adaptive.hp)),
+      finalHp: Math.round(Math.max(minHp, adaptive.hp)),
     };
   }
   const base = participants.count * (cfg().hpPerPlayer ?? 500);
@@ -577,7 +580,7 @@ export async function computeScaledHp(client: Client, guildId: string, hpMult = 
   }
   // minHp 是「最終血量」的下限，不是基數的下限——人少的場次就維持原本的保底血量，
   // 不會再被裝備倍率乘上去而變得比以前硬。
-  const scaled = Math.max(cfg().minHp ?? 3000, base * gearMult);
+  const scaled = Math.max(minHp, base * gearMult);
   return {
     onlineCount: participants.online,
     participantBasis: participants.count,

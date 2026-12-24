@@ -1,3 +1,4 @@
+import { buildRedirect, isReplacedCommand } from "../../features/town/cutover";
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -176,6 +177,11 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
         });
         return;
       }
+    }
+
+    if (isReplacedCommand(interaction.commandName)) {
+      await safeReply(interaction, { components: [buildRedirect(interaction.user.id)] });
+      return;
     }
 
     recordUsage(interaction.commandName);

@@ -24,6 +24,9 @@ export interface TownProfileDoc {
   /** 本週商隊利潤與護衛酬勞累計，用來套週上限 */
   caravan_week?: string;
   caravan_earned?: number;
+  /** 本週各物品賣給系統的原價總額，算遞減用 */
+  sold_week?: string;
+  sold?: Record<string, number>;
   createdAt?: Date;
   updatedAt?: Date;
 }
