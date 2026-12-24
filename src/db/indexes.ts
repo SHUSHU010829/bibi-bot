@@ -44,6 +44,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     townProfilesCollection,
     sortieTripsCollection,
     commissionsCollection,
+    caravansCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1497,6 +1498,22 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "commissions_ttl_90d" }
     ).catch((e) => logger.warn(`Commissions TTL: ${e.message}`));
+    await caravansCollection.createIndex(
+      { caravan_id: 1 },
+      { unique: true, name: "caravans_id" }
+    ).catch((e) => logger.warn(`Caravans id: ${e.message}`));
+    await caravansCollection.createIndex(
+      { status: 1, departs_at: 1 },
+      { name: "caravans_due" }
+    ).catch((e) => logger.warn(`Caravans due: ${e.message}`));
+    await caravansCollection.createIndex(
+      { guildId: 1, week: 1 },
+      { name: "caravans_week" }
+    ).catch((e) => logger.warn(`Caravans week: ${e.message}`));
+    await caravansCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "caravans_ttl_90d" }
+    ).catch((e) => logger.warn(`Caravans TTL: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(

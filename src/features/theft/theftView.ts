@@ -72,13 +72,16 @@ function huntResultContainer(
       result.hunterFineShare > 0
         ? `，另收到贖罪金分成 **${result.hunterFineShare.toLocaleString()}** ${COIN_EMOJI}`
         : "";
+    const bonusNote = result.constableBonus
+      ? `，捕快獎金 **${result.constableBonus.toLocaleString()}** ${COIN_EMOJI}`
+      : "";
     return new ContainerBuilder()
       .setAccentColor(0xf1c40f)
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `# 🕵️ 逮捕成功！\n` +
             `<@${hunterId}> 將通緝犯 <@${wantedUserId}> 繩之以法，` +
-            `領走賞金 **${result.bounty.toLocaleString()}** ${COIN_EMOJI}${fineNote}！\n\n` +
+            `領走賞金 **${result.bounty.toLocaleString()}** ${COIN_EMOJI}${fineNote}${bonusNote}！\n\n` +
             `攻擊力 ${result.hunterAtk} vs ${result.wantedAtk}`
         )
       )

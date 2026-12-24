@@ -5,6 +5,7 @@ import { TOWN_COLOR, text, divider, relTime } from "./uiCommon";
 import type { ApStatus } from "./apService";
 import { sortieId } from "./sortie/sortieView";
 import { commissionId } from "./commission/commissionView";
+import { caravanId } from "./caravan/caravanView";
 
 export const TOWN_PREFIX = "town_";
 export const townId = (ownerId: string, action: string) => `${TOWN_PREFIX}${ownerId}_${action}`;
@@ -56,6 +57,16 @@ export function buildPanel(
           .setCustomId(commissionId(ownerId, "board", "svc", 0))
           .setLabel("委託版")
           .setEmoji("📋")
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(caravanId(ownerId, "list"))
+          .setLabel("商隊")
+          .setEmoji("🐪")
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`townrole_${ownerId}_view`)
+          .setLabel("身分")
+          .setEmoji("🎭")
           .setStyle(ButtonStyle.Secondary),
       ),
     );

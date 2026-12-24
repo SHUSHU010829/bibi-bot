@@ -3,9 +3,10 @@ import { DateTime } from "luxon";
 import type { Client } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { Collection, WithId } from "mongodb";
-import { theft } from "../../config";
+import { theft, town } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import * as buffResolver from "../buff/buffResolver";
+import * as townRoles from "../town/roles";
 import * as theftProfile from "./theftProfile";
 import type { WantedDoc, TheftLogDoc, TheftLogType } from "../../types/db";
 import logger = require("../../utils/logger");
@@ -257,7 +258,7 @@ async function releaseEscrowedBounty(
 
 // ── /偷竊 ─────────────────────────────────────────────
 export type StealResult =
-  | { ok: false; reason: "disabled" | "self_wanted" | "target_newbie" | "race" }
+  | { ok: false; reason: "disabled" | "self_wanted" | "target_newbie" | "race" | "role_forbidden" }
   | { ok: false; reason: "parole"; until: number }
   | { ok: false; reason: "no_bounty_funds"; need: number; have: number }
   | { ok: false; reason: "daily_limit"; dailyLimit: number; todayCount: number }
@@ -319,6 +320,12 @@ async function steal(
     return { ok: false, reason: "disabled" };
   }
   const s = c.steal || {};
+
+  // 逼逼鎮身分：捕快和良民這週不能偷
+  const actorRole = await townRoles.getRole(client, actorId, guildId);
+  if (actorRole === "constable" || actorRole === "civilian") {
+    return { ok: false, reason: "role_forbidden" };
+  }
 
   // 自己通緝中 / 逃亡中不可偷
   const ongoing = await client.wantedListCollection
@@ -438,6 +445,7 @@ async function steal(
   if (usedCloak) rate += c.defense?.cloakRate ?? 0.15;
   // 保險箱（守方，降低被偷率）
   if (theftProfile.safeboxActive(targetProfile)) rate -= c.defense?.safeboxRate ?? 0.2;
+  if ((await townRoles.getRole(client, targetId, guildId)) === "civilian") rate -= town.roles.civilianDefense;
   rate = clamp(rate, s.minRate ?? 0.15, s.maxRate ?? 0.85);
 
   // 釣魚執法：報案偵探幫目標設的陷阱 → 這次偷竊必定失手、當場失風
@@ -648,6 +656,7 @@ export type HuntResult =
       bounty: number;
       fine: number;
       hunterFineShare: number;
+      constableBonus: number;
       hunterAtk: number;
       wantedAtk: number;
       hunterBalance: number | null;
@@ -688,7 +697,8 @@ async function huntWanted(
     return { ok: false, reason: "already_failed" };
   }
 
-  const huntLimit = h.dailyLimit ?? 3;
+  const constable = (await townRoles.getRole(client, hunterId, guildId)) === "constable";
+  const huntLimit = (h.dailyLimit ?? 3) + (constable ? town.roles.constableExtraHunts : 0);
   const todayHunts = await client.theftLogsCollection
     .countDocuments({ guildId, type: "hunt", actor_id: hunterId, ts: { $gte: dayStart() } })
     .catch(() => 0);
@@ -790,6 +800,21 @@ async function huntWanted(
     meta: { wantedUserId, wantedId: wanted.wanted_id },
   });
 
+  // 捕快的追捕獎金由系統另外發，不從通緝犯身上扣
+  const constableBonus = constable
+    ? Math.min(Math.floor(wanted.bounty * town.roles.constableRewardBonus), town.roles.constableHuntBonusCap)
+    : 0;
+  const bonusGrant = constableBonus
+    ? await grantCoins(client, {
+        userId: hunterId,
+        guildId,
+        username: hunterName,
+        amount: constableBonus,
+        source: "constable_bonus",
+        meta: { wantedUserId, wantedId: wanted.wanted_id },
+      }).catch(() => null)
+    : null;
+
   // 贖罪金：從通緝犯當下錢包扣，一半給獵人、一半銷毀
   const wantedWallet = (await getWallet(client, wantedUserId, guildId)).balance;
   const fine = Math.floor(wantedWallet * (h.caughtFinePct ?? 0.1));
@@ -860,9 +885,10 @@ async function huntWanted(
     bounty: wanted.bounty,
     fine,
     hunterFineShare,
+    constableBonus: bonusGrant ? constableBonus : 0,
     hunterAtk,
     wantedAtk,
-    hunterBalance: payout?.doc?.totalCoins ?? null,
+    hunterBalance: bonusGrant?.doc?.totalCoins ?? payout?.doc?.totalCoins ?? null,
   };
 }
 
