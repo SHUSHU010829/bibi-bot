@@ -1,3 +1,4 @@
+import type { CaravanOutcome } from "../../features/town/caravan/settlement";
 import type { FoodBagItem } from "./miningProfile";
 /** TownProfiles：逼逼鎮新版玩法的玩家狀態。唯一鍵是 (userId, guildId)。
  *  只存來源狀態；行動力上限與身分組加成一律讀取時換算（見 features/town）。 */
@@ -35,6 +36,8 @@ export interface TownProfileDoc {
   challenge?: ChallengeState;
   /** 開鎮搬遷跑過的時間，防止重複發放 */
   migrated_at?: Date;
+  /** 搬遷時累計買過的通行證張數 */
+  migrated_bought_passes?: number;
   /** 換週時留下上週最高分給週一結算用 */
   challenge_last?: { week: string; best: number };
   sold_week?: string;
@@ -152,4 +155,6 @@ export interface CaravanDoc {
   settling_at?: Date;
   /** 結算要發的每一筆，發過的標 paid */
   payouts?: { userId: string; amount: number; paid: boolean }[];
+  /** 公告用；中斷後補發完才貼得出結果 */
+  summary?: { outcome: CaravanOutcome; ownerPay: number; escortPays: { userId: string; pay: number }[] };
 }

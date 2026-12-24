@@ -244,9 +244,13 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
     payouts.push({ userId: raider.userId, amount: outcome.raiderTake, paid: false });
   }
   // 先把整份帳寫下來，發到一半中斷才接得回去
-  await client.caravansCollection.updateOne({ caravan_id: id }, { $set: { payouts, raided: outcome.raided } });
+  const summary = { outcome, ownerPay, escortPays };
+  await client.caravansCollection.updateOne(
+    { caravan_id: id },
+    { $set: { payouts, raided: outcome.raided, summary } },
+  );
   await payOut(client, { ...claimed, payouts });
-  return { doc: claimed, outcome, ownerPay, escortPays };
+  return { doc: claimed, ...summary };
 }
 
 async function payOut(client: Client, doc: CaravanDoc): Promise<void> {
@@ -265,8 +269,8 @@ async function payOut(client: Client, doc: CaravanDoc): Promise<void> {
   );
 }
 
-/** 結算到一半被中斷：帳寫好了就補發，還沒寫就退回待結算 */
-export async function recoverStuckCaravans(client: Client): Promise<number> {
+/** 結算到一半被中斷：帳寫好了就補發，還沒寫就退回待結算。回傳補發完、要補公告的結果 */
+export async function recoverStuckCaravans(client: Client): Promise<CaravanResult[]> {
   const stuck = await client.caravansCollection
     .find({
       status: "settling",
@@ -274,12 +278,17 @@ export async function recoverStuckCaravans(client: Client): Promise<number> {
     })
     .limit(30)
     .toArray();
+  const results: CaravanResult[] = [];
   for (const doc of stuck) {
     logger.warn(`caravan ${doc.caravan_id} 停在 settling，補處理`);
-    if (doc.payouts) await payOut(client, doc);
-    else await client.caravansCollection.updateOne({ caravan_id: doc.caravan_id, status: "settling" }, { $set: { status: "open" } });
+    if (!doc.payouts) {
+      await client.caravansCollection.updateOne({ caravan_id: doc.caravan_id, status: "settling" }, { $set: { status: "open" } });
+      continue;
+    }
+    await payOut(client, doc);
+    if (doc.summary) results.push({ doc, ...doc.summary });
   }
-  return stuck.length;
+  return results;
 }
 
 export async function settleDue(client: Client): Promise<CaravanResult[]> {

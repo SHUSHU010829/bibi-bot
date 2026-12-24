@@ -35,7 +35,9 @@ function transferNote(res: CoinOfferFail) {
     case "count":
       return `⚠️ 今日轉帳次數已用完（${res.countToday}/${res.dailyCount}），提升信用分可增加次數`;
     case "cap":
-      return `⚠️ 今日轉帳額度已達上限（已轉 ${fmt(res.usedToday)}/${fmt(res.dailyCap)}）`;
+      return `⚠️ 今日轉帳額度已達上限（已用 ${fmt(res.usedToday)}/${fmt(res.dailyCap)}${
+        res.commissionToday ? `，含委託酬金 ${fmt(res.commissionToday)}` : ""
+      }）`;
     case "tenure_recipient":
       return `⚠️ 對方入伺服器未滿 ${res.minDays} 天，無法收款（防洗幣）`;
     case "too_many_pending":

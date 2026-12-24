@@ -52,6 +52,10 @@ async function boughtPasses(client: Client, userId: string, guildId: string) {
   }, 0);
 }
 
+/** 搬遷當下買過的通行證算處理完了，重跑時只有之後新買的算付費 */
+const unconvertedPasses = (bought: number, profile: { migrated_bought_passes?: number } | null) =>
+  Math.max(0, bought - (profile?.migrated_bought_passes || 0));
+
 /** 本期已完成未領的舊任務，加上領完後會達成的里程碑 */
 async function pendingQuests(client: Client, userId: string, guildId: string) {
   const quests: MigrationPlan["quests"] = [];
@@ -113,7 +117,10 @@ export async function planFor(client: Client, userId: string, guildId: string): 
   const plan = {
     userId,
     guildId,
-    ...planItems((mining || {}) as unknown as Record<string, number | undefined>, await boughtPasses(client, userId, guildId)),
+    ...planItems(
+      (mining || {}) as unknown as Record<string, number | undefined>,
+      unconvertedPasses(await boughtPasses(client, userId, guildId), profile),
+    ),
     ...(await pendingQuests(client, userId, guildId)),
   };
   const leftover = plan.refundCoins || plan.supplies || plan.quests.length || plan.milestones.length;
@@ -164,7 +171,10 @@ export async function applyFor(client: Client, userId: string, guildId: string):
     { $set: Object.fromEntries(fields.map((f) => [f, 0])) },
     { returnDocument: "before" },
   );
-  const items = planItems((before || {}) as unknown as Record<string, number | undefined>, await boughtPasses(client, userId, guildId));
+  const bought = await boughtPasses(client, userId, guildId);
+  const profile = await client.townProfilesCollection.findOne({ userId, guildId });
+  const items = planItems((before || {}) as unknown as Record<string, number | undefined>, unconvertedPasses(bought, profile));
+  await client.townProfilesCollection.updateOne({ userId, guildId }, { $set: { migrated_bought_passes: bought } });
   await pay(items.refundCoins, "town_refund", { tickets: items.tickets, potions: items.potions });
   if (items.supplies > 0) await grantSupplies(client, userId, guildId, items.supplies);
 

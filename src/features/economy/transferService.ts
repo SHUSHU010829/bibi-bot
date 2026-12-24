@@ -1,7 +1,7 @@
 import "colors";
 import type { Client, GuildMember, User } from "discord.js";
 import { DateTime } from "luxon";
-import { coinSystem, bank } from "../../config";
+import { coinSystem, bank, town } from "../../config";
 import grantCoins = require("./grantCoins");
 import { checkServerTenure } from "./eligibility";
 import * as creditService from "../bank/creditService";
@@ -65,6 +65,41 @@ async function todayOut(client: Client, userId: string, guildId: string): Promis
   return agg[0]?.total || 0;
 }
 
+/** 委託酬金跟轉帳共用每日額度：今天發出、還沒退款的委託 */
+async function todayCommission(client: Client, userId: string, guildId: string): Promise<number> {
+  if (!town.commission.countsTowardTransferCap || !client.commissionsCollection) return 0;
+  const tz = coinSystem?.daily?.resetTimezone || "Asia/Taipei";
+  const agg = await client.commissionsCollection
+    .aggregate<{ total: number }>([
+      {
+        $match: {
+          requesterId: userId,
+          guildId,
+          status: { $in: ["open", "settling", "done"] },
+          created_at: { $gte: DateTime.now().setZone(tz).startOf("day").toJSDate() },
+        },
+      },
+      { $group: { _id: null, total: { $sum: "$reward" } } },
+    ])
+    .toArray();
+  return agg[0]?.total || 0;
+}
+
+/** 今天用掉多少轉帳額度（commission 是其中委託酬金的部分） */
+export async function dailyUsage(client: Client, userId: string, guildId: string) {
+  const [out, commission] = await Promise.all([
+    todayOut(client, userId, guildId),
+    todayCommission(client, userId, guildId),
+  ]);
+  return { used: out + commission, commission };
+}
+
+export async function dailyCapFor(client: Client, userId: string, guildId: string, member?: MemberLike): Promise<number> {
+  if (!bank?.credit?.enabled) return coinSystem?.transfer?.dailyCapPerSender ?? 20000;
+  const limits = await creditService.getLimits(client, userId, guildId, member as GuildMember | null | undefined);
+  return limits.dailyCap;
+}
+
 // 轉帳前的唯讀驗證：不動任何資料，回傳 { ok:true, ...ctx } 或 { ok:false, reason }。
 // 供 /轉帳 建立待收邀請時先驗證，以及 performTransfer 實際執行前重跑一次。
 /** 轉帳前驗證結果。失敗支的 reason 是字面值聯集，呼叫端才能按 reason 分支呈現。 */
@@ -77,7 +112,7 @@ export type PrecheckResult =
   | { ok: false; reason: "range"; min: number; max: number; amount: number; limits: TransferLimits | null }
   | { ok: false; reason: "balance"; need: number; balance: number; amount: number; fee: number }
   | { ok: false; reason: "count"; countToday: number; dailyCount: number; limits: TransferLimits | null }
-  | { ok: false; reason: "cap"; usedToday: number; dailyCap: number; amount: number }
+  | { ok: false; reason: "cap"; usedToday: number; commissionToday: number; dailyCap: number; amount: number }
   | { ok: false; reason: "tenure_recipient"; minDays: number; eligibleEpoch: number | undefined }
   | {
       ok: true;
@@ -151,8 +186,10 @@ export async function precheckTransfer(
   const countToday = await todayCount(client, senderId, guildId);
   if (countToday >= dailyCount) return { ok: false, reason: "count", countToday, dailyCount, limits };
 
-  const usedToday = await todayOut(client, senderId, guildId);
-  if (usedToday + amount > dailyCap) return { ok: false, reason: "cap", usedToday, dailyCap, amount };
+  const { used: usedToday, commission: commissionToday } = await dailyUsage(client, senderId, guildId);
+  if (usedToday + amount > dailyCap) {
+    return { ok: false, reason: "cap", usedToday, commissionToday, dailyCap, amount };
+  }
 
   const recipientTenure = checkServerTenure(targetMember);
   if (!recipientTenure.ok) {
