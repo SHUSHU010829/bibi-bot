@@ -27,6 +27,13 @@ function apLines(status: ApStatus): string {
   return lines.join("\n");
 }
 
+/** 面板最上方的一句建議，跟下面的按鈕對得上 */
+function suggestion(status: ApStatus, hasOpenTrip: boolean): string {
+  if (hasOpenTrip) return "👉 你有一趟出勤還沒收工，先回去決定要不要深入。";
+  if (status.ap >= town.actionPoints.tripCost) return "👉 行動力夠了，出勤一趟。";
+  return "👉 行動力不夠出勤，去商隊當護衛，或到委託版看看有沒有能接的單。";
+}
+
 export function buildPanel(
   ownerId: string,
   status: ApStatus,
@@ -38,6 +45,7 @@ export function buildPanel(
   if (notice) container.addTextDisplayComponents(text(notice));
   container
     .addSeparatorComponents(divider())
+    .addTextDisplayComponents(text(`**${suggestion(status, hasOpenTrip)}**`))
     .addTextDisplayComponents(text(apLines(status)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
