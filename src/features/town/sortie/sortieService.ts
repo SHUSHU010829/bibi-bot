@@ -21,6 +21,7 @@ import * as workService from "../../work/workService";
 import dungeonQuestHooks = require("../../quests/dungeonQuestHooks");
 import type { QuestHook } from "../../quests/types";
 import grantCoins = require("../../economy/grantCoins");
+import applyQuestHooks = require("../../quests/applyQuestHooks");
 import grantActivityXp = require("../../leveling/grantActivityXp");
 import logger = require("../../../utils/logger");
 import * as apService from "../apService";
@@ -89,6 +90,25 @@ async function buildingLevel(client: Client, actor: SortieActor, location: Sorti
   return location === "mine" ? buildings.mine : buildings.harbor;
 }
 
+function floorLocked(spot: dungeonRun.Floor, state: ReturnType<typeof floorService.floorUnlockState>): Problem {
+  // 主題本身沒開時，條件寫在 themeState 裡
+  const why = "themeState" in state && state.themeState ? state.themeState : state;
+  const need = ("requirement" in why ? why.requirement : {}) as { level?: number; floor?: number; count?: number; prereqClears?: number };
+  const have = ("progress" in why ? why.progress : {}) as { level?: number; floor?: number; preFloor?: number; preTheme?: string; cleared?: number };
+  const title = `🔒 ${dungeonRun.themeName(spot.theme)} ${spot.floor}F 尚未解鎖`;
+  const hint = "從較低的樓層開始打。";
+  if ("reason" in why && why.reason === "level") {
+    return { title, detail: `解鎖條件：等級 ${need.level}\n目前：Lv.${have.level}`, hint: "升級後再來。" };
+  }
+  if ("reason" in why && why.reason === "prereq_clears") {
+    const theme = dungeonRun.themeName(have.preTheme || spot.theme);
+    const floor = have.preFloor ?? have.floor;
+    const count = need.count ?? need.prereqClears;
+    return { title, detail: `解鎖條件：${theme} ${floor}F 通關 ${count} 次\n目前：${have.cleared} 次`, hint };
+  }
+  return { title, detail: "這一層目前不開放。", hint };
+}
+
 /** 出發前的檢查。回傳 null 代表可以出發。 */
 export async function checkStart(
   client: Client,
@@ -128,9 +148,7 @@ export async function checkStart(
   if (location === "dungeon") {
     const spot = dungeonRun.parseFloor(option);
     const state = floorService.floorUnlockState(profile, level, spot.theme, spot.floor);
-    if (!state.unlocked) {
-      return { title: "這一層還沒解鎖", detail: `${dungeonRun.themeName(spot.theme)} ${spot.floor}F`, hint: "從較低的樓層開始打。" };
-    }
+    if (!state.unlocked) return floorLocked(spot, state);
     const club = await dungeonService.getMemberClub(client, userId, guildId);
     const hpMax = await dungeonService.effectiveHpMax(client, { userId, guildId, profile, club, level });
     if (hpService.resolveHp(profile, hpMax).hp < 1) {
@@ -385,10 +403,17 @@ export async function reroll(client: Client, actor: SortieActor, tripId: string)
   if (!used.modifiedCount) return STALE();
   const offer = { ...trip.offer, portions: rollPortions() };
   // rev 一併加一，讓同時按下的「深入」改用新的份量重按
-  await client.sortieTripsCollection.updateOne(
-    { trip_id: tripId, open: true, rev: trip.rev },
+  const written = await client.sortieTripsCollection.updateOne(
+    { trip_id: tripId, open: true, rev: trip.rev, offer: { $ne: null } },
     { $set: { offer }, $inc: { rev: 1 } },
   );
+  if (!written.modifiedCount) {
+    await client.townProfilesCollection.updateOne(
+      { userId: actor.userId, guildId: actor.guildId },
+      { $unset: { [`reroll_dates.${location}`]: "" } },
+    );
+    return STALE();
+  }
   return { ok: true, trip: { ...trip, offer, rev: trip.rev + 1 } };
 }
 
@@ -578,7 +603,9 @@ export async function settleExpired(client: Client): Promise<number> {
       logger.error(`sortie ${trip.trip_id} 到期結算: ${e}`);
       return null;
     });
-    if (result) settled += 1;
+    if (!result) continue;
+    settled += 1;
+    await applyQuestHooks(client, { userId: trip.userId, guildId: trip.guildId }, result.hooks);
   }
   return settled;
 }
@@ -588,7 +615,7 @@ export async function stop(client: Client, actor: SortieActor, tripId: string): 
   const trip = await getTrip(client, actor, tripId);
   if (!trip?.open) return null;
   if (!trip.offer && now() - trip.claimed_at < STALE_CLAIM_MS) return null;
-  return settle(client, actor, trip, "stop");
+  return settle(client, actor, trip, trip.outcome ?? "stop");
 }
 
 export const workTypes = () => (work.workTypes || []).map((t: { key: string }) => workService.resolveWorkType(t.key));

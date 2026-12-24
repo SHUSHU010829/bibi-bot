@@ -35,9 +35,11 @@ export function resolveAp(stored: ApState, ctx: ApContext): ResolvedAp {
 
   let date = stored.ap_bonus_date;
   let granted = date === today ? stored.ap_bonus_granted : 0;
-  if (bonus > granted) {
-    if (ap < cap) ap = Math.min(cap, ap + (bonus - granted));
-    granted = bonus;
+  // 只記實際補進去的量，滿的時候沒領到的部分之後有空位再補
+  if (bonus > granted && ap < cap) {
+    const added = Math.min(cap - ap, bonus - granted);
+    ap += added;
+    granted += added;
     date = today;
   }
 

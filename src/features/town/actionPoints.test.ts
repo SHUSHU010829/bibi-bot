@@ -64,3 +64,12 @@ test("上限變低時超出的部分保留，不沒收也不回復", () => {
   const r = resolveAp(state({ ap: 50 }), ctx({ now: T0 + 5 * HOUR }));
   assert.equal(r.ap, 50);
 });
+
+test("滿行動力時的當日加成不會消失，花掉後補上", () => {
+  const base = { now: 1000, today: "d1", regenMs: 3600000, cap: 44, bonus: 8 };
+  const full = resolveAp({ ap: 44, ap_updated_at: 1000, ap_bonus_date: null, ap_bonus_granted: 0 }, base);
+  assert.equal(full.ap_bonus_granted, 0);
+  const after = resolveAp({ ...full, ap: 40 }, base);
+  assert.equal(after.ap, 44);
+  assert.equal(after.ap_bonus_granted, 4);
+});

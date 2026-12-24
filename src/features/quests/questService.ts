@@ -18,6 +18,7 @@ import type { QuestAssignment, QuestProgress, QuestTier } from "../../types/db";
 import grantCoins = require("../economy/grantCoins");
 import notifyQuestReady = require("./notifyQuestReady");
 import logger = require("../../utils/logger");
+import { isTownLive } from "../town/access";
 
 /** 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。 */
 export interface ClaimCtx {
@@ -85,6 +86,8 @@ interface MilestoneDef {
 }
 
 const milestonesFor = (tier: QuestTier): MilestoneDef[] => {
+  // 開鎮後沒有日常週常可做，里程碑跟著收掉
+  if (isTownLive()) return [];
   const list = questSystem?.milestones?.[tier];
   return Array.isArray(list) ? list : [];
 };

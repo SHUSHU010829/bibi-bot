@@ -2,7 +2,7 @@
 import { MessageFlags } from "discord.js";
 import type { Client } from "discord.js";
 import { registerCron } from "../../utils/cronRegistry";
-import { settleDue } from "../../features/town/caravan/caravanService";
+import { recoverStuckCaravans, settleDue } from "../../features/town/caravan/caravanService";
 import { buildResult } from "../../features/town/caravan/caravanView";
 import logger = require("../../utils/logger");
 
@@ -12,6 +12,7 @@ export = (client: Client) => {
     label: "商隊結算",
     schedule: "*/5 * * * *",
     runner: async () => {
+      await recoverStuckCaravans(client);
       for (const result of await settleDue(client)) {
         const { doc } = result;
         const channel = await client.channels.fetch(doc.channelId).catch(() => null);

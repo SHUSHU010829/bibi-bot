@@ -93,27 +93,43 @@ export async function listPlayers(client: Client) {
   return [...players.values()];
 }
 
+/** 第一次搬遷開始的時間；null 代表還沒搬過任何人 */
+async function firstRunAt(client: Client): Promise<Date | null> {
+  const first = await client.townProfilesCollection.findOne({ migrated_at: { $exists: true } }, { sort: { migrated_at: 1 } });
+  return first?.migrated_at ?? null;
+}
+
+/** 元老只給第一次搬遷時就在的玩家，重跑不會發給後來才加入的人 */
+async function wasHereBefore(client: Client, userId: string, guildId: string, since: Date | null) {
+  if (!since) return true;
+  const wallet = await client.userCoinsCollection.findOne({ userId, guildId });
+  return !wallet?.createdAt || wallet.createdAt < since;
+}
+
+/** 回傳 null 代表沒有東西要處理。搬過的人如果又拿到舊道具，重跑會補換。 */
 export async function planFor(client: Client, userId: string, guildId: string): Promise<MigrationPlan | null> {
   const profile = await client.townProfilesCollection.findOne({ userId, guildId });
-  if (profile?.migrated_at) return null;
   const mining = await client.miningProfilesCollection.findOne({ userId, guildId });
-  return {
+  const plan = {
     userId,
     guildId,
     ...planItems((mining || {}) as unknown as Record<string, number | undefined>, await boughtPasses(client, userId, guildId)),
     ...(await pendingQuests(client, userId, guildId)),
   };
+  const leftover = plan.refundCoins || plan.supplies || plan.quests.length || plan.milestones.length;
+  if (leftover) return plan;
+  if (profile?.migrated_at) return null;
+  return (await wasHereBefore(client, userId, guildId, await firstRunAt(client))) ? plan : null;
 }
 
-/** 回傳 false 代表這個人已經搬過 */
-export async function applyFor(client: Client, userId: string, guildId: string): Promise<boolean> {
+/** 每一步本身不會重複發：道具歸零才折抵、任務標記才發幣、稱號只有一個 */
+export async function applyFor(client: Client, userId: string, guildId: string): Promise<void> {
   await getOrCreateTownProfile(client, userId, guildId);
-  // 先標記再發，重跑時寧可漏發也不重發；漏掉的可依備份檔人工補
-  const marked = await client.townProfilesCollection.updateOne(
+  const elder = await wasHereBefore(client, userId, guildId, await firstRunAt(client));
+  await client.townProfilesCollection.updateOne(
     { userId, guildId, migrated_at: { $exists: false } },
     { $set: { migrated_at: new Date() } },
   );
-  if (!marked.modifiedCount) return false;
 
   const pay = async (amount: number, source: string, meta: Record<string, unknown>) => {
     if (amount > 0) await grantCoins(client, { userId, guildId, amount, source, meta });
@@ -128,15 +144,17 @@ export async function applyFor(client: Client, userId: string, guildId: string):
     if (res.modifiedCount) await pay(q.coins, q.source, { questId: q.questId, period: q.period });
   }
   for (const ms of milestones) {
-    await client.questProgressCollection.updateOne(
-      { userId, guildId, questId: ms.id, period: ms.period },
-      {
-        $set: { claimed: true, claimedAt: new Date(), completed: true, milestone: true, progress: ms.count },
-        $setOnInsert: { createdAt: new Date() },
-      },
-      { upsert: true },
-    );
-    await pay(ms.coins, "town_refund", { milestone: ms.id });
+    const res = await client.questProgressCollection
+      .updateOne(
+        { userId, guildId, questId: ms.id, period: ms.period, claimed: { $ne: true } },
+        {
+          $set: { claimed: true, claimedAt: new Date(), completed: true, milestone: true, progress: ms.count },
+          $setOnInsert: { createdAt: new Date() },
+        },
+        { upsert: true },
+      )
+      .catch(() => null);
+    if (res?.modifiedCount || res?.upsertedCount) await pay(ms.coins, "town_refund", { milestone: ms.id });
   }
 
   // 同一步歸零並取回原數量，避免跟玩家同時使用時多退
@@ -150,6 +168,7 @@ export async function applyFor(client: Client, userId: string, guildId: string):
   await pay(items.refundCoins, "town_refund", { tickets: items.tickets, potions: items.potions });
   if (items.supplies > 0) await grantSupplies(client, userId, guildId, items.supplies);
 
-  await gameTitleService.grant(client, { userId, guildId, titleId: "town_elder", announce: false, source: "town_migration" });
-  return true;
+  if (elder) {
+    await gameTitleService.grant(client, { userId, guildId, titleId: "town_elder", announce: false, source: "town_migration" });
+  }
 }

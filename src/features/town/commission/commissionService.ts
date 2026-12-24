@@ -254,6 +254,12 @@ export async function mealFor(client: Client, helper: CommissionActor, recipeId:
   );
 }
 
+/** settling 超過這麼久就當作中斷了 */
+const STUCK_MS = 10 * 60 * 1000;
+
+const track = (client: Client, doc: CommissionDoc, set: Partial<CommissionDoc>) =>
+  client.commissionsCollection.updateOne({ commission_id: doc.commission_id, status: "settling" }, { $set: set });
+
 async function doRepair(client: Client, helper: CommissionActor, doc: CommissionDoc): Promise<Problem | "stale" | null> {
   const quote = await repairQuote(client, helper, doc);
   if (!quote) return "stale";
@@ -265,6 +271,7 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
   }
   const debit = await client.miningProfilesCollection.updateOne(filter, { $inc: inc, $set: { updatedAt: new Date() } });
   if (!debit.modifiedCount) return { title: "材料不足", detail: "背包裡的材料不夠修這件裝備。", hint: "補齊材料再接單。" };
+  await track(client, doc, { taken: { materials: quote.materials.map((m) => ({ path: materialPath(m.mat), qty: m.need })) } });
 
   const spec = EQUIP_SLOTS[doc.target as EquipSlot];
   const fixed = await client.miningProfilesCollection.updateOne(
@@ -278,6 +285,7 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
       { userId: helper.userId, guildId: helper.guildId },
       { $inc: giveBack },
     );
+    await client.commissionsCollection.updateOne({ commission_id: doc.commission_id }, { $unset: { taken: "" } });
     return "stale";
   }
   return null;
@@ -293,6 +301,7 @@ async function doMeal(client: Client, helper: CommissionActor, doc: CommissionDo
     };
   }
   const item: FoodBagItem = { id: food.id, recipeId: food.recipeId, cookedAt: food.cookedAt, useCoal: food.useCoal };
+  await track(client, doc, { taken: { food: item } });
   await getOrCreate(client, doc.requesterId, doc.guildId);
   await client.miningProfilesCollection.updateOne(
     { userId: doc.requesterId, guildId: doc.guildId },
@@ -309,14 +318,14 @@ export async function accept(client: Client, helper: CommissionActor, id: string
 
   const claimed = await client.commissionsCollection.updateOne(
     { commission_id: id, status: "open" },
-    { $set: { status: "settling", helperId: helper.userId } },
+    { $set: { status: "settling", helperId: helper.userId, settling_at: new Date() } },
   );
   if (!claimed.modifiedCount) return gone;
 
   const reopen = () =>
     client.commissionsCollection.updateOne(
       { commission_id: id, status: "settling" },
-      { $set: { status: "open", helperId: null } },
+      { $set: { status: "open", helperId: null }, $unset: { taken: "", settling_at: "" } },
     );
   let problem: Problem | "stale" | null;
   try {
@@ -335,19 +344,63 @@ export async function accept(client: Client, helper: CommissionActor, id: string
     return { ok: false, problem };
   }
 
-  await client.commissionsCollection.updateOne(
-    { commission_id: id },
-    { $set: { status: "done", settled_at: new Date() } },
-  );
-  await grantCoins(client, {
-    userId: helper.userId,
-    guildId: helper.guildId,
-    username: helper.username,
-    member: helper.member,
-    amount: doc.reward,
-    source: "commission_payout",
-    meta: { commissionId: id, requesterId: doc.requesterId, amount: doc.reward },
-  }).catch((e) => logger.error(`commission ${id} 付款 ${doc.reward} → ${helper.userId}: ${e}`));
+  await track(client, doc, { delivered: true });
+  await payHelper(client, { ...doc, helperId: helper.userId }, helper);
   fireImmediateCheck(client, { guildId: doc.guildId, senderId: doc.requesterId, recipientId: helper.userId });
   return { ok: true, doc };
+}
+
+async function payHelper(client: Client, doc: CommissionDoc, helper?: CommissionActor): Promise<void> {
+  const id = doc.commission_id;
+  // 先標記再發：中斷後重跑寧可漏發（流水查得到）也不重複發
+  const marked = await client.commissionsCollection.updateOne(
+    { commission_id: id, status: "settling", paid: { $ne: true } },
+    { $set: { paid: true } },
+  );
+  if (marked.modifiedCount && doc.helperId) {
+    await grantCoins(client, {
+      userId: doc.helperId,
+      guildId: doc.guildId,
+      username: helper?.username,
+      member: helper?.member,
+      amount: doc.reward,
+      source: "commission_payout",
+      meta: { commissionId: id, requesterId: doc.requesterId, amount: doc.reward },
+    }).catch((e) => logger.error(`commission ${id} 付款 ${doc.reward} → ${doc.helperId}: ${e}`));
+  }
+  await client.commissionsCollection.updateOne(
+    { commission_id: id, status: "settling" },
+    { $set: { status: "done", settled_at: new Date() } },
+  );
+}
+
+/** 接單做到一半被中斷：東西已送到就補完付款，否則把接單人的東西還回去、重新開單 */
+export async function recoverStuckCommissions(client: Client): Promise<number> {
+  const stuck = await client.commissionsCollection
+    .find({
+      status: "settling",
+      $or: [{ settling_at: { $lt: new Date(Date.now() - STUCK_MS) } }, { settling_at: { $exists: false } }],
+    })
+    .limit(50)
+    .toArray();
+  for (const doc of stuck) {
+    logger.warn(`commission ${doc.commission_id} 停在 settling，補處理`);
+    if (doc.delivered) {
+      await payHelper(client, doc);
+      continue;
+    }
+    const released = await client.commissionsCollection.updateOne(
+      { commission_id: doc.commission_id, status: "settling" },
+      { $set: { status: "open", helperId: null }, $unset: { taken: "", settling_at: "" } },
+    );
+    if (!released.modifiedCount || !doc.helperId || !doc.taken) continue;
+    const { materials, food } = doc.taken;
+    await client.miningProfilesCollection.updateOne(
+      { userId: doc.helperId, guildId: doc.guildId },
+      materials
+        ? { $inc: Object.fromEntries(materials.map((m) => [m.path, m.qty])) }
+        : { $push: { food_bag: food! } },
+    );
+  }
+  return stuck.length;
 }
