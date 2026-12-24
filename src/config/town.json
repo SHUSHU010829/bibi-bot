@@ -1,0 +1,21 @@
+{
+  "town": {
+    "enabled": true,
+    "openToAll": false,
+    "timezone": "Asia/Taipei",
+    "actionPoints": {
+      "regenMs": 3600000,
+      "cap": 36,
+      "tripCost": 4,
+      "guildStaminaCapBonus": 4,
+      "entitlements": {
+        "donor": 2,
+        "booster": 2,
+        "vip": 8,
+        "twitch": { "tier1": 4, "tier2": 8, "tier3": 12 }
+      },
+      "entitlementCap": 16,
+      "supply": { "restore": 4, "dailyLimit": 2 }
+    }
+  }
+}
