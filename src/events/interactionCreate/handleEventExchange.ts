@@ -16,7 +16,12 @@ import {
 } from "../../features/event/eventExchangeView";
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
-import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
+import type {
+  ButtonInteraction,
+  Client,
+  ModalSubmitInteraction,
+  SendableChannels
+} from "discord.js";
 import logger = require("../../utils/logger");
 
 function errorContainer(title: string, detail?: string | null, hint?: string | null) {
@@ -195,9 +200,11 @@ async function handleEventExchange(
     if (interaction.isButton() || interaction.isFromMessage()) await interaction.update(view);
 
     // 限定稱號初次到手 → 頻道公開小通知（兌換面板本身是 ephemeral，其他人看不到）
+    // 不能用 followUp：它會掛成「回覆」那個 ephemeral 面板，其他人只看到「無法載入訊息」。
     if (result.titleAward?.newlyAdded) {
-      await interaction
-        .followUp({
+      const publicTarget = interaction.channel as SendableChannels | null;
+      await publicTarget
+        ?.send({
           components: [
             limitedTitleNotice(
               interaction.user.id,
@@ -207,7 +214,7 @@ async function handleEventExchange(
           ],
           flags: MessageFlags.IsComponentsV2,
         })
-        .catch(() => {});
+        .catch((error: unknown) => logger.warn(`兌換所稱號公告發送失敗:\n${error}`));
     }
     return;
   } catch (error) {
