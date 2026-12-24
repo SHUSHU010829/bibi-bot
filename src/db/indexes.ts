@@ -42,6 +42,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     workProfilesCollection, duelGamesCollection, theftProfilesCollection, wantedListCollection,
     theftLogsCollection, dungeonRunsCollection, swordBreaksCollection,
     townProfilesCollection,
+    sortieTripsCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1463,6 +1464,22 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { userId: 1, guildId: 1 },
       { unique: true, name: "town_profiles_user_guild" }
     ).catch((e) => logger.warn(`TownProfiles uniq: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { userId: 1, guildId: 1 },
+      { unique: true, partialFilterExpression: { open: true }, name: "sortie_one_open_trip" }
+    ).catch((e) => logger.warn(`SortieTrips uniq: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { userId: 1, guildId: 1, day: 1 },
+      { name: "sortie_user_day" }
+    ).catch((e) => logger.warn(`SortieTrips day: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { open: 1, expires_at: 1 },
+      { name: "sortie_open_expiry" }
+    ).catch((e) => logger.warn(`SortieTrips expiry: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "sortie_ttl_90d" }
+    ).catch((e) => logger.warn(`SortieTrips TTL: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(

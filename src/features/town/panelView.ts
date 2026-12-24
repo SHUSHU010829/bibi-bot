@@ -3,6 +3,7 @@ import { ContainerBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "
 import { town } from "../../config";
 import { TOWN_COLOR, text, divider, relTime } from "./uiCommon";
 import type { ApStatus } from "./apService";
+import { sortieId } from "./sortie/sortieView";
 
 export const TOWN_PREFIX = "town_";
 export const townId = (ownerId: string, action: string) => `${TOWN_PREFIX}${ownerId}_${action}`;
@@ -24,12 +25,34 @@ function apLines(status: ApStatus): string {
   return lines.join("\n");
 }
 
-export function buildPanel(ownerId: string, status: ApStatus, notice?: string): ContainerBuilder {
+export function buildPanel(
+  ownerId: string,
+  status: ApStatus,
+  { notice, hasOpenTrip = false }: { notice?: string; hasOpenTrip?: boolean } = {},
+): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
     .addTextDisplayComponents(text("## 🏘️ 逼逼鎮"));
   if (notice) container.addTextDisplayComponents(text(notice));
-  container.addSeparatorComponents(divider()).addTextDisplayComponents(text(apLines(status)));
+  container
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(text(apLines(status)))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        hasOpenTrip
+          ? new ButtonBuilder()
+              .setCustomId(sortieId(ownerId, "resume"))
+              .setLabel("回到進行中的出勤")
+              .setEmoji("🔦")
+              .setStyle(ButtonStyle.Success)
+          : new ButtonBuilder()
+              .setCustomId(sortieId(ownerId, "go"))
+              .setLabel(`出勤（${town.actionPoints.tripCost} 行動力）`)
+              .setEmoji("🧭")
+              .setStyle(ButtonStyle.Primary)
+              .setDisabled(status.ap < town.actionPoints.tripCost),
+      ),
+    );
 
   if (status.supplyCount > 0) {
     const restore = town.actionPoints.supply.restore;
