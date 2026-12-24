@@ -1,4 +1,5 @@
 // /逼幣任務 介面的 Components V2 容器建構（指令與按鈕共用）。
+import { isTownLive } from "../town/access";
 
 import {
   ContainerBuilder,
@@ -199,7 +200,12 @@ export async function buildQuestContainer(
       ),
     );
 
-  appendQuestList(
+  const moved = isTownLive();
+  if (moved) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent("日常與週常任務搬到 `/鎮` 的「任務」了。"),
+    );
+  } else appendQuestList(
     container,
     "### 🌞 每日任務",
     status.daily,
@@ -209,7 +215,7 @@ export async function buildQuestContainer(
   );
   appendMilestones(container, "🎁 **每日里程碑**", status.milestones?.daily);
 
-  appendQuestList(
+  if (!moved) appendQuestList(
     container,
     "### 📅 週常任務",
     status.weekly,
@@ -228,7 +234,7 @@ export async function buildQuestContainer(
     );
   }
 
-  container.addTextDisplayComponents(
+  if (!moved) container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `-# 點任務右側「🔄 重抽」可換一個新任務；忘了領的話每天 23:50 系統會自動結算當日未領的任務。\n` +
         `-# 任務完成 DM 通知開關已搬到 \`/通知設定\`。`,

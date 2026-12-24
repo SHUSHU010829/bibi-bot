@@ -271,8 +271,9 @@ export async function fightSegment(
     haul.xp += grantActivityXp.roll("dungeon");
 
     lines.push(
-      `${won ? "✅" : "💀"} ${monster.emoji || "👾"} ${monster.name}　❤️ ${Math.max(0, battle.playerEnd.hp_current)}/${hpMaxV}`,
+      `${won ? "✅" : battle.result === "draw" ? "⏳" : "💀"} ${monster.emoji || "👾"} ${monster.name}　❤️ ${Math.max(0, battle.playerEnd.hp_current)}/${hpMaxV}`,
     );
+    if (battle.result === "draw") lines.push("-# 打到回合上限還分不出勝負，只能撤退，這算失敗。");
     recordRun(client, { userId, guildId, spot, monster, battle, boss: !!boss });
     bus.emit("dungeon.cleared", {
       userId,

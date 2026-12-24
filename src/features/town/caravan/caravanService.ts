@@ -51,6 +51,9 @@ async function balanceOf(client: Client, actor: CaravanActor): Promise<number> {
   return doc?.totalCoins || 0;
 }
 
+/** settling 超過這麼久就當作中斷了 */
+const STUCK_MS = 10 * 60 * 1000;
+
 async function pay(
   client: Client,
   guildId: string,
@@ -215,7 +218,7 @@ export interface CaravanResult {
 export async function settle(client: Client, doc: CaravanDoc, rng: () => number = Math.random): Promise<CaravanResult | null> {
   const claimed = await client.caravansCollection.findOneAndUpdate(
     { caravan_id: doc.caravan_id, status: "open" },
-    { $set: { status: "settling" } },
+    { $set: { status: "settling", settling_at: new Date() } },
     { returnDocument: "after" },
   );
   if (!claimed) return null;
@@ -226,7 +229,7 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
   const profit = outcome.ownerGross - principal;
   const ownerPay =
     profit > 0 ? principal + (await claimEarning(client, guildId, claimed.ownerId, profit)) : outcome.ownerGross;
-  await pay(client, guildId, claimed.ownerId, ownerPay, "caravan_payout", id);
+  const payouts = [{ userId: claimed.ownerId, amount: ownerPay, paid: false }];
 
   const escortPays: CaravanResult["escortPays"] = [];
   for (const escort of claimed.escorts) {
@@ -234,14 +237,49 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
     const bonus = escort.constable ? 1 + town.roles.constableRewardBonus : 1;
     const wage = await claimEarning(client, guildId, escort.userId, Math.floor(outcome.escortPay * bonus));
     const returned = outcome.raided ? 0 : (escort.deposit ?? cfg().deposit) + outcome.escortShare;
-    await pay(client, guildId, escort.userId, wage + returned, "caravan_payout", id);
+    payouts.push({ userId: escort.userId, amount: wage + returned, paid: false });
     escortPays.push({ userId: escort.userId, pay: wage });
   }
   for (const raider of claimed.raiders) {
-    await pay(client, guildId, raider.userId, outcome.raiderTake, "caravan_payout", id);
+    payouts.push({ userId: raider.userId, amount: outcome.raiderTake, paid: false });
   }
-  await client.caravansCollection.updateOne({ caravan_id: id }, { $set: { status: "done", settled_at: new Date(), raided: outcome.raided } });
+  // 先把整份帳寫下來，發到一半中斷才接得回去
+  await client.caravansCollection.updateOne({ caravan_id: id }, { $set: { payouts, raided: outcome.raided } });
+  await payOut(client, { ...claimed, payouts });
   return { doc: claimed, outcome, ownerPay, escortPays };
+}
+
+async function payOut(client: Client, doc: CaravanDoc): Promise<void> {
+  const id = doc.caravan_id;
+  for (const [i, payout] of (doc.payouts || []).entries()) {
+    // 先標記再發：中斷後重跑寧可漏一筆（流水查得到）也不重複發
+    const marked = await client.caravansCollection.updateOne(
+      { caravan_id: id, [`payouts.${i}.paid`]: false },
+      { $set: { [`payouts.${i}.paid`]: true } },
+    );
+    if (marked.modifiedCount) await pay(client, doc.guildId, payout.userId, payout.amount, "caravan_payout", id);
+  }
+  await client.caravansCollection.updateOne(
+    { caravan_id: id, status: "settling" },
+    { $set: { status: "done", settled_at: new Date() } },
+  );
+}
+
+/** 結算到一半被中斷：帳寫好了就補發，還沒寫就退回待結算 */
+export async function recoverStuckCaravans(client: Client): Promise<number> {
+  const stuck = await client.caravansCollection
+    .find({
+      status: "settling",
+      $or: [{ settling_at: { $lt: new Date(Date.now() - STUCK_MS) } }, { settling_at: { $exists: false } }],
+    })
+    .limit(30)
+    .toArray();
+  for (const doc of stuck) {
+    logger.warn(`caravan ${doc.caravan_id} 停在 settling，補處理`);
+    if (doc.payouts) await payOut(client, doc);
+    else await client.caravansCollection.updateOne({ caravan_id: doc.caravan_id, status: "settling" }, { $set: { status: "open" } });
+  }
+  return stuck.length;
 }
 
 export async function settleDue(client: Client): Promise<CaravanResult[]> {

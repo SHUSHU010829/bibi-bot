@@ -41,7 +41,10 @@ const DB_NAME = "MorningBot";
 
   if (apply) {
     let done = 0;
-    for (const { userId, guildId } of plans) if (await applyFor(client, userId, guildId)) done += 1;
+    for (const { userId, guildId } of plans) {
+      await applyFor(client, userId, guildId);
+      done += 1;
+    }
     console.log(`完成 ${done} 人`);
   }
   await mongo.close();

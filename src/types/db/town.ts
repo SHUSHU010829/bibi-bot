@@ -1,3 +1,4 @@
+import type { FoodBagItem } from "./miningProfile";
 /** TownProfiles：逼逼鎮新版玩法的玩家狀態。唯一鍵是 (userId, guildId)。
  *  只存來源狀態；行動力上限與身分組加成一律讀取時換算（見 features/town）。 */
 export interface TownProfileDoc {
@@ -118,6 +119,11 @@ export interface CommissionDoc {
   fee: number;
   status: "open" | "settling" | "done" | "cancelled" | "expired";
   helperId: string | null;
+  /** 以下四個用來在中斷後接續處理 */
+  settling_at?: Date;
+  taken?: { materials?: { path: string; qty: number }[]; food?: FoodBagItem };
+  delivered?: boolean;
+  paid?: boolean;
   created_at: Date;
   expires_at: Date;
   settled_at: Date | null;
@@ -143,4 +149,7 @@ export interface CaravanDoc {
   settled_at: Date | null;
   /** 結算後寫入 */
   raided?: boolean;
+  settling_at?: Date;
+  /** 結算要發的每一筆，發過的標 paid */
+  payouts?: { userId: string; amount: number; paid: boolean }[];
 }

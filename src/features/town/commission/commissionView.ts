@@ -99,8 +99,9 @@ export function buildBoard(
   if (pages > 1) {
     container.addActionRowComponents(
       row(
-        button(commissionId(ownerId, "board", tab, page - 1), "上一頁").setDisabled(page <= 0),
-        button(commissionId(ownerId, "board", tab, page + 1), "下一頁").setDisabled(page >= pages - 1),
+        // 尾碼只是讓 customId 不和上面的分頁籤重複
+        button(commissionId(ownerId, "board", tab, page - 1, "prev"), "上一頁").setDisabled(page <= 0),
+        button(commissionId(ownerId, "board", tab, page + 1, "next"), "下一頁").setDisabled(page >= pages - 1),
       ),
     );
   }

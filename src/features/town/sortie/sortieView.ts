@@ -171,7 +171,13 @@ export function buildTripCard(
   }
 
   if (trip.open) {
-    container.addTextDisplayComponents(text("⏳ 進行中…"));
+    container
+      .addTextDisplayComponents(text("⏳ 進行中…\n-# 超過兩分鐘沒反應，按「收工」把手上的收穫帶回來。"))
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId(sortieId(ownerId, "stop", trip.trip_id)).setLabel("收工").setEmoji("🎒").setStyle(ButtonStyle.Secondary),
+        ),
+      );
     return container;
   }
 
