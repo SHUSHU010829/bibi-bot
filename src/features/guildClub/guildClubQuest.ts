@@ -10,6 +10,7 @@ import type {
   GuildClubMember,
   GuildClubRole,
 } from "../../types/db";
+import { isTownLive } from "../town/access";
 
 /** config/guild_club.json 的 weeklyQuests[] */
 export interface WeeklyQuestDef {
@@ -106,7 +107,10 @@ export const getQuestStatus = async (
   const weekStart = weekStartDate();
   const period = currentPeriod();
 
-  const quests: WeeklyQuestDef[] = guildClub?.weeklyQuests || [];
+  // 開放逼逼鎮後，公會任務不再要求賭場局數
+  const quests: WeeklyQuestDef[] = (guildClub?.weeklyQuests || []).filter(
+    (q) => !(isTownLive() && q.source === "casinoLogs"),
+  );
   const claims = await client.guildClubQuestClaimsCollection
     .find({ guild_club_id: club.guild_club_id, period })
     .toArray();

@@ -38,6 +38,7 @@ import type {
 import type { UpdateFilter } from "mongodb";
 import type { MiningProfileDoc } from "../../types/db";
 import logger = require("../../utils/logger");
+import { applySellTaper, quoteSellTaper, type TaperQuote } from "../../features/town/sellTaper";
 
 const SELL_CONFIRM_PREFIX = "sellc_ok_";
 const SELL_CANCEL_PREFIX = "sellc_no_";
@@ -292,8 +293,10 @@ function buildConfirmContainer({
   itemKey,
   preview,
   qtyArg,
-}: Omit<SellTarget, "guildId"> & { preview: SellPreview }) {
-  const { def, qty, have, price, total, trend, emoji, unit } = preview;
+  taper,
+}: Omit<SellTarget, "guildId"> & { preview: SellPreview; taper: TaperQuote }) {
+  const { def, qty, have, price, trend, emoji, unit } = preview;
+  const { total } = taper;
   const qtyToken = qtyArg ? String(qty) : "all";
 
   const intentLine = qtyArg
@@ -306,7 +309,8 @@ function buildConfirmContainer({
       new TextDisplayBuilder().setContent(
         `# 🤔 確認賣給系統？\n` +
         `${emoji} **${def.name}** ×${qty} ＠${price.toLocaleString()}${trend}\n` +
-        `→ 預估收益 **${total.toLocaleString()} ${COIN_EMOJI}**（系統收購）`
+        `→ 預估收益 **${total.toLocaleString()} ${COIN_EMOJI}**（系統收購）` +
+        (taper.note ? `\n${taper.note}` : "")
       )
     )
     .addSeparatorComponents(new SeparatorBuilder())
@@ -443,7 +447,8 @@ async function handleSellModalSubmit(
     });
   }
 
-  const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg });
+  const taper = await quoteSellTaper(client, userId, guildId, `${itemType}_${itemKey}`, preview.total);
+  const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg, taper });
   return interaction.reply({
     components: [container],
     flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -460,7 +465,8 @@ async function finalizeItemSell(
     preview,
   }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: ItemSellPreview },
 ) {
-  const { def, qty, price, total, emoji, unit, sellField } = preview;
+  const { def, qty, price, emoji, unit, sellField } = preview;
+  const { total, note: taperNote } = await applySellTaper(client, userId, guildId, `item_${itemKey}`, preview.total);
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
@@ -493,7 +499,8 @@ async function finalizeItemSell(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**目前餘額**　${(grant?.doc?.totalCoins ?? 0).toLocaleString()} ${COIN_EMOJI}\n` +
-        `-# 系統固定收購價・到 /商店 可再買回`
+        `-# 系統固定收購價・到 /商店 可再買回` +
+        (taperNote ? `\n${taperNote}` : "")
       )
     );
 
@@ -510,7 +517,8 @@ async function finalizeOreSell(
     preview,
   }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
 ) {
-  const { def, qty, price, total, trend } = preview;
+  const { def, qty, price, trend } = preview;
+  const { total, note: taperNote } = await applySellTaper(client, userId, guildId, `ore_${itemKey}`, preview.total);
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
@@ -544,7 +552,8 @@ async function finalizeOreSell(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**目前餘額**　${(grant?.doc?.totalCoins ?? 0).toLocaleString()} ${COIN_EMOJI}\n` +
-        `-# 依今日行情計價・用 /行情 查看當日收購價`
+        `-# 依今日行情計價・用 /行情 查看當日收購價` +
+        (taperNote ? `\n${taperNote}` : "")
       )
     );
 
@@ -570,7 +579,8 @@ async function finalizeFishSell(
     preview,
   }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
 ) {
-  const { def, qty, price, total, trend } = preview;
+  const { def, qty, price, trend } = preview;
+  const { total, note: taperNote } = await applySellTaper(client, userId, guildId, `fish_${itemKey}`, preview.total);
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
@@ -604,7 +614,8 @@ async function finalizeFishSell(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**目前餘額**　${(grant?.doc?.totalCoins ?? 0).toLocaleString()} ${COIN_EMOJI}\n` +
-        `-# 依今日行情計價・魚價每日波動`
+        `-# 依今日行情計價・魚價每日波動` +
+        (taperNote ? `\n${taperNote}` : "")
       )
     );
 
@@ -621,7 +632,8 @@ async function finalizeVeggieSell(
     preview,
   }: Omit<SellTarget, "itemType" | "qtyArg"> & { preview: SellPreview },
 ) {
-  const { def, qty, price, total, trend } = preview;
+  const { def, qty, price, trend } = preview;
+  const { total, note: taperNote } = await applySellTaper(client, userId, guildId, `veggie_${itemKey}`, preview.total);
 
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
@@ -650,7 +662,8 @@ async function finalizeVeggieSell(
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**目前餘額**　${(grant?.doc?.totalCoins ?? 0).toLocaleString()} ${COIN_EMOJI}\n` +
-        `-# 依今日行情計價・用 /行情 查看當日收購價`
+        `-# 依今日行情計價・用 /行情 查看當日收購價` +
+        (taperNote ? `\n${taperNote}` : "")
       )
     );
 
@@ -703,7 +716,8 @@ const command: BibiCommand = {
         return interaction.editReply({ components: [preview.error], flags: MessageFlags.IsComponentsV2 });
       }
 
-      const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg });
+      const taper = await quoteSellTaper(client, userId, guildId, `${itemType}_${itemKey}`, preview.total);
+      const container = buildConfirmContainer({ userId, itemType, itemKey, preview, qtyArg, taper });
       await interaction.editReply({ components: [container], flags: MessageFlags.IsComponentsV2 });
     } catch (error) {
       logger.error(`/賣出:\n${error}\n${errStack(error)}`);

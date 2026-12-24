@@ -126,6 +126,24 @@
       "weeklyCreate": 3,
       "weeklyJoin": 6,
       "weeklyEarnCap": 30000
+    },
+    "farm": {
+      "minRotMs": 86400000
+    },
+    "boss": {
+      "smallActive": 6,
+      "minParticipants": 2,
+      "minHp": 30000
+    },
+    "sellTaper": {
+      "bandCoins": 50000,
+      "stepPct": 0.1,
+      "minFactor": 0.5
+    },
+    "retired": {
+      "cdTicketRefund": 150,
+      "donationPassSupplies": 5,
+      "freePassSupplies": 2
     }
   }
 }

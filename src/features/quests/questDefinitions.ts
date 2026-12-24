@@ -1,5 +1,6 @@
 import { questSystem } from "../../config";
 import * as eventEngine from "../event/eventEngine";
+import { isTownLive } from "../town/access";
 
 /**
  * 任務定義：config/quests.json 的 daily / weekly 條目，或 eventEngine 產生的限時任務。
@@ -22,8 +23,9 @@ export interface QuestDef {
   eventName?: string;
 }
 
-export const dailyQuests = (): QuestDef[] => questSystem?.daily || [];
-export const weeklyQuests = (): QuestDef[] => questSystem?.weekly || [];
+// 開放逼逼鎮後，日常與週常改由鎮上任務接手；限時活動任務照舊
+export const dailyQuests = (): QuestDef[] => (isTownLive() ? [] : questSystem?.daily || []);
+export const weeklyQuests = (): QuestDef[] => (isTownLive() ? [] : questSystem?.weekly || []);
 // 限時活動限定任務（Phase S5）：僅取生效中活動，period 已標成 `evt-<id>`。
 export const eventQuests = (): QuestDef[] => eventEngine.getEventQuests();
 
