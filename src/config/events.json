@@ -15,6 +15,7 @@
         "description": "限定礦石「雪晶石」混入礦坑，活動期間挖礦額外幸運 +5%。",
         "startAt": "2026-12-24T00:00:00",
         "endAt": "2026-12-27T00:00:00",
+        "exchangeEndAt": "2027-01-01T00:00:00",
         "effects": {
           "miningLuckBonus": 0.05,
           "extraOre": {
@@ -39,7 +40,85 @@
             "condition": { "type": "mine_count" }
           }
         ],
-        "announcementText": "🎄 **聖誕挖礦節** 開跑！限定 ❄️ 雪晶石已混入礦坑，挖礦幸運 +5%，快用 `/挖礦` 試試手氣！"
+        "exchange": [
+          {
+            "id": "xmas_cd_ticket",
+            "name": "CD 縮短券 ×3",
+            "emoji": "🎫",
+            "desc": "挖礦／釣魚冷卻中時立即縮短 30 分鐘，多挖幾趟",
+            "cost": {
+              "ore": "snow_crystal",
+              "qty": 2
+            },
+            "reward": {
+              "type": "cdTicket",
+              "qty": 3
+            },
+            "limitPerUser": 20
+          },
+          {
+            "id": "xmas_diamond",
+            "name": "鑽石 ×1",
+            "emoji": "💎",
+            "desc": "用雪晶石換一顆傳說鑽石",
+            "cost": {
+              "ore": "snow_crystal",
+              "qty": 2
+            },
+            "reward": {
+              "type": "ore",
+              "oreKey": "diamond",
+              "qty": 1
+            },
+            "limitPerUser": 5
+          },
+          {
+            "id": "xmas_batch_pass",
+            "name": "連續通行證 ×1",
+            "emoji": "🎟️",
+            "desc": "解鎖一小時連續挖礦 / 連續釣魚",
+            "cost": {
+              "ore": "snow_crystal",
+              "qty": 4
+            },
+            "reward": {
+              "type": "batchPass",
+              "qty": 1
+            },
+            "limitPerUser": 3
+          },
+          {
+            "id": "xmas_title",
+            "name": "稱號「Merry Christmas」",
+            "emoji": "🏅",
+            "desc": "聖誕限定榮譽稱號，僅此一次",
+            "cost": {
+              "ore": "snow_crystal",
+              "qty": 15
+            },
+            "reward": {
+              "type": "title",
+              "titleId": "merry_christmas"
+            },
+            "limitPerUser": 1
+          },
+          {
+            "id": "xmas_coins",
+            "name": "金幣 1,800",
+            "emoji": "🪙",
+            "desc": "把雪晶石換成現金，比賣店划算",
+            "cost": {
+              "ore": "snow_crystal",
+              "qty": 3
+            },
+            "reward": {
+              "type": "coins",
+              "qty": 1800
+            },
+            "limitPerUser": 0
+          }
+        ],
+        "announcementText": "🎄 **聖誕挖礦節** 開跑！限定 ❄️ 雪晶石已混入礦坑，挖礦幸運 +5%，快用 `/挖礦` 試試手氣！\n\n🎁 雪晶石可在 `/兌換所` 換鑽石、CD 縮短券、連續通行證與限定稱號「Merry Christmas」，兌換到 12/31 截止。"
       },
       {
         "id": "new_year_2027",

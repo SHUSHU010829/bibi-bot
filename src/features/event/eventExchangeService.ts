@@ -1,5 +1,5 @@
 import type { Filter } from "mongodb";
-import type { MiningProfileDoc } from "../../types/db";
+import type { MiningProfile, MiningProfileDoc } from "../../types/db";
 import { gameTitles, farming } from "../../config";
 import * as eventEngine from "./eventEngine";
 import { getOrCreate } from "../mining/miningProfile";
@@ -10,11 +10,51 @@ import type { EventExchange } from "./eventEngine";
 import type { MemberLike } from "../../utils/memberRoles";
 import logger = require("../../utils/logger");
 
-type EventFishDef = ReturnType<typeof eventEngine.resolveFishDef>;
+/** 兌換成本的統一視角：限定魚與限定礦石只差在扣哪個袋子、怎麼稱呼 */
+export interface ExchangeCost {
+  key: string;
+  qty: number;
+  name: string;
+  emoji: string;
+  unit: string;
+  bag: "fish_bag" | "backpack";
+  /** 取得這項成本的指令 */
+  source: string;
+}
+
+export function costOf(x: Pick<EventExchange, "cost">): ExchangeCost {
+  const { cost } = x;
+  if ("ore" in cost) {
+    const def = eventEngine.resolveOreDef(cost.ore);
+    return {
+      key: cost.ore,
+      qty: cost.qty,
+      name: def?.name || "未知礦石",
+      emoji: def?.emoji || "⛏️",
+      unit: "顆",
+      bag: "backpack",
+      source: "/挖礦",
+    };
+  }
+  const def = eventEngine.resolveFishDef(cost.fish);
+  return {
+    key: cost.fish,
+    qty: cost.qty,
+    name: def?.name || "未知魚種",
+    emoji: def?.emoji || "🐟",
+    unit: "條",
+    bag: "fish_bag",
+    source: "/釣魚",
+  };
+}
+
+function ownedOf(profile: Pick<MiningProfile, "fish_bag" | "backpack">, cost: ExchangeCost): number {
+  return ((profile[cost.bag] || {}) as Record<string, number>)[cost.key] || 0;
+}
 
 /** 玩家視角的兌換項目（decorate 的回傳） */
 export type DecoratedExchange = EventExchange & {
-  costFishDef: EventFishDef;
+  costItem: ExchangeCost;
   owned: number;
   used: number;
   limit: number;
@@ -30,8 +70,8 @@ interface ActorCtx {
   member?: MemberLike;
 }
 
-// 限定魚兌換所服務：用生效中活動的限定魚換獎勵（金幣 / CD 縮短券 / 連續通行證 / 礦石 / 背包道具 / 稱號）。
-// 兌換次數記在 miningProfiles.event_exchange_counts.<exchangeId>，扣魚與計次原子完成。
+// 限定兌換所服務：用活動的限定魚 / 限定礦石換獎勵（金幣 / CD 縮短券 / 連續通行證 / 礦石 / 背包道具 / 稱號）。
+// 兌換次數記在 miningProfiles.event_exchange_counts.<exchangeId>，扣成本與計次原子完成。
 
 export function titleName(titleId: string): string {
   const def = (gameTitles?.defs as Record<string, { name?: string; emoji?: string } | undefined>)?.[titleId];
@@ -48,16 +88,17 @@ export function backpackItemDef(itemKey: string): { name: string; emoji: string 
 // 某獎勵在玩家視角的完整狀態（持有量、已兌換、上限、可否兌換）。
 function decorate(
   x: EventExchange,
-  bag: Record<string, number>,
+  profile: MiningProfile,
   counts: Record<string, number>,
 ): DecoratedExchange {
-  const owned = bag[x.cost.fish] || 0;
+  const costItem = costOf(x);
+  const owned = ownedOf(profile, costItem);
   const used = counts[x.id] || 0;
   const limit = x.limitPerUser || 0;
   const soldOut = limit > 0 && used >= limit;
   return {
     ...x,
-    costFishDef: eventEngine.resolveFishDef(x.cost.fish),
+    costItem,
     owned,
     used,
     limit,
@@ -67,11 +108,11 @@ function decorate(
   };
 }
 
-// 目前最多可連續兌換幾次（受持有魚量與每人上限雙重限制）。
+// 目前最多可連續兌換幾次（受持有量與每人上限雙重限制）。
 function maxTimes(x: EventExchange, owned: number, used: number): number {
-  const byFish = Math.floor(owned / x.cost.qty);
+  const byOwned = Math.floor(owned / x.cost.qty);
   const limit = x.limitPerUser || 0;
-  return limit > 0 ? Math.max(0, Math.min(byFish, limit - used)) : byFish;
+  return limit > 0 ? Math.max(0, Math.min(byOwned, limit - used)) : byOwned;
 }
 
 export async function listExchanges(
@@ -81,14 +122,13 @@ export async function listExchanges(
   const exchanges = eventEngine.getEventExchanges();
   if (exchanges.length === 0) return { active: false, items: [] };
   const profile = await getOrCreate(client, userId, guildId);
-  const bag = (profile.fish_bag || {}) as Record<string, number>;
   const counts = profile.event_exchange_counts || {};
-  return { active: true, items: exchanges.map((x) => decorate(x, bag, counts)) };
+  return { active: true, items: exchanges.map((x) => decorate(x, profile, counts)) };
 }
 
 // 發放獎勵，回傳 { text, titleAward? }。text 為可讀獎勵文字（供成功橫幅）；
 // titleAward 僅在獎勵為稱號時附上 { titleId, newlyAdded }，供上層決定是否公告限定稱號。
-// 魚已於外層原子扣除；times 為一次兌換的份數（一鍵換完時 > 1）。
+// 成本已於外層原子扣除；times 為一次兌換的份數（一鍵換完時 > 1）。
 async function grantReward(
   client: Client,
   {
@@ -163,7 +203,7 @@ async function grantReward(
   return { text: "獎勵" };
 }
 
-// all=true：一鍵換完，依持有魚量與剩餘上限一次換到最多份。
+// all=true：一鍵換完，依持有量與剩餘上限一次換到最多份。
 export async function redeem(
   client: Client,
   {
@@ -176,20 +216,20 @@ export async function redeem(
   }: ActorCtx & { exchangeId: string; all?: boolean },
 ): Promise<
   | { ok: false; reason: "not_found" }
-  | { ok: false; reason: "limit"; limit: number; used: number; exchange: EventExchange; fishDef: EventFishDef }
+  | { ok: false; reason: "limit"; limit: number; used: number; exchange: EventExchange; cost: ExchangeCost }
   | {
       ok: false;
       reason: "insufficient";
       need: number;
       have: number;
       exchange: EventExchange;
-      fishDef: EventFishDef;
+      cost: ExchangeCost;
     }
-  | { ok: false; reason: "retry"; exchange: EventExchange; fishDef: EventFishDef }
+  | { ok: false; reason: "retry"; exchange: EventExchange; cost: ExchangeCost }
   | {
       ok: true;
       exchange: EventExchange;
-      fishDef: EventFishDef;
+      cost: ExchangeCost;
       times: number;
       costQty: number;
       rewardText: string;
@@ -202,29 +242,28 @@ export async function redeem(
   if (!x) return { ok: false, reason: "not_found" };
 
   const profile = await getOrCreate(client, userId, guildId);
-  const bag = (profile.fish_bag || {}) as Record<string, number>;
+  const cost = costOf(x);
   const counts = profile.event_exchange_counts || {};
-  const fishDef = eventEngine.resolveFishDef(x.cost.fish);
-  const owned = bag[x.cost.fish] || 0;
+  const owned = ownedOf(profile, cost);
   const used = counts[x.id] || 0;
   const limit = x.limitPerUser || 0;
 
   if (limit > 0 && used >= limit) {
-    return { ok: false, reason: "limit", limit, used, exchange: x, fishDef };
+    return { ok: false, reason: "limit", limit, used, exchange: x, cost };
   }
   if (owned < x.cost.qty) {
-    return { ok: false, reason: "insufficient", need: x.cost.qty, have: owned, exchange: x, fishDef };
+    return { ok: false, reason: "insufficient", need: x.cost.qty, have: owned, exchange: x, cost };
   }
 
   // 稱號重複兌換沒有意義，一鍵換完也只換一份。
   const times = all && x.reward?.type !== "title" ? maxTimes(x, owned, used) : 1;
   const costQty = x.cost.qty * times;
 
-  // 原子：扣魚 + 計次，兩者同時受守衛（魚量足夠、剩餘上限夠換 times 份）
+  // 原子：扣成本 + 計次，兩者同時受守衛（持有量足夠、剩餘上限夠換 times 份）
   const filter: Filter<MiningProfileDoc> = {
     userId,
     guildId,
-    [`fish_bag.${x.cost.fish}`]: { $gte: costQty },
+    [`${cost.bag}.${cost.key}`]: { $gte: costQty },
   };
   if (limit > 0) {
     filter.$or = [
@@ -233,18 +272,18 @@ export async function redeem(
     ];
   }
   const res = await client.miningProfilesCollection.updateOne(filter, {
-    $inc: { [`fish_bag.${x.cost.fish}`]: -costQty, [`event_exchange_counts.${x.id}`]: times },
+    $inc: { [`${cost.bag}.${cost.key}`]: -costQty, [`event_exchange_counts.${x.id}`]: times },
     $set: { updatedAt: new Date() },
   });
   if (res.modifiedCount === 0) {
-    return { ok: false, reason: "retry", exchange: x, fishDef };
+    return { ok: false, reason: "retry", exchange: x, cost };
   }
 
   const reward = await grantReward(client, { userId, guildId, username, member, exchange: x, times });
   return {
     ok: true,
     exchange: x,
-    fishDef,
+    cost,
     times,
     costQty,
     rewardText: reward.text,

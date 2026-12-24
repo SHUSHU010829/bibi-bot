@@ -31,8 +31,8 @@ function errorContainer(title: string, detail?: string | null, hint?: string | n
   return c;
 }
 
-function fishLabel(fishDef: { emoji?: string; name?: string } | null | undefined, fallbackKey: string) {
-  return `${fishDef?.emoji || "🐟"} ${fishDef?.name || fallbackKey}`;
+function costLabel(cost: { emoji: string; name: string }) {
+  return `${cost.emoji} ${cost.name}`;
 }
 
 // 兌換到限定稱號時，在頻道發個公開小通知（換完不補、值得炫耀一下）。
@@ -95,13 +95,13 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
         container = errorContainer(
           "🚫 已達兌換上限",
           `**${result.exchange.name}** 每人上限 ${result.limit} 次，你已換滿。`,
-          "把限定魚留著換別的獎勵吧",
+          "把剩下的留著換別的獎勵吧",
         );
       } else if (result.reason === "insufficient") {
         container = errorContainer(
-          "🎣 限定魚不足",
-          `**${result.exchange.name}**\n需要：${fishLabel(result.fishDef, result.exchange.cost.fish)} ×${result.need}\n持有：**${result.have}**`,
-          "活動期間多用 `/釣魚` 撈幾條再回來",
+          `❌ ${result.cost.name}不足`,
+          `**${result.exchange.name}**\n需要：${costLabel(result.cost)} ×${result.need}\n持有：**${result.have}**（還差 ${result.need - result.have}）`,
+          `活動期間多用 \`${result.cost.source}\` 收集，湊齊再回來`,
         );
       } else {
         container = errorContainer(
@@ -119,7 +119,7 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
     // 成功：刷新面板並置頂成功橫幅
     const banner =
       `✅ **兌換成功${result.times > 1 ? `（一鍵換 ${result.times} 份）` : ""}！** ` +
-      `花費 ${fishLabel(result.fishDef, result.exchange.cost.fish)} ×${result.costQty}` +
+      `花費 ${costLabel(result.cost)} ×${result.costQty}` +
       `，獲得 ${result.rewardText}。`;
     const { active, items } = await eventExchangeService.listExchanges(client, {
       userId: interaction.user.id,
@@ -130,7 +130,7 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
       active,
       items,
       banner,
-      selectedFish: result.exchange?.cost?.fish || "all",
+      selectedFish: result.cost.key,
     });
     await interaction.update(view);
 

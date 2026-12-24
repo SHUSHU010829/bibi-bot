@@ -54,6 +54,14 @@ async function claimAnnouncement(
   }
 }
 
+// 兌換所比活動晚關時，結束公告要提醒玩家把囤貨換掉。
+function exchangeReminder(event: EventDef) {
+  const closeMs = eventEngine.exchangeEndMs(event);
+  const { endMs } = eventEngine.eventWindow(event);
+  if (!event.exchange?.length || closeMs == null || endMs == null || closeMs <= endMs) return "";
+  return `\n\n🎁 手上還有限定物品嗎？\`/兌換所\` 開放到 <t:${Math.floor(closeMs / 1000)}:f>，別忘了來換！`;
+}
+
 async function sendAnnouncement(client: Client, event: EventDef, phase: string) {
   const channelId = resolveChannelId(event);
   if (!channelId) return false;
@@ -66,7 +74,7 @@ async function sendAnnouncement(client: Client, event: EventDef, phase: string) 
     : `# 🏁 活動結束：${event.name}`;
   const body = isStart
     ? event.announcementText || event.description || "活動開始囉！"
-    : `感謝參與 **${event.name}**，本次活動已結束，限定加成與掉落已停止。`;
+    : `感謝參與 **${event.name}**，本次活動已結束，限定加成與掉落已停止。${exchangeReminder(event)}`;
 
   // 開始公告 tag 身分組。Components v2 不能用 content 夾提及，改把 <@&id> 放進
   // TextDisplay，並在 allowedMentions 明確允許該身分組才會真的觸發通知。
