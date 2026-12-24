@@ -1,0 +1,87 @@
+# 逼逼鎮：試玩與開鎮步驟
+
+## 用測試機器人跑 develop
+
+請在**自己的電腦**上做，不要在正式主機（VPS）上做。
+
+> ⚠️ 不要用 `docker compose up` 測試。`docker-compose.yml` 的容器名稱是固定的，在正式主機上執行可能把正式的容器換掉。
+
+### 準備一次就好
+
+1. 安裝 Node 24 與 Docker。
+2. 到 [Discord Developer Portal](https://discord.com/developers/applications) **新開一個應用程式**當測試機器人，開啟 Server Members Intent 和 Message Content Intent。
+3. 新開一個測試伺服器，只邀請測試機器人進去（邀請時勾 `bot` 和 `applications.commands`）。**不要把它邀進正式伺服器**：設定檔裡的頻道 ID 是正式伺服器的，排程訊息會發過去。
+4. 另外 clone 一份乾淨的程式碼：
+   ```bash
+   git clone -b develop https://github.com/SHUSHU010829/bibi-bot.git bibi-bot-test
+   cd bibi-bot-test
+   npm install
+   ```
+5. 開一個只綁本機的測試資料庫（用 27018，避開你可能開著的其他 MongoDB 或 SSH tunnel）：
+   ```bash
+   docker run -d --name bibi-test-mongo -p 127.0.0.1:27018:27017 mongo:7
+   ```
+6. 在 `bibi-bot-test` 建立 `.env.test`（不要建 `.env`，也不要複製正式的 `.env`）：
+   ```bash
+   BOT_TOKEN=測試機器人的 token
+   GUILD_ID=測試伺服器 ID
+   DEVELOPER_IDS=你的 Discord 使用者 ID
+   MONGO_URI=mongodb://127.0.0.1:27018/
+   ```
+
+### 每次啟動
+
+```bash
+git pull
+npm run town:test
+```
+
+### 為什麼不會碰到正式資料庫
+
+`npm run town:test` 啟動前會檢查，任何一項不符就停下來：
+
+- 資料夾裡不能有 `.env`。
+- `MONGO_URI` 只能指向本機。
+- 資料庫必須是空的，或是這個啟動器之前建立的（第一次啟動會寫入一個記號）。就算本機連接埠其實是通到正式機的 tunnel，裡面已經有資料、沒有記號，也會被擋下。
+
+啟動時還會關掉所有對外推播（書單、限時免費、Twitch、心跳監控）並清空抖內與網站 API 的密鑰。正式資料庫本身沒有對外開放連接埠。
+
+### 試玩要點
+
+- `/鎮` 開面板。測試啟動器預設等同「全體開放」且新手限制全開。
+- 要測開放前只有測試人員看得到的狀態：`.env.test` 加 `TOWN_OPEN_TO_ALL=false`，`TOWN_TESTER_IDS=` 填測試者 ID。
+- 要測新手分天開放：加 `TOWN_SKIP_UNLOCK=false`。
+- 商隊需要逼幣：用 `/give-coins`（伺服器管理員）發給自己。
+- 委託、商隊、劫商需要第二個帳號。
+- 週排行週一 00:10 結算；要看公告就在 `config/town.json` 的 `announceChannelId` 填測試頻道 ID（不要 commit）。
+
+### 清掉重來
+
+```bash
+docker rm -f bibi-test-mongo
+```
+
+再執行上面第 5 步。
+
+## 正式開鎮（上線當天）
+
+> 合併到 `master` 會直接部署正式機。
+
+開放前在正式機用 `TOWN_TESTER_IDS` 試玩，動到的是**真實資料**（素材、逼幣會真的增減）。要隨便玩請用上面的測試機器人。
+
+1. 先把 develop 併到 master，`town.openToAll` 維持 `false`：玩法不變，只有 `/成就` 會多出還沒解鎖的「逼逼鎮」稱號。
+2. 開鎮當天在正式機 `.env` 設 `MAINTENANCE_MODE=true` 並重啟 bot。
+3. 試算（不寫入）：
+   ```bash
+   docker exec bbbot node dist/scripts/townMigrate.js
+   ```
+   看人數和金額合不合理。
+4. 寫入：
+   ```bash
+   docker exec bbbot node dist/scripts/townMigrate.js --apply
+   ```
+   備份明細寫在 `DATA_DIR`，含使用者 ID，不要放進 git。
+5. 把 `config/town.json` 的 `town.openToAll` 改成 `true`，併到 master。
+6. 部署完成後把 `MAINTENANCE_MODE` 改回 `false` 並重啟。
+
+搬遷內容：冷卻券與體力藥水按商店原價折成逼幣；連續通行證換行動力補給（買的每張 5 個、其他 2 個）；本期已完成未領的舊任務代領；發「逼逼鎮元老」稱號。同一個人只會搬一次，重跑不會重複發。

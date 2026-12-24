@@ -6,6 +6,9 @@ pnpm-lock.json
 .claude
 
 .env
+.env.test
+.test-data
+town-migration-*.json
 
 # Calendar backup files
 src/data/calender.backup_*.json
