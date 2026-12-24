@@ -96,8 +96,8 @@ function mulberry32(seed: number): () => number {
 function spotPrice(dateStr: string = todayDate()): number {
   const c = cfg();
   const base = c.basePrice ?? 3000;
-  const min = typeof c.minFactor === "number" ? c.minFactor : 0.75;
-  const max = typeof c.maxFactor === "number" ? c.maxFactor : 1.25;
+  const min = typeof c.minFactor === "number" ? c.minFactor : 0.96;
+  const max = typeof c.maxFactor === "number" ? c.maxFactor : 1.04;
   const dateInt = parseInt(dateStr, 10) || 0;
   const rng = mulberry32((dateInt ^ hashStr("bank_gold")) >>> 0);
   const factor = min + rng() * (max - min);
@@ -106,16 +106,18 @@ function spotPrice(dateStr: string = todayDate()): number {
 
 // 不吃參數：舊版簽章是 getPrices()，但 buy / sell 這兩個呼叫端多傳了 client
 // 進來（一直被忽略），轉型別時一併清掉。
-async function getPrices() {
-  const spot = spotPrice();
+function quoteFor(spot: number) {
   const buySpread = cfg().buySpread ?? 0.04;
   const sellSpread = cfg().sellSpread ?? 0.04;
   return {
     spot,
     buy: Math.max(1, Math.round(spot * (1 + buySpread))),
     sell: Math.max(1, Math.round(spot * (1 - sellSpread))),
-    date: todayDate(),
   };
+}
+
+async function getPrices() {
+  return { ...quoteFor(spotPrice()), date: todayDate() };
 }
 
 async function getHolding(client: Client, userId: string, guildId: string): Promise<number> {
@@ -642,6 +644,7 @@ export {
   termCfg,
   findTerm,
   spotPrice,
+  quoteFor,
   getPrices,
   getHolding,
   getPosition,
