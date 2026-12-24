@@ -293,6 +293,17 @@ export function resolveOreDef(key: string, nowMs = Date.now()) {
   return null;
 }
 
+// 背包 / 賣出清單用的礦石表：基礎礦石 + 所有活動的限定礦石（含已結束，讓囤貨仍看得到、賣得掉）。
+export function getAllOreDefs(): Record<string, OreDefLike> {
+  const merged: Record<string, OreDefLike> = {
+    ...((config.mining?.ores || {}) as unknown as Record<string, OreDefLike>),
+  };
+  for (const e of allEvents()) {
+    for (const { key, def } of eventExtraOres(e)) if (!merged[key]) merged[key] = def;
+  }
+  return merged;
+}
+
 // ── 魚類注入（釣魚限時活動）────────────────────────────
 // 與礦石同構，差別在釣魚掉落表是「分釣點」的：限定魚可指定出沒的釣點與掉落權重，
 // 只在生效活動且該釣點才混進魚群。魚定義（名稱/賣價/rareFactor）則跨釣點共用。

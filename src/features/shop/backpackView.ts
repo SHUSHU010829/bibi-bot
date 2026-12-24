@@ -443,7 +443,7 @@ async function buildDashboard(
     const priceMap = (oreMarket?.prices || {}) as Record<string, number>;
     let value = 0;
     let kinds = 0;
-    for (const [key, def] of Object.entries(mining.ores)) {
+    for (const [key, def] of Object.entries(eventEngine.getAllOreDefs())) {
       const qty = profile.backpack?.[key] || 0;
       if (qty <= 0) continue;
       kinds++;
@@ -667,7 +667,7 @@ async function buildBackpackView(
     const orePriceMap = (oreMarket?.prices || {}) as Record<string, number>;
     const oreLines: string[] = [];
     let totalValue = 0;
-    for (const [key, def] of Object.entries(mining.ores)) {
+    for (const [key, def] of Object.entries(eventEngine.getAllOreDefs())) {
       const qty = profile.backpack?.[key] || 0;
       if (qty <= 0) continue;
       const base = def.price || 0;
@@ -751,7 +751,7 @@ async function buildBackpackView(
     if (category === "mine") {
       container.addSeparatorComponents(new SeparatorBuilder());
       const oreInvLines: string[] = [];
-      for (const [key, def] of Object.entries(mining.ores)) {
+      for (const [key, def] of Object.entries(eventEngine.getAllOreDefs())) {
         const qty = profile.backpack?.[key] || 0;
         if (qty <= 0) continue;
         oreInvLines.push(`${def.emoji || "⛏️"} ${def.name}×${qty}`);

@@ -46,7 +46,7 @@ const TYPE_UNIT = { ore: "顆", fish: "條", veggie: "個", item: "個" };
 
 function sellChoices() {
   const choices: Choice[] = [];
-  for (const [key, def] of Object.entries(mining?.ores || {})) {
+  for (const [key, def] of Object.entries(eventEngine.getAllOreDefs())) {
     if (!def.price) continue;
     choices.push({ name: `${def.name}（礦石）`, value: `ore:${key}` });
   }
