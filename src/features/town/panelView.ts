@@ -6,6 +6,8 @@ import type { ApStatus } from "./apService";
 import { sortieId } from "./sortie/sortieView";
 import { commissionId } from "./commission/commissionView";
 import { caravanId } from "./caravan/caravanView";
+import { QUEST_PREFIX } from "./quests/questView";
+import type { Unlocks } from "./unlocks";
 
 export const TOWN_PREFIX = "town_";
 export const townId = (ownerId: string, action: string) => `${TOWN_PREFIX}${ownerId}_${action}`;
@@ -27,17 +29,30 @@ function apLines(status: ApStatus): string {
   return lines.join("\n");
 }
 
+function featureButtons(ownerId: string, unlock: Unlocks): ButtonBuilder[] {
+  const button = (id: string, label: string, emoji: string) =>
+    new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(ButtonStyle.Secondary);
+  const buttons = [
+    button(`${QUEST_PREFIX}${ownerId}_view`, "任務", "📜"),
+    button(commissionId(ownerId, "board", "svc", 0), "委託版", "📋"),
+  ];
+  // 還沒開放給新手的功能不顯示
+  if (unlock.caravan) buttons.push(button(caravanId(ownerId, "list"), "商隊", "🐪"));
+  if (unlock.role) buttons.push(button(`townrole_${ownerId}_view`, "身分", "🎭"));
+  return buttons;
+}
+
 /** 面板最上方的一句建議，跟下面的按鈕對得上 */
 function suggestion(status: ApStatus, hasOpenTrip: boolean): string {
   if (hasOpenTrip) return "👉 你有一趟出勤還沒收工，先回去決定要不要深入。";
   if (status.ap >= town.actionPoints.tripCost) return "👉 行動力夠了，出勤一趟。";
-  return "👉 行動力不夠出勤，去商隊當護衛，或到委託版看看有沒有能接的單。";
+  return "👉 行動力不夠出勤，看看任務板和委託版還有什麼能做。";
 }
 
 export function buildPanel(
   ownerId: string,
   status: ApStatus,
-  { notice, hasOpenTrip = false }: { notice?: string; hasOpenTrip?: boolean } = {},
+  { notice, hasOpenTrip = false, unlock }: { notice?: string; hasOpenTrip?: boolean; unlock: Unlocks },
 ): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
@@ -61,22 +76,10 @@ export function buildPanel(
               .setEmoji("🧭")
               .setStyle(ButtonStyle.Primary)
               .setDisabled(status.ap < town.actionPoints.tripCost),
-        new ButtonBuilder()
-          .setCustomId(commissionId(ownerId, "board", "svc", 0))
-          .setLabel("委託版")
-          .setEmoji("📋")
-          .setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder()
-          .setCustomId(caravanId(ownerId, "list"))
-          .setLabel("商隊")
-          .setEmoji("🐪")
-          .setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder()
-          .setCustomId(`townrole_${ownerId}_view`)
-          .setLabel("身分")
-          .setEmoji("🎭")
-          .setStyle(ButtonStyle.Secondary),
       ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(...featureButtons(ownerId, unlock)),
     );
 
   if (status.supplyCount > 0) {

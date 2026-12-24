@@ -3,6 +3,7 @@ import { SlashCommandBuilder, InteractionContextType, MessageFlags } from "disco
 import { canUseTown } from "../../features/town/access";
 import * as apService from "../../features/town/apService";
 import { buildPanel } from "../../features/town/panelView";
+import { unlocks } from "../../features/town/unlocks";
 import { openTrip } from "../../features/town/sortie/sortieService";
 import { errorContainer, notOpenContainer, v2 } from "../../features/town/uiCommon";
 import type { BibiCommand } from "../../types/command";
@@ -30,7 +31,8 @@ const command: BibiCommand = {
       };
       const status = await apService.getStatus(client, actor);
       const hasOpenTrip = !!(await openTrip(client, actor));
-      await interaction.editReply(v2(buildPanel(interaction.user.id, status, { hasOpenTrip })));
+      const unlock = await unlocks(client, actor.userId, actor.guildId);
+      await interaction.editReply(v2(buildPanel(interaction.user.id, status, { hasOpenTrip, unlock })));
     } catch (error) {
       logger.error(`/鎮:\n${error}\n${errStack(error)}`);
       await interaction

@@ -5,6 +5,7 @@ import type { ButtonInteraction, Client } from "discord.js";
 import { canUseTown } from "../../features/town/access";
 import * as apService from "../../features/town/apService";
 import { buildPanel, TOWN_PREFIX } from "../../features/town/panelView";
+import { unlocks } from "../../features/town/unlocks";
 import { openTrip } from "../../features/town/sortie/sortieService";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import { consume } from "../../utils/rateLimiter";
@@ -50,7 +51,8 @@ async function handleTownButton(client: Client, interaction: ButtonInteraction) 
     }
     const status = await apService.getStatus(client, actor);
     const hasOpenTrip = !!(await openTrip(client, actor));
-    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip })));
+    const unlock = await unlocks(client, actor.userId, actor.guildId);
+    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip, unlock })));
   } catch (error) {
     logger.error(`handleTownButton:\n${error}\n${errStack(error)}`);
     await interaction

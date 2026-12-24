@@ -6,7 +6,12 @@ import type { TownRole } from "../../types/db";
 import * as apService from "./apService";
 
 export const ROLES: Record<TownRole, { name: string; emoji: string; can: string; cost: string }> = {
-  thief: { name: "盜賊", emoji: "🥷", can: "可以偷竊，只有盜賊能劫商隊", cost: "偷竊失手一樣會被通緝" },
+  thief: {
+    name: "盜賊",
+    emoji: "🥷",
+    can: "可以偷竊，只有盜賊能劫商隊",
+    cost: town.roles.thiefCanEscort ? "偷竊失手一樣會被通緝" : "偷竊失手會被通緝，也不能當護衛",
+  },
   constable: { name: "捕快", emoji: "👮", can: "每天追捕次數較多，追捕獎金和護衛酬勞有加成", cost: "這週不能偷竊" },
   civilian: { name: "良民", emoji: "🙂", can: "被偷成功率降低", cost: "這週不能偷竊，追捕與護衛沒有加成" },
 };

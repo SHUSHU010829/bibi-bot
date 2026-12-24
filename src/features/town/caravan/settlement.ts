@@ -3,7 +3,7 @@ import { town } from "../../../config";
 
 export interface CaravanInput {
   cargo: number;
-  escorts: { userId: string; constable: boolean }[];
+  escorts: { userId: string; constable: boolean; deposit?: number }[];
   raiders: { userId: string }[];
 }
 
@@ -15,8 +15,8 @@ export interface CaravanOutcome {
   ownerGross: number;
   /** 每名護衛的酬勞（受週上限限制） */
   escortPay: number;
-  /** 每名護衛拿回的押金與劫匪押金分紅（不算酬勞） */
-  escortReturn: number;
+  /** 每名護衛分到的劫匪押金（自己的押金另外退） */
+  escortShare: number;
   /** 每名劫匪拿到的總額（含退回的押金） */
   raiderTake: number;
 }
@@ -38,18 +38,19 @@ export function resolveCaravan({ cargo, escorts, raiders }: CaravanInput, rng: (
   const npcRaided = !raiders.length && !escorts.length && rng() < c.npcRaidRate;
   let arrival = Math.round(cargo * (escorts.length ? c.escortedArrival : c.plainArrival));
   let escortPay = 0;
-  let escortReturn = 0;
+  let escortShare = 0;
   let raiderTake = 0;
 
   if (raided) {
     arrival = Math.floor(arrival * c.raidOwnerKeep);
-    const loot = Math.floor(cargo * c.raidLootPct) + escorts.length * c.deposit;
+    const forfeited = escorts.reduce((sum, e) => sum + (e.deposit ?? c.deposit), 0);
+    const loot = Math.floor(cargo * c.raidLootPct) + forfeited;
     raiderTake = Math.floor(loot / raiders.length) + c.deposit;
   } else {
     if (npcRaided) arrival = Math.floor(arrival * (1 - c.npcRaidTake));
     if (escorts.length) {
       escortPay = Math.floor(Math.floor(cargo * c.escortPayPct) / escorts.length);
-      escortReturn = c.deposit + Math.floor((raiders.length * c.deposit) / escorts.length);
+      escortShare = Math.floor((raiders.length * c.deposit) / escorts.length);
     }
   }
   return {
@@ -58,7 +59,7 @@ export function resolveCaravan({ cargo, escorts, raiders }: CaravanInput, rng: (
     npcRaided,
     ownerGross: arrival - escortPay * escorts.length,
     escortPay,
-    escortReturn,
+    escortShare,
     raiderTake,
   };
 }

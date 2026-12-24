@@ -43,6 +43,11 @@ test("劫成功時護衛沒有酬勞也拿不回押金", () => {
   const out = resolveCaravan({ cargo, escorts: escorts(2), raiders: raiders(2) }, () => 0);
   assert.equal(out.raided, true);
   assert.equal(out.escortPay, 0);
-  assert.equal(out.escortReturn, 0);
+  assert.equal(out.escortShare, 0);
   assert.equal(out.raiderTake, (20000 + 6000) / 2 + 3000);
+});
+
+test("免押金的護衛被劫時沒有東西可以賠", () => {
+  const out = resolveCaravan({ cargo, escorts: [{ userId: "e", constable: false, deposit: 0 }], raiders: raiders(1) }, () => 0);
+  assert.equal(out.raiderTake, 20000 + 3000);
 });

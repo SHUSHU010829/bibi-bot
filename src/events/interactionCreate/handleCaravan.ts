@@ -13,6 +13,8 @@ import {
   buildRoleView,
 } from "../../features/town/caravan/caravanView";
 import * as roles from "../../features/town/roles";
+import { unlocks } from "../../features/town/unlocks";
+import { town } from "../../config";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import type { TownRole } from "../../types/db";
 import { consume } from "../../utils/rateLimiter";
@@ -71,7 +73,9 @@ async function handleCaravan(client: Client, interaction: ButtonInteraction | St
 
     if (isRole) {
       let notice: string | undefined;
-      if (action in roles.ROLES) {
+      if (action in roles.ROLES && !(await unlocks(client, actor.userId, actor.guildId)).role) {
+        notice = `❌ 加入第 ${town.unlock.roleDay} 天起才能選身分。`;
+      } else if (action in roles.ROLES) {
         const chosen = await roles.chooseRole(client, actor.userId, actor.guildId, action as TownRole);
         notice = chosen ? "✅ 選好了。" : "❌ 這週已經選過了。";
       }
