@@ -104,7 +104,9 @@
       "maxOpenPerUser": 3,
       "minMealFreshness": 0.5,
       "pageSize": 5,
-      "repairBonusPct": 0.1
+      "repairBonusPct": 0.1,
+      "countsTowardTransferCap": true,
+      "extraDailyCap": 0
     },
     "roles": {
       "civilianDefense": 0.15,

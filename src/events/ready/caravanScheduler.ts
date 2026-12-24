@@ -12,8 +12,8 @@ export = (client: Client) => {
     label: "商隊結算",
     schedule: "*/5 * * * *",
     runner: async () => {
-      await recoverStuckCaravans(client);
-      for (const result of await settleDue(client)) {
+      const recovered = await recoverStuckCaravans(client);
+      for (const result of [...recovered, ...(await settleDue(client))]) {
         const { doc } = result;
         const channel = await client.channels.fetch(doc.channelId).catch(() => null);
         if (!channel?.isSendable()) continue;

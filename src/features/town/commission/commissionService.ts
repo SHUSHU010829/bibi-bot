@@ -18,6 +18,7 @@ import { SPECIAL_MAT_FIELDS, isFishMaterial, ownedMaterial } from "../../mining/
 import { listFresh, removeFood } from "../../fishing/foodBag";
 import * as buildingService from "../../guildClub/buildingService";
 import { fireImmediateCheck } from "../../economy/suspiciousTransferDetector";
+import { dailyCapFor, dailyUsage } from "../../economy/transferService";
 import grantCoins = require("../../economy/grantCoins");
 import logger = require("../../../utils/logger");
 
@@ -125,6 +126,19 @@ export async function post(
   const open = await client.commissionsCollection.countDocuments({ requesterId: userId, guildId, status: "open" });
   if (open >= maxOpenPerUser) {
     return fail("委託太多了", `最多同時 ${maxOpenPerUser} 張，你已經有 ${open} 張。`, "取消一張，或等有人接。");
+  }
+
+  if (cfg().countsTowardTransferCap) {
+    const cap = (await dailyCapFor(client, userId, guildId, member)) + cfg().extraDailyCap;
+    const { used } = await dailyUsage(client, userId, guildId);
+    if (used + reward > cap) {
+      const remain = Math.max(0, cap - used);
+      return fail(
+        "超過今日額度",
+        `轉帳和委託酬金共用每日額度：今天已用 ${used.toLocaleString()} / ${cap.toLocaleString()}，這張要 ${reward.toLocaleString()}。`,
+        remain >= minReward ? `酬金調到 ${remain.toLocaleString()} 以內就能發。` : "額度每日 00:00 重置，明天再發。",
+      );
+    }
   }
 
   const fee = feeOf(reward);
@@ -331,7 +345,9 @@ export async function accept(client: Client, helper: CommissionActor, id: string
   try {
     problem = doc.kind === "repair" ? await doRepair(client, helper, doc) : await doMeal(client, helper, doc);
   } catch (error) {
-    await reopen();
+    // 東西已經扣走就留在 settling，交給 recoverStuckCommissions 退還；讀不到也一樣
+    const current = await getCommission(client, helper.guildId, id).catch(() => null);
+    if (current && !current.taken) await reopen();
     throw error;
   }
   if (problem === "stale") {
