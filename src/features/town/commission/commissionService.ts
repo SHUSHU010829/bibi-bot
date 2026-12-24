@@ -269,7 +269,8 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
   const spec = EQUIP_SLOTS[doc.target as EquipSlot];
   const fixed = await client.miningProfilesCollection.updateOne(
     { userId: doc.requesterId, guildId: doc.guildId, [spec.idField]: doc.item_id },
-    { $set: { [spec.duraField]: quote.max, updatedAt: new Date() } },
+    // 找人修的好處：附送一點超過上限的耐久，自己修拿不到
+    { $set: { [spec.duraField]: quote.max + Math.floor(quote.max * cfg().repairBonusPct), updatedAt: new Date() } },
   );
   if (!fixed.matchedCount) {
     const giveBack = Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, -v]));

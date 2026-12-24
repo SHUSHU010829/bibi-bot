@@ -25,10 +25,24 @@ export interface TownProfileDoc {
   caravan_week?: string;
   caravan_earned?: number;
   /** 本週各物品賣給系統的原價總額，算遞減用 */
+  /** 本週已交鎮民委託的日期 */
+  request_week?: string;
+  request_days?: string[];
+  /** 已領週目標獎勵的週次 */
+  quest_claimed_week?: string;
+  /** 挑戰出勤（不花行動力、不給物資），只留本週資料 */
+  challenge?: ChallengeState;
   sold_week?: string;
   sold?: Record<string, number>;
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+export interface ChallengeState {
+  week: string;
+  used: number;
+  best: number;
+  run: { score: number; depth: number; points: number; risk: number } | null;
 }
 
 export type SortieLocation = "mine" | "water" | "dungeon" | "work";
@@ -115,7 +129,7 @@ export interface CaravanDoc {
   cargo: number;
   fee: number;
   recruit: boolean;
-  escorts: { userId: string; constable: boolean }[];
+  escorts: { userId: string; constable: boolean; deposit?: number }[];
   /** 劫匪名單到結算才公開 */
   raiders: { userId: string }[];
   status: "open" | "settling" | "done";
@@ -123,4 +137,6 @@ export interface CaravanDoc {
   created_at: Date;
   departs_at: Date;
   settled_at: Date | null;
+  /** 結算後寫入 */
+  raided?: boolean;
 }

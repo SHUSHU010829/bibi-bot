@@ -96,13 +96,15 @@
       "ttlMs": 86400000,
       "maxOpenPerUser": 3,
       "minMealFreshness": 0.5,
-      "pageSize": 5
+      "pageSize": 5,
+      "repairBonusPct": 0.1
     },
     "roles": {
       "civilianDefense": 0.15,
       "constableExtraHunts": 3,
       "constableRewardBonus": 0.2,
-      "constableHuntBonusCap": 500
+      "constableHuntBonusCap": 500,
+      "thiefCanEscort": false
     },
     "caravan": {
       "minCargo": 10000,
@@ -144,6 +146,94 @@
       "cdTicketRefund": 150,
       "donationPassSupplies": 5,
       "freePassSupplies": 2
+    },
+    "unlock": {
+      "newbieDays": 7,
+      "roleDay": 2,
+      "caravanDay": 4
+    },
+    "quests": {
+      "requestReward": 1000,
+      "requests": [
+        {
+          "field": "backpack.stone",
+          "qty": 20
+        },
+        {
+          "field": "backpack.coal",
+          "qty": 15
+        },
+        {
+          "field": "backpack.iron",
+          "qty": 8
+        },
+        {
+          "field": "fish_bag.small_fish",
+          "qty": 10
+        },
+        {
+          "field": "fish_bag.crucian",
+          "qty": 6
+        },
+        {
+          "field": "fish_bag.shark",
+          "qty": 3
+        }
+      ],
+      "weeklyNeed": 5,
+      "socialNeed": 2,
+      "socialMinActive": 3,
+      "weeklyReward": 8000,
+      "goals": [
+        {
+          "id": "trips",
+          "name": "出勤 8 趟",
+          "target": 8,
+          "social": false
+        },
+        {
+          "id": "deep",
+          "name": "走完第三段且沒翻車 2 次",
+          "target": 2,
+          "social": false
+        },
+        {
+          "id": "requests",
+          "name": "交鎮民委託 4 天",
+          "target": 4,
+          "social": false
+        },
+        {
+          "id": "challenge",
+          "name": "挑戰出勤 3 次",
+          "target": 3,
+          "social": false
+        },
+        {
+          "id": "helped",
+          "name": "接單完成別人的委託 1 張",
+          "target": 1,
+          "social": true
+        },
+        {
+          "id": "served",
+          "name": "自己發的委託被完成 1 張",
+          "target": 1,
+          "social": true
+        },
+        {
+          "id": "escort",
+          "name": "護衛商隊平安抵達 1 次",
+          "target": 1,
+          "social": true
+        },
+        {
+          "id": "raid",
+          "name": "埋伏劫商隊 1 次",
+          "target": 1,
+          "social": true
+        }
+      ]
     }
   }
 }

@@ -8,6 +8,7 @@ import grantCoins = require("../../economy/grantCoins");
 import logger = require("../../../utils/logger");
 import * as apService from "../apService";
 import * as roles from "../roles";
+import { unlocks } from "../unlocks";
 import { cfg, feeOf, resolveCaravan, type CaravanOutcome } from "./settlement";
 
 export interface CaravanActor {
@@ -81,6 +82,9 @@ export async function create(
   { cargo, recruit, channelId }: { cargo: number; recruit: boolean; channelId: string },
 ): Promise<Result<{ doc: CaravanDoc }>> {
   if (!cargoChoices().includes(cargo)) return fail("貨款不在範圍內", "請從選單重新選。", "打 /鎮 重開。");
+  if (!(await unlocks(client, actor.userId, actor.guildId)).caravan) {
+    return fail("商隊還沒開放給你", `加入第 ${town.unlock.caravanDay} 天起可以發商隊。`, "先出勤熟悉一下。");
+  }
   const created = await createdThisWeek(client, actor);
   if (created >= cfg().weeklyCreate) {
     return fail("這週的商隊發完了", `每週 ${cfg().weeklyCreate} 支，你已經發了 ${created} 支。`, "下週一重置。");
@@ -147,6 +151,13 @@ export async function join(
     return fail("只有盜賊能劫商隊", "你這週不是盜賊。", "在 /鎮 的「身分」選盜賊（每週一次）。");
   }
   if (side === "escort" && !doc.recruit) return fail("這支商隊不招護衛", "貨主決定自己走。", "看看其他商隊。");
+  if (side === "escort" && role === "thief" && !town.roles.thiefCanEscort) {
+    return fail("盜賊不能當護衛", "你這週是盜賊，沒有人敢把貨交給你顧。", "改去埋伏，或下週換身分。");
+  }
+  const unlock = await unlocks(client, userId, guildId);
+  if (!unlock.caravan) {
+    return fail("商隊還沒開放給你", `加入第 ${town.unlock.caravanDay} 天起可以跟商隊。`, "先出勤熟悉一下。");
+  }
   const max = side === "escort" ? cfg().maxEscorts : cfg().maxRaiders;
   const list = side === "escort" ? "escorts" : "raiders";
   if (doc[list].length >= max) return closed;
@@ -154,12 +165,14 @@ export async function join(
   if (joined >= cfg().weeklyJoin) {
     return fail("這週加入次數用完了", `每週最多 ${cfg().weeklyJoin} 次，你已經 ${joined} 次。`, "下週一重置。");
   }
-  const { deposit } = cfg();
+  // 新手第一次護衛免押金
+  const free = side === "escort" && unlock.newbie && !(await client.caravansCollection.findOne({ guildId, "escorts.userId": userId }));
+  const deposit = free ? 0 : cfg().deposit;
   const balance = await balanceOf(client, actor);
   if (balance < deposit) return fail("押金不夠", `需要 ${n(deposit)}，目前 ${n(balance)}。`, "先賺一些再來。");
-  if (!(await charge(client, actor, deposit, id))) return fail("扣款失敗", "押金沒有被扣走。", "請再試一次。");
+  if (deposit > 0 && !(await charge(client, actor, deposit, id))) return fail("扣款失敗", "押金沒有被扣走。", "請再試一次。");
 
-  const entry = side === "escort" ? { userId, constable: role === "constable" } : { userId };
+  const entry = side === "escort" ? { userId, constable: role === "constable", deposit } : { userId };
   const res = await client.caravansCollection.updateOne(
     {
       caravan_id: id,
@@ -220,13 +233,14 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
     // 捕快的加成由系統出，一樣算進週上限
     const bonus = escort.constable ? 1 + town.roles.constableRewardBonus : 1;
     const wage = await claimEarning(client, guildId, escort.userId, Math.floor(outcome.escortPay * bonus));
-    await pay(client, guildId, escort.userId, wage + outcome.escortReturn, "caravan_payout", id);
+    const returned = outcome.raided ? 0 : (escort.deposit ?? cfg().deposit) + outcome.escortShare;
+    await pay(client, guildId, escort.userId, wage + returned, "caravan_payout", id);
     escortPays.push({ userId: escort.userId, pay: wage });
   }
   for (const raider of claimed.raiders) {
     await pay(client, guildId, raider.userId, outcome.raiderTake, "caravan_payout", id);
   }
-  await client.caravansCollection.updateOne({ caravan_id: id }, { $set: { status: "done", settled_at: new Date() } });
+  await client.caravansCollection.updateOne({ caravan_id: id }, { $set: { status: "done", settled_at: new Date(), raided: outcome.raided } });
   return { doc: claimed, outcome, ownerPay, escortPays };
 }
 
