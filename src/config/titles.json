@@ -9,7 +9,8 @@
       "auction": "拍賣",
       "boss": "BOSS 戰",
       "theft": "盜賊",
-      "event": "限時活動"
+      "event": "限時活動",
+      "town": "逼逼鎮"
     },
     "order": [
       "coal_collector",
@@ -39,7 +40,11 @@
       "pioneer_vanguard",
       "pioneer_hero",
       "rail_guardian",
-      "deep_vein_pioneer"
+      "deep_vein_pioneer",
+      "town_elder",
+      "town_challenger",
+      "town_guard",
+      "town_raider"
     ],
     "defs": {
       "coal_collector": {
@@ -295,6 +300,33 @@
         "req": {
           "contributionRank": 3
         }
+      },
+      "town_elder": {
+        "name": "逼逼鎮元老",
+        "emoji": "🏘️",
+        "category": "town",
+        "desc": "開鎮前就住在這裡的老玩家"
+      },
+      "town_challenger": {
+        "name": "深入王",
+        "emoji": "🧗",
+        "category": "town",
+        "desc": "當週挑戰出勤最高分（每週更替）",
+        "weekly": true
+      },
+      "town_guard": {
+        "name": "金牌護衛",
+        "emoji": "🛡️",
+        "category": "town",
+        "desc": "當週護衛成功次數最多（每週更替）",
+        "weekly": true
+      },
+      "town_raider": {
+        "name": "攔路虎",
+        "emoji": "🐯",
+        "category": "town",
+        "desc": "當週劫商成功次數最多（每週更替）",
+        "weekly": true
       }
     }
   }

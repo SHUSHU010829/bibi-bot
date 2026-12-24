@@ -234,6 +234,20 @@
           "social": true
         }
       ]
+    },
+    "announceChannelId": "",
+    "challenge": {
+      "weeklyRuns": 10,
+      "riskBase": 0.08,
+      "riskPerDepth": 0.07,
+      "riskJitter": 0.04,
+      "riskMax": 0.9,
+      "pointsBase": 10,
+      "pointsPerDepth": 6,
+      "pointsJitter": 0.5
+    },
+    "ranks": {
+      "titleDays": 7
     }
   }
 }
