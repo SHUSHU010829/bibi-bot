@@ -43,6 +43,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     theftLogsCollection, dungeonRunsCollection, swordBreaksCollection,
     townProfilesCollection,
     sortieTripsCollection,
+    commissionsCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1480,6 +1481,22 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "sortie_ttl_90d" }
     ).catch((e) => logger.warn(`SortieTrips TTL: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { commission_id: 1 },
+      { unique: true, name: "commissions_id" }
+    ).catch((e) => logger.warn(`Commissions id: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { guildId: 1, status: 1, created_at: -1 },
+      { name: "commissions_board" }
+    ).catch((e) => logger.warn(`Commissions board: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { requesterId: 1, guildId: 1, status: 1 },
+      { name: "commissions_requester" }
+    ).catch((e) => logger.warn(`Commissions requester: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "commissions_ttl_90d" }
+    ).catch((e) => logger.warn(`Commissions TTL: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(

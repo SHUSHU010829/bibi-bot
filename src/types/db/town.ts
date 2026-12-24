@@ -74,3 +74,24 @@ export interface SortieTripDoc {
   expires_at: Date;
   settled_at: Date | null;
 }
+
+export type CommissionKind = "repair" | "meal";
+
+/** Commissions：玩家發的服務委託。酬金與手續費在發佈時先扣下來。 */
+export interface CommissionDoc {
+  commission_id: string;
+  guildId: string;
+  requesterId: string;
+  kind: CommissionKind;
+  /** 代修：裝備欄位（pickaxe / weapon / shield / rod）；便當：食譜 id */
+  target: string;
+  /** 代修發佈當下的裝備 id，換裝備後這張單就作廢 */
+  item_id: string | null;
+  reward: number;
+  fee: number;
+  status: "open" | "settling" | "done" | "cancelled" | "expired";
+  helperId: string | null;
+  created_at: Date;
+  expires_at: Date;
+  settled_at: Date | null;
+}

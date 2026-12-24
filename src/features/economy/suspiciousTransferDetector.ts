@@ -16,6 +16,7 @@ import logger = require("../../utils/logger");
 
 const TRANSFER_OUT = "transfer_out";
 const EVENT_PRIZE = "event_prize";
+const COMMISSION_PAYOUT = "commission_payout";
 
 /** A↔B 雙向對敲的偵測結果（雙向各自都達閾值才成立） */
 export interface PairDetection {
@@ -104,12 +105,13 @@ export async function detectPair(
   const docs = await client.coinTransactionsCollection
     .find({
       guildId,
-      source: TRANSFER_OUT,
       createdAt: { $gte: since },
       ...SETTLED_ONLY,
       $or: [
-        { userId: userA, "meta.counterparty": userB },
-        { userId: userB, "meta.counterparty": userA },
+        { source: TRANSFER_OUT, userId: userA, "meta.counterparty": userB },
+        { source: TRANSFER_OUT, userId: userB, "meta.counterparty": userA },
+        { source: COMMISSION_PAYOUT, userId: userB, "meta.requesterId": userA },
+        { source: COMMISSION_PAYOUT, userId: userA, "meta.requesterId": userB },
       ],
     })
     .sort({ createdAt: 1 })
@@ -125,7 +127,7 @@ export async function detectPair(
   let lastAtoBAt: Date | null = null;
   for (const d of docs) {
     const amt = transferAmountOf(d);
-    if (d.userId === userA) {
+    if (edgeEndpointsOf(d).from === userA) {
       aToB += amt;
       if (!firstAtoBAt) firstAtoBAt = d.createdAt;
       lastAtoBAt = d.createdAt;
@@ -166,7 +168,11 @@ export async function scanAllPairs(
   const min = threshold ?? getThreshold();
   const since = lookbackDate(lookback);
 
-  const filter: Filter<CoinTransaction> = { source: TRANSFER_OUT, createdAt: { $gte: since }, ...SETTLED_ONLY };
+  const filter: Filter<CoinTransaction> = {
+    source: { $in: [TRANSFER_OUT, COMMISSION_PAYOUT] },
+    createdAt: { $gte: since },
+    ...SETTLED_ONLY,
+  };
   if (guildId) filter.guildId = guildId;
 
   const docs = await client.coinTransactionsCollection
@@ -177,8 +183,7 @@ export async function scanAllPairs(
   // 以 sorted pair 為 key 累積
   const pairs = new Map<string, Omit<ScannedPair, "total" | "threshold" | "hours">>();
   for (const d of docs) {
-    const from = d.userId;
-    const to = counterpartyOf(d);
+    const { from, to } = edgeEndpointsOf(d);
     if (!from || !to) continue;
     const [a, b] = [from, to].sort();
     const key = `${d.guildId || ""}|${a}|${b}`;
@@ -233,6 +238,7 @@ const counterpartyOf = (doc: Partial<CoinTransaction> | null | undefined): strin
 // - event_prize：meta.hostId（出資主辦人）→ userId（得獎者）
 function edgeEndpointsOf(d: CoinTransaction): { from: string | null; to: string | null } {
   if (d.source === EVENT_PRIZE) return { from: metaString(d, "hostId"), to: d.userId };
+  if (d.source === COMMISSION_PAYOUT) return { from: metaString(d, "requesterId"), to: d.userId };
   return { from: d.userId, to: counterpartyOf(d) };
 }
 
@@ -245,7 +251,7 @@ export async function buildDirectedEdges(
   if (!client?.coinTransactionsCollection) return new Map();
   const since = lookbackDate(hours ?? getLookbackHours());
   const filter: Filter<CoinTransaction> = {
-    source: { $in: [TRANSFER_OUT, EVENT_PRIZE] },
+    source: { $in: [TRANSFER_OUT, EVENT_PRIZE, COMMISSION_PAYOUT] },
     createdAt: { $gte: since },
     ...SETTLED_ONLY,
   };

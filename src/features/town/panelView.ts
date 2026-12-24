@@ -4,6 +4,7 @@ import { town } from "../../config";
 import { TOWN_COLOR, text, divider, relTime } from "./uiCommon";
 import type { ApStatus } from "./apService";
 import { sortieId } from "./sortie/sortieView";
+import { commissionId } from "./commission/commissionView";
 
 export const TOWN_PREFIX = "town_";
 export const townId = (ownerId: string, action: string) => `${TOWN_PREFIX}${ownerId}_${action}`;
@@ -51,6 +52,11 @@ export function buildPanel(
               .setEmoji("🧭")
               .setStyle(ButtonStyle.Primary)
               .setDisabled(status.ap < town.actionPoints.tripCost),
+        new ButtonBuilder()
+          .setCustomId(commissionId(ownerId, "board", "svc", 0))
+          .setLabel("委託版")
+          .setEmoji("📋")
+          .setStyle(ButtonStyle.Secondary),
       ),
     );
 

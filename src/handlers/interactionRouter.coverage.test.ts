@@ -31,7 +31,7 @@ const SRC = path.resolve(__dirname, "..", "..", "src");
 const NOT_DISPATCHED = new Set([
   // 1. Modal 輸入欄位
   "amount", "bid_amount", "bulk_qty", "buyout", "cardno_text", "coal", "count",
-  "hex_color", "note", "price", "prize_", "qty", "reason", "shares", "title_text",
+  "hex_color", "note", "price", "prize_", "qty", "reason", "reward", "shares", "title_text",
   // 2. 分頁 action
   "first", "last", "next", "prev",
   // 3. collector 自己接
