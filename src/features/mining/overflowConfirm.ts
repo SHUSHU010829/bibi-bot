@@ -6,9 +6,9 @@ import {
   ButtonBuilder,
   ButtonStyle,
 } from "discord.js";
-import { mining } from "../../config";
+import * as eventEngine from "../event/eventEngine";
+import { oreLabel } from "./oreLabel";
 import { COIN_EMOJI } from "../../constants/coin";
-import type { OreDef } from "./dropTable";
 
 export interface OverflowConfirmArgs {
   title: string;
@@ -74,13 +74,12 @@ export function splitForOverflow({ qty, space }: { qty: number; space: number })
 }
 
 export function priceOf(oreKey: string): number {
-  return (mining.ores as Record<string, OreDef>)[oreKey]?.price || 0;
+  return eventEngine.resolveOreDef(oreKey)?.price || 0;
 }
 
 export function overflowLineText(ore: string, overflowQty: number, overflowCoins: number): string {
-  const oreDef: Partial<OreDef> = (mining.ores as Record<string, OreDef>)[ore] || {};
   return (
-    `🎒 背包放不下 **${oreDef.emoji || "⛏️"} ${oreDef.name || ore} ×${overflowQty}**，` +
+    `🎒 背包放不下 **${oreLabel(ore)} ×${overflowQty}**，` +
     `已自動折成 **+${overflowCoins.toLocaleString()}** ${COIN_EMOJI} 入帳。`
   );
 }
