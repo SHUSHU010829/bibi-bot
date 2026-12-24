@@ -16,7 +16,9 @@
     "start:dev": "nodemon --watch src --ext ts,js,json,cjs --exec \"npm run build:dev && node --enable-source-maps dist/index.js\"",
     "reset-equip-wear": "node ./dist/scripts/resetEquipWear.js",
     "update-calendar": "node ./dist/scripts/updateCalendar.js",
-    "verify-calendar": "node ./dist/scripts/verifyCalendar.js"
+    "verify-calendar": "node ./dist/scripts/verifyCalendar.js",
+    "town:test": "npm run build && node ./dist/scripts/townTestBot.js",
+    "town:migrate": "node ./dist/scripts/townMigrate.js"
   },
   "keywords": [],
   "author": "ShuShu",
