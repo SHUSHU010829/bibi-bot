@@ -100,10 +100,12 @@ export function pickEncounter(
   context: EncounterContext,
   themeId: DungeonKey | null = null,
   battleResult: string | null = null,
+  excludeEffects: readonly string[] = [],
 ): EncounterDef | null {
   const byContext = (randomEncounters as unknown as Record<string, EncounterDef[]>)[context] || [];
   const list = byContext.filter((e) => {
     if (e.theme && e.theme !== themeId) return false;
+    if (excludeEffects.includes(e.effect?.type as string)) return false;
     // 戰敗（HP=0）時跳過 HP 回復類事件
     if (battleResult === "lose" && HP_RESTORE_EFFECTS.has(e.effect?.type as string)) return false;
     return true;
@@ -137,6 +139,8 @@ export interface EncounterCtx {
   themeId?: DungeonKey | null;
   battleResult?: string | null;
   encounterRatePct?: number;
+  /** 呼叫端用不到的效果（例：鎮上沒有冷卻和體力） */
+  excludeEffects?: readonly string[];
 }
 
 export interface EncounterPatch {
@@ -174,7 +178,7 @@ export async function trigger(client: Client, ctx: EncounterCtx): Promise<Encoun
   }
   if (!(Math.random() < (chance || 0))) return null;
 
-  const enc = pickEncounter(context, ctx.themeId || null, ctx.battleResult || null);
+  const enc = pickEncounter(context, ctx.themeId || null, ctx.battleResult || null, ctx.excludeEffects);
   if (!enc) return null;
 
   const eff: EncounterEffect = enc.effect || {};

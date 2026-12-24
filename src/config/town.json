@@ -12,10 +12,81 @@
         "donor": 2,
         "booster": 2,
         "vip": 8,
-        "twitch": { "tier1": 4, "tier2": 8, "tier3": 12 }
+        "twitch": {
+          "tier1": 4,
+          "tier2": 8,
+          "tier3": 12
+        }
       },
       "entitlementCap": 16,
-      "supply": { "restore": 4, "dailyLimit": 2 }
+      "supply": {
+        "restore": 4,
+        "dailyLimit": 2
+      }
+    },
+    "sortie": {
+      "actionsPerPortion": 6,
+      "portions": {
+        "min": 0.2,
+        "max": 1.4
+      },
+      "risks": [
+        {
+          "key": "low",
+          "name": "低風險",
+          "emoji": "🟢",
+          "chance": 0.15
+        },
+        {
+          "key": "mid",
+          "name": "中風險",
+          "emoji": "🟡",
+          "chance": 0.4
+        },
+        {
+          "key": "high",
+          "name": "高風險",
+          "emoji": "🔴",
+          "chance": 0.65
+        }
+      ],
+      "failKeepPct": 0.3,
+      "failExtraWear": 1,
+      "firstTripBonus": 0.3,
+      "fatigue": {
+        "fromTrip": 4,
+        "penalty": 0.25
+      },
+      "tierYield": [
+        1,
+        1.15,
+        1.3,
+        1.45,
+        1.6
+      ],
+      "guildBuildingYield": [
+        0,
+        0.03,
+        0.06,
+        0.1
+      ],
+      "rareBoost": 5,
+      "hotZoneMult": 2,
+      "tripTtlMs": 86400000,
+      "dungeon": {
+        "battlesPerSegment": 3,
+        "segmentBoost": [
+          0,
+          0.3,
+          0.6
+        ],
+        "lootRollsPerPortion": 3,
+        "oddsSamples": 200
+      },
+      "work": {
+        "shiftsPerTrip": 2,
+        "dailyTrips": 3
+      }
     }
   }
 }

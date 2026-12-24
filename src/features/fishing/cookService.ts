@@ -417,6 +417,27 @@ export function consumeWorkIncomeUse(
   return consumeFoodBuffUse(client, userId, guildId, profile, "work_income");
 }
 
+// 出勤一段是多次採集，次數型 buff 照實際次數扣。
+export function consumeMineLuckUses(
+  client: Client,
+  userId: string,
+  guildId: string,
+  profile: ProfileWithFoodBuffs,
+  count: number,
+) {
+  return consumeFoodBuffUses(client, userId, guildId, profile, "mine_luck", count);
+}
+
+export function consumeFishFortuneUses(
+  client: Client,
+  userId: string,
+  guildId: string,
+  profile: ProfileWithFoodBuffs,
+  count: number,
+) {
+  return consumeFoodBuffUses(client, userId, guildId, profile, "fish_fortune", count);
+}
+
 // 消耗一次 fish_fortune 的使用次數（釣魚時呼叫）
 export function consumeFishFortuneUse(
   client: Client,

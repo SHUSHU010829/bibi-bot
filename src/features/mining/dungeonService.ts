@@ -148,7 +148,7 @@ interface FloorLike {
 }
 
 // 公會鐵匠鋪 Lv.5：戰鬥扣武器/盾耐久時，每次有機率不消耗。
-function rollDurabilitySave(savePct: number): boolean {
+export function rollDurabilitySave(savePct: number): boolean {
   if (!savePct || savePct <= 0) return false;
   return Math.random() < savePct / 100;
 }
@@ -161,9 +161,10 @@ function randInt(min?: number, max?: number): number {
   return Math.floor(Math.random() * (hi - lo + 1)) + lo;
 }
 
-function rollLoot(
+export function rollLoot(
   profile: MiningProfile | null | undefined,
   legendaryDropPct = 0,
+  adjustWeight: (loot: LootDef, weight: number) => number = (_loot, w) => w,
 ): LootDef {
   const table = (dungeon.loot || []) as LootDef[];
   const clears = profile?.dungeon_count || 0;
@@ -177,7 +178,7 @@ function rollLoot(
     if ((l.kind === "fragment" || l.id === "legendary_fragment") && legendaryDropPct > 0) {
       w = w * (1 + legendaryDropPct / 100);
     }
-    weights[l.id] = w;
+    weights[l.id] = adjustWeight(l, w);
   }
   const id = weightedRandom(weights);
   return table.find((l) => l.id === id) || { id: "nothing", kind: "nothing" };
@@ -214,7 +215,7 @@ export function staminaGuildBonus(club: ClubLike | null): number {
 }
 
 // 公會建築（訓練場）+ 世界事件 的整數百分比加成。
-function clubBuildingPct(club: ClubLike | null, type: string): number {
+export function clubBuildingPct(club: ClubLike | null, type: string): number {
   if (!club) return 0;
   const buildingService = require("../guildClub/buildingService") as typeof import("../guildClub/buildingService");
   const buffs = buildingService.buildingsBuffs(club);
@@ -956,7 +957,7 @@ export async function rollbackDungeon(
 // ────────────────────────────────────────────────────────────────────────────
 
 
-function pickMonsterForFloor(theme: string, floor: number) {
+export function pickMonsterForFloor(theme: string, floor: number) {
   const f = (dungeon?.floors || []).find((x) => x.floor === floor);
   if (!f) return null;
   // 主題影響怪物池：themeMonsterOverrides[theme][floor] 優先，沒設定 fallback 到 floor.monsterPool
@@ -1031,6 +1032,66 @@ export async function effectiveHpMax(
       pet: 0,
     }) + (worldEventPct("dungeon_hp_max") || 0)
   );
+}
+
+// 玩家進場時的戰鬥屬性。/地下城 與逼逼鎮出勤共用，避免兩邊數值不一致。
+export async function battlePlayerFor(
+  client: Client,
+  {
+    userId,
+    guildId,
+    profile,
+    club,
+    level,
+  }: {
+    userId: string;
+    guildId: string;
+    profile: MiningProfile;
+    club: ClubLike | null;
+    level: number;
+  },
+) {
+  const hpMaxV = await effectiveHpMax(client, { userId, guildId, profile, club, level });
+  const hpSt = hpService.resolveHp(profile, hpMaxV);
+  // 亡靈制（斷劍王詛咒）反過來扣 dungeon ATK%（compute-on-read，過期即失效）。
+  const dmgPct =
+    clubBuildingPct(club, "dungeon_damage_pct") +
+    worldEventPct("dungeon_damage_pct") -
+    swordBreakService.undeadAtkPenaltyPct(profile);
+  const baseAtk = playerAtk(profile);
+  const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
+
+  const wdef = weaponDefs[profile.weapon as string] || weaponDefs.fist || {};
+  const sdef = shieldDefs[profile.shield as string] || {};
+
+  const critPct = clubBuildingPct(club, "crit_rate_pct");
+  const critRate = (wdef.critRate || 0) + (critPct / 100);
+  const def =
+    (wdef.def || 0) +
+    (sdef.def || 0) +
+    getFoodDefBonus(profile, (wdef.def || 0) + (sdef.def || 0)) +
+    (worldEventPct("dungeon_def") || 0); // 世界事件「鋼鐵防線」
+
+  const player = {
+    atk,
+    def,
+    critRate,
+    hp_max: hpMaxV,
+    hp_current: hpSt.hp,
+    weapon: profile.weapon,
+    shield: profile.shield,
+    shield_durability: profile.shield_durability || 0,
+    combatDurabilitySavePct: clubBuildingPct(club, "combat_durability_save_pct"),
+    potions: {
+      small: profile.hp_potion_small || 0,
+      medium: profile.hp_potion_medium || 0,
+      large: profile.hp_potion_large || 0,
+    },
+    petType: "none", // Phase H 寵物接上後改傳 petResolver.getCombatPetType(...)
+    autoPotion: profile.dungeon_auto_potion !== false,
+    potionTier: profile.dungeon_auto_potion_tier || "smallest",
+  };
+  return { atk, def, critRate, hpMaxV, hpSt, player };
 }
 
 // 進入 HP 多回合戰鬥。回傳給呼叫端（指令層）一份完整結果，含戰鬥日誌。
@@ -1135,26 +1196,9 @@ export async function enterDungeonHp(
   }
 
   // 4) 組玩家戰鬥屬性（食物 + 世界事件 + 公會 buff 全部疊上）
-  const hpMaxV = await effectiveHpMax(client, { userId, guildId, profile, club, level });
-  const hpSt = hpService.resolveHp(profile, hpMaxV);
-  // 亡靈制（斷劍王詛咒）反過來扣 dungeon ATK%（compute-on-read，過期即失效）。
-  const dmgPct =
-    clubBuildingPct(club, "dungeon_damage_pct") +
-    worldEventPct("dungeon_damage_pct") -
-    swordBreakService.undeadAtkPenaltyPct(profile);
-  const baseAtk = playerAtk(profile);
-  const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
-
-  const wdef = weaponDefs[profile.weapon as string] || weaponDefs.fist || {};
-  const sdef = shieldDefs[profile.shield as string] || {};
-
-  const critPct = clubBuildingPct(club, "crit_rate_pct");
-  const critRate = (wdef.critRate || 0) + (critPct / 100);
-  const def =
-    (wdef.def || 0) +
-    (sdef.def || 0) +
-    getFoodDefBonus(profile, (wdef.def || 0) + (sdef.def || 0)) +
-    (worldEventPct("dungeon_def") || 0); // 世界事件「鋼鐵防線」
+  const { atk, def, critRate, hpMaxV, hpSt, player } = await battlePlayerFor(client, {
+    userId, guildId, profile, club, level,
+  });
 
   let monster;
   let miniBossArg: {
@@ -1186,25 +1230,7 @@ export async function enterDungeonHp(
 
   // 5) 跑戰鬥引擎
   const battle = battleEngine.simulate({
-    player: {
-      atk,
-      def,
-      critRate,
-      hp_max: hpMaxV,
-      hp_current: hpSt.hp,
-      weapon: profile.weapon,
-      shield: profile.shield,
-      shield_durability: profile.shield_durability || 0,
-      combatDurabilitySavePct: clubBuildingPct(club, "combat_durability_save_pct"),
-      potions: {
-        small: profile.hp_potion_small || 0,
-        medium: profile.hp_potion_medium || 0,
-        large: profile.hp_potion_large || 0,
-      },
-      petType: "none", // Phase H 寵物接上後改傳 petResolver.getCombatPetType(...)
-      autoPotion: profile.dungeon_auto_potion !== false,
-      potionTier: profile.dungeon_auto_potion_tier || "smallest",
-    },
+    player,
     monster,
     miniBoss: miniBossArg,
   });

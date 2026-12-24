@@ -108,7 +108,7 @@ function adjustedFishWeights(
 
 // 成功上鉤時，依機率改抽到「非魚的東西」（垃圾 / 寶物）。
 // 釣竿 rareBonus 越高 → 寶物比例越高、垃圾越少。回傳選中的項目（含 category），或 null 表示照常釣魚。
-function rollNonFish(rodDef: RodDef): NonFishCatch | null {
+export function rollNonFish(rodDef: RodDef): NonFishCatch | null {
   const cfg = fishing?.nonFishCatch;
   if (!cfg || !(cfg.chance > 0)) return null;
   if (Math.random() >= cfg.chance) return null;
@@ -126,6 +126,59 @@ function rollNonFish(rodDef: RodDef): NonFishCatch | null {
   const item = pool[Number(weightedRandom(weights))];
   if (!item) return null;
   return { ...item, category: isTreasure ? "treasure" : "junk" };
+}
+
+// 上鉤機率。批次共用的 gc 由呼叫端傳入，避免重查公會。
+export function fishSuccessRate({
+  rodDef,
+  foodSuccess,
+  netActive,
+  gc,
+}: {
+  rodDef: RodDef;
+  foodSuccess: number | undefined;
+  netActive: boolean;
+  gc: buffResolver.GuildClubBuffs;
+}): number {
+  const netBonus = netActive ? craft?.fishingNet?.successBonus ?? 0.1 : 0;
+  // 世界事件「漁港補給」buff：整數百分比 → 小數
+  const worldFishSuccess =
+    (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
+  // 公會漁港 Lv3 與宴會的 fishing_success_rate_pct
+  const guildFishSuccess = (gc.buffsByType.fishing_success_rate_pct || 0) / 100;
+  // 限時活動「魚汛」上鉤加成（如夏日魚汛祭 +12%）
+  const eventFishSuccess = eventEngine.getFishingSuccessBonus();
+  return Math.min(
+    fishing.successCap ?? 0.95,
+    (fishing.baseSuccessRate ?? 0.6) +
+      (rodDef.successBonus || 0) +
+      (foodSuccess || 0) +
+      netBonus +
+      worldFishSuccess +
+      guildFishSuccess +
+      eventFishSuccess,
+  );
+}
+
+// 抽一次上鉤的魚與數量。釣魚指令與逼逼鎮出勤共用這一份。
+export function rollFishCatch(location: string, rodDef: RodDef, rareBonus: number) {
+  const weights = adjustedFishWeights(
+    eventEngine.getEffectiveFishWeights(location),
+    rareBonus,
+    (key) => eventEngine.resolveFishDef(key),
+  );
+  const fishKey = weightedRandom(weights);
+  if (!fishKey) return null;
+
+  const fishDef: FishDef = eventEngine.resolveFishDef(fishKey) || fishDefs()[fishKey] || {};
+  let qty = 1 + (rodDef.qtyBonus || 0);
+  // 豐收：依釣竿 bonusChance 機率多釣一條（比照鎬子的數量加成手感）
+  let bumperCatch = false;
+  if ((rodDef.bonusChance || 0) > 0 && Math.random() < rodDef.bonusChance!) {
+    qty += 1;
+    bumperCatch = true;
+  }
+  return { fishKey, fishDef, qty, bumperCatch };
 }
 
 // 釣魚核心服務。CD 與魚袋存於 MiningProfiles，與挖礦系統共用玩家文件。
@@ -383,29 +436,9 @@ export async function fish(
   const rodDef: RodDef = rods[rodKey] || rods.bamboo || {};
   const foodFish = getFoodFishBonus(profile); // { success, rare }
 
-  const base = fishing.baseSuccessRate ?? 0.6;
-  const cap = fishing.successCap ?? 0.95;
   const netActive = (profile.fishing_net_uses || 0) > 0;
-  const netBonus = netActive ? craft?.fishingNet?.successBonus ?? 0.1 : 0;
-  // 世界事件「漁港補給」buff：整數百分比 → 小數
-  const worldFishSuccess =
-    (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
-  // 公會漁港 Lv3 與宴會的 fishing_success_rate_pct。整批釣魚沿用 batchCtx.gc，
-  // 單次釣魚在這裡讀一次並往下傳給 getFishingResolve，不重複查公會。
   const gc = batchCtx?.gc || (await buffResolver.getGuildClubBuffs(client, userId, guildId));
-  const guildFishSuccess = (gc.buffsByType.fishing_success_rate_pct || 0) / 100;
-  // 限時活動「魚汛」上鉤加成（如夏日魚汛祭 +12%）
-  const eventFishSuccess = eventEngine.getFishingSuccessBonus();
-  const successRate = Math.min(
-    cap,
-    base +
-      (rodDef.successBonus || 0) +
-      (foodFish.success || 0) +
-      netBonus +
-      worldFishSuccess +
-      guildFishSuccess +
-      eventFishSuccess,
-  );
+  const successRate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive, gc });
 
   // 釣魚計次都會消耗一次 fish_fortune（不論成功失敗），手感 buff 是「次數制」
   const consumeFortune = () =>
@@ -615,22 +648,10 @@ export async function fish(
     eventEngine.getFishingRareBonus() +
     (useRareBait ? fishing.rareBaitBonus ?? 1 : 0);
   if (useRareBait) inc.rare_bait = (inc.rare_bait || 0) - 1;
-  const weights = adjustedFishWeights(
-    eventEngine.getEffectiveFishWeights(location),
-    rareBonus,
-    (key) => eventEngine.resolveFishDef(key),
-  );
-  const fishKey = weightedRandom(weights);
-  if (!fishKey) return { ok: false as const, reason: "no_drop" as const };
+  const caughtRoll = rollFishCatch(location, rodDef, rareBonus);
+  if (!caughtRoll) return { ok: false as const, reason: "no_drop" as const };
+  const { fishKey, fishDef, qty, bumperCatch } = caughtRoll;
 
-  const fishDef: FishDef = eventEngine.resolveFishDef(fishKey) || fishDefs()[fishKey] || {};
-  let qty = 1 + (rodDef.qtyBonus || 0);
-  // 豐收：依釣竿 bonusChance 機率多釣一條（比照鎬子的數量加成手感）
-  let bumperCatch = false;
-  if ((rodDef.bonusChance || 0) > 0 && Math.random() < rodDef.bonusChance!) {
-    qty += 1;
-    bumperCatch = true;
-  }
   inc[`fish_bag.${fishKey}`] = qty;
 
   // 稀有道具掉落（例如熔岩湖的月光露水）

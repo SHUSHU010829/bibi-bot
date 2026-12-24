@@ -5,6 +5,7 @@ import type { ButtonInteraction, Client } from "discord.js";
 import { canUseTown } from "../../features/town/access";
 import * as apService from "../../features/town/apService";
 import { buildPanel, TOWN_PREFIX } from "../../features/town/panelView";
+import { openTrip } from "../../features/town/sortie/sortieService";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
@@ -48,7 +49,8 @@ async function handleTownButton(client: Client, interaction: ButtonInteraction) 
       notice = result.ok ? `🍱 補給下肚，行動力 +${result.restored}。` : SUPPLY_NOTICE[result.reason];
     }
     const status = await apService.getStatus(client, actor);
-    await interaction.editReply(v2(buildPanel(ownerId, status, notice)));
+    const hasOpenTrip = !!(await openTrip(client, actor));
+    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip })));
   } catch (error) {
     logger.error(`handleTownButton:\n${error}\n${errStack(error)}`);
     await interaction

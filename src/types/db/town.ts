@@ -16,6 +16,61 @@ export interface TownProfileDoc {
   supply_count: number;
   supply_used_date: string | null;
   supply_used_count: number;
+  /** 魔晶工具每天一次重擲第三段份量，記最後使用日 */
+  reroll_dates?: { mine?: string; water?: string };
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+export type SortieLocation = "mine" | "water" | "dungeon" | "work";
+
+/** 這趟出勤暫時保管的收穫；收工（或失敗結算）時才真正入帳。 */
+export interface SortieHaul {
+  /** MiningProfiles 的欄位路徑 → 數量，例如 `backpack.iron`、`fish_bag.shark` */
+  items: Record<string, number>;
+  /** 金幣流水 source → 金額 */
+  coins: Record<string, number>;
+  xp: number;
+  /** 一次採集一筆，結算時照舊寫進 MineLogs / FishLogs */
+  ores: [string, number][];
+  fishes: [string, number][];
+  workShifts: number;
+  battles: { won: boolean; floor: number; theme: string; isMiniBoss: boolean }[];
+}
+
+export interface SortieOffer {
+  portions: number;
+  /** config.town.sortie.risks 的索引；地城與打工沒有風險擲骰 */
+  risk: number | null;
+  /** 地城三連勝試算（0 到 1） */
+  winRate?: number;
+  /** 第三段可改挑戰 mini-BOSS 時的勝率 */
+  bossWinRate?: number;
+}
+
+/** SortieTrips：一趟出勤。同一人同一伺服器最多一筆 open。 */
+export interface SortieTripDoc {
+  trip_id: string;
+  userId: string;
+  guildId: string;
+  open: boolean;
+  location: SortieLocation;
+  /** 水域地點 / `主題:樓層` / 打工類型；礦坑是空字串 */
+  option: string;
+  day: string;
+  /** 已完成的段數 */
+  segment: number;
+  offer: SortieOffer | null;
+  haul: SortieHaul;
+  /** 首趟加成、疲勞、熱區、危險區，出發當下決定 */
+  mods: { yieldMult: number; hot: boolean; danger: boolean; notes: string[] };
+  /** 上一段發生的事，面板顯示用 */
+  lastReport: string[];
+  outcome: "stop" | "done" | "fail" | "expired" | null;
+  /** 樂觀鎖：每次動作先 +1 認領 */
+  rev: number;
+  claimed_at: number;
+  created_at: Date;
+  expires_at: Date;
+  settled_at: Date | null;
 }

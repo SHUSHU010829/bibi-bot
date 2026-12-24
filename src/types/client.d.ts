@@ -126,6 +126,7 @@ import type {
   TwitchScoreFlushDoc,
   VotingProposalDoc,
   TownProfileDoc,
+  SortieTripDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -362,6 +363,8 @@ declare module "discord.js" {
     theftProfilesCollection: Collection<TheftProfileDoc>;
     /** TownProfiles */
     townProfilesCollection: Collection<TownProfileDoc>;
+    /** SortieTrips */
+    sortieTripsCollection: Collection<SortieTripDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */
