@@ -203,7 +203,7 @@ async function grantReward(
   return { text: "獎勵" };
 }
 
-// all=true：一鍵換完，依持有量與剩餘上限一次換到最多份。
+// all=true：一鍵換完，依持有量與剩餘上限一次換到最多份；否則換 count 份（預設 1）。
 export async function redeem(
   client: Client,
   {
@@ -213,7 +213,8 @@ export async function redeem(
     member,
     exchangeId,
     all = false,
-  }: ActorCtx & { exchangeId: string; all?: boolean },
+    count = 1,
+  }: ActorCtx & { exchangeId: string; all?: boolean; count?: number },
 ): Promise<
   | { ok: false; reason: "not_found" }
   | { ok: false; reason: "limit"; limit: number; used: number; exchange: EventExchange; cost: ExchangeCost }
@@ -222,6 +223,17 @@ export async function redeem(
       reason: "insufficient";
       need: number;
       have: number;
+      exchange: EventExchange;
+      cost: ExchangeCost;
+    }
+  | {
+      ok: false;
+      reason: "too_many";
+      count: number;
+      max: number;
+      have: number;
+      /** 剩餘可兌換次數；null 表示不限 */
+      remaining: number | null;
       exchange: EventExchange;
       cost: ExchangeCost;
     }
@@ -256,7 +268,12 @@ export async function redeem(
   }
 
   // 稱號重複兌換沒有意義，一鍵換完也只換一份。
-  const times = all && x.reward?.type !== "title" ? maxTimes(x, owned, used) : 1;
+  const max = x.reward?.type === "title" ? 1 : maxTimes(x, owned, used);
+  if (!all && count > max) {
+    const remaining = limit > 0 ? limit - used : null;
+    return { ok: false, reason: "too_many", count, max, have: owned, remaining, exchange: x, cost };
+  }
+  const times = all ? max : count;
   const costQty = x.cost.qty * times;
 
   // 原子：扣成本 + 計次，兩者同時受守衛（持有量足夠、剩餘上限夠換 times 份）

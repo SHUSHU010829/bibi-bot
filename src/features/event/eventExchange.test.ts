@@ -4,7 +4,7 @@ import type { Client } from "discord.js";
 import { gameTitles } from "../../config";
 import * as eventEngine from "./eventEngine";
 import * as service from "./eventExchangeService";
-import { buildExchangeView } from "./eventExchangeView";
+import { buildExchangeView, buildQtyModal } from "./eventExchangeView";
 import { defaultProfile } from "../mining/miningProfile";
 
 const at = (iso: string) => eventEngine.parseTime(iso) as number;
@@ -67,4 +67,45 @@ test("兌換從背包扣雪晶石、計次，並顯示中文面板", async (t) =
 
   const no = await service.redeem(client, { ...who, exchangeId: "xmas_title" });
   assert.ok(!no.ok && no.reason === "insufficient" && no.have === 7);
+
+  updates.length = 0;
+  const custom = await service.redeem(client, { ...who, exchangeId: "xmas_cd_ticket", count: 2 });
+  assert.ok(custom.ok && custom.times === 2 && custom.costQty === 4);
+  assert.equal(updates.find((u) => u.update.$inc?.["backpack.snow_crystal"])?.update.$inc["backpack.snow_crystal"], -4);
+
+  updates.length = 0;
+  const over = await service.redeem(client, { ...who, exchangeId: "xmas_cd_ticket", count: 4 });
+  assert.ok(!over.ok && over.reason === "too_many" && over.max === 3 && over.remaining === 20);
+  assert.equal(updates.length, 0, "超量不可扣東西");
+
+  assert.ok(text.includes("自訂數量"));
+  const modal = JSON.stringify(buildQtyModal("u", items[0]).toJSON());
+  assert.ok(modal.includes("最多 3 份") && modal.includes("雪晶石"));
+});
+
+test("兌換面板元件數不超過 35，且篩選後每一項都看得到", async (t) => {
+  const starts = eventEngine.allEvents().filter((e) => e.exchange?.length).map((e) => e.startAt as string);
+  for (const start of starts) {
+    t.mock.timers.reset();
+    t.mock.timers.enable({ apis: ["Date"], now: at(start) + 1000 });
+    const rich = new Proxy({}, { get: () => 999 }) as Record<string, number>;
+    const profile = { ...defaultProfile("u", "g"), backpack: rich, fish_bag: rich };
+    const client = {
+      miningProfilesCollection: {
+        findOne: async () => profile,
+        findOneAndUpdate: async () => profile,
+        updateOne: async () => ({}),
+      },
+    } as unknown as Client;
+    const { active, items } = await service.listExchanges(client, { userId: "u", guildId: "g" });
+    const seen = new Set<string>();
+    for (const selectedFish of ["all", ...new Set(items.map((x) => x.costItem.key))]) {
+      const json = JSON.stringify(
+        buildExchangeView({ ownerId: "u", active, items, banner: "ok", selectedFish }).components[0].toJSON(),
+      );
+      assert.ok((json.match(/"type":(?:1|2|3|10|14|17)\b/g) || []).length <= 36, `${start} ${selectedFish}`);
+      for (const x of items) if (json.includes(`_${x.id}"`)) seen.add(x.id);
+    }
+    assert.equal(seen.size, items.length, start);
+  }
 });
