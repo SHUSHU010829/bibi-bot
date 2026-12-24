@@ -51,7 +51,7 @@ const GROUPS: Record<
     emoji: "💰",
     order: 2,
     blurb: "錢包、轉帳、定期存款、每日任務、商店、背包",
-    folders: ["economy", "shop"],
+    folders: ["economy", "shop", "town"],
   },
   casino: {
     label: "賭場",

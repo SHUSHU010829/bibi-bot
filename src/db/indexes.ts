@@ -41,6 +41,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     worldEventContributionsCollection, worldEventAnnouncementsCollection,
     workProfilesCollection, duelGamesCollection, theftProfilesCollection, wantedListCollection,
     theftLogsCollection, dungeonRunsCollection, swordBreaksCollection,
+    townProfilesCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1457,6 +1458,11 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { ts: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "theft_logs_ttl_90d" }
     ).catch((e) => logger.warn(`TheftLogs TTL: ${e.message}`));
+
+    await townProfilesCollection.createIndex(
+      { userId: 1, guildId: 1 },
+      { unique: true, name: "town_profiles_user_guild" }
+    ).catch((e) => logger.warn(`TownProfiles uniq: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(
