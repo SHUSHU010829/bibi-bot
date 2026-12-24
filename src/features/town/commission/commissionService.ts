@@ -20,6 +20,7 @@ import * as buildingService from "../../guildClub/buildingService";
 import { fireImmediateCheck } from "../../economy/suspiciousTransferDetector";
 import { dailyCapFor, dailyUsage } from "../../economy/transferService";
 import grantCoins = require("../../economy/grantCoins");
+import { quotaKey, withUserLock } from "../../../utils/userLock";
 import logger = require("../../../utils/logger");
 
 export const cfg = () => town.commission;
@@ -97,10 +98,20 @@ export async function repairableSlots(client: Client, actor: CommissionActor) {
   return slots;
 }
 
-export async function post(
+interface PostInput {
+  kind: CommissionKind;
+  target: string;
+  reward: number;
+}
+
+export async function post(client: Client, actor: CommissionActor, input: PostInput): Promise<Result<{ doc: CommissionDoc }>> {
+  return withUserLock(quotaKey(actor.guildId, actor.userId), () => createPost(client, actor, input));
+}
+
+async function createPost(
   client: Client,
   actor: CommissionActor,
-  { kind, target, reward }: { kind: CommissionKind; target: string; reward: number },
+  { kind, target, reward }: PostInput,
 ): Promise<Result<{ doc: CommissionDoc }>> {
   const { userId, guildId, member, username } = actor;
   const { minReward, maxReward, maxOpenPerUser, ttlMs } = cfg();
