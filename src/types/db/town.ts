@@ -18,6 +18,12 @@ export interface TownProfileDoc {
   supply_used_count: number;
   /** 魔晶工具每天一次重擲第三段份量，記最後使用日 */
   reroll_dates?: { mine?: string; water?: string };
+  /** 暗面身分只在選的那一週有效 */
+  role?: TownRole;
+  role_week?: string;
+  /** 本週商隊利潤與護衛酬勞累計，用來套週上限 */
+  caravan_week?: string;
+  caravan_earned?: number;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -93,5 +99,25 @@ export interface CommissionDoc {
   helperId: string | null;
   created_at: Date;
   expires_at: Date;
+  settled_at: Date | null;
+}
+
+export type TownRole = "thief" | "constable" | "civilian";
+
+export interface CaravanDoc {
+  caravan_id: string;
+  guildId: string;
+  channelId: string;
+  ownerId: string;
+  cargo: number;
+  fee: number;
+  recruit: boolean;
+  escorts: { userId: string; constable: boolean }[];
+  /** 劫匪名單到結算才公開 */
+  raiders: { userId: string }[];
+  status: "open" | "settling" | "done";
+  week: string;
+  created_at: Date;
+  departs_at: Date;
   settled_at: Date | null;
 }

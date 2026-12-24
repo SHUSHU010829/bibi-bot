@@ -1011,6 +1011,7 @@ export const MARKET_GROUPS = {
   stockShort: ["stock_short_margin", "stock_short_settle"],
   auction: ["auction_bid", "auction_payout", "auction_refund"],
   commission: ["commission_escrow", "commission_payout", "commission_refund"],
+  caravan: ["caravan_escrow", "caravan_payout", "caravan_refund", "constable_bonus"],
   market: ["market_buy", "market_escrow", "market_bid", "market_payout", "market_refund", "bulk_escrow", "bulk_payout", "bulk_refund", "bulk_sell_buy", "bulk_sell_payout", "listing_fee", "renew_fee"],
   barter: ["barter_fee", "swap_fee"],
   transfer: ["transfer_in", "transfer_out"],

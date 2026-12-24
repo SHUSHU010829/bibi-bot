@@ -96,6 +96,35 @@
       "maxOpenPerUser": 3,
       "minMealFreshness": 0.5,
       "pageSize": 5
+    },
+    "roles": {
+      "civilianDefense": 0.15,
+      "constableExtraHunts": 3,
+      "constableRewardBonus": 0.2,
+      "constableHuntBonusCap": 500
+    },
+    "caravan": {
+      "minCargo": 10000,
+      "maxCargo": 50000,
+      "cargoStep": 10000,
+      "feeRate": 0.05,
+      "departMs": 21600000,
+      "maxEscorts": 2,
+      "maxRaiders": 2,
+      "deposit": 3000,
+      "escortPayPct": 0.05,
+      "escortedArrival": 1.25,
+      "plainArrival": 1.08,
+      "raidBaseRate": 0.35,
+      "raidSecondRate": 0.1,
+      "escortPenalty": 0.1,
+      "raidOwnerKeep": 0.6,
+      "raidLootPct": 0.4,
+      "npcRaidRate": 0.1,
+      "npcRaidTake": 0.3,
+      "weeklyCreate": 3,
+      "weeklyJoin": 6,
+      "weeklyEarnCap": 30000
     }
   }
 }

@@ -16,6 +16,7 @@
       "guild": { "label": "🏰 公會", "sources": ["guild_create", "guild_donate", "guild_create_refund", "guild_donate_refund", "guild_disband_payout", "guild_warehouse_fee", "guild_consign_buy"] },
       "adventure": { "label": "🗡️ 冒險", "sources": ["dungeon", "boss_loot", "boss_killer", "boss_kill_bonus", "boss_first_strike", "boss_participation", "boss_treasure", "boss_event"] },
       "commission": { "label": "📋 委託", "sources": ["commission_escrow", "commission_payout", "commission_refund"] },
+      "caravan": { "label": "🐪 商隊", "sources": ["caravan_escrow", "caravan_payout", "caravan_refund", "constable_bonus"] },
       "duel": { "label": "⚔️ 對決", "sources": ["duel_stake", "duel_payout", "duel_refund"] },
       "invite": { "label": "🎟️ 邀請", "sources": ["invite_reward", "invite_welcome", "invite_clawback"] },
       "system": { "label": "🏛️ 系統", "sources": ["welfare", "wealth_tax", "donation", "admin"] }
@@ -38,6 +39,10 @@
       "commission_escrow": "📋 委託酬金",
       "commission_payout": "📋 委託收款",
       "commission_refund": "📋 委託退款",
+      "caravan_escrow": "🐪 商隊出資／押金",
+      "caravan_payout": "🐪 商隊收款",
+      "caravan_refund": "🐪 商隊退款",
+      "constable_bonus": "👮 捕快追捕獎金",
       "stock_buy": "📈 買股票",
       "stock_sell": "📈 賣股票",
       "stock_fee": "📈 股票手續費",
