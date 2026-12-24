@@ -7,6 +7,9 @@ import {  ContainerBuilder,
   ActionRowBuilder,
   StringSelectMenuBuilder,
   StringSelectMenuOptionBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   MessageFlags,
 } from "discord.js";
 import * as eventExchangeService from "./eventExchangeService";
@@ -16,6 +19,8 @@ import type { EventExchangeReward } from "./eventEngine";
 
 export const EXCHANGE_BTN_PREFIX = "evt_exch_";
 export const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
+export const EXCHANGE_QTY_BTN_PREFIX = "evt_exchqty_";
+export const EXCHANGE_QTY_MODAL_PREFIX = "evt_exchqtym_";
 export const FISH_SELECT_PREFIX = "evtxfish_";
 export const ALL_FISH = "all";
 interface CostKind {
@@ -24,7 +29,7 @@ interface CostKind {
   emoji: string;
 }
 
-const MAX_ITEMS = 6; // 元件上限保護：每項 4 元件（文字 + 列 + 2 鈕）+ 標題/下拉/提示約 10，6 項約 34 < 40
+const MAX_ITEMS = 5; // 元件上限保護：每項 5 元件（文字 + 列 + 3 鈕）+ 標題/下拉/提示約 10，5 項約 35 < 40
 
 export function rewardLabel(reward?: EventExchangeReward | null) {
   switch (reward?.type) {
@@ -92,8 +97,37 @@ function itemAllButton(ownerId: string, x: DecoratedExchange) {
 function itemActionRow(ownerId: string, x: DecoratedExchange) {
   const row = new ActionRowBuilder<ButtonBuilder>().addComponents(itemButton(ownerId, x));
   const allBtn = itemAllButton(ownerId, x);
-  if (allBtn) row.addComponents(allBtn);
+  if (allBtn) {
+    row.addComponents(
+      new ButtonBuilder()
+        .setCustomId(`${EXCHANGE_QTY_BTN_PREFIX}${ownerId}_${x.id}`)
+        .setLabel("自訂數量")
+        .setEmoji("✏️")
+        .setStyle(ButtonStyle.Secondary),
+      allBtn,
+    );
+  }
   return row;
+}
+
+export function buildQtyModal(ownerId: string, x: DecoratedExchange) {
+  const { costItem, maxTimes } = x;
+  return new ModalBuilder()
+    .setCustomId(`${EXCHANGE_QTY_MODAL_PREFIX}${ownerId}_${x.id}`)
+    .setTitle(`兌換 ${x.name}`.slice(0, 45))
+    .addComponents(
+      new ActionRowBuilder<TextInputBuilder>().addComponents(
+        new TextInputBuilder()
+          .setCustomId("qty")
+          .setLabel(`要換幾份？（最多 ${maxTimes} 份）`.slice(0, 45))
+          .setStyle(TextInputStyle.Short)
+          .setRequired(true)
+          .setMaxLength(9)
+          .setPlaceholder(
+            `每份 ${costItem.qty} ${costItem.unit}${costItem.name}，你有 ${x.owned} ${costItem.unit}`.slice(0, 100),
+          ),
+      ),
+    );
 }
 
 // 從兌換項目中抓出「不同的成本物品」，供下拉選單切換顯示。
@@ -203,7 +237,7 @@ export function buildExchangeView({
   if (shown.some((x) => itemAllButton(ownerId, x))) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# ⚡ 全部換＝用手上的限定物品一次換到上限；想留一些換別的就先按「兌換 ×1」。",
+        "-# ⚡ 全部換＝用手上的限定物品一次換到上限；想留一些換別的就按「自訂數量」。",
       ),
     );
   }
@@ -211,13 +245,20 @@ export function buildExchangeView({
   return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
 }
 
-export function parseExchangeButtonId(customId: string) {
-  const all = customId.startsWith(EXCHANGE_ALL_BTN_PREFIX);
-  if (!all && !customId.startsWith(EXCHANGE_BTN_PREFIX)) return null;
-  const rest = customId.slice((all ? EXCHANGE_ALL_BTN_PREFIX : EXCHANGE_BTN_PREFIX).length);
+const EXCHANGE_ACTIONS = [
+  { prefix: EXCHANGE_BTN_PREFIX, action: "one" },
+  { prefix: EXCHANGE_ALL_BTN_PREFIX, action: "all" },
+  { prefix: EXCHANGE_QTY_BTN_PREFIX, action: "openQty" },
+  { prefix: EXCHANGE_QTY_MODAL_PREFIX, action: "submitQty" },
+] as const;
+
+export function parseExchangeId(customId: string) {
+  const match = EXCHANGE_ACTIONS.find((a) => customId.startsWith(a.prefix));
+  if (!match) return null;
+  const rest = customId.slice(match.prefix.length);
   const idx = rest.indexOf("_");
   if (idx < 0) return null;
-  return { ownerId: rest.slice(0, idx), exchangeId: rest.slice(idx + 1), all };
+  return { ownerId: rest.slice(0, idx), exchangeId: rest.slice(idx + 1), action: match.action };
 }
 
 export function parseFishSelectId(customId: string) {

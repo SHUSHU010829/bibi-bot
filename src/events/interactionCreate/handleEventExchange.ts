@@ -7,13 +7,16 @@ import {
 import * as eventExchangeService from "../../features/event/eventExchangeService";
 import {
   buildExchangeView,
-  parseExchangeButtonId,
+  buildQtyModal,
+  parseExchangeId,
   EXCHANGE_BTN_PREFIX,
-  EXCHANGE_ALL_BTN_PREFIX
+  EXCHANGE_ALL_BTN_PREFIX,
+  EXCHANGE_QTY_BTN_PREFIX,
+  EXCHANGE_QTY_MODAL_PREFIX
 } from "../../features/event/eventExchangeView";
 import { consume } from "../../utils/rateLimiter";
 import { errStack } from "../../utils/errorInfo";
-import type { ButtonInteraction, Client } from "discord.js";
+import type { ButtonInteraction, Client, ModalSubmitInteraction } from "discord.js";
 import logger = require("../../utils/logger");
 
 function errorContainer(title: string, detail?: string | null, hint?: string | null) {
@@ -51,18 +54,102 @@ function limitedTitleNotice(userId: string, eventName: string, titleId: string) 
     );
 }
 
-async function handleEventExchange(client: Client, interaction: ButtonInteraction) {
-  if (!interaction.isButton?.()) return;
-  const parsed = parseExchangeButtonId(interaction.customId || "");
+type RedeemFailure = Extract<Awaited<ReturnType<typeof eventExchangeService.redeem>>, { ok: false }>;
+
+function failureContainer(result: RedeemFailure) {
+  switch (result.reason) {
+    case "not_found":
+      return errorContainer(
+        "⌛ 兌換活動已結束",
+        "這個兌換項目所屬的活動已經結束了。",
+        "重新開 `/兌換所` 看看目前有什麼",
+      );
+    case "limit":
+      return errorContainer(
+        "🚫 已達兌換上限",
+        `**${result.exchange.name}** 每人上限 ${result.limit} 次，你已換滿。`,
+        "把剩下的留著換別的獎勵吧",
+      );
+    case "insufficient":
+      return errorContainer(
+        `❌ ${result.cost.name}不足`,
+        `**${result.exchange.name}**\n需要：${costLabel(result.cost)} ×${result.need}\n持有：**${result.have}**（還差 ${result.need - result.have}）`,
+        `活動期間多用 \`${result.cost.source}\` 收集，湊齊再回來`,
+      );
+    case "too_many":
+      return errorContainer(
+        "❌ 換不了這麼多份",
+        `**${result.exchange.name}**\n想換：**${result.count}** 份（需要 ${costLabel(result.cost)} ×${result.count * result.cost.qty}）\n持有：**${result.have}**` +
+          (result.remaining === null ? "" : `\n剩餘兌換次數：**${result.remaining}**`),
+        `目前最多可以換 ${result.max} 份`,
+      );
+    default:
+      return errorContainer(
+        "🔁 兌換未完成",
+        "剛剛兌換沒成功（可能同時操作），請再試一次。",
+        "重開 `/兌換所` 查看最新狀態",
+      );
+  }
+}
+
+function replyError(
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+  container: ContainerBuilder,
+) {
+  return interaction.reply({
+    components: [container],
+    flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+  });
+}
+
+async function openQtyModal(client: Client, interaction: ButtonInteraction, exchangeId: string) {
+  const { items } = await eventExchangeService.listExchanges(client, {
+    userId: interaction.user.id,
+    guildId: interaction.guildId as string,
+  });
+  const item = items.find((x) => x.id === exchangeId);
+  if (!item) return replyError(interaction, failureContainer({ ok: false, reason: "not_found" }));
+  return interaction.showModal(buildQtyModal(interaction.user.id, item));
+}
+
+async function handleEventExchange(
+  client: Client,
+  interaction: ButtonInteraction | ModalSubmitInteraction,
+) {
+  if (!interaction.isButton() && !interaction.isModalSubmit()) return;
+  const parsed = parseExchangeId(interaction.customId || "");
   if (!parsed) return;
 
-  const { ownerId, exchangeId, all } = parsed;
+  const { ownerId, exchangeId, action } = parsed;
 
   if (interaction.user.id !== ownerId) {
     return interaction.reply({
       content: "❌ 這不是你的兌換所面板！請自己用 `/兌換所` 開啟。",
       flags: MessageFlags.Ephemeral,
     });
+  }
+
+  if (action === "openQty" && interaction.isButton()) {
+    try {
+      return await openQtyModal(client, interaction, exchangeId);
+    } catch (error) {
+      logger.error(`兌換所自訂數量:\n${error}\n${errStack(error)}`);
+      return interaction
+        .reply({ content: "🔧 開啟失敗，請呼叫舒舒！", flags: MessageFlags.Ephemeral })
+        .catch(() => {});
+    }
+  }
+
+  let count = 1;
+  if (interaction.isModalSubmit()) {
+    const raw = interaction.fields.getTextInputValue("qty").normalize("NFKC").trim();
+    count = Number(raw);
+    if (!Number.isInteger(count) || count <= 0) {
+      return replyError(
+        interaction,
+        errorContainer("❌ 數量無效", `你輸入了「${raw}」`, "請輸入正整數，例如 5"),
+      );
+    }
   }
 
   const rl = consume(interaction.user.id, "event:exchange", { windowMs: 2500, max: 1 });
@@ -80,40 +167,12 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
       username: interaction.user.username,
       member: interaction.member,
       exchangeId,
-      all,
+      all: action === "all",
+      count,
     });
 
     if (!result.ok) {
-      let container;
-      if (result.reason === "not_found") {
-        container = errorContainer(
-          "⌛ 兌換活動已結束",
-          "這個兌換項目所屬的活動已經結束了。",
-          "重新開 `/兌換所` 看看目前有什麼",
-        );
-      } else if (result.reason === "limit") {
-        container = errorContainer(
-          "🚫 已達兌換上限",
-          `**${result.exchange.name}** 每人上限 ${result.limit} 次，你已換滿。`,
-          "把剩下的留著換別的獎勵吧",
-        );
-      } else if (result.reason === "insufficient") {
-        container = errorContainer(
-          `❌ ${result.cost.name}不足`,
-          `**${result.exchange.name}**\n需要：${costLabel(result.cost)} ×${result.need}\n持有：**${result.have}**（還差 ${result.need - result.have}）`,
-          `活動期間多用 \`${result.cost.source}\` 收集，湊齊再回來`,
-        );
-      } else {
-        container = errorContainer(
-          "🔁 兌換未完成",
-          "剛剛兌換沒成功（可能同時操作），請再試一次。",
-          "重開 `/兌換所` 查看最新狀態",
-        );
-      }
-      return interaction.reply({
-        components: [container],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
-      });
+      return replyError(interaction, failureContainer(result));
     }
 
     // 成功：刷新面板並置頂成功橫幅
@@ -132,7 +191,8 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
       banner,
       selectedFish: result.cost.key,
     });
-    await interaction.update(view);
+    // 彈窗一定是從面板按鈕開的，所以 modal 也能直接更新原面板
+    if (interaction.isButton() || interaction.isFromMessage()) await interaction.update(view);
 
     // 限定稱號初次到手 → 頻道公開小通知（兌換面板本身是 ephemeral，其他人看不到）
     if (result.titleAward?.newlyAdded) {
@@ -161,6 +221,11 @@ async function handleEventExchange(client: Client, interaction: ButtonInteractio
 // 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
 // 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
 // handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
-const customIdPrefixes = [EXCHANGE_BTN_PREFIX, EXCHANGE_ALL_BTN_PREFIX] as const;
+const customIdPrefixes = [
+  EXCHANGE_BTN_PREFIX,
+  EXCHANGE_ALL_BTN_PREFIX,
+  EXCHANGE_QTY_BTN_PREFIX,
+  EXCHANGE_QTY_MODAL_PREFIX,
+] as const;
 
 export = Object.assign(handleEventExchange, { customIdPrefixes });
