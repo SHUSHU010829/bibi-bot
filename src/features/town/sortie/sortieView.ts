@@ -10,7 +10,7 @@ import { fishing, dungeon, town } from "../../../config";
 import { COIN_EMOJI } from "../../../constants/coin";
 import type { SortieLocation, SortieTripDoc } from "../../../types/db";
 import { TOWN_COLOR, ERROR_COLOR, OK_COLOR, text, divider } from "../uiCommon";
-import { cfg } from "./rules";
+import { cfg, segmentBoost } from "./rules";
 import { fieldLabel } from "./labels";
 import { LOCATIONS, type Settlement } from "./sortieService";
 
@@ -115,7 +115,7 @@ function offerText(trip: SortieTripDoc): string {
     const risk = cfg().risks[offer.risk];
     return `${head}\n${risk.emoji} ${risk.name}：${pct(risk.chance)} 失敗。失敗只帶回 ${pct(cfg().failKeepPct)}。`;
   }
-  const boost = cfg().dungeon.segmentBoost[next - 1] || 0;
+  const boost = segmentBoost(Number(trip.option.split(":")[1]), next);
   const lines = [
     head,
     `怪物血量與攻擊 +${pct(boost)}　·　三連勝機率 **${pct(offer.winRate ?? 0)}**。打輸只帶回 ${pct(cfg().failKeepPct)}。`,

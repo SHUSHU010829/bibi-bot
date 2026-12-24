@@ -95,6 +95,12 @@ export function addCoins(haul: SortieHaul, source: string, amount: number): void
   if (amount > 0) haul.coins[source] = (haul.coins[source] || 0) + amount;
 }
 
+/** 第幾段的怪物加成；高樓層另外調，讓最高階裝備也要考慮收手 */
+export function segmentBoost(floor: number, segment: number): number {
+  const byFloor = cfg().dungeon.segmentBoostByFloor as Record<string, number[] | undefined>;
+  return (byFloor[String(floor)] ?? cfg().dungeon.segmentBoost)[segment - 1] ?? 0;
+}
+
 /** 失敗只帶回三成。經驗與採集紀錄是做過的事，不打折。 */
 export function keepOnFail(haul: SortieHaul, rng: Rng = Math.random): SortieHaul {
   const pct = cfg().failKeepPct;
