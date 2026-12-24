@@ -10,6 +10,7 @@ import { cfg } from "../../features/town/sortie/rules";
 import {
   SORTIE_PREFIX,
   buildConfirm,
+  lowOddsWarning,
   buildPicker,
   buildSpots,
   buildTripCard,
@@ -75,6 +76,8 @@ async function confirmLines(
   if (location === "dungeon") {
     const odds = await dungeonRun.winOdds(client, actor, dungeonRun.parseFloor(option), 1);
     lines.push(`每段 ${cfg().dungeon.battlesPerSegment} 場連戰，血量帶到下一場。第一段三連勝機率 **${percent(odds)}**。`);
+    const warning = lowOddsWarning(odds);
+    if (warning) lines.push(warning);
     lines.push(`-# 第二、三段怪物會變強。打輸只帶回 ${percent(cfg().failKeepPct)}。`);
   } else if (location === "work") {
     lines.push(`上 ${cfg().work.shiftsPerTrip} 個班，做完直接領錢。`);

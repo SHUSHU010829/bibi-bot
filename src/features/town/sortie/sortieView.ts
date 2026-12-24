@@ -26,6 +26,9 @@ export interface SpotOption {
 
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
+export const lowOddsWarning = (winRate: number) =>
+  winRate < cfg().dungeon.warnWinRate ? `⚠️ **勝率偏低，很可能打輸，只帶回 ${pct(cfg().failKeepPct)}。**` : null;
+
 const selectRow = (customId: string, placeholder: string, options: SpotOption[]) =>
   new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder().setCustomId(customId).setPlaceholder(placeholder).addOptions(options.slice(0, 25)),
@@ -117,6 +120,8 @@ function offerText(trip: SortieTripDoc): string {
     head,
     `怪物血量與攻擊 +${pct(boost)}　·　三連勝機率 **${pct(offer.winRate ?? 0)}**。打輸只帶回 ${pct(cfg().failKeepPct)}。`,
   ];
+  const warning = lowOddsWarning(offer.winRate ?? 0);
+  if (warning) lines.push(warning);
   if (offer.bossWinRate !== undefined) {
     lines.push(`👹 也可以改挑戰 mini-BOSS（勝率 **${pct(offer.bossWinRate)}**）`);
   }
@@ -186,6 +191,13 @@ export function buildTripCard(
   const buttons = [
     new ButtonBuilder().setCustomId(sortieId(ownerId, "go")).setLabel("再出勤一趟").setEmoji("🧭").setStyle(ButtonStyle.Primary),
   ];
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId(trip.location === "water" ? `fish_bag_${ownerId}` : `mine_bag_${ownerId}`)
+      .setLabel(trip.location === "water" ? "查看魚袋" : "查看背包")
+      .setEmoji("🎒")
+      .setStyle(ButtonStyle.Secondary),
+  );
   if (settlement?.appraisal) {
     buttons.push(
       new ButtonBuilder()

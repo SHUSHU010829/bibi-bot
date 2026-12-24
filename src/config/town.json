@@ -81,7 +81,8 @@
           0.6
         ],
         "lootRollsPerPortion": 3,
-        "oddsSamples": 200
+        "oddsSamples": 200,
+        "warnWinRate": 0.5
       },
       "work": {
         "shiftsPerTrip": 2,
