@@ -82,7 +82,14 @@
         ],
         "lootRollsPerPortion": 3,
         "oddsSamples": 200,
-        "warnWinRate": 0.5
+        "warnWinRate": 0.5,
+        "segmentBoostByFloor": {
+          "5": [
+            0,
+            0.5,
+            1.0
+          ]
+        }
       },
       "work": {
         "shiftsPerTrip": 2,
@@ -233,7 +240,8 @@
           "target": 1,
           "social": true
         }
-      ]
+      ],
+      "weeklySupplies": 2
     },
     "announceChannelId": "",
     "challenge": {

@@ -14,7 +14,7 @@ import * as swordBreakService from "../../dungeon/swordBreakService";
 import * as bus from "../../eventBus";
 import grantActivityXp = require("../../leveling/grantActivityXp");
 import logger = require("../../../utils/logger");
-import { addCoins, addItem, cfg, stochasticRound } from "./rules";
+import { addCoins, addItem, cfg, segmentBoost, stochasticRound } from "./rules";
 import { seedLabel } from "./labels";
 import type { GatherActor, GatherInput } from "./gather";
 
@@ -93,7 +93,7 @@ export async function winOdds(
   boss: MiniBoss | null = null,
 ): Promise<number> {
   const { player } = await battleContext(client, actor);
-  const boost = cfg().dungeon.segmentBoost[segment - 1] ?? 0;
+  const boost = segmentBoost(spot.floor, segment);
   const battles = boss ? 1 : cfg().dungeon.battlesPerSegment;
   const samples = cfg().dungeon.oddsSamples;
   let cleared = 0;
@@ -184,7 +184,7 @@ export async function fightSegment(
   const f: FloorStats = boss
     ? { weaponDurabilityCost: boss.weaponDurabilityCost || 4, rewardMultiplier: 4, clearReward: boss.clearReward || 0 }
     : floorDef(spot) || {};
-  const boost = cfg().dungeon.segmentBoost[segment - 1] ?? 0;
+  const boost = segmentBoost(spot.floor, segment);
   const battles = boss ? 1 : cfg().dungeon.battlesPerSegment;
   const lines: string[] = [];
   let wins = 0;

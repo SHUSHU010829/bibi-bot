@@ -24,6 +24,7 @@ import grantCoins = require("../../economy/grantCoins");
 import grantActivityXp = require("../../leveling/grantActivityXp");
 import logger = require("../../../utils/logger");
 import * as apService from "../apService";
+import { applySellTaper } from "../sellTaper";
 import { addCoins, cfg, emptyHaul, keepOnFail, rollPortions, rollRisk, weeklyZones, yieldMultiplier } from "./rules";
 import * as gather from "./gather";
 import * as dungeonRun from "./dungeonRun";
@@ -414,6 +415,7 @@ export async function settle(
   const inc: Record<string, number> = {};
   let space = Math.max(0, backpackCapacity(profile, mining) - backpackUsed(profile));
   let overflowCoins = 0;
+  const overflowByOre: Record<string, number> = {};
   let stones = 0;
   let diamonds = 0;
 
@@ -423,7 +425,7 @@ export async function settle(
     if (bag === "backpack" && ORE_KEYS.includes(key)) {
       granted = Math.min(qty, space);
       space -= granted;
-      overflowCoins += priceOf(key) * (qty - granted);
+      if (qty > granted) overflowByOre[key] = priceOf(key) * (qty - granted);
       if (granted > 0) inc[`lifetime_ore.${key}`] = granted;
       if (key === "stone") stones = granted;
       if (key === "diamond") diamonds = granted;
@@ -453,6 +455,10 @@ export async function settle(
     },
   );
 
+  // 背包滿了自動賣掉的部分，和手動賣給系統吃同一套折扣
+  for (const [key, gross] of Object.entries(overflowByOre)) {
+    overflowCoins += (await applySellTaper(client, userId, guildId, `ore_${key}`, gross)).total;
+  }
   addCoins(haul, "mine_overflow", overflowCoins);
   for (const [source, amount] of Object.entries(haul.coins)) {
     if (amount <= 0) continue;

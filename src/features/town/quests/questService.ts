@@ -5,6 +5,7 @@ import { town } from "../../../config";
 import grantCoins = require("../../economy/grantCoins");
 import { getOrCreate } from "../../mining/miningProfile";
 import * as apService from "../apService";
+import { grantSupplies } from "../supplies";
 import { currentWeek } from "../roles";
 import { requestFor, weeklyVerdict, type GoalState } from "./questRules";
 
@@ -126,5 +127,6 @@ export async function claimWeekly(client: Client, actor: QuestActor): Promise<"o
     source: "town_quest",
     meta: { kind: "weekly", week },
   });
+  await grantSupplies(client, userId, guildId, town.quests.weeklySupplies);
   return "ok";
 }

@@ -36,7 +36,7 @@ export function buildQuestBoard(ownerId: string, board: QuestBoard, notice?: str
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(
       text(
-        `**本週目標**　完成 ${town.quests.weeklyNeed} 個領 ${reward(town.quests.weeklyReward)}${social}\n${lines.join("\n")}`,
+        `**本週目標**　完成 ${town.quests.weeklyNeed} 個領 ${reward(town.quests.weeklyReward)}＋行動力補給 ×${town.quests.weeklySupplies}${social}\n${lines.join("\n")}`,
       ),
     )
     .addActionRowComponents(
