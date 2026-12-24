@@ -12,7 +12,7 @@ import logger = require("../../utils/logger");
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("兌換所")
-    .setDescription("用活動限定魚兌換限定獎勵 🎣")
+    .setDescription("用活動限定的魚或礦石兌換限定獎勵 🎁")
     .setContexts(InteractionContextType.Guild)
     .toJSON(),
 

@@ -125,8 +125,8 @@ export interface EventExchangeDef {
   name: string;
   emoji?: string;
   desc?: string;
-  /** 目前所有兌換項目的成本都是「限定魚 × 數量」 */
-  cost: { fish: string; qty: number };
+  /** 限定魚從魚袋扣、限定礦石從背包扣 */
+  cost: { fish: string; qty: number } | { ore: string; qty: number };
   reward: EventExchangeReward;
   limitPerUser?: number;
 }
@@ -141,6 +141,8 @@ export interface EventDef {
   effects?: EventEffects;
   quests?: EventQuestDef[];
   exchange?: EventExchangeDef[];
+  /** 兌換所關閉時間；省略則與 endAt 相同。讓掉落結束後仍有時間把囤貨換掉 */
+  exchangeEndAt?: string;
   announcementText?: string;
   /**
    * 單一活動覆寫公告頻道 / 身分組。目前 events.json 的活動條目都沒給，
@@ -156,7 +158,11 @@ export type EventQuest = EventQuestDef & {
   eventId: string;
   eventName: string;
 };
-export type EventExchange = EventExchangeDef & { eventId: string; eventName: string };
+export type EventExchange = EventExchangeDef & {
+  eventId: string;
+  eventName: string;
+  exchangeEndMs: number | null;
+};
 
 // 進程內強制覆寫：id -> 'start' | 'end'。重啟即失效，僅供測試 / 臨時調整。
 const forceOverrides = new Map<string, "start" | "end">();
@@ -439,14 +445,29 @@ export function getEventQuestById(id: string, nowMs = Date.now()): EventQuest | 
   return getEventQuests(nowMs).find((q) => q.id === id) || null;
 }
 
-// ── 限定魚兌換所 ───────────────────────────────────────
-// 生效中活動的兌換項目（成本＝限定魚、獎勵＝金幣/CD券/通行證/稱號）。
+// ── 限定兌換所 ─────────────────────────────────────────
+export function exchangeEndMs(event: EventDef): number | null {
+  return parseTime(event.exchangeEndAt) ?? eventWindow(event).endMs;
+}
+
+function isExchangeOpen(event: EventDef, nowMs: number): boolean {
+  if (isActive(event, nowMs)) return true;
+  if (event.enabled === false || getForce(event.id) === "end") return false;
+  const { startMs } = eventWindow(event);
+  const endMs = exchangeEndMs(event);
+  return startMs != null && endMs != null && nowMs >= startMs && nowMs < endMs;
+}
+
+// 開放兌換中的項目（成本＝限定魚或限定礦石、獎勵＝金幣/CD券/通行證/稱號…）。
 // 每筆帶上所屬活動資訊，id 需全域唯一（兌換 handler 以 id 定位）。
 export function getEventExchanges(nowMs = Date.now()): EventExchange[] {
   const out: EventExchange[] = [];
-  for (const e of getActiveEvents(nowMs)) {
+  if (!isSystemEnabled()) return out;
+  for (const e of allEvents().filter((ev) => isExchangeOpen(ev, nowMs))) {
     for (const x of e.exchange || []) {
-      if (x && x.id) out.push({ ...x, eventId: e.id, eventName: e.name });
+      if (x && x.id) {
+        out.push({ ...x, eventId: e.id, eventName: e.name, exchangeEndMs: exchangeEndMs(e) });
+      }
     }
   }
   return out;

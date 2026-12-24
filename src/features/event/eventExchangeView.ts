@@ -18,7 +18,7 @@ export const EXCHANGE_BTN_PREFIX = "evt_exch_";
 export const EXCHANGE_ALL_BTN_PREFIX = "evt_exchall_";
 export const FISH_SELECT_PREFIX = "evtxfish_";
 export const ALL_FISH = "all";
-interface FishSpecies {
+interface CostKind {
   key: string;
   name: string;
   emoji: string;
@@ -50,10 +50,11 @@ export function rewardLabel(reward?: EventExchangeReward | null) {
 }
 
 function itemLine(x: DecoratedExchange) {
-  const fishDef = x.costFishDef;
-  const fishName = `${fishDef?.emoji || "🐟"} ${fishDef?.name || x.cost.fish}`;
   const limitText =
     x.limit > 0 ? `每人上限 ${x.limit}・已兌換 ${x.used}` : "無兌換次數限制";
+  const deadlineText = x.exchangeEndMs
+    ? `・兌換至 <t:${Math.floor(x.exchangeEndMs / 1000)}:f>`
+    : "";
   const ownedText =
     x.owned >= x.cost.qty
       ? `你有 ${x.owned}`
@@ -61,8 +62,8 @@ function itemLine(x: DecoratedExchange) {
   return (
     `### ${x.emoji || "🎁"} ${x.name}\n` +
     (x.desc ? `-# ${x.desc}\n` : "") +
-    `花費：**${fishName} ×${x.cost.qty}**（${ownedText}）\n` +
-    `-# ${limitText}`
+    `花費：**${x.costItem.emoji} ${x.costItem.name} ×${x.cost.qty}**（${ownedText}）\n` +
+    `-# ${limitText}${deadlineText}`
   );
 }
 
@@ -73,7 +74,7 @@ function itemButton(ownerId: string, x: DecoratedExchange) {
   }
   return btn
     .setLabel(x.affordable ? "兌換 ×1" : `需要 ×${x.cost.qty}`)
-    .setEmoji(x.affordable ? "✅" : "🎣")
+    .setEmoji(x.affordable ? "✅" : x.costItem.emoji)
     .setStyle(x.affordable ? ButtonStyle.Success : ButtonStyle.Secondary)
     .setDisabled(!x.affordable);
 }
@@ -83,7 +84,7 @@ function itemAllButton(ownerId: string, x: DecoratedExchange) {
   if (x.maxTimes < 2 || x.reward?.type === "title") return null;
   return new ButtonBuilder()
     .setCustomId(`${EXCHANGE_ALL_BTN_PREFIX}${ownerId}_${x.id}`)
-    .setLabel(`全部換 ×${x.maxTimes}（花 ${x.maxTimes * x.cost.qty} 條）`)
+    .setLabel(`全部換 ×${x.maxTimes}（花 ${x.maxTimes * x.cost.qty} ${x.costItem.unit}）`)
     .setEmoji("⚡")
     .setStyle(ButtonStyle.Primary);
 }
@@ -95,27 +96,24 @@ function itemActionRow(ownerId: string, x: DecoratedExchange) {
   return row;
 }
 
-// 從兌換項目中抓出「不同的成本魚種」，供下拉選單切換顯示。
-function fishSpecies(items: DecoratedExchange[]): FishSpecies[] {
-  const seen = new Map<string, FishSpecies>();
+// 從兌換項目中抓出「不同的成本物品」，供下拉選單切換顯示。
+function costKinds(items: DecoratedExchange[]): CostKind[] {
+  const seen = new Map<string, CostKind>();
   for (const x of items) {
-    const key = x.cost.fish;
-    if (!seen.has(key)) {
-      const def = x.costFishDef;
-      seen.set(key, { key, name: def?.name || key, emoji: def?.emoji || "🐟" });
-    }
+    const { key, name, emoji } = x.costItem;
+    if (!seen.has(key)) seen.set(key, { key, name, emoji });
   }
   return [...seen.values()];
 }
 
-function fishSelectRow(ownerId: string, species: FishSpecies[], selectedFish: string) {
+function fishSelectRow(ownerId: string, species: CostKind[], selectedFish: string) {
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`${FISH_SELECT_PREFIX}${ownerId}`)
-    .setPlaceholder("依魚種篩選兌換項目");
+    .setPlaceholder("依花費物品篩選兌換項目");
   menu.addOptions(
     new StringSelectMenuOptionBuilder()
-      .setLabel("全部魚種")
-      .setEmoji("🎣")
+      .setLabel("全部")
+      .setEmoji("🎁")
       .setValue(ALL_FISH)
       .setDefault(selectedFish === ALL_FISH),
     ...species.map((s) =>
@@ -130,7 +128,7 @@ function fishSelectRow(ownerId: string, species: FishSpecies[], selectedFish: st
 }
 
 // 組兌換所面板。banner：兌換成功後置頂的一行提示（可省略）。
-// selectedFish：目前選中的魚種（"all" 或魚 key），決定顯示哪些兌換項目。
+// selectedFish：目前選中的成本物品（"all" 或魚 / 礦石 key），決定顯示哪些兌換項目。
 export function buildExchangeView({
   ownerId,
   active,
@@ -153,7 +151,7 @@ export function buildExchangeView({
   }
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("## 🎣 限定魚兌換所"),
+    new TextDisplayBuilder().setContent("## 🎁 限定兌換所"),
   );
 
   if (!active || items.length === 0) {
@@ -163,26 +161,26 @@ export function buildExchangeView({
       )
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          "-# 活動開跑時，用 `/釣魚` 撈到的限定魚就能來這裡換 CD 券、通行證、月光露水、金幣與限定稱號。",
+          "-# 活動開跑時，活動限定的魚或礦石就能來這裡換 CD 券、通行證、金幣與限定稱號。",
         ),
       );
     return { components: [container], flags: MessageFlags.IsComponentsV2 as const };
   }
 
-  const species = fishSpecies(items);
-  // 選中的魚種已不在清單（活動換檔）時退回「全部」，避免顯示空清單。
+  const species = costKinds(items);
+  // 選中的物品已不在清單（活動換檔）時退回「全部」，避免顯示空清單。
   const activeFish =
     selectedFish !== ALL_FISH && species.some((s) => s.key === selectedFish)
       ? selectedFish
       : ALL_FISH;
   const filtered =
-    activeFish === ALL_FISH ? items : items.filter((x) => x.cost.fish === activeFish);
+    activeFish === ALL_FISH ? items : items.filter((x) => x.costItem.key === activeFish);
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("-# 用活動限定魚兌換限定獎勵，換完不補！"),
+    new TextDisplayBuilder().setContent("-# 用活動限定物品兌換限定獎勵，換完不補！"),
   );
 
-  // 兩種以上魚種才給下拉選單（單一魚種切了也沒差）。
+  // 兩種以上成本物品才給下拉選單（只有一種切了也沒差）。
   if (species.length >= 2) {
     container.addActionRowComponents(fishSelectRow(ownerId, species, activeFish));
   }
@@ -198,14 +196,14 @@ export function buildExchangeView({
   if (filtered.length > shown.length) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# 還有 ${filtered.length - shown.length} 項未顯示，用上方下拉選單依魚種篩選查看。`,
+        `-# 還有 ${filtered.length - shown.length} 項未顯示，用上方下拉選單依花費物品篩選查看。`,
       ),
     );
   }
   if (shown.some((x) => itemAllButton(ownerId, x))) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# ⚡ 全部換＝用手上的魚一次換到上限；同一種魚能換多項獎勵時，想留魚換別的就先按「兌換 ×1」。",
+        "-# ⚡ 全部換＝用手上的限定物品一次換到上限；想留一些換別的就先按「兌換 ×1」。",
       ),
     );
   }

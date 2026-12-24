@@ -35,6 +35,7 @@
       "bounty_hunter",
       "summer_fish_king",
       "moonlight_angler",
+      "merry_christmas",
       "pioneer_vanguard",
       "pioneer_hero",
       "rail_guardian",
@@ -252,6 +253,12 @@
         "emoji": "🌕",
         "category": "event",
         "desc": "中秋月光夜釣限定：獻上傳說錦鯉換取的榮譽稱號"
+      },
+      "merry_christmas": {
+        "name": "Merry Christmas",
+        "emoji": "🎄",
+        "category": "event",
+        "desc": "聖誕挖礦節限定：用雪晶石兌換的榮譽稱號"
       },
       "pioneer_vanguard": {
         "name": "拓荒先鋒",
