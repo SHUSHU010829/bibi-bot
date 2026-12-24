@@ -7,6 +7,7 @@ import { checkServerTenure } from "./eligibility";
 import * as creditService from "../bank/creditService";
 import { fireImmediateCheck as fireSuspiciousTransferCheck } from "./suspiciousTransferDetector";
 import { requireIsoDate } from "../../utils/isoDate";
+import { quotaKey, withUserLock } from "../../utils/userLock";
 import { fields } from "../../types/mongo";
 import type { CoinTransaction } from "../../types/db";
 
@@ -247,20 +248,19 @@ export type HoldResult =
 // 託管：扣寄件方本金 + 手續費（先託管，尚未撥給收款人）。
 // 用於 /轉帳 建立待收邀請時先扣款；收款人按「收下」才 deliverTransfer，
 // 拒收 / 逾時則 refundTransfer 退回本金 + 手續費。
-export async function holdTransfer(
-  client: Client,
-  {
-    senderMember,
-    targetMember,
-    amount,
-    note,
-  }: {
-    senderMember: GuildMember;
-    targetMember: MemberLike;
-    amount: number;
-    note?: string | null;
-  },
-): Promise<HoldResult> {
+export async function holdTransfer(client: Client, input: HoldInput): Promise<HoldResult> {
+  const { guild, user } = input.senderMember;
+  return withUserLock(quotaKey(guild.id, user.id), () => hold(client, input));
+}
+
+interface HoldInput {
+  senderMember: GuildMember;
+  targetMember: MemberLike;
+  amount: number;
+  note?: string | null;
+}
+
+async function hold(client: Client, { senderMember, targetMember, amount, note }: HoldInput): Promise<HoldResult> {
   const pre = await precheckTransfer(client, { senderMember, targetMember, amount, note });
   if (!pre.ok) return pre;
 
