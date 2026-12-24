@@ -16,7 +16,9 @@ export const ROLES: Record<TownRole, { name: string; emoji: string; can: string;
   civilian: { name: "良民", emoji: "🙂", can: "被偷成功率降低", cost: "這週不能偷竊，追捕與護衛沒有加成" },
 };
 
-export const currentWeek = () => DateTime.now().setZone(town.timezone).toFormat("kkkk-'W'WW");
+export const weekKey = (at: Date | number = Date.now()) =>
+  DateTime.fromMillis(Number(at)).setZone(town.timezone).toFormat("kkkk-'W'WW");
+export const currentWeek = () => weekKey();
 
 export async function getRole(client: Client, userId: string, guildId: string): Promise<TownRole | null> {
   const profile = await client.townProfilesCollection?.findOne({ userId, guildId });

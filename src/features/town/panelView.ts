@@ -7,6 +7,7 @@ import { sortieId } from "./sortie/sortieView";
 import { commissionId } from "./commission/commissionView";
 import { caravanId } from "./caravan/caravanView";
 import { QUEST_PREFIX } from "./quests/questView";
+import { CHALLENGE_PREFIX } from "./challenge/challengeView";
 import type { Unlocks } from "./unlocks";
 
 export const TOWN_PREFIX = "town_";
@@ -46,7 +47,7 @@ function featureButtons(ownerId: string, unlock: Unlocks): ButtonBuilder[] {
 function suggestion(status: ApStatus, hasOpenTrip: boolean): string {
   if (hasOpenTrip) return "👉 你有一趟出勤還沒收工，先回去決定要不要深入。";
   if (status.ap >= town.actionPoints.tripCost) return "👉 行動力夠了，出勤一趟。";
-  return "👉 行動力不夠出勤，看看任務板和委託版還有什麼能做。";
+  return "👉 行動力不夠出勤，去挑戰出勤衝排行，或看看任務板和委託版。";
 }
 
 export function buildPanel(
@@ -80,6 +81,16 @@ export function buildPanel(
     )
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(...featureButtons(ownerId, unlock)),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`${CHALLENGE_PREFIX}${ownerId}_view_0_0`)
+          .setLabel("挑戰出勤")
+          .setEmoji("🧗")
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder().setCustomId(`townrank_${ownerId}_view`).setLabel("排行").setEmoji("🏆").setStyle(ButtonStyle.Secondary),
+      ),
     );
 
   if (status.supplyCount > 0) {

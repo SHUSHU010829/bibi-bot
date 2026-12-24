@@ -32,6 +32,8 @@ export interface TownProfileDoc {
   quest_claimed_week?: string;
   /** 挑戰出勤（不花行動力、不給物資），只留本週資料 */
   challenge?: ChallengeState;
+  /** 換週時留下上週最高分給週一結算用 */
+  challenge_last?: { week: string; best: number };
   sold_week?: string;
   sold?: Record<string, number>;
   createdAt?: Date;
