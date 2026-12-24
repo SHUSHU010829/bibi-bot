@@ -127,6 +127,7 @@ import type {
   VotingProposalDoc,
   TownProfileDoc,
   SortieTripDoc,
+  CommissionDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -365,6 +366,8 @@ declare module "discord.js" {
     townProfilesCollection: Collection<TownProfileDoc>;
     /** SortieTrips */
     sortieTripsCollection: Collection<SortieTripDoc>;
+    /** Commissions */
+    commissionsCollection: Collection<CommissionDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */

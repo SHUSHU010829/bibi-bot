@@ -87,6 +87,15 @@
         "shiftsPerTrip": 2,
         "dailyTrips": 3
       }
+    },
+    "commission": {
+      "feeRate": 0.05,
+      "minReward": 100,
+      "maxReward": 200000,
+      "ttlMs": 86400000,
+      "maxOpenPerUser": 3,
+      "minMealFreshness": 0.5,
+      "pageSize": 5
     }
   }
 }
