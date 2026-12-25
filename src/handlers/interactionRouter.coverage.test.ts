@@ -35,7 +35,7 @@ const NOT_DISPATCHED = new Set([
   // 2. 分頁 action
   "first", "last", "next", "prev",
   // 3. collector 自己接
-  "help_category", "help_home",
+  "help_category", "help_command", "help_home",
   "lh_filter_result", "lh_filter_type", "lh_next", "lh_page", "lh_prev",
   "page_info",
   "rec_first", "rec_last", "rec_next", "rec_page", "rec_prev",

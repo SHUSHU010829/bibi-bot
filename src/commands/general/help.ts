@@ -16,8 +16,14 @@ import {
 } from "discord.js";
 
 import loadModule = require("../../utils/loadModule");
+import toCommandJSON = require("../../utils/commandData");
 import { isModuleFile } from "../../utils/moduleFiles";
-import type { APIApplicationCommandOption } from "discord.js";
+import type {
+  APIApplicationCommandOption,
+  AutocompleteInteraction,
+  ChatInputCommandInteraction,
+} from "discord.js";
+import { developersId } from "../../config";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -33,69 +39,105 @@ const PRIVACY_URL = null;
 const TERMS_URL = null;
 const WEBSITE_URL = "https://bibi.shushu.tw/";
 
-// 少數幾個「大分類」。每個分類聚合多個原始指令資料夾（folders）。
-// 管理員 / 開發者指令會自動歸到 admin 分類，不受 folders 影響。
+// Discord 限制：單則訊息所有 TextDisplay 合計 4000 字、單一選單 25 個選項
+const TEXT_LIMIT = 4000;
+const SELECT_LIMIT = 25;
+
+// 以玩家「想做什麼」分類。commands 決定歸類與排列順序；沒列到的指令依資料夾歸類。
+// 管理員 / 開發者指令一律歸到 admin，只有管理員 / 開發者看得到。
 const GROUPS: Record<
   string,
-  { label: string; emoji: string; order: number; blurb: string; folders: string[] }
+  { label: string; emoji: string; blurb: string; folders: string[]; commands: string[] }
 > = {
-  utility: {
-    label: "實用工具",
-    emoji: "🛠️",
-    order: 1,
-    blurb: "天氣、匯率、美食、抽籤、推薦、問是非、情勒文",
-    folders: ["weather", "currency", "food", "draw", "ask", "recommendation", "post", "general"],
+  adventure: {
+    label: "冒險採集",
+    emoji: "⛏️",
+    blurb: "挖礦、釣魚、打工、農場、地下城、魔王、決鬥",
+    folders: ["mining", "fishing", "farm", "boss", "town"],
+    commands: ["鎮", "挖礦", "釣魚", "打工", "農場", "地下城", "魔王", "深挖", "烹飪", "決鬥", "決鬥紀錄"],
+  },
+  bag: {
+    label: "背包與交易",
+    emoji: "🎒",
+    blurb: "背包、裝備、合成、賣出、市集、商店、送禮",
+    folders: ["shop"],
+    commands: ["背包", "狀態", "食物", "裝備", "合成", "賣出", "行情", "市集", "商店", "贈送", "待收", "信箱", "交易所"],
   },
   economy: {
-    label: "經濟系統",
+    label: "金錢與銀行",
     emoji: "💰",
-    order: 2,
-    blurb: "錢包、轉帳、定期存款、每日任務、商店、背包",
-    folders: ["economy", "shop"],
+    blurb: "銀行、轉帳、每日任務、偷竊與通緝、帳目紀錄",
+    folders: ["economy"],
+    commands: ["銀行", "逼幣任務", "轉帳", "乞討", "偷竊", "報案", "通緝榜", "自首", "我的金流紀錄", "我的稅務紀錄"],
   },
   casino: {
     label: "賭場",
     emoji: "🎰",
-    order: 3,
-    blurb: "拉霸、21點、HI-LO、樂透、賽馬等賭博遊戲，盈虧自負",
+    blurb: "各種賭博遊戲與彩券，盈虧自負",
     folders: ["casino"],
+    commands: ["賭場", "彩券"],
   },
   stock: {
     label: "股市",
     emoji: "📈",
-    order: 4,
-    blurb: "報價、買賣、持股、配息、歷史走勢（手續費 1%）",
+    blurb: "報價、買賣、持股、配息、走勢",
     folders: ["stock"],
-  },
-  level: {
-    label: "等級與統計",
-    emoji: "🏅",
-    order: 5,
-    blurb: "個人檔案、稱號、等級卡、徽章、簽到、排行榜、訊息/語音統計",
-    folders: ["profile", "level", "leaderboard", "stats"],
+    commands: ["股市"],
   },
   community: {
-    label: "社群互動",
+    label: "公會與活動",
     emoji: "🎉",
-    order: 6,
-    blurb: "活動、預測問答、遊戲身份組、票務投票",
-    folders: ["event", "quiz", "roles", "ticket"],
+    blurb: "公會、世界事件、活動、紅包、預測問答",
+    folders: ["guildClub", "worldEvent", "event", "quiz", "roles", "ticket", "festival"],
+    commands: ["公會", "世界事件", "紅包", "活動", "募資活動", "兌換所", "問答", "預測"],
+  },
+  profile: {
+    label: "個人與設定",
+    emoji: "🏅",
+    blurb: "簽到、個人檔案、稱號、排行榜、統計、通知設定",
+    folders: ["profile", "level", "leaderboard", "stats"],
+    commands: ["每日簽到", "檔案", "稱號", "卡號", "排行榜", "統計", "邀請", "通知設定", "個人設定"],
+  },
+  utility: {
+    label: "生活小工具",
+    emoji: "🛠️",
+    blurb: "提醒、美食、天氣、抽籤、推薦、遊戲房",
+    folders: ["weather", "food", "draw", "ask", "recommendation", "post", "general"],
+    commands: ["提醒", "開房", "關房", "吃什麼", "菜單", "推薦", "天氣", "全台天氣", "抽籤", "二選一", "我想問", "分享", "生成情勒文", "新增情勒文"],
   },
   admin: {
     label: "管理 / 開發者",
     emoji: "🔧",
-    order: 7,
     blurb: "僅限管理員與開發者使用的工具",
     folders: [],
+    commands: [],
   },
 };
 
 const FALLBACK_GROUP = "utility";
 
+// 首頁「新手從這裡開始」
+const STARTERS: { name: string; sub?: string; hint: string }[] = [
+  { name: "每日簽到", sub: "簽到", hint: "每天領 XP 和逼幣" },
+  { name: "逼幣任務", hint: "看今天做什麼有獎勵" },
+  { name: "挖礦", hint: "挖礦石賺第一桶金" },
+  { name: "釣魚", hint: "釣魚來賣或下廚" },
+  { name: "打工", hint: "穩定收入" },
+  { name: "背包", hint: "看看自己有什麼" },
+];
+
 const FOLDER_TO_GROUP = (() => {
   const map: Record<string, string> = {};
   for (const [key, meta] of Object.entries(GROUPS)) {
     for (const folder of meta.folders) map[folder] = key;
+  }
+  return map;
+})();
+
+const NAME_TO_GROUP = (() => {
+  const map: Record<string, string> = {};
+  for (const [key, meta] of Object.entries(GROUPS)) {
+    for (const name of meta.commands) map[name] = key;
   }
   return map;
 })();
@@ -132,9 +174,9 @@ function isAdminOnly(cmd: Pick<HelpCommand, "defaultMemberPermissions" | "userPe
   );
 }
 
-function groupForCommand(cmd: Pick<HelpCommand, "devOnly" | "folder" | "defaultMemberPermissions" | "userPermissions">) {
+function groupForCommand(cmd: Pick<HelpCommand, "name" | "devOnly" | "folder" | "defaultMemberPermissions" | "userPermissions">) {
   if (cmd.devOnly || isAdminOnly(cmd)) return "admin";
-  return FOLDER_TO_GROUP[cmd.folder] || FALLBACK_GROUP;
+  return NAME_TO_GROUP[cmd.name] || FOLDER_TO_GROUP[cmd.folder] || FALLBACK_GROUP;
 }
 
 /** /help 自己掃出來的指令索引（只取呈現會用到的欄位） */
@@ -168,11 +210,13 @@ function loadCommandIndex() {
         if (mod.deleted || mod.subcommandOnly) continue;
         if (mod.data.name === "help") continue;
 
+        // builder 上的 option 沒有 type，要序列化後才分得出子指令
+        const json = toCommandJSON(mod.data);
         const base = {
-          name: mod.data.name,
-          description: mod.data.description || "（無描述）",
-          options: (Array.isArray(mod.data.options) ? mod.data.options : []) as APIApplicationCommandOption[],
-          defaultMemberPermissions: mod.data.default_member_permissions,
+          name: json.name,
+          description: json.description || "（無描述）",
+          options: json.options || [],
+          defaultMemberPermissions: json.default_member_permissions,
           userPermissions: mod.userPermissions || [],
           devOnly: !!mod.devOnly,
           folder,
@@ -185,7 +229,11 @@ function loadCommandIndex() {
     }
   }
 
-  commands.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
+  const rank = (c: HelpCommand) => {
+    const i = GROUPS[c.category]?.commands.indexOf(c.name) ?? -1;
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  commands.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "zh-Hant"));
 
   const byCategory = new Map<string, HelpCommand[]>();
   for (const cmd of commands) {
@@ -198,11 +246,55 @@ function loadCommandIndex() {
   return cachedIndex;
 }
 
-function sortedCategories() {
+function sortedCategories(showAdmin: boolean) {
   const { byCategory } = loadCommandIndex();
-  return [...byCategory.entries()]
-    .filter(([, cmds]) => cmds.length > 0)
-    .sort(([a], [b]) => (GROUPS[a]?.order ?? 99) - (GROUPS[b]?.order ?? 99));
+  return Object.keys(GROUPS)
+    .filter((key) => showAdmin || key !== "admin")
+    .map((key) => [key, byCategory.get(key) || []] as const)
+    .filter(([, cmds]) => cmds.length > 0);
+}
+
+function canSeeAdmin(interaction: Pick<ChatInputCommandInteraction | AutocompleteInteraction, "user" | "memberPermissions">) {
+  return (
+    (developersId as string[]).includes(interaction.user.id) ||
+    !!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)
+  );
+}
+
+// 指令名稱 -> ID。有 ID 才能寫成可點擊的 </指令:ID>
+let commandIds: Map<string, string> | null = null;
+
+async function loadCommandIds(interaction: ChatInputCommandInteraction) {
+  if (commandIds) return commandIds;
+  try {
+    const registered = await interaction.guild?.commands.fetch();
+    if (registered?.size) {
+      commandIds = new Map(registered.map((c) => [c.name, c.id] as const));
+    }
+  } catch (err) {
+    logger.warn(`/help 無法取得指令 ID: ${errMessage(err)}`);
+  }
+  return commandIds;
+}
+
+type CommandIds = Map<string, string> | null;
+
+function mention(ids: CommandIds, name: string, sub?: string) {
+  const full = sub ? `${name} ${sub}` : name;
+  const id = ids?.get(name);
+  return id ? `</${full}:${id}>` : `\`/${full}\``;
+}
+
+function subcommandPaths(cmd: HelpCommand) {
+  const paths: string[] = [];
+  for (const opt of cmd.options || []) {
+    if (opt.type === ApplicationCommandOptionType.Subcommand) {
+      paths.push(opt.name);
+    } else if (opt.type === ApplicationCommandOptionType.SubcommandGroup) {
+      for (const inner of opt.options || []) paths.push(`${opt.name} ${inner.name}`);
+    }
+  }
+  return paths;
 }
 
 function formatOptionLine(option: APIApplicationCommandOption, indent = "") {
@@ -212,70 +304,33 @@ function formatOptionLine(option: APIApplicationCommandOption, indent = "") {
   return `${indent}• \`${option.name}\` (${required}, ${typeLabel}) — ${desc}`;
 }
 
-function formatSubcommandBlock(sub: APIApplicationCommandOption) {
-  const lines = [`▸ \`${sub.name}\` — ${sub.description || ""}`];
-  // 只有 Subcommand / SubcommandGroup 這兩型帶 options
-  const subOptions =
-    ("options" in sub ? sub.options : null) ||
-    ([] as APIApplicationCommandOption[]);
-  for (const opt of subOptions) {
-    lines.push(formatOptionLine(opt, "　"));
-  }
-  return lines.join("\n");
-}
-
-function buildCommandText(cmd: HelpCommand) {
-  const opts = cmd.options || [];
-  const subs = opts.filter(
-    (o) => o.type === ApplicationCommandOptionType.Subcommand,
-  );
-  const flat = opts.filter(
-    (o) =>
-      o.type !== ApplicationCommandOptionType.Subcommand &&
-      o.type !== ApplicationCommandOptionType.SubcommandGroup,
-  );
-
+// 分類頁只放一行摘要；參數細節點下方選單看單一指令
+function formatSummaryLine(cmd: HelpCommand, ids: CommandIds, withSubs: boolean) {
+  const subs = subcommandPaths(cmd);
   const lock = isAdminOnly(cmd) ? " 🔒" : "";
-  const lines = [`### \`/${cmd.name}\`${lock}`, cmd.description];
-
-  if (flat.length) {
-    lines.push("");
-    lines.push(...flat.map((o) => formatOptionLine(o)));
-  }
-  if (subs.length) {
-    if (flat.length) lines.push("");
-    lines.push(...subs.map(formatSubcommandBlock));
-  }
-
-  return lines.join("\n");
+  const desc = cmd.description.replace(/^\[[^\]]*\]\s*/, "");
+  if (!subs.length) return `${mention(ids, cmd.name)}${lock}　${desc}`;
+  const head = `**/${cmd.name}**${lock}　${desc}`;
+  if (!withSubs) return head;
+  return `${head}\n-# ${subs.map((s) => mention(ids, cmd.name, s)).join("　")}`;
 }
 
-// V2 TextDisplay 上限 ~4000 字，把多筆指令分段塞，避免單塊爆長
-function chunkCommandTexts(texts: string[], limit = 3500) {
-  const chunks: string[] = [];
-  let current = "";
-  for (const text of texts) {
-    if (current && current.length + text.length + 2 > limit) {
-      chunks.push(current);
-      current = text;
-    } else {
-      current = current ? `${current}\n\n${text}` : text;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
+function buildSummaryText(cmds: HelpCommand[], ids: CommandIds, limit: number) {
+  const full = cmds.map((c) => formatSummaryLine(c, ids, true)).join("\n");
+  if (full.length <= limit) return full;
+  return cmds.map((c) => formatSummaryLine(c, ids, false)).join("\n").slice(0, limit);
 }
 
-function buildCategorySelect(
-  currentCategory: string | null,
-  disabled = false,
-) {
-  const categories = sortedCategories();
-  const options = categories.slice(0, 25).map(([key, cmds]) => {
-    const meta = GROUPS[key] || { label: key, emoji: "📁", blurb: "" };
+function selectRow(select: StringSelectMenuBuilder) {
+  return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
+}
+
+function buildCategorySelect(currentCategory: string | null, showAdmin: boolean, disabled: boolean) {
+  const options = sortedCategories(showAdmin).map(([key, cmds]) => {
+    const meta = GROUPS[key];
     return {
       label: `${meta.label} (${cmds.length})`,
-      description: meta.blurb ? meta.blurb.slice(0, 100) : undefined,
+      description: meta.blurb.slice(0, 100),
       value: key,
       emoji: meta.emoji,
       default: key === currentCategory,
@@ -283,12 +338,26 @@ function buildCategorySelect(
   });
   return new StringSelectMenuBuilder()
     .setCustomId("help_category")
-    .setPlaceholder("📖 指令教學 — 選擇一個分類...")
+    .setPlaceholder("📖 選擇一個分類...")
     .setDisabled(disabled)
     .addOptions(options);
 }
 
-function buildHomeButton({ disabled }: { disabled: boolean }) {
+function buildCommandSelect(cmds: HelpCommand[], disabled: boolean) {
+  return new StringSelectMenuBuilder()
+    .setCustomId("help_command")
+    .setPlaceholder("🔎 看某個指令的詳細用法...")
+    .setDisabled(disabled)
+    .addOptions(
+      cmds.slice(0, SELECT_LIMIT).map((c) => ({
+        label: `/${c.name}`,
+        description: c.description.slice(0, 100),
+        value: c.name,
+      })),
+    );
+}
+
+function buildHomeButton(disabled: boolean) {
   return new ButtonBuilder()
     .setCustomId("help_home")
     .setLabel("回首頁")
@@ -297,208 +366,136 @@ function buildHomeButton({ disabled }: { disabled: boolean }) {
     .setDisabled(disabled);
 }
 
-function appendControls(
-  container: ContainerBuilder,
-  {
-    currentCategory,
-    disabled,
-  }: { currentCategory: string | null; disabled: boolean },
-) {
-  container
-    .addActionRowComponents(
-      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
-        buildCategorySelect(currentCategory, disabled),
-      ),
-    )
-    .addActionRowComponents(
-      new ActionRowBuilder<ButtonBuilder>().addComponents(
-        buildHomeButton({ disabled: disabled || currentCategory == null }),
-      ),
-    );
+interface ViewContext {
+  ids: CommandIds;
+  showAdmin: boolean;
+  disabled?: boolean;
 }
 
-function buildFooterText(extra?: string | null) {
-  const lines = ["-# 🔒 標記 = 僅限管理員 / 開發者使用"];
-  const links: string[] = [];
-  if (PRIVACY_URL) links.push(`[隱私權聲明](${PRIVACY_URL})`);
-  if (TERMS_URL) links.push(`[服務條款](${TERMS_URL})`);
-  if (links.length) lines.push(`-# 使用本服務即表示你同意 ${links.join(" 及 ")}`);
-  if (extra) lines.push(`-# ${extra}`);
-  return lines.join("\n");
+function footerText(ctx: ViewContext, hint: string) {
+  return `-# ${ctx.disabled ? "互動已逾時，請重新執行 /help" : hint}`;
 }
 
-function buildHomeContainer({ controlsDisabled = false } = {}) {
-  const categories = sortedCategories();
-  const total = categories.reduce((n, [, arr]) => n + arr.length, 0);
+function buildHomeContainer(ctx: ViewContext) {
+  const categories = sortedCategories(ctx.showAdmin);
+  const names = new Set(loadCommandIndex().commands.map((c) => c.name));
+  const starters = STARTERS.filter((s) => names.has(s.name))
+    .map((s) => `${mention(ctx.ids, s.name, s.sub)}　${s.hint}`)
+    .join("\n");
 
   const container = new ContainerBuilder()
     .setAccentColor(HOME_COLOR)
-    // 介紹區塊：機器人自我介紹
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# 📖 逼逼機器人 指令教學\n` +
-          `嗨嗨 d(˙∀˙)b 我是 **逼逼機器人** 🤖\n` +
-          `我的目標是讓你的伺服器更好玩、更好管理！\n\n` +
-          `📂 共 **${total}** 個指令、分成 **${categories.length}** 大類\n` +
-          `👇 從下方選單挑一個分類來看\n` +
-          `🔎 或用 \`/help 指令:<名稱>\` 直接查單一指令\n` +
-          `🌐 官方網站：${WEBSITE_URL}`,
+        `# 📖 逼逼機器人 指令教學\n**新手從這裡開始**（點指令就能直接用）\n${starters}`,
       ),
     )
     .addSeparatorComponents(
       new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Large),
-    );
-
-  const categoryLines = categories.map(([key, cmds]) => {
-    const meta = GROUPS[key] || { label: key, emoji: "📁", blurb: "" };
-    return `${meta.emoji} **${meta.label}** ・ ${cmds.length} 個指令\n-# ${meta.blurb || ""}`;
-  });
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(categoryLines.join("\n\n")),
-  );
-
-  container
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        categories
+          .map(([key]) => `${GROUPS[key].emoji} **${GROUPS[key].label}**\n-# ${GROUPS[key].blurb}`)
+          .join("\n"),
+      ),
+    )
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        buildFooterText(
-          controlsDisabled ? "互動已逾時，請重新執行 /help" : null,
-        ),
+        footerText(ctx, `知道指令名稱？用 /help 指令:<名稱> 直接查 ・ 官網 ${WEBSITE_URL}`),
       ),
     );
 
-  appendControls(container, {
-    currentCategory: null,
-    disabled: controlsDisabled,
-  });
+  container
+    .addActionRowComponents(selectRow(buildCategorySelect(null, ctx.showAdmin, !!ctx.disabled)));
 
   return container;
 }
 
-function buildCategoryContainer(
-  categoryKey: string,
-  { controlsDisabled = false } = {},
-) {
-  const { byCategory } = loadCommandIndex();
-  const cmds = byCategory.get(categoryKey) || [];
-  const meta = GROUPS[categoryKey] || {
-    label: categoryKey,
-    emoji: "📁",
-    blurb: "",
-  };
+function buildCategoryContainer(categoryKey: string, ctx: ViewContext) {
+  const cmds = loadCommandIndex().byCategory.get(categoryKey) || [];
+  const meta = GROUPS[categoryKey];
+  const title = `## ${meta.emoji} ${meta.label}`;
+  const footer = footerText(ctx, "點藍色指令直接使用，參數細節看下方選單");
 
   const container = new ContainerBuilder()
     .setAccentColor(CATEGORY_COLOR)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `# ${meta.emoji} ${meta.label}\n${meta.blurb || `共 ${cmds.length} 個指令`}`,
-      ),
-    )
-    .addSeparatorComponents(
-      new SeparatorBuilder().setSpacing(SeparatorSpacingSize.Large),
-    );
-
-  if (cmds.length === 0) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent("（此分類目前沒有可用指令）"),
-    );
-  } else {
-    const cmdTexts = cmds.map(buildCommandText);
-    const chunks = chunkCommandTexts(cmdTexts);
-    chunks.forEach((chunk, idx) => {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(chunk),
-      );
-      if (idx < chunks.length - 1) {
-        container.addSeparatorComponents(new SeparatorBuilder());
-      }
-    });
-  }
-
-  container
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(title))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        controlsDisabled
-          ? `-# ${cmds.length} 個指令 ・ 互動已逾時，請重新執行 /help`
-          : `-# ${cmds.length} 個指令・選單可切換其他分類`,
+        buildSummaryText(cmds, ctx.ids, TEXT_LIMIT - title.length - footer.length),
       ),
-    );
+    )
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(footer));
 
-  appendControls(container, {
-    currentCategory: categoryKey,
-    disabled: controlsDisabled,
-  });
+  if (cmds.length) {
+    container.addActionRowComponents(selectRow(buildCommandSelect(cmds, !!ctx.disabled)));
+  }
+  container
+    .addActionRowComponents(selectRow(buildCategorySelect(categoryKey, ctx.showAdmin, !!ctx.disabled)))
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(buildHomeButton(!!ctx.disabled)),
+    );
 
   return container;
 }
 
-function buildCommandContainer(cmd: HelpCommand) {
-  const meta = GROUPS[cmd.category] || {
-    label: cmd.category,
-    emoji: "📁",
-  };
-  const lock = isAdminOnly(cmd) ? "  🔒" : "";
-
-  const container = new ContainerBuilder()
-    .setAccentColor(COMMAND_COLOR)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `# /${cmd.name}${lock}\n${cmd.description || ""}`,
-      ),
-    )
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `-# 分類：${meta.emoji} ${meta.label}`,
-      ),
-    );
-
+function buildCommandText(cmd: HelpCommand, ids: CommandIds, withParams: boolean) {
   const opts = cmd.options || [];
-  const subs = opts.filter(
-    (o) => o.type === ApplicationCommandOptionType.Subcommand,
-  );
   const flat = opts.filter(
     (o) =>
       o.type !== ApplicationCommandOptionType.Subcommand &&
       o.type !== ApplicationCommandOptionType.SubcommandGroup,
   );
-
-  if (flat.length || subs.length) {
-    container.addSeparatorComponents(new SeparatorBuilder());
+  const subs: { path: string; option: APIApplicationCommandOption }[] = [];
+  for (const o of opts) {
+    if (o.type === ApplicationCommandOptionType.Subcommand) {
+      subs.push({ path: o.name, option: o });
+    } else if (o.type === ApplicationCommandOptionType.SubcommandGroup) {
+      for (const inner of o.options || []) subs.push({ path: `${o.name} ${inner.name}`, option: inner });
+    }
   }
 
-  if (flat.length) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**參數**\n${flat.map((o) => formatOptionLine(o)).join("\n")}`,
-      ),
-    );
+  const lines: string[] = [];
+  if (!subs.length) lines.push(`▸ ${mention(ids, cmd.name)}`);
+  if (withParams) lines.push(...flat.map((o) => formatOptionLine(o, "　")));
+  for (const { path: sub, option } of subs) {
+    lines.push(`▸ ${mention(ids, cmd.name, sub)}　${option.description || ""}`);
+    const params = "options" in option ? option.options || [] : [];
+    if (withParams) lines.push(...params.map((o) => formatOptionLine(o as APIApplicationCommandOption, "　")));
   }
+  return lines.join("\n");
+}
 
-  if (subs.length) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**子指令**\n${subs.map(formatSubcommandBlock).join("\n\n")}`,
-      ),
-    );
-  }
+function buildCommandContainer(cmd: HelpCommand, ids: CommandIds) {
+  const meta = GROUPS[cmd.category];
+  const lock = isAdminOnly(cmd) ? "  🔒" : "";
+  const header = `## /${cmd.name}${lock}\n${cmd.description}\n-# 分類：${meta.emoji} ${meta.label}`;
+  const limit = TEXT_LIMIT - header.length;
+  let body = buildCommandText(cmd, ids, true);
+  if (body.length > limit) body = buildCommandText(cmd, ids, false).slice(0, limit);
 
-  if (isAdminOnly(cmd)) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent("-# 🔒 僅限管理員 / 開發者使用"),
-    );
-  }
-
-  return container;
+  return new ContainerBuilder()
+    .setAccentColor(COMMAND_COLOR)
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(header))
+    .addSeparatorComponents(new SeparatorBuilder())
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
 }
 
 function normalizeQuery(query: string | null | undefined) {
   return (query || "").trim().replace(/^\//, "").toLowerCase();
 }
 
-function findCommand(query: string | null | undefined) {
+function visibleCommands(showAdmin: boolean) {
   const { commands } = loadCommandIndex();
+  return showAdmin ? commands : commands.filter((c) => c.category !== "admin");
+}
+
+function findCommand(query: string | null | undefined, showAdmin: boolean) {
+  const commands = visibleCommands(showAdmin);
   const normalized = normalizeQuery(query);
   if (!normalized) return null;
 
@@ -513,8 +510,8 @@ function findCommand(query: string | null | undefined) {
   );
 }
 
-function buildAutocompleteEntries() {
-  const { commands } = loadCommandIndex();
+function buildAutocompleteEntries(showAdmin: boolean) {
+  const commands = visibleCommands(showAdmin);
   const entries: { label: string; value: string }[] = [];
   for (const cmd of commands) {
     entries.push({ label: `/${cmd.name}`, value: cmd.name });
@@ -541,8 +538,8 @@ function buildAutocompleteEntries() {
 }
 
 // 找不到指令時：依名稱與描述比對打分排序，比 charAt(0) 過濾準確很多
-function suggestCommands(query: string | null | undefined, limit = 5) {
-  const { commands } = loadCommandIndex();
+function suggestCommands(query: string | null | undefined, showAdmin: boolean, limit = 5) {
+  const commands = visibleCommands(showAdmin);
   const normalized = normalizeQuery(query);
   if (!normalized) return [];
 
@@ -588,7 +585,7 @@ const command: BibiCommand = {
       if (focused.name !== "指令") return interaction.respond([]);
 
       const q = (focused.value || "").trim().toLowerCase();
-      const entries = buildAutocompleteEntries();
+      const entries = buildAutocompleteEntries(canSeeAdmin(interaction));
       const filtered = entries.filter((e) =>
         !q ||
         e.value.toLowerCase().includes(q) ||
@@ -618,18 +615,14 @@ const command: BibiCommand = {
 
   run: async (client, interaction) => {
     try {
+      const showAdmin = canSeeAdmin(interaction);
       const targetName = interaction.options.getString("指令");
 
       if (targetName) {
-        const cmd = findCommand(targetName);
+        const cmd = findCommand(targetName, showAdmin);
         if (!cmd) {
-          const suggestions = suggestCommands(targetName);
-          const hint = suggestions
-            .map((c) => {
-              const meta = GROUPS[c.category];
-              const emoji = meta?.emoji ? `${meta.emoji} ` : "";
-              return `${emoji}\`/${c.name}\``;
-            })
+          const hint = suggestCommands(targetName, showAdmin)
+            .map((c) => `${GROUPS[c.category].emoji} \`/${c.name}\``)
             .join("、");
           return interaction.reply({
             content:
@@ -640,18 +633,44 @@ const command: BibiCommand = {
             flags: MessageFlags.Ephemeral,
           });
         }
-        return interaction.reply({
-          components: [buildCommandContainer(cmd)],
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const ids = await loadCommandIds(interaction);
+        return interaction.editReply({
+          components: [buildCommandContainer(cmd, ids)],
           flags: REPLY_FLAGS,
         });
       }
 
       // 瀏覽模式
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const ids = await loadCommandIds(interaction);
+      const ctx: ViewContext = { ids, showAdmin };
 
       let currentCategory: string | null = null;
+      let currentCommand: HelpCommand | null = null;
+
+      const render = (disabled = false) => {
+        const view = { ...ctx, disabled };
+        if (currentCommand) {
+          const detail = buildCommandContainer(currentCommand, ids);
+          const siblings = loadCommandIndex().byCategory.get(currentCommand.category) || [];
+          detail
+            .addActionRowComponents(selectRow(buildCommandSelect(siblings, disabled)))
+            .addActionRowComponents(
+              selectRow(buildCategorySelect(currentCommand.category, showAdmin, disabled)),
+            )
+            .addActionRowComponents(
+              new ActionRowBuilder<ButtonBuilder>().addComponents(buildHomeButton(disabled)),
+            );
+          return detail;
+        }
+        return currentCategory
+          ? buildCategoryContainer(currentCategory, view)
+          : buildHomeContainer(view);
+      };
+
       const message = await interaction.editReply({
-        components: [buildHomeContainer()],
+        components: [render()],
         flags: REPLY_FLAGS,
       });
 
@@ -672,21 +691,18 @@ const command: BibiCommand = {
 
           if (i.customId === "help_home") {
             currentCategory = null;
-            await interaction.editReply({
-              components: [buildHomeContainer()],
-              flags: REPLY_FLAGS,
-            });
-          } else if (
-            i.customId === "help_category" &&
-            i.isStringSelectMenu()
-          ) {
+            currentCommand = null;
+          } else if (i.customId === "help_category" && i.isStringSelectMenu()) {
             currentCategory = i.values[0];
-            await interaction.editReply({
-              components: [buildCategoryContainer(currentCategory)],
-              flags: REPLY_FLAGS,
-            });
+            currentCommand = null;
+          } else if (i.customId === "help_command" && i.isStringSelectMenu()) {
+            currentCommand = findCommand(i.values[0], showAdmin);
           }
 
+          await interaction.editReply({
+            components: [render()],
+            flags: REPLY_FLAGS,
+          });
           collector.resetTimer();
         } catch (err) {
           logger.error(`/help 互動處理失敗：${err}`);
@@ -696,14 +712,8 @@ const command: BibiCommand = {
       collector.on("end", async () => {
         try {
           // 逾時：用同樣版面但停用控制元件，提示重新呼叫 /help
-          const finalContainer =
-            currentCategory == null
-              ? buildHomeContainer({ controlsDisabled: true })
-              : buildCategoryContainer(currentCategory, {
-                  controlsDisabled: true,
-                });
           await interaction.editReply({
-            components: [finalContainer],
+            components: [render(true)],
             flags: REPLY_FLAGS,
           });
         } catch {
