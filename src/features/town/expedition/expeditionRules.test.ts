@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { town } from "../../../config";
 import type { ExpeditionLeg } from "../../../types/db";
 import { legMods, rollConditions, splitPool, tacticsFor, type LegInput } from "./expeditionRules";
 
@@ -101,4 +102,9 @@ test("剋制加給歸接棒的人，帶人加給只給名單上的人", () => {
   const by = Object.fromEntries(shares.map((s) => [s.userId, s.coins]));
   assert.equal(by.a, Math.floor(140 * 1.15));
   assert.equal(by.b, Math.floor(100 * 1.15 * 1.1));
+});
+
+test("打得到的每一層都有裝備費", () => {
+  const fees = town.expedition.legFee as Record<string, number>;
+  for (let floor = 1; floor <= Math.max(...town.expedition.depths); floor += 1) assert.ok(fees[String(floor)] > 0, `${floor}F`);
 });
