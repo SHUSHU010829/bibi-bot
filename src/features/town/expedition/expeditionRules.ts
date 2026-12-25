@@ -39,20 +39,36 @@ const pct = (v: number) => `${Math.round(v * 100)}%`;
 export function tacticDesc(key: ExpeditionTactic): string {
   const c = cfg();
   const desc: Record<ExpeditionTactic, string> = {
-    push: `本棒收穫 +${pct(c.tactics.push.yield)}，下一棒怪物強 ${pct(c.tactics.push.nextBoost)}`,
+    push: `本棒收穫 +${pct(c.tactics.push.yield)}（下一棒打贏才入帳），下一棒怪物強 ${pct(c.tactics.push.nextBoost)}`,
     guard: `下一棒怪物弱 ${pct(-c.tactics.guard.nextBoost)}`,
     scout: `下一棒怪物弱 ${pct(-c.tactics.scout.nextBoost)}，公開之後的路況`,
     vault: `稀有素材機率 ×${c.finales.vault.rareMult}，本棒怪物強 ${pct(c.finales.vault.boost)}`,
     safe: "照常收穫",
-    rescue: `本棒收穫 ${pct(c.finales.rescue.yield)}，救回前面打輸扣掉的部分`,
+    rescue: `本棒收穫 ${pct(c.finales.rescue.yield)}，打贏救回前面扣掉的部分，${pct(c.finales.rescue.share)} 歸你`,
   };
   return desc[key];
 }
 
-/** 第幾棒能選哪些戰術。第一次接棒不給偵查，少看一個選項。 */
-export function tacticsFor(legIndex: number, veteran = true): ExpeditionTactic[] {
-  if (legIndex >= cfg().legs - 1) return ["safe", "vault", "rescue"];
-  return veteran ? ["guard", "push", "scout"] : ["guard", "push"];
+export interface TacticContext {
+  veteran?: boolean;
+  /** 路況已經看得到了 */
+  revealed?: boolean;
+  /** 前面有打輸的棒次 */
+  hasLoss?: boolean;
+  /** 自己選了比打得到的更淺的樓層 */
+  lowered?: boolean;
+}
+
+/** 第幾棒能選哪些戰術。不會有作用的選項直接不給。 */
+export function tacticsFor(
+  legIndex: number,
+  { veteran = true, revealed = false, hasLoss = false, lowered = false }: TacticContext = {},
+): ExpeditionTactic[] {
+  if (legIndex >= cfg().legs - 1) {
+    return ["safe", ...(lowered ? [] : ["vault" as const]), ...(hasLoss ? ["rescue" as const] : [])];
+  }
+  // 偵查只在第一棒有用：之後的人本來就看得到下一棒
+  return legIndex === 0 && veteran && !revealed ? ["guard", "push", "scout"] : ["guard", "push"];
 }
 
 export function rollConditions(count: number, rng: Rng = Math.random): ExpeditionCondition[] {
@@ -70,7 +86,8 @@ export function rollConditions(count: number, rng: Rng = Math.random): Expeditio
 
 export interface LegInput {
   legIndex: number;
-  depth: number;
+  /** 接棒者實際打的樓層 */
+  floor: number;
   condition: ExpeditionCondition;
   previous: ExpeditionTactic | null;
   tactic: ExpeditionTactic;
@@ -80,6 +97,8 @@ export interface LegInput {
   hunterEase: number;
   explorerYield: number;
   rareMult: number;
+  /** 自選淺樓層：這一棒不出稀有素材 */
+  lowered?: boolean;
 }
 
 export interface LegMods {
@@ -89,6 +108,8 @@ export interface LegMods {
   yieldMult: number;
   /** 剋制職業的加給，整份歸接棒的人 */
   bonusPct: number;
+  /** 開路的加成比例，下一棒打贏才入帳 */
+  heldPct: number;
   coinMult: number;
   rare: boolean;
   rareMult: number;
@@ -105,11 +126,10 @@ export function legMods(input: LegInput): LegMods {
   const previous = input.previous ? (c.tactics as Record<string, { nextBoost?: number } | undefined>)[input.previous]?.nextBoost ?? 0 : 0;
   const finale = input.tactic === "vault" ? c.finales.vault.boost : 0;
   const food = input.food ? (c.food as Record<string, number>)[input.food] ?? 0 : 0;
-  const legBoost = (c.legBoostByDepth as Record<string, number[] | undefined>)[String(input.depth)] ?? c.legBoost;
+  const legBoost = (c.legBoostByFloor as Record<string, number[] | undefined>)[String(input.floor)] ?? c.legBoost;
   const boost = legBoost[input.legIndex] + penalty + previous + finale - food - input.hunterEase;
 
   let yieldMult = 1 + input.explorerYield;
-  if (input.tactic === "push") yieldMult += c.tactics.push.yield;
   if (input.tactic === "rescue") yieldMult += c.finales.rescue.yield;
 
   return {
@@ -117,8 +137,9 @@ export function legMods(input: LegInput): LegMods {
     countered,
     yieldMult,
     bonusPct: countered ? def.counterYield ?? 0 : 0,
+    heldPct: input.tactic === "push" ? c.tactics.push.yield : 0,
     coinMult: def.coinMult ?? 1,
-    rare: !!def.rare || input.legIndex >= c.legs - 1,
+    rare: !input.lowered && (!!def.rare || input.legIndex >= c.legs - 1),
     rareMult: input.rareMult * (input.tactic === "vault" ? c.finales.vault.rareMult : 1),
   };
 }
@@ -142,16 +163,20 @@ export const relayBonus = (legs: Pick<ExpeditionLeg, "userId">[]): number => {
 export function splitPool(legs: ExpeditionLeg[], mentors: Set<string> = new Set(), rng: Rng = Math.random): Share[] {
   const own = cfg().ownSharePct;
   const bonus = 1 + relayBonus(legs);
-  const rescued = legs.some((l) => l.tactic === "rescue" && l.won);
+  const rescuer = legs.find((l) => l.tactic === "rescue" && l.won)?.userId;
+  const rescueShare = cfg().finales.rescue.share;
   const users = [...new Set(legs.map((l) => l.userId))];
 
   const haulOf = (leg: ExpeditionLeg) => {
     const items = { ...leg.items };
     let coins = leg.coins;
-    if (rescued) {
-      for (const [field, qty] of Object.entries(leg.lost.items)) items[field] = (items[field] || 0) + qty;
-      coins += leg.lost.coins;
-    }
+    const add = (extra: { items: Record<string, number>; coins: number }, ratio = 1) => {
+      for (const [field, qty] of Object.entries(extra.items)) items[field] = (items[field] || 0) + qty * ratio;
+      coins += extra.coins * ratio;
+    };
+    if (leg.held && legs[legs.indexOf(leg) + 1]?.won) add(leg.held);
+    // 救回來的部分，護送者先抽成，剩下的照原本的分法
+    if (rescuer) add(leg.lost, 1 - rescueShare);
     return { items, coins };
   };
 
@@ -169,6 +194,12 @@ export function splitPool(legs: ExpeditionLeg[], mentors: Set<string> = new Set(
     for (const leg of mine) {
       for (const [field, qty] of Object.entries(leg.bonus.items)) items[field] = (items[field] || 0) + qty;
       coins += leg.bonus.coins;
+    }
+    if (userId === rescuer) {
+      for (const leg of legs) {
+        for (const [field, qty] of Object.entries(leg.lost.items)) items[field] = (items[field] || 0) + qty * rescueShare;
+        coins += leg.lost.coins * rescueShare;
+      }
     }
     // 去掉浮點誤差，整數份量才不會被捨掉或機率進位
     const scaled = (v: number) => Math.round(v * factor * 1000) / 1000;

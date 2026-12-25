@@ -81,6 +81,7 @@ export function buildCreateConfirm(
   recruit: boolean,
   fee: number,
   merchant = false,
+  earnCap = cfg().weeklyEarnCap,
 ): ContainerBuilder {
   const c = cfg();
   return new ContainerBuilder()
@@ -93,7 +94,7 @@ export function buildCreateConfirm(
           `安全抵達收回貨款的 ${pct(c.escortedArrival)}（有護衛）或 ${pct(c.plainArrival)}（沒護衛）。`,
           recruit ? `護衛酬勞從到貨扣 ${pct(c.escortPayPct)}。` : "不招護衛，只靠運氣。",
           ...(merchant ? ["行商：有護衛上路就退你出發費。"] : []),
-          `-# 利潤與護衛酬勞每週最多領 ${c.weeklyEarnCap.toLocaleString()}。`,
+          `-# 利潤、護衛酬勞與劫商所得每週合計最多領 ${earnCap.toLocaleString()}。`,
         ].join("\n"),
       ),
     )
@@ -106,7 +107,11 @@ export function buildCreateConfirm(
 }
 
 export function buildResult(result: CaravanResult): ContainerBuilder {
-  const { doc, outcome, ownerPay, escortPays } = result;
+  const { doc, outcome, ownerPay, escortPays, raiderPays = [] } = result;
+  const loot = (userId: string) => {
+    const got = raiderPays.find((r) => r.userId === userId);
+    return got ? `（淨賺 ${got.pay.toLocaleString()}${got.capped ? "，已到本週上限" : ""}）` : "";
+  };
   const net = ownerPay - doc.cargo - doc.fee;
   const headline = outcome.raided
     ? "💥 商隊被劫了！"
@@ -120,7 +125,7 @@ export function buildResult(result: CaravanResult): ContainerBuilder {
       ? `護衛：${escortPays.map((e) => `<@${e.userId}>${outcome.raided ? "（押金被搶）" : `（酬勞 ${e.pay.toLocaleString()}）`}`).join("、")}`
       : "護衛：無",
     doc.raiders.length
-      ? `劫匪：${doc.raiders.map((r) => `<@${r.userId}>`).join("、")}　${outcome.raided ? `各拿走 ${outcome.raiderTake.toLocaleString()}` : "失手，押金沒收"}`
+      ? `劫匪：${doc.raiders.map((r) => `<@${r.userId}>${outcome.raided ? loot(r.userId) : ""}`).join("、")}${outcome.raided ? "" : "　失手，押金沒收"}`
       : "劫匪：無",
   ];
   return new ContainerBuilder()

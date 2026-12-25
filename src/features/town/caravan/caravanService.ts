@@ -38,6 +38,8 @@ export const cargoChoices = (max = cfg().maxCargo) => {
   return out;
 };
 
+export const earnCapOf = (job: JobState) => (hasTalent(job, "veteran") ? perks().veteranEarnCap : cfg().weeklyEarnCap);
+
 export const maxCargoOf = (job: JobState) => (hasTalent(job, "big_cargo") ? perks().bigCargo : cfg().maxCargo);
 
 const createdThisWeek = (client: Client, actor: CaravanActor) =>
@@ -210,7 +212,7 @@ async function claimEarning(client: Client, guildId: string, userId: string, amo
   const week = roles.currentWeek();
   const earned = profile.caravan_week === week ? profile.caravan_earned || 0 : 0;
   const job = await jobService.getState(client, userId, guildId);
-  const cap = hasTalent(job, "veteran") ? perks().veteranEarnCap : cfg().weeklyEarnCap;
+  const cap = earnCapOf(job);
   const allowed = Math.max(0, Math.min(amount, cap - earned));
   await client.townProfilesCollection.updateOne(
     { userId, guildId },
@@ -224,6 +226,8 @@ export interface CaravanResult {
   outcome: CaravanOutcome;
   ownerPay: number;
   escortPays: { userId: string; pay: number }[];
+  /** 劫匪實際淨賺（押金退回不算），被每週上限擋到的會標記 */
+  raiderPays?: { userId: string; pay: number; capped: boolean }[];
 }
 
 export async function settle(client: Client, doc: CaravanDoc, rng: () => number = Math.random): Promise<CaravanResult | null> {
@@ -258,16 +262,20 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
     payouts.push({ userId: escort.userId, amount: wage + returned, paid: false });
     escortPays.push({ userId: escort.userId, pay: wage });
   }
+  const raiderPays: NonNullable<CaravanResult["raiderPays"]> = [];
   for (const raider of claimed.raiders) {
     // 押金退回不算收入，搶到的部分算進週上限
     const loot = outcome.raided
       ? await claimEarning(client, guildId, raider.userId, outcome.raiderTake - cfg().deposit)
       : 0;
+    if (outcome.raided) {
+      raiderPays.push({ userId: raider.userId, pay: loot, capped: loot < outcome.raiderTake - cfg().deposit });
+    }
     const amount = outcome.raided ? cfg().deposit + loot : outcome.raiderTake;
     payouts.push({ userId: raider.userId, amount, paid: false });
   }
   // 先把整份帳寫下來，發到一半中斷才接得回去
-  const summary = { outcome, ownerPay, escortPays };
+  const summary = { outcome, ownerPay, escortPays, raiderPays };
   await client.caravansCollection.updateOne(
     { caravan_id: id },
     { $set: { payouts, raided: outcome.raided, summary } },

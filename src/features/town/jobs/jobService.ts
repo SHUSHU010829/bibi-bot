@@ -8,9 +8,11 @@ import grantCoins = require("../../economy/grantCoins");
 import * as gameTitleService from "../../gameTitles/gameTitleService";
 import { getOrCreate } from "../../mining/miningProfile";
 import logger = require("../../../utils/logger");
+import { quotaKey, withUserLock } from "../../../utils/userLock";
 import * as apService from "../apService";
 import { currentWeek } from "../roles";
 import { unlocks } from "../unlocks";
+import { fieldLabel } from "../sortie/labels";
 import {
   availableTalents,
   cfg,
@@ -59,7 +61,11 @@ async function lifetimeCount(client: Client, userId: string, guildId: string, jo
   return (mining[field[job]] as number | undefined) || 0;
 }
 
-export async function chooseJob(client: Client, actor: JobActor, job: JobKey): Promise<Result<{ fee: number }>> {
+// 先查餘額再扣款，同一人的扣款要排隊
+export const chooseJob = (client: Client, actor: JobActor, job: JobKey) =>
+  withUserLock(quotaKey(actor.guildId, actor.userId), () => switchJob(client, actor, job));
+
+async function switchJob(client: Client, actor: JobActor, job: JobKey): Promise<Result<{ fee: number }>> {
   const { userId, guildId } = actor;
   if (!cfg().enabled || !(job in JOBS)) return fail("沒有這個職業", "請從選單重新選。", "打 /鎮 重開。");
   if (!(await unlocks(client, userId, guildId)).job) {
@@ -176,8 +182,12 @@ export async function takeGear(client: Client, userId: string, guildId: string, 
   return res.modifiedCount > 0;
 }
 
-export async function buyGear(client: Client, actor: JobActor, key: "ration" | "toolbox"): Promise<Result<{ price: number }>> {
+export const buyGear = (client: Client, actor: JobActor, key: "ration" | "toolbox") =>
+  withUserLock(quotaKey(actor.guildId, actor.userId), () => purchaseGear(client, actor, key));
+
+async function purchaseGear(client: Client, actor: JobActor, key: "ration" | "toolbox"): Promise<Result<{ price: number }>> {
   const { userId, guildId } = actor;
+  if (!cfg().enabled || !town.expedition.enabled) return fail("遠征道具暫時不賣", "遠征目前關閉。", "開放後再來。");
   const price = cfg().npc[key];
   const balance = (await client.userCoinsCollection.findOne({ userId, guildId }))?.totalCoins || 0;
   if (balance < price) return fail("逼幣不夠", `需要 ${n(price)}，目前 ${n(balance)}。`, "先賺一些再來。");
@@ -199,8 +209,8 @@ export type CraftKind = "bento" | "kit";
 
 export interface CraftPlan {
   kind: CraftKind;
-  gear: GearKey;
-  qty: number;
+  /** 做得出來的東西；學了大鍋菜又學私房菜的廚師有兩種 */
+  outputs: { gear: GearKey; qty: number }[];
   /** MiningProfiles 欄位路徑 → 需要、持有 */
   materials: { field: string; need: number; have: number }[];
   used: number;
@@ -227,8 +237,7 @@ export async function craftPlan(client: Client, userId: string, guildId: string)
   if (state.job === "artisan") {
     return {
       kind: "kit",
-      gear: "kit",
-      qty: craft.kitYield * (hasTalent(state, "deft") ? 2 : 1),
+      outputs: [{ gear: "kit", qty: craft.kitYield * (hasTalent(state, "deft") ? 2 : 1) }],
       materials: Object.entries(craft.kitMaterials).map(([key, need]) => material(`backpack.${key}`, need)),
       used,
       limit,
@@ -238,28 +247,37 @@ export async function craftPlan(client: Client, userId: string, guildId: string)
   const recipes = craft.bentoFish.map((r) => material(`fish_bag.${r.fish}`, Math.ceil(r.qty * discount)));
   // 用第一種湊得齊的魚
   const chosen = recipes.find((m) => m.have >= m.need) ?? recipes[0];
+  const big = hasTalent(state, "big_pot");
   const fine = hasTalent(state, "private_dish");
+  const outputs: CraftPlan["outputs"] = [];
+  if (big || !fine) outputs.push({ gear: "bento", qty: big ? craft.bigPotYield : craft.bentoYield });
+  if (fine) outputs.push({ gear: "fine", qty: craft.fineYield });
   return {
     kind: "bento",
-    gear: fine ? "fine" : "bento",
-    qty: fine ? craft.fineYield : hasTalent(state, "big_pot") ? craft.bigPotYield : craft.bentoYield,
+    outputs,
     materials: [chosen],
     used,
     limit,
   };
 }
 
-export async function craft(client: Client, actor: JobActor): Promise<Result<{ plan: CraftPlan }>> {
+export async function craft(
+  client: Client,
+  actor: JobActor,
+  gear?: GearKey,
+): Promise<Result<{ output: CraftPlan["outputs"][number] }>> {
   const { userId, guildId } = actor;
   const plan = await craftPlan(client, userId, guildId);
   if (!plan) return fail("這個職業不能製作", "只有廚師做便當、工匠做工具。", "在職業頁換職業。");
   if (plan.used >= plan.limit) {
     return fail("今天做完了", `每天 ${plan.limit} 次，今天已經 ${plan.used} 次。`, "明天再來。");
   }
-  if (plan.materials.some((m) => m.have < m.need)) {
+  const output = plan.outputs.find((o) => o.gear === gear) ?? plan.outputs[0];
+  const missing = plan.materials.filter((m) => m.have < m.need);
+  if (missing.length) {
     return fail(
       "材料不足",
-      plan.materials.map((m) => `需要 ${m.need}，目前 ${m.have}`).join("\n"),
+      missing.map((m) => `${fieldLabel(m.field)}：需要 ${m.need}，目前 ${m.have}`).join("\n"),
       plan.kind === "bento" ? "先去水域出勤抓魚。" : "怪物黏液只有地城掉，可以找冒險者。",
     );
   }
@@ -280,10 +298,10 @@ export async function craft(client: Client, actor: JobActor): Promise<Result<{ p
   }
   const debit = await client.miningProfilesCollection.updateOne(filter, { $inc: inc });
   if (!debit.modifiedCount) {
-    await client.townProfilesCollection.updateOne({ userId, guildId }, { $set: { craft_count: plan.used } });
+    await client.townProfilesCollection.updateOne({ userId, guildId, craft_date: today }, { $inc: { craft_count: -1 } });
     return fail("材料不足", "材料剛剛被用掉了。", "補齊再做。");
   }
-  await addGear(client, userId, guildId, plan.gear, plan.qty);
+  await addGear(client, userId, guildId, output.gear, output.qty);
   await addXp(client, userId, guildId, cfg().xp.craft);
-  return { ok: true, plan };
+  return { ok: true, output };
 }

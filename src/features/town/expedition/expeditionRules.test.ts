@@ -6,7 +6,7 @@ import { legMods, rollConditions, splitPool, tacticsFor, type LegInput } from ".
 
 const base: LegInput = {
   legIndex: 0,
-  depth: 3,
+  floor: 3,
   condition: "calm",
   previous: null,
   tactic: "guard",
@@ -33,9 +33,9 @@ const leg = (userId: string, over: Partial<ExpeditionLeg> = {}): ExpeditionLeg =
 
 const total = (legs: ExpeditionLeg[]) => splitPool(legs).reduce((s, p) => s + p.coins, 0);
 
-test("難度加成是相加的，深度 5 的最後一棒比較硬", () => {
+test("難度加成是相加的，打 5F 的最後一棒比較硬", () => {
   assert.equal(legMods({ ...base, legIndex: 2, tactic: "vault", previous: "push", condition: "rocks" }).boost, 1.15);
-  assert.equal(legMods({ ...base, legIndex: 2, depth: 5 }).boost, 0.4);
+  assert.equal(legMods({ ...base, legIndex: 2, floor: 5 }).boost, 0.4);
   assert.equal(legMods({ ...base, legIndex: 2 }).boost, 0.2);
 });
 
@@ -52,10 +52,19 @@ test("加成下限 -50%", () => {
   assert.equal(legMods({ ...base, previous: "guard", food: "fine", hunterEase: 0.15 }).boost, -0.5);
 });
 
-test("第一次接棒沒有偵查，最後一棒換終局戰術", () => {
-  assert.deepEqual(tacticsFor(0, false), ["guard", "push"]);
+test("沒有作用的戰術不會出現", () => {
   assert.deepEqual(tacticsFor(0), ["guard", "push", "scout"]);
-  assert.deepEqual(tacticsFor(2), ["safe", "vault", "rescue"]);
+  assert.deepEqual(tacticsFor(0, { veteran: false }), ["guard", "push"]);
+  assert.deepEqual(tacticsFor(0, { revealed: true }), ["guard", "push"]);
+  assert.deepEqual(tacticsFor(1), ["guard", "push"]);
+  assert.deepEqual(tacticsFor(2), ["safe", "vault"]);
+  assert.deepEqual(tacticsFor(2, { hasLoss: true }), ["safe", "vault", "rescue"]);
+  assert.deepEqual(tacticsFor(2, { lowered: true, hasLoss: true }), ["safe", "rescue"]);
+});
+
+test("自選淺樓層不出稀有素材", () => {
+  assert.equal(legMods({ ...base, legIndex: 2 }).rare, true);
+  assert.equal(legMods({ ...base, legIndex: 2, condition: "treasure", lowered: true }).rare, false);
 });
 
 test("路況照權重抽", () => {
@@ -107,4 +116,21 @@ test("剋制加給歸接棒的人，帶人加給只給名單上的人", () => {
 test("打得到的每一層都有裝備費", () => {
   const fees = town.expedition.legFee as Record<string, number>;
   for (let floor = 1; floor <= Math.max(...town.expedition.depths); floor += 1) assert.ok(fees[String(floor)] > 0, `${floor}F`);
+});
+
+test("開路獎勵要下一棒打贏才入帳", () => {
+  const held = { items: {}, coins: 20 };
+  const pushed = leg("a", { tactic: "push", held });
+  assert.equal(total([pushed, leg("a")]), 220);
+  assert.equal(total([pushed, leg("a", { won: false })]), 200);
+  assert.equal(total([pushed]), 100);
+});
+
+test("護送者先抽一半救回的收穫，其餘照分帳規則", () => {
+  const lost = { items: {}, coins: 700 };
+  const legs = [leg("a", { won: false, coins: 300, items: {}, lost }), leg("b", { tactic: "rescue", coins: 0, items: {} })];
+  const by = Object.fromEntries(splitPool(legs).map((s) => [s.userId, s.coins]));
+  // a：自己那棒 650 的七成加三成的一半；b：三成的一半加抽成 350
+  assert.equal(by.a, Math.floor((650 * 0.85) * 1.15));
+  assert.equal(by.b, Math.floor((650 * 0.15 + 350) * 1.15));
 });

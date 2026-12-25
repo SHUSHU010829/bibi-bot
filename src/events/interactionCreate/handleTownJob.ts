@@ -12,7 +12,7 @@ import { weekKey } from "../../features/town/roles";
 import { weeklyZones } from "../../features/town/sortie/rules";
 import { LOCATIONS } from "../../features/town/sortie/sortieService";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
-import type { JobKey } from "../../types/db";
+import type { GearKey, JobKey } from "../../types/db";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
@@ -39,7 +39,7 @@ async function handleTownJob(client: Client, interaction: ButtonInteraction | St
   if (!interaction.isButton() && !interaction.isStringSelectMenu()) return;
   if (!interaction.customId.startsWith(JOB_PREFIX)) return;
 
-  const [ownerId, action] = interaction.customId.slice(JOB_PREFIX.length).split("_");
+  const [ownerId, action, arg] = interaction.customId.slice(JOB_PREFIX.length).split("_");
   if (interaction.user.id !== ownerId) {
     return interaction.reply(v2Ephemeral(errorContainer("這不是你的面板", "只有開這個面板的人能按。", "打 /鎮 開自己的。")));
   }
@@ -74,9 +74,9 @@ async function handleTownJob(client: Client, interaction: ButtonInteraction | St
       return await show(chosen ? `✅ 學會「${talentById(id)?.name}」。` : "❌ 這個天賦現在不能選。");
     }
     if (action === "craft") {
-      const result = await jobService.craft(client, actor);
+      const result = await jobService.craft(client, actor, arg as GearKey);
       if (!result.ok) return await problem(result.problem);
-      return await show(`✅ 做好 ${gearLabel(result.plan.gear)} ×${result.plan.qty}，自己用或到委託版接單交給別人。`);
+      return await show(`✅ 做好 ${gearLabel(result.output.gear)} ×${result.output.qty}，自己用或到委託版接單交給別人。`);
     }
     return await show();
   } catch (error) {

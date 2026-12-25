@@ -11,6 +11,7 @@ export = (client: Client) => {
     name: "expedition-sweep",
     label: "遠征到期結算",
     schedule: "*/10 * * * *",
+    maxConsecutiveErrors: Infinity,
     runner: async () => {
       for (const result of await sweep(client)) {
         const channel = await client.channels.fetch(result.doc.channelId).catch(() => null);

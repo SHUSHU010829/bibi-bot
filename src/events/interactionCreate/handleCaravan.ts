@@ -93,7 +93,9 @@ async function handleCaravan(client: Client, interaction: ButtonInteraction | St
       const [cargo, recruit] = interaction.values[0].split(":").map(Number);
       const job = await jobService.getState(client, actor.userId, actor.guildId);
       return await interaction.editReply(
-        v2(buildCreateConfirm(actor.userId, cargo, recruit === 1, feeOf(cargo), job.job === "merchant")),
+        v2(
+          buildCreateConfirm(actor.userId, cargo, recruit === 1, feeOf(cargo), job.job === "merchant", caravan.earnCapOf(job)),
+        ),
       );
     }
 

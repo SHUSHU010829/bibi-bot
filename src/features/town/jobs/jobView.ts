@@ -11,7 +11,7 @@ import { TOWN_COLOR, text, divider } from "../uiCommon";
 import { currentWeek } from "../roles";
 import { fieldLabel } from "../sortie/labels";
 import { availableTalents, cfg, jobState, levelFromXp, talentById, JOBS, JOB_KEYS } from "./jobRules";
-import { gearLabel, gearLine } from "./gearLabels";
+import { gearLabel, gearLine, GEAR } from "./gearLabels";
 import type { CraftPlan } from "./jobService";
 
 export const JOB_PREFIX = "townjob_";
@@ -31,7 +31,8 @@ function craftText(plan: CraftPlan): string {
   const needs = plan.materials
     .map((m) => `${m.have >= m.need ? "✅" : "❌"} ${fieldLabel(m.field)} ${m.have}/${m.need}`)
     .join("　");
-  return `**${gearLabel(plan.gear)} ×${plan.qty}**（今天 ${plan.used}/${plan.limit} 次）\n${needs}`;
+  const outputs = plan.outputs.map((o) => `${gearLabel(o.gear)} ×${o.qty}`).join(" 或 ");
+  return `**${outputs}**（今天 ${plan.used}/${plan.limit} 次）\n${needs}`;
 }
 
 export function buildJobView(
@@ -90,11 +91,13 @@ export function buildJobView(
         .addTextDisplayComponents(text(craftText(plan)))
         .addActionRowComponents(
           new ActionRowBuilder<ButtonBuilder>().addComponents(
-            new ButtonBuilder()
-              .setCustomId(jobId(ownerId, "craft"))
-              .setLabel(plan.kind === "bento" ? "做便當" : "做工具")
-              .setStyle(ButtonStyle.Success)
-              .setDisabled(plan.used >= plan.limit || plan.materials.some((m) => m.have < m.need)),
+            plan.outputs.map((o) =>
+              new ButtonBuilder()
+                .setCustomId(jobId(ownerId, `craft_${o.gear}`))
+                .setLabel(plan.outputs.length > 1 ? `做${GEAR[o.gear].name}` : plan.kind === "bento" ? "做便當" : "做工具")
+                .setStyle(ButtonStyle.Success)
+                .setDisabled(plan.used >= plan.limit || plan.materials.some((m) => m.have < m.need)),
+            ),
           ),
         );
     }

@@ -1,6 +1,7 @@
 // 委託版的服務委託：代修與便當。收物品的委託沿用市集收購單。
 // 逼幣只在玩家之間移動，手續費回收；不會憑空增加。
 import type { Client } from "discord.js";
+import { DateTime } from "luxon";
 import { ObjectId } from "mongodb";
 import { dungeon, fishing, mining, town } from "../../../config";
 import type { CommissionDoc, CommissionKind, FoodBagItem, GearKey, MiningProfile } from "../../../types/db";
@@ -303,6 +304,22 @@ export async function mealFor(client: Client, helper: CommissionActor, recipeId:
   );
 }
 
+/** 同兩個人今天（不分誰發誰接）是否已經完成過別張單；職業經驗一天只算一次 */
+async function pairedToday(client: Client, doc: CommissionDoc, helperId: string): Promise<boolean> {
+  const since = DateTime.now().setZone(town.timezone).startOf("day").toJSDate();
+  const done = await client.commissionsCollection.countDocuments({
+    guildId: doc.guildId,
+    commission_id: { $ne: doc.commission_id },
+    status: "done",
+    settled_at: { $gte: since },
+    $or: [
+      { requesterId: doc.requesterId, helperId },
+      { requesterId: helperId, helperId: doc.requesterId },
+    ],
+  });
+  return done > 0;
+}
+
 /** settling 超過這麼久就當作中斷了 */
 const STUCK_MS = 10 * 60 * 1000;
 
@@ -346,7 +363,8 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
 
 async function addSharpen(client: Client, userId: string, guildId: string) {
   await apService.getOrCreateTownProfile(client, userId, guildId);
-  await client.townProfilesCollection.updateOne({ userId, guildId }, { $inc: { sharpen_trips: perks().sharpenTrips } });
+  // 重新補滿，不累加
+  await client.townProfilesCollection.updateOne({ userId, guildId }, { $set: { sharpen_trips: perks().sharpenTrips } });
 }
 
 async function doGear(client: Client, helper: CommissionActor, doc: CommissionDoc): Promise<Problem | null> {
@@ -421,8 +439,11 @@ export async function accept(client: Client, helper: CommissionActor, id: string
 
   await track(client, doc, { delivered: true });
   await payHelper(client, { ...doc, helperId: helper.userId }, helper);
-  await jobService.addXp(client, helper.userId, helper.guildId, doc.kind === "repair" ? town.jobs.xp.repair : town.jobs.xp.delivery);
-  await jobService.addXp(client, doc.requesterId, doc.guildId, town.jobs.xp.commissionDone, "merchant");
+  if (!(await pairedToday(client, doc, helper.userId))) {
+    const xp = doc.kind === "repair" ? town.jobs.xp.repair : town.jobs.xp.delivery;
+    await jobService.addXp(client, helper.userId, helper.guildId, xp);
+    await jobService.addXp(client, doc.requesterId, doc.guildId, town.jobs.xp.commissionDone, "merchant");
+  }
   fireImmediateCheck(client, { guildId: doc.guildId, senderId: doc.requesterId, recipientId: helper.userId });
   return { ok: true, doc };
 }

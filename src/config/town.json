@@ -195,7 +195,7 @@
         "bigPotYield": 2,
         "fineYield": 1
       },
-      "npc": { "ration": 3000, "toolbox": 8000 },
+      "npc": { "ration": 1000, "toolbox": 1500 },
       "perks": {
         "artisanRepairBonusPct": 0.2,
         "solidRepairBonusPct": 0.35,
@@ -216,13 +216,14 @@
       "enabled": true,
       "legs": 3,
       "ttlMs": 172800000,
+      "emptyTtlMs": 21600000,
       "soloDelayMs": 7200000,
       "maxOpenPerGuild": 5,
       "depths": [1, 3, 5],
       "legFee": { "1": 100, "2": 160, "3": 270, "4": 440, "5": 670 },
       "battlesPerLeg": 3,
       "legBoost": [0, 0.1, 0.2],
-      "legBoostByDepth": { "5": [0, 0.1, 0.4] },
+      "legBoostByFloor": { "5": [0, 0.1, 0.4] },
       "legPortions": 2.5,
       "failKeepPct": 0.3,
       "ownSharePct": 0.7,
@@ -238,7 +239,7 @@
       "finales": {
         "vault": { "boost": 0.3, "rareMult": 2 },
         "safe": {},
-        "rescue": { "yield": -0.5 }
+        "rescue": { "yield": -0.5, "share": 0.5 }
       },
       "food": { "bento": 0.2, "fine": 0.35, "ration": 0.1 },
       "conditions": {

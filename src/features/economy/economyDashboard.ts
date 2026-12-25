@@ -1012,7 +1012,7 @@ export const MARKET_GROUPS = {
   auction: ["auction_bid", "auction_payout", "auction_refund"],
   commission: ["commission_escrow", "commission_payout", "commission_refund"],
   caravan: ["caravan_escrow", "caravan_payout", "caravan_refund", "constable_bonus"],
-  town: ["town_quest", "town_refund", "town_job_switch", "town_gear", "expedition_fee"],
+  town: ["town_quest", "town_refund", "town_job_switch", "town_gear", "expedition_fee", "expedition_refund"],
   market: ["market_buy", "market_escrow", "market_bid", "market_payout", "market_refund", "bulk_escrow", "bulk_payout", "bulk_refund", "bulk_sell_buy", "bulk_sell_payout", "listing_fee", "renew_fee"],
   barter: ["barter_fee", "swap_fee"],
   transfer: ["transfer_in", "transfer_out"],

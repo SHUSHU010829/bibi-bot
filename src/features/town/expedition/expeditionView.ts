@@ -8,18 +8,18 @@ import {
 } from "discord.js";
 import { dungeon, town } from "../../../config";
 import { COIN_EMOJI } from "../../../constants/coin";
-import type { ExpeditionDoc, ExpeditionLeg, GearKey } from "../../../types/db";
+import type { ExpeditionDoc, ExpeditionLeg, ExpeditionTactic, GearKey } from "../../../types/db";
 import { TOWN_COLOR, OK_COLOR, text, divider, relTime } from "../uiCommon";
 import { JOBS } from "../jobs/jobRules";
 import { gearLabel, gearLine, GEAR } from "../jobs/gearLabels";
 import { fieldLabel } from "../sortie/labels";
-import { cfg, conditionDef, relayBonus, tacticDesc, tacticsFor, CONDITIONS, TACTICS } from "./expeditionRules";
+import { cfg, conditionDef, relayBonus, tacticDesc, CONDITIONS, TACTICS } from "./expeditionRules";
 import { legFee, type Choice, type LegResult, type Settlement } from "./expeditionService";
 
 export const EXPEDITION_PREFIX = "expedition_";
 export const expeditionId = (ownerId: string, ...parts: string[]) => `${EXPEDITION_PREFIX}${ownerId}_${parts.join("_")}`;
 
-export const choiceParts = (c: Choice) => [c.tactic, c.food ?? "-", c.kit ?? "-"];
+export const choiceParts = (c: Choice) => [c.tactic, c.food ?? "-", c.kit ?? "-", String(c.floor ?? "-"), String(c.leg)];
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const signed = (v: number) => (v >= 0 ? `+${pct(v)}` : `−${pct(-v)}`);
@@ -57,7 +57,7 @@ function summary(doc: ExpeditionDoc): string {
       for (let i = next + 1; i < cfg().legs; i += 1) lines.push(`-# 第 ${i + 1} 棒：${conditionLine(doc, i)}`);
     }
     lines.push(
-      `-# ${relTime(doc.expires_at.getTime())} 截止　·　一棒 ${town.actionPoints.tripCost} 行動力＋裝備費（照你打的樓層，最多 ${legFee(doc.depth).toLocaleString()}）`,
+      `-# ${relTime(doc.expires_at.getTime())} ${next ? "截止" : "前沒人打第一棒就取消"}　·　一棒 ${town.actionPoints.tripCost} 行動力＋裝備費（照你打的樓層，最多 ${legFee(doc.depth).toLocaleString()}）`,
     );
   }
   return lines.join("\n");
@@ -122,41 +122,65 @@ export function buildPrep(
   choice: Choice,
   {
     floor,
+    reach,
     winRate,
     boost,
     countered,
-    veteran,
+    tactics,
     gear,
+    notice,
   }: {
     floor: number;
+    reach: number;
     winRate: number;
     boost: number;
     countered: boolean;
-    veteran: boolean;
+    tactics: ExpeditionTactic[];
     gear: Partial<Record<GearKey, number>>;
+    notice?: string;
   },
 ): ContainerBuilder {
   const index = doc.legs.length;
   const id = (action: string) => expeditionId(ownerId, action, doc.exp_id, ...choiceParts(choice));
   const lines = [
     `## 🏃 第 ${index + 1} 棒　${title(doc)}`,
+    ...(notice ? [notice] : []),
     conditionLine(doc, index),
     `你打 **${floor}F**，3 場連戰。怪物加成 **${signed(boost)}**，三連勝機率 **${pct(winRate)}**。`,
     `-# 打輸只保留這一棒收穫的 ${pct(cfg().failKeepPct)}。`,
   ];
   if (countered) lines.push("✨ 你的職業剋制這段路況。");
-  if (floor < doc.depth) lines.push(`-# 這是 ${doc.depth}F 的團，你的收穫照 ${floor}F 算。`);
-  return new ContainerBuilder()
+  if (floor < reach) lines.push(`-# 自選淺樓層：裝備費和收穫照 ${floor}F 算，這一棒不出稀有素材。`);
+  else if (floor < doc.depth) lines.push(`-# 這是 ${doc.depth}F 的團，你的收穫照 ${floor}F 算。`);
+  const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
     .addTextDisplayComponents(text(lines.join("\n")))
-    .addSeparatorComponents(divider())
+    .addSeparatorComponents(divider());
+  if (reach > 1) {
+    container.addActionRowComponents(
+      new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
+        new StringSelectMenuBuilder()
+          .setCustomId(id("floor"))
+          .setPlaceholder("要打幾樓")
+          .addOptions(
+            Array.from({ length: reach }, (_, i) => reach - i).map((f) => ({
+              value: String(f),
+              label: `打 ${f}F`,
+              description: `裝備費 ${legFee(f).toLocaleString()}${f < reach ? "，不出稀有素材" : ""}`,
+              default: f === floor,
+            })),
+          ),
+      ),
+    );
+  }
+  return container
     .addActionRowComponents(
       new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
         new StringSelectMenuBuilder()
           .setCustomId(id("tactic"))
           .setPlaceholder("選戰術")
           .addOptions(
-            tacticsFor(index, veteran).map((key) => ({
+            tactics.map((key) => ({
               value: key,
               label: TACTICS[key].name,
               emoji: TACTICS[key].emoji,
@@ -199,7 +223,10 @@ export function buildLegReport(result: LegResult): ContainerBuilder {
     .addTextDisplayComponents(
       text(`## 🗺️ ${title(doc)}\n${legLine(leg, doc.legs.length - 1)}\n${leg.report.join("\n")}`),
     );
-  const bonus = Object.keys(leg.bonus.items).length || leg.bonus.coins ? `\n剋制加給：${haulText(leg.bonus.items, leg.bonus.coins)}` : "";
+  const bonus = [
+    Object.keys(leg.bonus.items).length || leg.bonus.coins ? `\n剋制加給：${haulText(leg.bonus.items, leg.bonus.coins)}` : "",
+    leg.held ? `\n開路獎勵：${haulText(leg.held.items, leg.held.coins)}（下一棒打贏才入帳）` : "",
+  ].join("");
   container.addTextDisplayComponents(text(`帶到：${haulText(leg.items, leg.coins)}${bonus}`));
   if (doc.legs.length < cfg().legs) {
     container
@@ -213,6 +240,9 @@ export function buildLegReport(result: LegResult): ContainerBuilder {
 export function buildResult({ doc, payouts, mentors }: Settlement): ContainerBuilder {
   const bonus = relayBonus(doc.legs);
   const head = [`## 🏁 ${title(doc)}結束`, ...doc.legs.map(legLine)];
+  doc.legs.forEach((leg, i) => {
+    if (leg.held) head.push(`-# 第 ${i + 1} 棒的開路獎勵：${doc.legs[i + 1]?.won ? "入帳" : "下一棒沒打贏，落空"}`);
+  });
   if (bonus) head.push(`-# 接力加成 +${pct(bonus)}`);
   const lines = payouts.map(
     (p) => `<@${p.userId}>${mentors.includes(p.userId) ? `（帶人 +${pct(cfg().mentorBonus)}）` : ""}\n${haulText(p.items, p.coins)}`,

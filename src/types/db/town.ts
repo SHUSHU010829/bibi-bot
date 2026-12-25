@@ -186,7 +186,12 @@ export interface CaravanDoc {
   /** 結算要發的每一筆，發過的標 paid */
   payouts?: { userId: string; amount: number; paid: boolean }[];
   /** 公告用；中斷後補發完才貼得出結果 */
-  summary?: { outcome: CaravanOutcome; ownerPay: number; escortPays: { userId: string; pay: number }[] };
+  summary?: {
+    outcome: CaravanOutcome;
+    ownerPay: number;
+    escortPays: { userId: string; pay: number }[];
+    raiderPays?: { userId: string; pay: number; capped: boolean }[];
+  };
 }
 
 export type ExpeditionCondition = "calm" | "rocks" | "miasma" | "beasts" | "market" | "treasure";
@@ -202,6 +207,10 @@ export interface ExpeditionLeg {
   /** 剋制路況的加給，整份歸接這一棒的人 */
   bonus: { items: Record<string, number>; coins: number };
   /** 打輸被扣掉的部分，「護送回城」可以救回 */
+  /** 開路的加成，下一棒打贏才入帳 */
+  held?: { items: Record<string, number>; coins: number };
+  /** 這個人最深打不到遠征深度（帶人加給看這個，不看自選樓層） */
+  junior?: boolean;
   lost: { items: Record<string, number>; coins: number };
   report: string[];
 }
@@ -220,6 +229,10 @@ export interface ExpeditionDoc {
   legs: ExpeditionLeg[];
   status: "open" | "running" | "settling" | "done";
   running_by: string | null;
+  /** 這一棒已經扣掉、還沒記成戰績的東西；放開認領時要退 */
+  pending?: { ap: number; gear: GearKey[]; fee: number };
+  /** 帶人加給名單，結算中斷重跑時沿用 */
+  mentors?: string[];
   running_at: Date | null;
   last_leg_at: Date | null;
   created_at: Date;

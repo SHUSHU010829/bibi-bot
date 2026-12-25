@@ -12,6 +12,7 @@ import * as hpService from "../../dungeon/hpService";
 import * as dungeonService from "../../mining/dungeonService";
 import { getOrCreate } from "../../mining/miningProfile";
 import logger = require("../../../utils/logger");
+import { quotaKey, withUserLock } from "../../../utils/userLock";
 import * as apService from "../apService";
 import { applySellTaper } from "../sellTaper";
 import { capItems } from "../deliver";
@@ -49,7 +50,7 @@ export const legFee = (depth: number): number => (cfg().legFee as Record<string,
 export const get = (client: Client, guildId: string, id: string) =>
   client.expeditionsCollection.findOne({ guildId, exp_id: id });
 
-export const listOpen = (client: Client, guildId: string, limit = 3) =>
+export const listOpen = (client: Client, guildId: string, limit = cfg().maxOpenPerGuild) =>
   client.expeditionsCollection
     .find({ guildId, status: { $in: ["open", "running"] }, expires_at: { $gt: new Date() } })
     .sort({ expires_at: 1 })
@@ -111,7 +112,8 @@ export async function open(
     running_at: null,
     last_leg_at: null,
     created_at: new Date(),
-    expires_at: new Date(Date.now() + cfg().ttlMs),
+    // 沒人打第一棒的團只留一下子，免得佔住名額
+    expires_at: new Date(Date.now() + cfg().emptyTtlMs),
     settled_at: null,
   };
   const state = await jobService.getState(client, userId, guildId);
@@ -124,13 +126,30 @@ export interface Choice {
   tactic: ExpeditionTactic;
   food: GearKey | null;
   kit: GearKey | null;
+  /** null = 打得到的最深層 */
+  floor: number | null;
+  /** 畫面是第幾棒的（從 0 起） */
+  leg: number;
 }
 
-const modsFor = (doc: ExpeditionDoc, job: JobState, choice: Choice): LegMods => {
+/** 這一棒實際打幾樓：可以自己選淺的，不能超過打得到的 */
+export const floorFor = (choice: Pick<Choice, "floor">, reach: number) =>
+  choice.floor && choice.floor >= 1 && choice.floor < reach ? Math.floor(choice.floor) : reach;
+
+export const tacticsNow = (doc: ExpeditionDoc, job: JobState, lowered: boolean, veteran = true) =>
+  tacticsFor(doc.legs.length, {
+    veteran,
+    revealed: doc.revealed || hasTalent(job, "guide"),
+    hasLoss: doc.legs.some((l) => !l.won),
+    lowered,
+  });
+
+const modsFor = (doc: ExpeditionDoc, job: JobState, choice: Choice, reach: number): LegMods => {
+  const floor = floorFor(choice, reach);
   const index = doc.legs.length;
   return legMods({
     legIndex: index,
-    depth: doc.depth,
+    floor,
     condition: doc.conditions[index],
     previous: doc.legs[index - 1]?.tactic ?? null,
     tactic: choice.tactic,
@@ -140,12 +159,14 @@ const modsFor = (doc: ExpeditionDoc, job: JobState, choice: Choice): LegMods => 
     hunterEase: hasTalent(job, "hunter") ? perks().hunterEase : 0,
     explorerYield: hasTalent(job, "explorer") ? perks().explorerYield : 0,
     rareMult: rareMultOf(job),
+    lowered: floor < reach,
   });
 };
 
 /** 這個人現在能不能接下一棒 */
 export async function canRun(client: Client, actor: ExpeditionActor, doc: ExpeditionDoc): Promise<Problem | null> {
   const { userId, guildId } = actor;
+  if (!cfg().enabled) return { title: "遠征暫時關閉", detail: "現在不能接棒。", hint: "已完成的棒次到期會照算。" };
   if (doc.status === "running") return { title: "有人正在打這一棒", detail: "等他打完。", hint: "幾秒後再按一次。" };
   if (doc.status !== "open" || doc.expires_at.getTime() <= Date.now() || doc.legs.length >= cfg().legs) {
     return { title: "這趟遠征結束了", detail: "已經走完或過期。", hint: "看看其他團，或自己開一團。" };
@@ -178,12 +199,18 @@ export async function canRun(client: Client, actor: ExpeditionActor, doc: Expedi
 export const isVeteran = async (client: Client, userId: string, guildId: string) =>
   !!(await client.expeditionsCollection.findOne({ guildId, "legs.userId": userId }));
 
-export async function preview(client: Client, actor: ExpeditionActor, doc: ExpeditionDoc, choice: Choice) {
+/** 出發前畫面要的資訊。戰術在目前條件下不能用時換成第一個能用的。 */
+export async function preview(client: Client, actor: ExpeditionActor, doc: ExpeditionDoc, wanted: Choice) {
   const job = await jobService.getState(client, actor.userId, actor.guildId);
-  const mods = modsFor(doc, job, choice);
-  const floor = await runnerFloor(client, actor.userId, actor.guildId, doc.depth);
+  const reach = await runnerFloor(client, actor.userId, actor.guildId, doc.depth);
+  const floor = floorFor(wanted, reach);
+  const veteran = await isVeteran(client, actor.userId, actor.guildId);
+  const tactics = tacticsNow(doc, job, floor < reach, veteran);
+  const choice: Choice = tactics.includes(wanted.tactic) ? wanted : { ...wanted, tactic: tactics[0] };
+  const mods = modsFor(doc, job, choice, reach);
   const winRate = await dungeonRun.winOdds(client, actor, { theme: doc.theme, floor }, mods.boost);
-  return { mods, floor, winRate, job, gear: await jobService.gearOf(client, actor.userId, actor.guildId) };
+  const gear = await jobService.gearOf(client, actor.userId, actor.guildId);
+  return { choice, tactics, mods, floor, reach, winRate, gear };
 }
 
 const scale = (haul: SortieHaul, pct: number) => {
@@ -205,6 +232,23 @@ const minus = (a: { items: Record<string, number>; coins: number }, b: { items: 
   return { items, coins: a.coins - b.coins };
 };
 
+/** 把認領中的棒次放回去，扣掉的行動力、道具、裝備費一起退。只有真的放開的那一次會退。 */
+async function releaseClaim(client: Client, guildId: string, filter: Record<string, unknown>): Promise<void> {
+  const before = await client.expeditionsCollection.findOneAndUpdate(
+    filter,
+    { $set: { status: "open", running_by: null, running_at: null }, $unset: { pending: "" } },
+    { returnDocument: "before" },
+  );
+  const userId = before?.running_by;
+  const pending = before?.pending;
+  if (!userId || !pending) return;
+  if (pending.ap) await apService.refund(client, { userId, guildId }, pending.ap);
+  for (const key of pending.gear) await jobService.addGear(client, userId, guildId, key, 1);
+  if (pending.fee) {
+    await grantCoins(client, { userId, guildId, amount: pending.fee, source: "expedition_refund", meta: { expId: before.exp_id } });
+  }
+}
+
 export interface LegResult {
   doc: ExpeditionDoc;
   leg: ExpeditionLeg;
@@ -223,27 +267,25 @@ export async function runLeg(
   const problem = await canRun(client, actor, doc);
   if (problem) return { ok: false, problem };
   const index = doc.legs.length;
-  if (!tacticsFor(index).includes(choice.tactic)) return fail("戰術不能用在這一棒", "請重新選。", "按「接下一棒」重開。");
+  if (choice.leg !== index) return fail("這一棒剛被接走", "路況已經不一樣了。", "按「接下一棒」看新的。");
+  const reach = await runnerFloor(client, userId, guildId, doc.depth);
+  const floor = floorFor(choice, reach);
+  if (!tacticsNow(doc, await jobService.getState(client, userId, guildId), floor < reach).includes(choice.tactic)) {
+    return fail("戰術不能用在這一棒", "請重新選。", "按「接下一棒」重開。");
+  }
 
+  const claimedAt = new Date();
   const claimed = await client.expeditionsCollection.updateOne(
     { exp_id: id, status: "open", legs: { $size: index } },
-    { $set: { status: "running", running_by: userId, running_at: new Date() } },
+    { $set: { status: "running", running_by: userId, running_at: claimedAt, pending: { ap: 0, gear: [], fee: 0 } } },
   );
   if (!claimed.modifiedCount) return fail("慢了一步", "這一棒剛剛被別人接走了。", "看看下一棒。");
 
-  const release = () =>
-    client.expeditionsCollection.updateOne(
-      { exp_id: id, status: "running", running_by: userId },
-      { $set: { status: "open", running_by: null, running_at: null } },
-    );
+  const mine = { exp_id: id, status: "running" as const, running_by: userId, running_at: claimedAt };
+  const release = () => releaseClaim(client, guildId, mine);
   const cost = town.actionPoints.tripCost;
   // 裝備費照自己打的樓層收，低階的人接深團不用付深團的價
-  const fee = legFee(await runnerFloor(client, userId, guildId, doc.depth));
-  const balance = (await client.userCoinsCollection.findOne({ userId, guildId }))?.totalCoins || 0;
-  if (balance < fee) {
-    await release();
-    return fail("逼幣不夠", `這一棒的裝備費要 ${n(fee)}，目前 ${n(balance)}。`, "先賺一些再來。");
-  }
+  const fee = legFee(floor);
   const spent = await apService.spend(client, actor, cost);
   if (!spent.ok) {
     await release();
@@ -251,20 +293,37 @@ export async function runLeg(
       ? fail("行動力不夠", `一棒要 ${cost} 點，目前 ${spent.status.ap} 點。`, "每小時回 1 點，或用行動力補給。")
       : fail("剛剛同時有別的操作", "行動力沒有扣。", "請再按一次。");
   }
+  await client.expeditionsCollection.updateOne(mine, { $set: { "pending.ap": cost } });
 
-  const taken: GearKey[] = [];
-  const giveBack = async () => {
-    for (const key of taken) await jobService.addGear(client, userId, guildId, key, 1);
-    await apService.refund(client, actor, cost);
-    await release();
-  };
   for (const key of [choice.food, choice.kit]) {
     if (!key) continue;
     if (!(await jobService.takeGear(client, userId, guildId, key))) {
-      await giveBack();
+      await release();
       return fail("道具不夠", "你選的道具已經用完了。", "重新按「接下一棒」。");
     }
-    taken.push(key);
+    await client.expeditionsCollection.updateOne(mine, { $push: { "pending.gear": key } });
+  }
+
+  // 開打前就扣裝備費：打鬥期間把錢花掉也不會欠著
+  const short = await withUserLock(quotaKey(guildId, userId), async () => {
+    const balance = (await client.userCoinsCollection.findOne({ userId, guildId }))?.totalCoins || 0;
+    if (balance < fee) return balance;
+    const paid = await grantCoins(client, {
+      userId,
+      guildId,
+      username: actor.username,
+      member: actor.member,
+      amount: -fee,
+      source: "expedition_fee",
+      meta: { expId: id },
+    });
+    if (!paid) return balance;
+    await client.expeditionsCollection.updateOne(mine, { $set: { "pending.fee": fee } });
+    return null;
+  });
+  if (short !== null) {
+    await release();
+    return fail("逼幣不夠", `這一棒的裝備費要 ${n(fee)}，目前 ${n(short)}。`, "先賺一些再來。");
   }
 
   let leg: ExpeditionLeg;
@@ -272,8 +331,7 @@ export async function runLeg(
   let xp = 0;
   try {
     const job = await jobService.getState(client, userId, guildId);
-    const mods = modsFor(doc, job, choice);
-    const floor = await runnerFloor(client, userId, guildId, doc.depth);
+    const mods = modsFor(doc, job, choice, reach);
     const spot = { theme: doc.theme, floor };
     const haul = emptyHaul();
     const battle = await dungeonRun.runBattles(client, actor, haul, spot, mods.boost, null, { recordFloor: false });
@@ -293,6 +351,7 @@ export async function runLeg(
     const full = scale(haul, 1);
     const kept = won ? full : scale(haul, cfg().failKeepPct);
     const bonus = won && mods.bonusPct ? scale(haul, mods.bonusPct) : { items: {}, coins: 0 };
+    const held = won && mods.heldPct ? scale(haul, mods.heldPct) : undefined;
     const report = [...battle.lines];
     if (mods.countered) report.push("✨ 你的職業剛好剋制這段路況");
     leg = {
@@ -303,38 +362,35 @@ export async function runLeg(
       items: kept.items,
       coins: kept.coins,
       bonus,
+      ...(held ? { held } : {}),
+      junior: reach < doc.depth,
       lost: won ? { items: {}, coins: 0 } : minus(full, kept),
       report,
     };
     revealed = revealed || choice.tactic === "scout" || hasTalent(job, "guide");
   } catch (error) {
-    await giveBack();
+    await release();
     throw error;
   }
 
-  const paid = fee
-    ? await grantCoins(client, {
-        userId,
-        guildId,
-        username: actor.username,
-        member: actor.member,
-        amount: -fee,
-        source: "expedition_fee",
-        meta: { expId: id },
-      }).catch((e) => logger.error(`expedition ${id} 裝備費 ${userId}: ${e}`))
-    : true;
-  if (!paid) logger.warn(`expedition ${id}: ${userId} 裝備費沒扣到`);
-
   const done = index + 1 >= cfg().legs;
   const written = await client.expeditionsCollection.findOneAndUpdate(
-    { exp_id: id, status: "running", running_by: userId },
+    mine,
     {
       $push: { legs: leg },
-      $set: { status: done ? "settling" : "open", running_by: null, running_at: null, last_leg_at: new Date(), revealed },
+      $set: {
+        status: done ? "settling" : "open",
+        running_by: null,
+        running_at: null,
+        last_leg_at: new Date(),
+        revealed,
+        ...(index === 0 ? { expires_at: new Date(doc.created_at.getTime() + cfg().ttlMs) } : {}),
+      },
+      $unset: { pending: "" },
     },
     { returnDocument: "after" },
   );
-  if (!written) return fail("這一棒沒記上", "遠征狀態中途改變了。", "打 /鎮 看目前狀態。");
+  if (!written) return fail("這一棒沒記上", "打太久被系統收回了，扣掉的東西會退給你。", "打 /鎮 看目前狀態。");
 
   await jobService.addXp(client, userId, guildId, town.jobs.xp.expeditionLeg);
   if (xp > 0) {
@@ -353,7 +409,8 @@ export interface Settlement {
 
 /** 隊裡有人打得比遠征深度淺時，其他人拿帶人加給（每週有次數上限） */
 async function claimMentors(client: Client, doc: ExpeditionDoc): Promise<Set<string>> {
-  const juniors = new Set(doc.legs.filter((l) => l.floor < doc.depth).map((l) => l.userId));
+  if (doc.mentors) return new Set(doc.mentors);
+  const juniors = new Set(doc.legs.filter((l) => l.junior).map((l) => l.userId));
   const mentors = new Set<string>();
   if (!juniors.size) return mentors;
   const week = currentWeek();
@@ -370,6 +427,7 @@ async function claimMentors(client: Client, doc: ExpeditionDoc): Promise<Set<str
     );
     if (res.modifiedCount) mentors.add(userId);
   }
+  await client.expeditionsCollection.updateOne({ exp_id: doc.exp_id }, { $set: { mentors: [...mentors] } });
   return mentors;
 }
 
@@ -422,30 +480,38 @@ async function payOut(client: Client, doc: ExpeditionDoc): Promise<void> {
 /** 到期的照已完成的棒次發獎；中斷的接回去。回傳要補公告的結果。 */
 export async function sweep(client: Client): Promise<Settlement[]> {
   const stale = new Date(Date.now() - STUCK_MS);
-  await client.expeditionsCollection.updateMany(
-    { status: "running", running_at: { $lt: stale } },
-    { $set: { status: "open", running_by: null, running_at: null } },
-  );
   const results: Settlement[] = [];
+  const each = async (docs: ExpeditionDoc[], work: (doc: ExpeditionDoc) => Promise<void>) => {
+    for (const doc of docs) {
+      await work(doc).catch((e) => logger.error(`expedition ${doc.exp_id} 收尾: ${e}`));
+    }
+  };
+
+  const running = await client.expeditionsCollection.find({ status: "running", running_at: { $lt: stale } }).limit(20).toArray();
+  await each(running, (doc) =>
+    releaseClaim(client, doc.guildId, { exp_id: doc.exp_id, status: "running", running_at: doc.running_at }),
+  );
+
   const stuck = await client.expeditionsCollection.find({ status: "settling", last_leg_at: { $lt: stale } }).limit(20).toArray();
-  for (const doc of stuck) {
+  await each(stuck, async (doc) => {
     logger.warn(`expedition ${doc.exp_id} 停在 settling，補處理`);
     if (doc.payouts) {
       await payOut(client, doc);
-      results.push({ doc, payouts: doc.payouts, mentors: [] });
+      results.push({ doc, payouts: doc.payouts, mentors: doc.mentors ?? [] });
     } else {
       results.push(await distribute(client, doc));
     }
-  }
+  });
+
   const expired = await client.expeditionsCollection.find({ status: "open", expires_at: { $lte: new Date() } }).limit(20).toArray();
-  for (const doc of expired) {
+  await each(expired, async (doc) => {
     const claimed = await client.expeditionsCollection.updateOne(
       { exp_id: doc.exp_id, status: "open" },
       // last_leg_at 讓中斷補處理認得這筆
       { $set: { status: doc.legs.length ? "settling" : "done", last_leg_at: new Date(), ...(doc.legs.length ? {} : { settled_at: new Date() }) } },
     );
     if (claimed.modifiedCount && doc.legs.length) results.push(await distribute(client, doc));
-  }
+  });
   return results;
 }
 

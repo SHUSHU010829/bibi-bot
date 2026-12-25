@@ -65,7 +65,10 @@ async function boardView(
   return v2(buildBoard(actor.userId, { tab, page, pages, services, wants, notice }));
 }
 
-function rewardModal(ownerId: string, kind: CommissionKind, target: string) {
+async function rewardModal(client: Client, actor: commission.CommissionActor, kind: CommissionKind, target: string) {
+  const job = await jobService.getState(client, actor.userId, actor.guildId);
+  const fee = job.job === "merchant" ? "免手續費" : "另收手續費";
+  const ownerId = actor.userId;
   return new ModalBuilder()
     .setCustomId(commissionId(ownerId, "reward", kind, target))
     .setTitle(kind === "repair" ? "代修委託" : kind === "meal" ? "訂便當" : "訂遠征道具")
@@ -73,7 +76,7 @@ function rewardModal(ownerId: string, kind: CommissionKind, target: string) {
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("reward")
-          .setLabel(`酬金（${rewardHint()}，另收手續費）`)
+          .setLabel(`酬金（${rewardHint()}，${fee}）`)
           .setStyle(TextInputStyle.Short)
           .setRequired(true)
           .setMaxLength(9),
@@ -124,14 +127,14 @@ async function handleComponent(
 
   // 酬金表單必須是第一個回應，不能先 defer
   if (action === "repairslot" && interaction.isStringSelectMenu()) {
-    return interaction.showModal(rewardModal(ownerId, "repair", interaction.values[0]));
+    return interaction.showModal(await rewardModal(client, actor, "repair", interaction.values[0]));
   }
   if (action === "recipe" && interaction.isStringSelectMenu()) {
-    return interaction.showModal(rewardModal(ownerId, "meal", interaction.values[0]));
+    return interaction.showModal(await rewardModal(client, actor, "meal", interaction.values[0]));
   }
   if (action === "gearitem" && interaction.isStringSelectMenu()) {
     const item = interaction.values[0];
-    return interaction.showModal(rewardModal(ownerId, item === "kit" ? "kit" : "bento", item));
+    return interaction.showModal(await rewardModal(client, actor, item === "kit" ? "kit" : "bento", item));
   }
 
   // 面板上的按鈕是自己看得到的版面；從公開面板進來要另開一則

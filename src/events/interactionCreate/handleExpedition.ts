@@ -32,19 +32,24 @@ function cycle(current: GearKey | null, keys: GearKey[], gear: Partial<Record<Ge
   return owned[next] ?? null;
 }
 
-async function prepView(client: Client, actor: expedition.ExpeditionActor, doc: ExpeditionDoc, choice: expedition.Choice) {
-  const [info, veteran] = await Promise.all([
-    expedition.preview(client, actor, doc, choice),
-    expedition.isVeteran(client, actor.userId, actor.guildId),
-  ]);
+async function prepView(
+  client: Client,
+  actor: expedition.ExpeditionActor,
+  doc: ExpeditionDoc,
+  choice: expedition.Choice,
+  notice?: string,
+) {
+  const info = await expedition.preview(client, actor, doc, choice);
   return v2(
-    buildPrep(actor.userId, doc, choice, {
+    buildPrep(actor.userId, doc, info.choice, {
       floor: info.floor,
+      reach: info.reach,
       winRate: info.winRate,
       boost: info.mods.boost,
       countered: info.mods.countered,
-      veteran,
+      tactics: info.tactics,
       gear: info.gear,
+      notice,
     }),
   );
 }
@@ -53,6 +58,8 @@ const defaultChoice = (doc: ExpeditionDoc): expedition.Choice => ({
   tactic: tacticsFor(doc.legs.length)[0],
   food: null,
   kit: null,
+  floor: null,
+  leg: doc.legs.length,
 });
 
 async function handleExpedition(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
@@ -117,7 +124,7 @@ async function handleExpedition(client: Client, interaction: ButtonInteraction |
       return await interaction.followUp({ ...v2(buildRecruit(result.doc)), allowedMentions: NO_PING });
     }
 
-    const [id, tactic, foodRaw, kitRaw] = rest;
+    const [id, tactic, foodRaw, kitRaw, floorRaw, legRaw] = rest;
     const doc = await expedition.get(client, actor.guildId, id);
     if (!doc || doc.status !== "open" || doc.legs.length >= doc.conditions.length) {
       return await interaction.editReply(await list("❌ 那一棒已經被接走，或遠征結束了。"));
@@ -133,12 +140,24 @@ async function handleExpedition(client: Client, interaction: ButtonInteraction |
       tactic: tactic as ExpeditionTactic,
       food: FOOD_KEYS.includes(foodRaw as GearKey) ? (foodRaw as GearKey) : null,
       kit: KIT_KEYS.includes(kitRaw as GearKey) ? (kitRaw as GearKey) : null,
+      floor: Number(floorRaw) || null,
+      leg: Number(legRaw),
     };
-    // 這張畫面停著的期間，棒次可能已經往後了
-    if (!tacticsFor(doc.legs.length).includes(choice.tactic)) choice.tactic = tacticsFor(doc.legs.length)[0];
+    // 這張畫面停著的期間，棒次已經往後了：重畫，不扣任何東西
+    if (choice.leg !== doc.legs.length) {
+      const problem = await expedition.canRun(client, actor, doc);
+      if (problem) return await interaction.followUp(problemView(problem));
+      return await interaction.editReply(
+        await prepView(client, actor, doc, defaultChoice(doc), "⚠️ 上一棒剛被接走，路況變了，請重新確認。"),
+      );
+    }
 
     if (action === "tactic" && interaction.isStringSelectMenu()) {
       choice.tactic = interaction.values[0] as ExpeditionTactic;
+      return await interaction.editReply(await prepView(client, actor, doc, choice));
+    }
+    if (action === "floor" && interaction.isStringSelectMenu()) {
+      choice.floor = Number(interaction.values[0]) || null;
       return await interaction.editReply(await prepView(client, actor, doc, choice));
     }
     if (action === "food" || action === "kit") {
