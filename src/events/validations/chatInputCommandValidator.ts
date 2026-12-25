@@ -66,9 +66,24 @@ async function safeReply(
   }
 }
 
+// 「信箱 待收」這種完整名稱；沒有子指令就只有指令名
+function fullCommandName(interaction: ChatInputCommandInteraction) {
+  try {
+    return [
+      interaction.commandName,
+      interaction.options.getSubcommandGroup(false),
+      interaction.options.getSubcommand(false),
+    ].filter(Boolean).join(" ");
+  } catch {
+    return interaction.commandName;
+  }
+}
+
 async function chatInputCommandValidator(client: Client, interaction: ChatInputCommandInteraction) {
   if (!interaction.isChatInputCommand()) return;
   const localCommands = getLocalCommands();
+  // 母指令執行時會改寫子指令名稱，先記下玩家實際輸入的
+  const fullName = fullCommandName(interaction);
 
   try {
     const commandObject = localCommands.find(
@@ -105,7 +120,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
           .map((id) => `<#${id}>`)
           .join("、");
         await safeReply(interaction, {
-          content: `🚫 \`/${interaction.commandName}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
+          content: `🚫 \`/${commandObject.route ? fullName : interaction.commandName}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
         });
         return;
       }
@@ -184,21 +199,10 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    recordUsage(interaction.commandName);
+    recordUsage(commandObject.route ? fullName : interaction.commandName);
     await commandObject.run(client, interaction);
   } catch (err) {
-    const sub = (() => {
-      try {
-        const group = interaction.options.getSubcommandGroup(false);
-        const name = interaction.options.getSubcommand(false);
-        return [group, name].filter(Boolean).join(" ");
-      } catch (_) {
-        return "";
-      }
-    })();
-    const cmdLabel = sub
-      ? `/${interaction.commandName} ${sub}`
-      : `/${interaction.commandName}`;
+    const cmdLabel = `/${fullName}`;
     const userLabel = `${interaction.user?.tag ?? "?"}(${interaction.user?.id ?? "?"})`;
 
     if (errCode(err) === UNKNOWN_INTERACTION) {

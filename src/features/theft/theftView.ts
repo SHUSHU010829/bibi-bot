@@ -10,7 +10,7 @@ import {
 import type { Client, SendableChannels } from "discord.js";
 import { COIN_EMOJI } from "../../constants/coin";
 import { theft } from "../../config";
-import type { HuntResult, FleeStage, FleeStepResult } from "./theftService";
+import type { HuntResult, FleeStage, FleeStepResult, SurrenderResult } from "./theftService";
 
 /** 反擊 / 認賠型事件（catchDetective 換皮）共用的結果形狀 */
 interface CatchOutcome {
@@ -28,12 +28,58 @@ function surrenderButton(): ButtonBuilder {
     .setStyle(ButtonStyle.Secondary);
 }
 
-function surrenderConfirmContainer(): ContainerBuilder {
+// 不能自首的說明：按下「自首」與確認時共用
+function surrenderDeniedContainer(result: Extract<SurrenderResult, { ok: false }>): ContainerBuilder {
+  if (result.reason === "not_wanted") {
+    return errorContainer("🕊️ 你目前沒被通緝", "清白之身，無需自首。");
+  }
+  if (result.reason === "bounty_no_surrender") {
+    return errorContainer(
+      "🎯 你被懸賞通緝，不能自首",
+      "有人花錢把你掛上通緝榜，這種懸賞沒辦法用保釋金買回自由。",
+      "只能認真躲過追捕脫罪，或潛伏熬到時效結束（賞金會進治安基金）。"
+    );
+  }
+  if (result.reason === "surrender_needs_hunt") {
+    return errorContainer(
+      "🚨 還沒被追捕過，不能自首",
+      `至少要被獵人追捕 **${result.need}** 次才能自首洗白。\n目前被追捕：**${result.have}** 次`,
+      "撐在通緝榜上等獵人出手；成功躲過一次追捕後就能按「自首」，或潛伏熬過時效取回賞金。"
+    );
+  }
+  if (result.reason === "surrender_locked") {
+    const ready = Math.floor(result.readyAt / 1000);
+    return errorContainer(
+      "🚔 剛被通緝，還不能自首",
+      `你才剛上通緝榜，警方尚未受理自首。\n可自首時間：<t:${ready}:R>（<t:${ready}:t>）`,
+      "這段空窗留給獵人出手；撐過去再按「自首」，或潛伏熬過時效取回賞金。"
+    );
+  }
+  return errorContainer("🔧 自首失敗", "系統忙碌或未啟動。", "稍後再試或呼叫舒舒。");
+}
+
+function surrenderConfirmContainer(quote: {
+  bounty: number;
+  bail: number;
+  disgorge: number;
+  refunded: number;
+}): ContainerBuilder {
+  const n = (v: number) => `**${v.toLocaleString()}** ${COIN_EMOJI}`;
+  const lines = [
+    "# 🙇 確定要自首嗎？",
+    `退回凍結賞金：${n(quote.bounty)}`,
+    `沒收保釋金：${n(quote.bail)}` +
+      (quote.disgorge > 0 ? `（含追繳歷史贓款 ${quote.disgorge.toLocaleString()}）` : ""),
+    quote.refunded >= 0
+      ? `➡️ 錢包會拿回 ${n(quote.refunded)}，通緝解除。`
+      : `⚠️ 錢包會**再被扣** ${n(-quote.refunded)}，通緝解除。`,
+    "-# 以按下確認當時的狀態為準，扣掉的拿不回來。不想自首就關掉這則訊息。",
+  ];
   return new ContainerBuilder()
     .setAccentColor(0x3498db)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "# 🙇 確定要自首嗎？\n會扣保釋金並解除通緝，退回剩下的凍結賞金。\n-# 扣掉的保釋金拿不回來。不想自首就關掉這則訊息。"
+        lines.join("\n")
       )
     )
     .addActionRowComponents(
@@ -783,6 +829,7 @@ function reportDrunkBroadcast(victimId: string): ContainerBuilder {
 export {
   surrenderButton,
   surrenderConfirmContainer,
+  surrenderDeniedContainer,
   errorContainer,
   infoContainer,
   huntResultContainer,

@@ -140,6 +140,28 @@ const RENAMED: Record<string, string> = {
   交易所: "/市集 物物交換",
 };
 
+const RENAMED_ADMIN: Record<string, string> = {
+  "give-coins": "/管理 給金幣",
+  "give-item": "/管理 給道具",
+  "economy-dashboard": "/管理 經濟",
+  "stock-event": "/管理 股市事件",
+  "level-admin": "/管理 等級",
+  "title-admin": "/管理 稱號",
+  "event-admin": "/伺服器管理 活動",
+  倒數: "/伺服器管理 倒數",
+  ticket: "/伺服器管理 票務",
+  "setup-roles": "/伺服器管理 身分組",
+  "food-admin": "/伺服器管理 食物",
+  "recommendation-admin": "/伺服器管理 推薦",
+  spawnboss: "/dev boss spawn",
+  clearboss: "/dev boss clear",
+  bosshp: "/dev boss hp",
+  bossstats: "/dev boss stats",
+  lotteryadmin: "/dev lottery",
+  "donation-admin": "/dev donation",
+  "worldevent-admin": "/dev world",
+};
+
 // 首頁「新手從這裡開始」
 const STARTERS: { name: string; sub?: string; hint: string }[] = [
   { name: "每日簽到", sub: "簽到", hint: "每天領 XP 和逼幣" },
@@ -643,11 +665,14 @@ const command: BibiCommand = {
       const targetName = interaction.options.getString("指令");
 
       if (targetName) {
-        const renamed = RENAMED[normalizeQuery(targetName)];
+        const query = normalizeQuery(targetName);
+        // 「菜單 清單」這種帶子指令的舊寫法，用第一段查
+        const oldName = query.split(/\s+/)[0];
+        const renamed = RENAMED[oldName] || (showAdmin ? RENAMED_ADMIN[oldName] : undefined);
         // 「抽籤」這類名稱還在的，直接顯示新指令本身
-        if (renamed && !visibleCommands(showAdmin).some((c) => c.name === normalizeQuery(targetName))) {
+        if (renamed && !visibleCommands(showAdmin).some((c) => c.name === oldName)) {
           return interaction.reply({
-            content: `🔁 \`/${normalizeQuery(targetName)}\` 已併到 \`${renamed}\`。`,
+            content: `🔁 \`/${oldName}\` 已併到 \`${renamed}\`。`,
             flags: MessageFlags.Ephemeral,
           });
         }
@@ -658,7 +683,7 @@ const command: BibiCommand = {
             .join("、");
           return interaction.reply({
             content:
-              `❌ 找不到指令 \`/${targetName}\`。\n` +
+              `❌ 找不到指令 \`/${query}\`。\n` +
               (hint
                 ? `你是不是要找：${hint}？`
                 : "使用 `/help` 看完整指令清單。"),

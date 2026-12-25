@@ -14,6 +14,7 @@ import * as theftProfile from "../../features/theft/theftProfile";
 import {
   errorContainer,
   surrenderConfirmContainer,
+  surrenderDeniedContainer,
   huntResultContainer,
   broadcast,
   fleeChaseContainer,
@@ -62,9 +63,14 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
     }
 
     if (id === "theft_surrender") {
-      return interaction.reply({
-        components: [surrenderConfirmContainer()],
-        flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const quote = await theftService.previewSurrender(client, {
+        guildId: interaction.guildId as string,
+        userId: interaction.user.id,
+      });
+      return interaction.editReply({
+        components: [quote.ok ? surrenderConfirmContainer(quote) : surrenderDeniedContainer(quote)],
+        flags: MessageFlags.IsComponentsV2,
       });
     }
     if (id === "theft_surrender_confirm") {

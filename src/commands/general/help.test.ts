@@ -99,3 +99,27 @@ test("/help 不對一般玩家列出管理指令", async () => {
   const categories = optionsOf(assertWithinLimits(home, "首頁"), "help_category");
   assert.ok(!categories.includes("admin"));
 });
+
+async function lookup(query: string, admin: boolean) {
+  let content = "";
+  await help.run!({} as never, {
+    user: { id: "0" },
+    memberPermissions: { has: () => admin },
+    guild: { commands: { fetch: async () => ({ size: 0, map: () => [] }) } },
+    options: { getString: () => query },
+    deferReply: async () => {},
+    reply: async (p: { content: string }) => {
+      content = p.content;
+    },
+    editReply: async () => {},
+  } as never);
+  return content;
+}
+
+test("/help 用舊名稱查得到新位置，管理指令只告訴管理員", async () => {
+  assert.match(await lookup("/菜單 清單", false), /`\/菜單` 已併到 `\/吃什麼/);
+  assert.match(await lookup("交易所 上架", false), /`\/市集 物物交換`/);
+  assert.match(await lookup("level-admin roles", true), /`\/管理 等級`/);
+  assert.doesNotMatch(await lookup("level-admin", false), /管理/);
+  assert.match(await lookup("/zzz", false), /`\/zzz`/);
+});
