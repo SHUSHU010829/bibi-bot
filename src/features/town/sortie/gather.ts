@@ -320,7 +320,7 @@ export async function gatherWork(
     });
     const amount = Math.max(
       1,
-      Math.floor(roll.baseAmount * roll.eventMult * (1 + roll.foodWorkBonus) * yieldMult),
+      Math.floor(roll.baseAmount * roll.eventMult * (1 + roll.foodWorkBonus) * yieldMult * cfg().work.payMult),
     );
     addCoins(haul, "work", amount);
     haul.xp += grantActivityXp.roll("work");

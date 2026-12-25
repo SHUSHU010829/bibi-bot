@@ -93,7 +93,8 @@
       },
       "work": {
         "shiftsPerTrip": 2,
-        "dailyTrips": 3
+        "dailyTrips": 3,
+        "payMult": 4
       }
     },
     "commission": {

@@ -99,7 +99,7 @@ const ACTIONS: Record<string, ActionDef> = {
         if (res.reason === "holding") return { tab: "gold", note: `⚠️ 金庫只有 ${fmt(res.holding)} ${U()}` };
         return { tab: "gold", note: "🔧 賣出失敗，請稍後再試" };
       }
-      return { tab: "gold", note: `✅ 賣出 **${fmt(res.units)}** ${U()}（+${fmt(res.gain)} 幣），${pnlText(res.pnl)}，金庫剩 ${fmt(res.holding)} ${U()}` };
+      return { tab: "gold", note: `✅ 賣出 **${fmt(res.units)}** ${U()}（+${fmt(res.gain)} 幣），${pnlText(res.pnl)}，金庫剩 ${fmt(res.holding)} ${U()}${res.taperNote ? `\n${res.taperNote}` : ""}` };
     },
   },
   goldrefine: {
