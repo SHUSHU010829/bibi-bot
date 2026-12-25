@@ -173,7 +173,7 @@ export async function currentCooldownAt(
   }
   if (type === "dungeon") {
     // 地下城體力滿的預估時間：拿目前 stamina + 回復速率推算到上限為止。
-    const dungeonService = require("../mining/dungeonService");
+    const dungeonService = require("../mining/dungeonService") as typeof import("../mining/dungeonService");
     const member = await fetchGuildMember(client, guildId, userId);
     return dungeonService.staminaFullAt(client, { userId, guildId, member });
   }
@@ -301,7 +301,7 @@ async function rescheduleDungeonIfNotFull(
 ) {
   const c = coll(client);
   if (!c) return false;
-  const dungeonService = require("../mining/dungeonService");
+  const dungeonService = require("../mining/dungeonService") as typeof import("../mining/dungeonService");
   const member = await fetchGuildMember(client, r.guildId, r.userId);
   const fullAt = await dungeonService
     .staminaFullAt(client, {
