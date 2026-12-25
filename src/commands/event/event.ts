@@ -16,6 +16,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("活動")
     .setDescription("成員自辦活動（自掏腰包當獎金）🎉")

@@ -1,12 +1,12 @@
-// /donation-admin — 抖內人工補發 / 查詢工具（dev only）
+// /dev donation — 抖內人工補發 / 查詢工具（dev only）
 //
-//   /donation-admin list                  列出未處理的 unmatched_donations
-//   /donation-admin grant <trade_no> <user>  把一筆 unmatched 補發給指定使用者
-//   /donation-admin info <trade_no>       查詢 donation_records / unmatched 紀錄
-//   /donation-admin direct <user> <amount> [platform] [trade_no] [note]
+//   /dev donation list                  列出未處理的 unmatched_donations
+//   /dev donation grant <trade_no> <user>  把一筆 unmatched 補發給指定使用者
+//   /dev donation info <trade_no>       查詢 donation_records / unmatched 紀錄
+//   /dev donation direct <user> <amount> [platform] [trade_no] [note]
 //                                         直接補發整套權益（公告 / DM / 加成全上）；
 //                                         免 unmatched，trade_no 留空則自動產生 MANUAL- 編號
-//   /donation-admin sku <user> <sku> [amount] [platform] [trade_no] [note] [announce]
+//   /dev donation sku <user> <sku> [amount] [platform] [trade_no] [note] [announce]
 //                                         只發商品券（連續通行證），不含金幣 / 身分組 / 加成；
 //                                         給「透過網站以外管道付款」的人補券用
 
@@ -48,6 +48,7 @@ const PLATFORM_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -196,7 +197,7 @@ async function runList(client: Client, interaction: ChatInputCommandInteraction)
 
   await interaction.editReply(
     `**未對應抖內（最新 ${docs.length} 筆）**\n\n${lines.join("\n\n")}\n\n` +
-      `用 \`/donation-admin grant <trade_no> <user>\` 補發。`,
+      `用 \`/dev donation grant <trade_no> <user>\` 補發。`,
   );
 }
 

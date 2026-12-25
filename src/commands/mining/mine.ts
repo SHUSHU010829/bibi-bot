@@ -310,7 +310,7 @@ function buildCooldownView({
   if (!notifyEnabled) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# 🔔 想冷卻結束時收到提醒？用 `/通知設定` 開啟挖礦到點通知。",
+        "-# 🔔 想冷卻結束時收到提醒？用 `/設定 通知` 開啟挖礦到點通知。",
       ),
     );
   }
@@ -596,7 +596,7 @@ async function executeMine(client: Client, interaction: CommandEntryInteraction,
     if (!notifyEnabled) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          "-# 🔔 想冷卻結束時收到提醒？用 `/通知設定` 開啟挖礦到點通知。",
+          "-# 🔔 想冷卻結束時收到提醒？用 `/設定 通知` 開啟挖礦到點通知。",
         ),
       );
     }

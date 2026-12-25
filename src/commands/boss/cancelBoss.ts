@@ -15,6 +15,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

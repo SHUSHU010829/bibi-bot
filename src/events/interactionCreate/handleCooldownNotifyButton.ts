@@ -90,12 +90,12 @@ async function handleCooldownNotifyButton(client: Client, interaction: ButtonInt
       await replyEphemeral(
         interaction,
         `🔔 已開啟${meta.label}到點通知！${note}\n` +
-          "（提醒需要你對機器人開放私訊；之後可用 `/通知設定` 集中管理通知）"
+          "（提醒需要你對機器人開放私訊；之後可用 `/設定 通知` 集中管理通知）"
       );
     } else {
       await replyEphemeral(
         interaction,
-        `🔕 已關閉${meta.label}到點通知。\n（之後可用 \`/通知設定\` 集中管理通知）`
+        `🔕 已關閉${meta.label}到點通知。\n（之後可用 \`/設定 通知\` 集中管理通知）`
       );
     }
     trackSuccess("cooldown-notify-toggle");

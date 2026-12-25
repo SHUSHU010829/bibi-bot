@@ -3,6 +3,7 @@ import type { BibiCommand } from "../../types/command";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("生成情勒文")
     .setDescription("這裡有現成的情勒文，歡迎偷偷拿走！"),

@@ -17,6 +17,7 @@ import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("give-coins")
     .setDescription("[ADMIN] Grant coins to a member (use a negative amount to deduct)")

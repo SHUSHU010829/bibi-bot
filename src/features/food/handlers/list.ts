@@ -263,7 +263,7 @@ export async function run(client: Client, interaction: ChatInputCommandInteracti
       if (btnInteraction.user.id !== interaction.user.id) {
         return btnInteraction.reply({
           content:
-            "這不是你的清單！請使用 /菜單 清單 查看你自己的清單。",
+            "這不是你的清單！請在 /吃什麼 下方按「清單」開自己的。",
           flags: MessageFlags.Ephemeral,
         });
       }

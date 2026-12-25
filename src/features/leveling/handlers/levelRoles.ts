@@ -37,11 +37,11 @@ async function runSet(client: Client, interaction: Ctx): Promise<unknown> {
 
     await interaction.editReply(
       `✅ 已設定 **Lv.${level}** → ${role}\n` +
-        `-# 既有成員的身分組不會自動套用，要全部同步請用 \`/level-admin roles apply\``
+        `-# 既有成員的身分組不會自動套用，要全部同步請用 \`/管理 等級 roles-apply\``
     );
   } catch (error) {
     logger.error(
-      `/level-admin roles set:\n${error}\n${(error as Error).stack}`);
+      `/管理 等級 roles-set:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 設定失敗，看 console").catch(() => {});
   }
 }
@@ -65,7 +65,7 @@ async function runRemove(client: Client, interaction: Ctx): Promise<unknown> {
     );
   } catch (error) {
     logger.error(
-      `/level-admin roles remove:\n${error}\n${(error as Error).stack}`);
+      `/管理 等級 roles-remove:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 移除失敗，看 console").catch(() => {});
   }
 }
@@ -81,7 +81,7 @@ async function runList(client: Client, interaction: Ctx): Promise<unknown> {
     if (docs.length === 0) {
       return interaction.editReply(
         "目前沒有任何等級身分組對應。\n" +
-          "用 `/level-admin roles set level:5 role:@xxx` 開始設定。"
+          "用 `/管理 等級 roles-set level:5 role:@xxx` 開始設定。"
       );
     }
 
@@ -93,11 +93,11 @@ async function runList(client: Client, interaction: Ctx): Promise<unknown> {
 
     await interaction.editReply(
       `## 🏷️ 等級身分組對應表\n${lines.join("\n")}\n\n` +
-        `-# 共 ${docs.length} 筆 ・ 升級到對應等級時自動套用，舊成員可用 \`/level-admin roles apply\` 補上`
+        `-# 共 ${docs.length} 筆 ・ 升級到對應等級時自動套用，舊成員可用 \`/管理 等級 roles-apply\` 補上`
     );
   } catch (error) {
     logger.error(
-      `/level-admin roles list:\n${error}\n${(error as Error).stack}`);
+      `/管理 等級 roles-list:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 載入失敗，看 console").catch(() => {});
   }
 }
@@ -186,7 +186,7 @@ async function runApply(client: Client, interaction: Ctx): Promise<unknown> {
     );
   } catch (error) {
     logger.error(
-      `/level-admin roles apply:\n${error}\n${(error as Error).stack}`);
+      `/管理 等級 roles-apply:\n${error}\n${(error as Error).stack}`);
     await interaction.editReply("🔧 同步失敗，看 console").catch(() => {});
   }
 }

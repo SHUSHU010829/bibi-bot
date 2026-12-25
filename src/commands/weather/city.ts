@@ -9,6 +9,7 @@ import {
 } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import logger = require("../../utils/logger");
+import nationwide = require("./all");
 
 function randomColor() {
   return Math.floor(Math.random() * 0xffffff);
@@ -75,12 +76,12 @@ function normalizeLocation(input: string | null | undefined) {
 const command: BibiCommand = {
   data: new SlashCommandBuilder()
     .setName("天氣")
-    .setDescription("查詢個別縣市今日天氣預報 🌤️")
+    .setDescription("今日天氣預報，不填縣市看全台 🌤️")
     .addStringOption((option) =>
       option
         .setName("縣市名稱")
-        .setDescription("輸入或從建議中選擇縣市（支援「台北」「新北」「馬祖」等簡寫）")
-        .setRequired(true)
+        .setDescription("不填看全台；支援「台北」「新北」「馬祖」等簡寫")
+        .setRequired(false)
         .setAutocomplete(true)
     ),
 
@@ -109,6 +110,7 @@ const command: BibiCommand = {
 
   run: async (client, interaction) => {
     const locationName = interaction.options.getString("縣市名稱");
+    if (!locationName) return nationwide.run(client, interaction);
     const modifiedLocationName = normalizeLocation(locationName);
 
     // 先驗證縣市名稱再 defer，避免使用者看到「抓取中」後又秒被打回

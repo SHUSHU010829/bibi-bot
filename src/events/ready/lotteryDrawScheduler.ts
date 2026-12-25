@@ -51,7 +51,7 @@ function lotteryDrawScheduler(client: Client) {
             }
           } else {
             logger.warn(
-              `[LOTTERY] ⚠ ${rec.drawId} 已派彩但無法就地結算(${s.reason}),需人工處理(/lotteryadmin recover-draw)`);
+              `[LOTTERY] ⚠ ${rec.drawId} 已派彩但無法就地結算(${s.reason}),需人工處理(/dev lottery recover-draw)`);
           }
         } else if (rec.recovered) {
           logger.info(`[LOTTERY] 救援卡住的開獎 ${rec.drawId}(重置為 open 待補開)`);

@@ -1034,7 +1034,7 @@ function notifyBulkBuyer(client: Client, result: Extract<BulkResult, { ok: true 
       ? `🎉 已收滿 **${l.qty.toLocaleString()} / ${l.qty.toLocaleString()}**，收購結束。`
       : `目前進度 **${result.newFilled.toLocaleString()} / ${l.qty.toLocaleString()}**（尚缺 ${result.remaining.toLocaleString()}）`);
   if (result.mailed > 0) {
-    msg += `\n📬 背包放不下，其中 ${result.mailed} 個已暫存到你的信箱，請用 \`/信箱\` 領取。`;
+    msg += `\n📬 背包放不下，其中 ${result.mailed} 個已暫存到你的信箱，請用 \`/信箱 物品\` 領取。`;
   }
   marketplaceService.dmUser(client, l.seller_id, msg);
 }
@@ -1056,7 +1056,7 @@ function formatBulkSellResult(result: LooseResult<BulkSellResult>) {
   const bagPhrase =
     item.item_type === "fish" ? "🎣" : item.item_type === "veggie" ? "🌾" : "🎒";
   const mailedLine = result.mailed > 0
-    ? `\n-# 背包滿了，其中 ${result.mailed} 個已暫存到你的信箱，請用 \`/信箱\` 領取。`
+    ? `\n-# 背包滿了，其中 ${result.mailed} 個已暫存到你的信箱，請用 \`/信箱 物品\` 領取。`
     : "";
   const progressLine = result.completed
     ? `\n🎉 此賣單已售完並結束！`
@@ -1104,7 +1104,7 @@ function formatSwapResult(result: LooseResult<SwapResult>) {
   const feeLine = result.fee > 0 ? `（手續費 ${result.fee.toLocaleString()} ${COIN_EMOJI}）` : "";
   const mailedBits: string[] = [];
   if (result.giveMailed > 0) mailedBits.push(`你有 ${result.giveMailed} 個放不下已進信箱`);
-  const mailedLine = mailedBits.length ? `\n-# ${mailedBits.join("、")}，請用 \`/信箱\` 領取。` : "";
+  const mailedLine = mailedBits.length ? `\n-# ${mailedBits.join("、")}，請用 \`/信箱 物品\` 領取。` : "";
   const progressLine = result.completed
     ? `\n🎉 此交換單已換滿並結束！`
     : `\n目前進度 **${result.newFilled.toLocaleString()} / ${(result.newFilled + result.remaining).toLocaleString()}**（尚缺 ${result.remaining.toLocaleString()}）`;
@@ -1126,7 +1126,7 @@ function notifySwapCreator(client: Client, result: Extract<SwapResult, { ok: tru
       ? `🎉 已換滿 **${result.want.qty.toLocaleString()} / ${result.want.qty.toLocaleString()}**，交換結束。`
       : `目前進度 **${result.newFilled.toLocaleString()} / ${result.want.qty.toLocaleString()}**（尚缺 ${result.remaining.toLocaleString()}）`);
   if (result.wantMailed > 0) {
-    msg += `\n📬 背包放不下，其中 ${result.wantMailed} 個已暫存到你的信箱，請用 \`/信箱\` 領取。`;
+    msg += `\n📬 背包放不下，其中 ${result.wantMailed} 個已暫存到你的信箱，請用 \`/信箱 物品\` 領取。`;
   }
   marketplaceService.dmUser(client, l.seller_id, msg);
 }
