@@ -62,7 +62,7 @@ async function runLantern(client: Client, interaction: ChatInputCommandInteracti
   const restored = await lanternService.restore(client, lantern);
   if (!restored) return `❌ 第 ${no} 盞沒有被下架。`;
   await lanternRunner.refreshMessage(client, restored);
-  return `已恢復第 ${no} 盞燈謎，檢舉紀錄也清掉了。`;
+  return `已恢復第 ${no} 盞燈謎，之後不會再因為檢舉自動下架。`;
 }
 
 const command: BibiCommand = {

@@ -60,6 +60,7 @@ async function submitReport(client: Client, interaction: LanternInteraction, gui
     return lanternDetail(client, guildId, no, userId, view.reportDeniedText);
   }
   const { removed } = await service.report(client, guildId, no, userId);
+  logger.warn(`[FESTIVAL] 燈謎 ${no} 被檢舉（user=${userId}）`);
   if (removed) {
     logger.warn(`[FESTIVAL] 燈謎 ${no} 檢舉達門檻，已自動下架（出題 ${removed.authorId}）`);
     await runner.refreshMessage(client, removed);

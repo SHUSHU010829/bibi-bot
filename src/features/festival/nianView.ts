@@ -255,7 +255,7 @@ export function openAnnouncement(night: NianNightDoc, granary: number, previous:
   if (previous?.watchers) {
     lines.push(`🕯️ 昨晚有人守更，血量少了 ${Math.min(cfg.watchReduceMax, previous.watchers)}`);
   }
-  if (night.night === 1) lines.push("", "每人拿一條線索，在頻道交換，拼出牠走哪個門、怕什麼東西。第一晚一定守得住，先練習。", `-# 守城滿 ${cfg.rewards.minNights} 晚有寶箱，領取要${eligibilityText}`);
+  if (night.night === 1) lines.push("", "每人拿一條線索，在頻道交換，拼出牠走哪個門、怕什麼東西。第一晚一定守得住，先練習。", `-# 守城滿 ${cfg.rewards.minNights} 晚有稱號和寶箱，寶箱要${eligibilityText}才能領`);
   if (night.night === cfg.fakeFromNight) lines.push("", "⚠️ **從今晚起，線索裡會混進一條假的。** 可以花材料查驗。");
   if (final) lines.push("", "🔥 **最後一晚：三個門同時被攻，每隻怕的東西都不一樣。** 守住越多門，寶箱越大。");
   return new ContainerBuilder()
@@ -308,10 +308,10 @@ export function finaleAnnouncement(summary: service.SeasonSummary, coins: number
   const body = [
     `守住 **${wins}／${nights.length}** 晚`,
     coins > 0
-      ? `🎁 守城滿 ${cfg.rewards.minNights} 晚的人，每人 **${coins.toLocaleString()} 幣**和稱號「守歲人」`
+      ? `🎁 守城滿 ${cfg.rewards.minNights} 晚的人都有稱號「守歲人」，寶箱每人 **${coins.toLocaleString()} 幣**`
       : `糧倉空了，沒有寶箱。守城滿 ${cfg.rewards.minNights} 晚的人仍拿到稱號「守歲人」`,
   ];
-  body.push(`-# 領取資格：${eligibilityText}`);
+  if (coins > 0) body.push(`-# 領寶箱要${eligibilityText}`);
   return new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(text(board ? "# 🧨 爆竹紀念榜" : "# 🧨 年獸圍鎮結束"))

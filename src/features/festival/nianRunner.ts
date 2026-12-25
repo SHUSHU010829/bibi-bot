@@ -49,19 +49,23 @@ async function runNight(client: Client, guildId: string, window: rules.NightWind
 async function finish(client: Client, guildId: string): Promise<void> {
   const season = service.season();
   if (await isClaimed(client, season, "finale")) return;
-  const reached = await service.summarize(client, guildId);
-  if (reached.nights.length === 0) return;
-  const { eligible, ineligible, unknown } = await sortEligible(client, guildId, reached.guardians);
-  const summary = { ...reached, guardians: eligible };
+  const summary = await service.summarize(client, guildId);
+  if (summary.nights.length === 0) return;
+  const { eligible, ineligible, unknown } = await sortEligible(client, guildId, summary.guardians);
 
   const coins = summary.shares * cfg.rewards.coinsPerShare;
   // 每個人各自去重：發到一半重啟，下一輪會從沒發到的人接著發
-  for (const userId of summary.guardians) {
-    if (!(await claimOnce(client, season, `reward:${userId}`))) continue;
+  // 稱號不能轉手，守滿就給；寶箱才看領獎資格
+  const grants = [
+    ...summary.guardians.map((userId) => ({ phase: `title:${userId}`, userId, coins: 0, titleId: cfg.rewards.titleId })),
+    ...eligible.map((userId) => ({ phase: `reward:${userId}`, userId, coins, titleId: null })),
+  ];
+  for (const { phase, ...grant } of grants) {
+    if (!(await claimOnce(client, season, phase))) continue;
     try {
-      await grantReward(client, { guildId, userId, coins, titleId: cfg.rewards.titleId, festivalId: season });
+      await grantReward(client, { guildId, festivalId: season, ...grant });
     } catch (e) {
-      logger.error(`[FESTIVAL] 年獸獎勵發放失敗 user=${userId} coins=${coins}：${errMessage(e)}`);
+      logger.error(`[FESTIVAL] 年獸獎勵發放失敗 ${phase} coins=${grant.coins}：${errMessage(e)}`);
     }
   }
   if (unknown.length > 0) {

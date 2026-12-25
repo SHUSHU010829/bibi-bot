@@ -160,7 +160,7 @@ export function remove(client: Client, lantern: LanternRiddleDoc): Promise<Lante
 export function restore(client: Client, lantern: LanternRiddleDoc): Promise<LanternRiddleDoc | null> {
   return client.lanternRiddlesCollection.findOneAndUpdate(
     { ...lanternKey(lantern.guildId, lantern.no), status: "removed" },
-    { $set: { status: "open", reportedBy: [] } },
+    { $set: { status: "open", reportedBy: [], reviewed: true } },
     { returnDocument: "after" },
   );
 }
@@ -177,7 +177,7 @@ export async function report(
     { $addToSet: { reportedBy: userId } },
     { returnDocument: "after" },
   );
-  if (!after || after.reportedBy.length < cfg.reportsToHide) return { removed: null };
+  if (!after || after.reviewed || after.reportedBy.length < cfg.reportsToHide) return { removed: null };
   return { removed: await setStatus(client, after, "removed") };
 }
 

@@ -68,6 +68,8 @@ export interface LanternRiddleDoc {
   guesses: Record<string, number>;
   solvedBy: string[];
   reportedBy: string[];
+  /** 管理員看過並恢復的，不再因為檢舉自動下架 */
+  reviewed?: boolean;
   status: LanternStatus;
   messageId: string | null;
   opensAt: Date;
