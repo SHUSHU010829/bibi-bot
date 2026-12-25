@@ -4,7 +4,7 @@ import { errMessage } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 import { claimOnce, isClaimed } from "./claim";
 import * as clock from "./clock";
-import { filterEligible } from "./eligibility";
+import { sortEligible } from "./eligibility";
 import * as rules from "./nianRules";
 import * as service from "./nianService";
 import * as view from "./nianView";
@@ -12,6 +12,10 @@ import { grantReward } from "./rewards";
 import { announce } from "./ui";
 
 const cfg = festival.nian;
+
+/** 有人一直查不到資格時，重試約一小時（每分鐘一輪）就不再等，先公布結局 */
+const MAX_RETRY_ROUNDS = 60;
+const retryRounds = new Map<string, number>();
 
 async function settleDue(client: Client, guildId: string, ms: number): Promise<void> {
   const due = await client.nianNightsCollection
@@ -47,7 +51,8 @@ async function finish(client: Client, guildId: string): Promise<void> {
   if (await isClaimed(client, season, "finale")) return;
   const reached = await service.summarize(client, guildId);
   if (reached.nights.length === 0) return;
-  const summary = { ...reached, guardians: await filterEligible(client, guildId, reached.guardians) };
+  const { eligible, ineligible, unknown } = await sortEligible(client, guildId, reached.guardians);
+  const summary = { ...reached, guardians: eligible };
 
   const coins = summary.shares * cfg.rewards.coinsPerShare;
   // 每個人各自去重：發到一半重啟，下一輪會從沒發到的人接著發
@@ -59,6 +64,14 @@ async function finish(client: Client, guildId: string): Promise<void> {
       logger.error(`[FESTIVAL] 年獸獎勵發放失敗 user=${userId} coins=${coins}：${errMessage(e)}`);
     }
   }
+  if (unknown.length > 0) {
+    // 全部都查不到是連線問題，不計入次數，等恢復再發
+    const rounds = (retryRounds.get(season) ?? 0) + (eligible.length + ineligible.length > 0 ? 1 : 0);
+    retryRounds.set(season, rounds);
+    if (rounds < MAX_RETRY_ROUNDS) return;
+    logger.error(`[FESTIVAL] 年獸獎勵略過查不到資格的人：${unknown.join("、")}`);
+  }
+  retryRounds.delete(season);
   if (!(await claimOnce(client, season, "finale"))) return;
   const message = await announce(client, view.finaleAnnouncement(summary, coins));
   if (message && summary.wins >= cfg.rewards.boardWins) {
