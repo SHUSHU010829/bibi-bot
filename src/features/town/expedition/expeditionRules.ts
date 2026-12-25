@@ -1,5 +1,5 @@
 // 接力遠征的純規則：路況、難度加成、收穫倍率與分配。不碰資料庫。
-import { town } from "../../../config";
+import { dungeon, town } from "../../../config";
 import type { ExpeditionCondition, ExpeditionLeg, ExpeditionTactic, GearKey, JobKey } from "../../../types/db";
 import { stochasticRound, type Rng } from "../sortie/rules";
 
@@ -44,7 +44,7 @@ export function tacticDesc(key: ExpeditionTactic): string {
     scout: `下一棒怪物弱 ${pct(-c.tactics.scout.nextBoost)}，公開之後的路況`,
     vault: `稀有素材機率 ×${c.finales.vault.rareMult}，本棒怪物強 ${pct(c.finales.vault.boost)}`,
     safe: "照常收穫",
-    rescue: `本棒收穫 ${pct(c.finales.rescue.yield)}，打贏救回前面扣掉的部分，${pct(c.finales.rescue.share)} 歸你`,
+    rescue: `本棒收穫 ${pct(c.finales.rescue.yield)}，打贏救回前面扣掉的部分（你打得比那一棒淺就只救回一部分），${pct(c.finales.rescue.share)} 歸你`,
   };
   return desc[key];
 }
@@ -156,6 +156,13 @@ export const relayBonus = (legs: Pick<ExpeditionLeg, "userId">[]): number => {
   return cfg().relayBonus[Math.min(people, cfg().relayBonus.length) - 1] ?? 0;
 };
 
+const floorReward = (floor: number): number =>
+  (dungeon.floors as { floor: number; rewardMultiplier: number }[]).find((f) => f.floor === floor)?.rewardMultiplier ?? 1;
+
+/** 救回量依護送者樓層：打得比較淺，只救回獎勵倍率比例的部分。 */
+export const recoverRatio = (rescuerFloor: number, lostFloor: number): number =>
+  Math.min(1, floorReward(rescuerFloor) / floorReward(lostFloor));
+
 /**
  * 分配：每一棒先拿自己收穫的 ownSharePct，其餘依棒次平分，再乘接力加成。
  * 剋制加給整份歸接棒的人。mentors 裡的人另加系統給的帶人加給。
@@ -163,7 +170,9 @@ export const relayBonus = (legs: Pick<ExpeditionLeg, "userId">[]): number => {
 export function splitPool(legs: ExpeditionLeg[], mentors: Set<string> = new Set(), rng: Rng = Math.random): Share[] {
   const own = cfg().ownSharePct;
   const bonus = 1 + relayBonus(legs);
-  const rescuer = legs.find((l) => l.tactic === "rescue" && l.won)?.userId;
+  const rescue = legs.find((l) => l.tactic === "rescue" && l.won);
+  const rescuer = rescue?.userId;
+  const recovered = (leg: ExpeditionLeg) => (rescue ? recoverRatio(rescue.floor, leg.floor) : 0);
   const rescueShare = cfg().finales.rescue.share;
   const users = [...new Set(legs.map((l) => l.userId))];
 
@@ -176,7 +185,7 @@ export function splitPool(legs: ExpeditionLeg[], mentors: Set<string> = new Set(
     };
     if (leg.held && legs[legs.indexOf(leg) + 1]?.won) add(leg.held);
     // 救回來的部分，護送者先抽成，剩下的照原本的分法
-    if (rescuer) add(leg.lost, 1 - rescueShare);
+    if (rescue) add(leg.lost, recovered(leg) * (1 - rescueShare));
     return { items, coins };
   };
 
@@ -197,8 +206,9 @@ export function splitPool(legs: ExpeditionLeg[], mentors: Set<string> = new Set(
     }
     if (userId === rescuer) {
       for (const leg of legs) {
-        for (const [field, qty] of Object.entries(leg.lost.items)) items[field] = (items[field] || 0) + qty * rescueShare;
-        coins += leg.lost.coins * rescueShare;
+        const ratio = recovered(leg) * rescueShare;
+        for (const [field, qty] of Object.entries(leg.lost.items)) items[field] = (items[field] || 0) + qty * ratio;
+        coins += leg.lost.coins * ratio;
       }
     }
     // 去掉浮點誤差，整數份量才不會被捨掉或機率進位

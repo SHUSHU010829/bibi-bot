@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { town } from "../../../config";
 import type { ExpeditionLeg } from "../../../types/db";
-import { legMods, rollConditions, splitPool, tacticsFor, type LegInput } from "./expeditionRules";
+import { legMods, recoverRatio, rollConditions, splitPool, tacticsFor, type LegInput } from "./expeditionRules";
 
 const base: LegInput = {
   legIndex: 0,
@@ -133,4 +133,15 @@ test("護送者先抽一半救回的收穫，其餘照分帳規則", () => {
   // a：自己那棒 650 的七成加三成的一半；b：三成的一半加抽成 350
   assert.equal(by.a, Math.floor((650 * 0.85) * 1.15));
   assert.equal(by.b, Math.floor((650 * 0.15 + 350) * 1.15));
+});
+
+test("救回量依護送者樓層", () => {
+  assert.equal(recoverRatio(3, 3), 1);
+  assert.equal(recoverRatio(5, 3), 1);
+  assert.equal(recoverRatio(1, 5), 1 / 5.5);
+  const lost = (userId: string) =>
+    leg(userId, { floor: 5, won: false, items: {}, coins: 1650, lost: { items: {}, coins: 3850 } });
+  const shallow = [lost("a"), lost("b"), leg("c", { floor: 1, tactic: "rescue", items: {}, coins: 500 })];
+  const honest = ["a", "b", "c"].map((u) => leg(u, { items: {}, coins: 2600 }));
+  assert.ok(total(shallow) < total(honest));
 });
