@@ -40,6 +40,7 @@ async function countdownChoices(client: Client, guildId: string, visible?: (d: C
     name: `${d.title}（還剩 ${countdownService.daysUntil(d.targetAt)} 天）`,
     value: String(d._id),
     search: d.title,
+    createdBy: d.createdBy,
   }));
 }
 
@@ -55,6 +56,14 @@ function errorContainer(title: string, detail: string, hint?: string) {
   return c;
 }
 
+function tooFarContainer(at: Date) {
+  return errorContainer(
+    "❌ 日期太遠了",
+    `你填的是 <t:${Math.floor(at.getTime() / 1000)}:D>，最遠只能設定 ${cfg.maxDaysAhead} 天內。`,
+    "請填近一點的日期。",
+  );
+}
+
 function quotaContainer(q: NonNullable<Awaited<ReturnType<typeof countdownService.quotaError>>>) {
   return q.scope === "user"
     ? errorContainer(
@@ -64,7 +73,7 @@ function quotaContainer(q: NonNullable<Awaited<ReturnType<typeof countdownServic
       )
     : errorContainer(
         "❌ 伺服器的倒數已達上限",
-        `全伺服器進行中的倒數 / 期間提醒有 ${q.count} 個（上限 ${q.max} 個）。`,
+        `${q.scope === "players" ? "玩家建立的" : "全伺服器"}進行中的倒數 / 期間提醒有 ${q.count} 個（上限 ${q.max} 個）。`,
         "等其他倒數結束，或刪掉自己不需要的再新增。",
       );
 }
@@ -103,7 +112,25 @@ async function handleCreate(client: Client, interaction: ChatInputCommandInterac
     });
   }
 
+  if (countdownService.daysUntil(targetAt) === 0) {
+    return interaction.reply({
+      components: [
+        errorContainer(
+          "❌ 這天就是今天",
+          "倒數從明天以後的日期開始算。",
+          "今天稍後要提醒的話，用 `/提醒 新增` 會私訊你，或用 `/倒數 期間提醒` 在頻道提醒。",
+        ),
+      ],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+  }
   const byPlayer = !isAdmin(interaction);
+  if (byPlayer && countdownService.isTooFar(targetAt)) {
+    return interaction.reply({
+      components: [tooFarContainer(targetAt)],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+  }
   const guildId = interaction.guildId as string;
   // 上限是「先查再寫」，同時送出多筆要排隊
   const result = await withUserLock(`countdown:${guildId}`, async () => {
@@ -176,6 +203,14 @@ function intervalPlanError(
         `結束時間 ${t(plan.endAt)} 已經過了。`,
         "請填一個還沒結束的期間。",
       );
+    case "start_past":
+      return errorContainer(
+        "❌ 開始日期已經過了",
+        `開始：${t(plan.startAt)}`,
+        "開始日期請填今天或之後。",
+      );
+    case "too_far":
+      return tooFarContainer(plan.endAt);
     case "no_slot":
       return errorContainer(
         "❌ 剩下的期間排不進任何一次提醒",
@@ -262,6 +297,7 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
   const options = await countdownChoices(client, interaction.guildId as string);
   const picked = resolveChoice(interaction.options.getString("倒數", true), options, {
     strip: COUNTDOWN_STRIP,
+    preferred: (o) => o.createdBy === interaction.user.id,
   });
   if (!picked.ok) {
     return interaction.reply({

@@ -5,6 +5,7 @@
     "checkCron": "0 9 * * *",
     "milestoneDays": [30, 14, 7, 3, 1],
     "maxPerGuild": 25,
+    "maxDaysAhead": 366,
     "player": {
       "maxPerUser": 3,
       "maxPerGuild": 20,

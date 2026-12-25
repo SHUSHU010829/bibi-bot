@@ -71,6 +71,11 @@ export function daysUntil(targetAt: Date, now = new Date()) {
   return Math.round(target.diff(today, "days").days);
 }
 
+/** 超過可預約的最遠日期 */
+export function isTooFar(at: Date, now = new Date()) {
+  return daysUntil(at, now) > cfg.maxDaysAhead;
+}
+
 // 建立時預先標記「已經錯過」的里程碑，避免補報過去的天數。
 function initialAnnounced(daysLeft: number) {
   return MILESTONES().filter((d) => d > daysLeft);
@@ -137,13 +142,15 @@ export function hmLabel(min: number) {
 }
 
 // 每日時段：dailyStartMin > dailyEndMin 視為跨午夜（例 22:00～02:00）。沒設定則全天。
-function inDailyWindow(s: IntervalSpec, ms: number) {
-  if (s.dailyStartMin == null || s.dailyEndMin == null) return true;
-  const dt = DateTime.fromMillis(ms, { zone: TZ() });
-  const m = dt.hour * 60 + dt.minute;
-  return s.dailyStartMin <= s.dailyEndMin
-    ? m >= s.dailyStartMin && m <= s.dailyEndMin
-    : m >= s.dailyStartMin || m <= s.dailyEndMin;
+// 時差只查一次：逐格換算時區很慢，而台北沒有日光節約時間。
+function dailyWindow(s: IntervalSpec) {
+  const { dailyStartMin: from, dailyEndMin: to } = s;
+  if (from == null || to == null) return () => true;
+  const offset = DateTime.fromJSDate(new Date(s.startAt), { zone: TZ() }).offset;
+  return (ms: number) => {
+    const m = (Math.floor(ms / 60_000) + offset) % 1440;
+    return from <= to ? m >= from && m <= to : m >= from || m <= to;
+  };
 }
 
 // 提醒時間點固定對齊 startAt + k × 間隔，且落在每日時段內。
@@ -153,9 +160,10 @@ function firstSlotAtOrAfter(s: IntervalSpec, t: Date | number) {
   const start = new Date(s.startAt).getTime();
   const end = new Date(s.endAt).getTime();
   const at = new Date(t).getTime();
+  const inWindow = dailyWindow(s);
   let ms = at <= start ? start : start + Math.ceil((at - start) / step) * step;
   for (; ms <= end; ms += step) {
-    if (inDailyWindow(s, ms)) return new Date(ms);
+    if (inWindow(ms)) return new Date(ms);
   }
   return null;
 }
@@ -165,9 +173,10 @@ function countSlots(s: IntervalSpec, upTo: Date | number = s.endAt) {
   const step = s.intervalMinutes * 60_000;
   const start = new Date(s.startAt).getTime();
   const last = Math.min(new Date(upTo).getTime(), new Date(s.endAt).getTime());
+  const inWindow = dailyWindow(s);
   let n = 0;
   for (let ms = start; ms <= last; ms += step) {
-    if (inDailyWindow(s, ms)) n += 1;
+    if (inWindow(ms)) n += 1;
   }
   return n;
 }
@@ -213,6 +222,8 @@ export function planInterval(
   if (endAt < startAt) return { ok: false as const, reason: "end_before_start" as const, ...base };
   if (endAt <= now) return { ok: false as const, reason: "ended" as const, ...base };
 
+  if (daysUntil(startAt, now) < 0) return { ok: false as const, reason: "start_past" as const, ...base };
+  if (isTooFar(endAt, now)) return { ok: false as const, reason: "too_far" as const, ...base };
   const s = { ...base, intervalMinutes };
   const nextAt = firstSlotAtOrAfter(s, now);
   if (!nextAt) return { ok: false as const, reason: "no_slot" as const, ...base };
@@ -293,7 +304,7 @@ export async function claimIntervalReminder(
   const spec = doc as WithId<CountdownDoc> & IntervalSpec;
   const next = firstSlotAtOrAfter(spec, now.getTime() + 1);
   const isLast = !next;
-  const skipped = !inDailyWindow(spec, now.getTime());
+  const skipped = !dailyWindow(spec)(now.getTime());
   const $set: MutableSet<CountdownDoc> = isLast
     ? { finished: true, finishedAt: now }
     : { nextAt: next };
@@ -332,11 +343,14 @@ export async function quotaError(
   { guildId, userId, byPlayer }: { guildId: string; userId: string; byPlayer: boolean },
 ) {
   const docs = await listCountdowns(client, guildId);
-  const guildMax = byPlayer ? cfg.player.maxPerGuild : cfg.maxPerGuild;
-  if (docs.length >= guildMax) {
-    return { scope: "guild" as const, count: docs.length, max: guildMax };
+  if (docs.length >= cfg.maxPerGuild) {
+    return { scope: "guild" as const, count: docs.length, max: cfg.maxPerGuild };
   }
   if (!byPlayer) return null;
+  const players = docs.filter((d) => d.byPlayer).length;
+  if (players >= cfg.player.maxPerGuild) {
+    return { scope: "players" as const, count: players, max: cfg.player.maxPerGuild };
+  }
   const own = docs.filter((d) => d.createdBy === userId).length;
   return own >= cfg.player.maxPerUser
     ? { scope: "user" as const, count: own, max: cfg.player.maxPerUser }

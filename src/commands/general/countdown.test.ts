@@ -1,12 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PermissionFlagsBits, PermissionsBitField } from "discord.js";
+import { DateTime } from "luxon";
 import { ObjectId } from "mongodb";
 import command = require("./countdown");
 import { buildAnnouncementContainer, buildListContainer, countdownMentions } from "../../features/countdown/countdownView";
+import { planInterval } from "../../features/countdown/countdownService";
 import type { CountdownDoc } from "../../types/db";
 
-const FUTURE = "2099-01-01";
+const day = (n: number) => DateTime.now().setZone("Asia/Taipei").plus({ days: n }).toFormat("yyyy-MM-dd");
+const FUTURE = day(30);
 
 function store(docs: CountdownDoc[] = []) {
   const collection = {
@@ -74,7 +77,7 @@ test("玩家的期間提醒不能太頻繁或太多次", async () => {
   const plan = { 標題: "喝水", 開始日期: FUTURE, 結束日期: FUTURE };
   assert.match((await call(s.client, "p", false, "期間提醒", { ...plan, 間隔: 15 })).text(), /太頻繁/);
   assert.match(
-    (await call(s.client, "p", false, "期間提醒", { ...plan, 結束日期: "2099-01-20", 間隔: 60 })).text(),
+    (await call(s.client, "p", false, "期間提醒", { ...plan, 結束日期: day(50), 間隔: 60 })).text(),
     /次數太多/,
   );
   assert.equal(s.docs.length, 0);
@@ -111,4 +114,51 @@ test("列表全滿也在 Discord 上限內", async () => {
   const list = buildListContainer(s.docs as never).toJSON();
   const chars = list.components.reduce((n, c: any) => n + (c.content?.length || 0), 0);
   assert.ok(chars <= 4000 && list.components.length <= 39);
+});
+
+test("日期只收今天到一年內，太遠的馬上回覆", async () => {
+  const s = store();
+  const every = { 標題: "喝水", 間隔: 60 };
+  const started = Date.now();
+  for (const [from, to, message] of [
+    ["1927-01-01", day(1), /開始日期已經過了/],
+    [day(1), "2126-01-01", /日期太遠了/],
+    [day(1), "9999-12-31", /日期太遠了/],
+    ["9999-12-01", "9999-12-31", /日期太遠了/],
+  ] as const) {
+    for (const admin of [false, true]) {
+      const r = await call(s.client, "u", admin, "期間提醒", { ...every, 開始日期: from, 結束日期: to });
+      assert.match(r.text(), message);
+    }
+  }
+  // 一年內逐格算最密的間隔、而且沒有一格落在時段內
+  await call(s.client, "a", true, "期間提醒", {
+    標題: "空", 間隔: 15, 開始日期: day(1), 結束日期: day(366), 開始時間: "09:01", 每日開始: "03:00", 每日結束: "03:00",
+  });
+  assert.ok(Date.now() - started < 500);
+  assert.match((await call(s.client, "p", false, "新增", { 標題: "遠", 日期: "9999-12-31" })).text(), /日期太遠了/);
+  assert.match((await call(s.client, "p", false, "新增", { 標題: "今", 日期: day(0) })).text(), /這天就是今天/);
+  assert.equal(s.docs.length, 0);
+});
+
+test("管理員建的不佔玩家名額；同名時優先刪自己的", async () => {
+  const s = store();
+  for (let n = 0; n < 5; n++) await call(s.client, "a", true, "新增", { 標題: "同名", 日期: FUTURE });
+  for (let n = 0; n < 25; n++) await call(s.client, `p${n}`, false, "新增", { 標題: "同名", 日期: FUTURE });
+  assert.equal(s.docs.filter((d) => d.byPlayer).length, 20);
+  await call(s.client, "p3", false, "刪除", { 倒數: "同名" });
+  assert.equal(s.docs.length, 24);
+  assert.ok(!s.docs.some((d) => d.createdBy === "p3"));
+});
+
+test("每日時段換算用台北時間，跨午夜也對", () => {
+  const now = DateTime.fromISO("2026-12-25T12:00", { zone: "Asia/Taipei" }).toJSDate();
+  const base = { startDate: "2026-12-26", startTime: "00:00", endDate: "2026-12-26", endTime: "23:59", intervalMinutes: 60 };
+  const total = (dailyStart: string, dailyEnd: string) => {
+    const plan = planInterval({ ...base, dailyStart, dailyEnd }, { now });
+    assert.ok(plan.ok);
+    return [plan.total, DateTime.fromJSDate(plan.nextAt, { zone: "Asia/Taipei" }).toFormat("HH:mm")];
+  };
+  assert.deepEqual(total("09:00", "22:00"), [14, "09:00"]);
+  assert.deepEqual(total("22:00", "02:00"), [5, "00:00"]);
 });
