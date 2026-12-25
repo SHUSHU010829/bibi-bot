@@ -23,6 +23,7 @@ const MAX_RETENTION_PCT = cfg.maxHostRetentionPct ?? 10;
 const MAX_RANKS = split.maxRankCount();
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("募資活動")
     .setDescription("申請一個由大家出錢出物的活動，通過審核後開放募資 🎁")

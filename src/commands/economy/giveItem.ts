@@ -23,6 +23,7 @@ function itemChoices() {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("give-item")
     .setDescription("[ADMIN] Grant items to a member（礦石／魚／作物／道具／碎片）")

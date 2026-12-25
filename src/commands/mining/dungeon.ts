@@ -253,7 +253,7 @@ async function applyStaminaNotifyPre(
     if (!state?.enabled && fullAt > Date.now()) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          "-# 🔔 想在體力補滿時收到提醒？用 `/通知設定` 開啟地下城體力通知。"
+          "-# 🔔 想在體力補滿時收到提醒？用 `/設定 通知` 開啟地下城體力通知。"
         )
       );
     }

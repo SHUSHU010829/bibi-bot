@@ -22,6 +22,7 @@ import logger = require("../../utils/logger");
 const WEEKDAY_EN = ["", "MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("抽籤")
     .setDescription("來抽個籤吧！🧧")

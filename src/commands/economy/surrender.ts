@@ -8,7 +8,7 @@ import {
 
 import { theft } from "../../config";
 import theftService = require("../../features/theft/theftService");
-import { errorContainer, broadcast } from "../../features/theft/theftView";
+import { surrenderDeniedContainer, broadcast } from "../../features/theft/theftView";
 import theftBoard = require("../../features/theft/theftBoard");
 import { COIN_EMOJI } from "../../constants/coin";
 import { displayNameOf } from "../../utils/memberRoles";
@@ -18,6 +18,7 @@ import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   channelBuckets: ["theft"],
   data: new SlashCommandBuilder()
     .setName("自首")
@@ -40,53 +41,8 @@ const command: BibiCommand = {
       });
 
       if (!result.ok) {
-        if (result.reason === "not_wanted") {
-          return interaction.editReply({
-            components: [
-              errorContainer("🕊️ 你目前沒被通緝", "清白之身，無需自首。"),
-            ],
-            flags: MessageFlags.IsComponentsV2,
-          });
-        }
-        if (result.reason === "bounty_no_surrender") {
-          return interaction.editReply({
-            components: [
-              errorContainer(
-                "🎯 你被懸賞通緝，不能自首",
-                "有人花錢把你掛上通緝榜，這種懸賞沒辦法用保釋金買回自由。",
-                "只能認真躲過追捕脫罪，或潛伏熬到時效結束（賞金會進治安基金）。"
-              ),
-            ],
-            flags: MessageFlags.IsComponentsV2,
-          });
-        }
-        if (result.reason === "surrender_needs_hunt") {
-          return interaction.editReply({
-            components: [
-              errorContainer(
-                "🚨 還沒被追捕過，不能自首",
-                `至少要被獵人追捕 **${result.need}** 次才能自首洗白。\n目前被追捕：**${result.have}** 次`,
-                "撐在通緝榜上等獵人出手；成功躲過一次追捕後就能 /自首，或潛伏熬過時效取回賞金。"
-              ),
-            ],
-            flags: MessageFlags.IsComponentsV2,
-          });
-        }
-        if (result.reason === "surrender_locked") {
-          const ready = Math.floor(result.readyAt / 1000);
-          return interaction.editReply({
-            components: [
-              errorContainer(
-                "🚔 剛被通緝，還不能自首",
-                `你才剛上通緝榜，警方尚未受理自首。\n可自首時間：<t:${ready}:R>（<t:${ready}:t>）`,
-                "這段空窗留給獵人出手；撐過去再 /自首，或潛伏熬過時效取回賞金。"
-              ),
-            ],
-            flags: MessageFlags.IsComponentsV2,
-          });
-        }
         return interaction.editReply({
-          components: [errorContainer("🔧 自首失敗", "系統忙碌或未啟動。", "稍後再試或呼叫舒舒。")],
+          components: [surrenderDeniedContainer(result)],
           flags: MessageFlags.IsComponentsV2,
         });
       }

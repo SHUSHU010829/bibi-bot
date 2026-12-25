@@ -10,6 +10,7 @@ import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("個人設定")

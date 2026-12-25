@@ -10,6 +10,7 @@ import levelRolesHandler = require("../../features/leveling/handlers/levelRoles"
 import type { BibiCommand } from "../../types/command";
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("level-admin")
     .setDescription("[ADMIN] 等級系統管理（XP 發放、等級身分組）")

@@ -398,7 +398,7 @@ export async function sweepReminders(client: Client): Promise<number> {
       await user.send({
         content:
           `⏳ 提醒：你有一筆待收${label}來自 <@${offer.sender_id}> — **${summaryOf(offer)}**，還沒回覆。\n` +
-          `<t:${expiresEpoch}:R> 到期後會自動退回對方。到私訊或用 \`/待收\` 收下 / 拒收。`,
+          `<t:${expiresEpoch}:R> 到期後會自動退回對方。到私訊或用 \`/信箱 待收\` 收下 / 拒收。`,
       });
       sent += 1;
     } catch {

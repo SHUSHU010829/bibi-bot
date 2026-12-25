@@ -13,6 +13,7 @@ function randomColor() {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("二選一")
     .setDescription("讓機器人幫你選！支援 2-5 個選項")

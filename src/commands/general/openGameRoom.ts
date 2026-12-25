@@ -34,6 +34,7 @@ function threadUrl(guildId: string, threadId: string) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("開房")
     .setDescription("開一間遊戲房討論串，房內可使用所有遊戲指令 🎮")
@@ -61,7 +62,7 @@ const command: BibiCommand = {
             errorContainer(
               "❌ 這裡不能開房",
               "遊戲房只能在一般文字頻道開（討論串裡不能再開討論串）。",
-              "請回到文字頻道再使用 /開房。"
+              "請回到文字頻道再使用 /遊戲房 開。"
             ),
           ],
           flags: MessageFlags.IsComponentsV2,
@@ -73,7 +74,7 @@ const command: BibiCommand = {
         const container = errorContainer(
           "❌ 你已經有一間開啟中的遊戲房",
           `**${existing.name}** 還開著，一人同時只能開一間。`,
-          "先用房內釘選訊息的關房按鈕或 /關房 關閉，再開新的。"
+          "先用房內釘選訊息的關房按鈕或 /遊戲房 關 關閉，再開新的。"
         ).addActionRowComponents(
           new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()

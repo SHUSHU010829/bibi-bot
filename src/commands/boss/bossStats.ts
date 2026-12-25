@@ -23,6 +23,7 @@ function hpMultFor(source: BossSpawnSource) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

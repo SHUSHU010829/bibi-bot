@@ -21,6 +21,7 @@ function hpLine(hp: number, maxHp: number) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

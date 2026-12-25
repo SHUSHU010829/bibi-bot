@@ -52,6 +52,7 @@ function createPanelContainer() {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("setup-roles")
     .setDescription("🎮 遊戲身份組選單管理")
@@ -161,7 +162,7 @@ async function handleSend(client: Client, interaction: ChatInputCommandInteracti
   if (data.roles.length === 0) {
     return interaction.reply({
       content:
-        "❌ 尚未設定任何遊戲角色！請先使用 `/setup-roles add` 新增遊戲。",
+        "❌ 尚未設定任何遊戲角色！請先使用 `/伺服器管理 身分組 add` 新增遊戲。",
       flags: 64, // MessageFlags.Ephemeral
     });
   }

@@ -27,6 +27,7 @@ const CATEGORY_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("我的金流紀錄")

@@ -66,15 +66,31 @@ async function safeReply(
   }
 }
 
+// 「信箱 待收」這種完整名稱；沒有子指令就只有指令名
+function fullCommandName(interaction: ChatInputCommandInteraction) {
+  try {
+    return [
+      interaction.commandName,
+      interaction.options.getSubcommandGroup(false),
+      interaction.options.getSubcommand(false),
+    ].filter(Boolean).join(" ");
+  } catch {
+    return interaction.commandName;
+  }
+}
+
 async function chatInputCommandValidator(client: Client, interaction: ChatInputCommandInteraction) {
   if (!interaction.isChatInputCommand()) return;
   const localCommands = getLocalCommands();
+  // 母指令執行時會改寫子指令名稱，先記下玩家實際輸入的
+  const fullName = fullCommandName(interaction);
 
   try {
     const commandObject = localCommands.find(
-      (cmd) => cmd.data.name === interaction.commandName
+      (cmd) => !cmd.subcommandOnly && cmd.data.name === interaction.commandName
     );
     if (!commandObject) return;
+    const target = commandObject.route?.(interaction) ?? commandObject;
 
     // 遊戲房討論串：所有遊戲指令豁免頻道分流，但管理 / 開發者指令一律擋下。
     const inGameRoom = isGameRoom(interaction.channelId);
@@ -88,7 +104,10 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
     // 頻道分流：只在主伺服器生效。私人(ephemeral)與管理員/開發者指令豁免。
     // 用錯頻道就回覆一則 ephemeral 提醒，引導到對應頻道。
     if (interaction.guildId === serverId && !inGameRoom) {
-      const allowed = allowedChannelsFor(commandObject, commandChannels);
+      const exempt =
+        target.adminAnyChannel &&
+        interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+      const allowed = exempt ? null : allowedChannelsFor(target, commandChannels);
       // 討論串繼承母頻道的指令權限：母頻道在白名單，串內就放行（例：公會大廳聊天串）。
       const parentId = interaction.channel?.isThread?.()
         ? interaction.channel.parentId
@@ -104,7 +123,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
           .map((id) => `<#${id}>`)
           .join("、");
         await safeReply(interaction, {
-          content: `🚫 \`/${commandObject.data.name}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
+          content: `🚫 \`/${commandObject.route ? fullName : interaction.commandName}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
         });
         return;
       }
@@ -142,7 +161,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.testMode) {
+    if (target.testMode) {
       if (interaction.guildId !== serverId) {
         await safeReply(interaction, {
           components: [errorContainer(`${mConfig.commandTestMode}`)],
@@ -151,8 +170,13 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.userPermissions?.length) {
-      for (const permission of commandObject.userPermissions) {
+    // 母指令與實際子指令的權限都要過，子指令沒宣告時仍受母指令限制
+    const userPermissions = new Set([
+      ...(commandObject.userPermissions ?? []),
+      ...(target.userPermissions ?? []),
+    ]);
+    if (userPermissions.size) {
+      for (const permission of userPermissions) {
         // APIInteractionGuildMember 的 permissions 是字串，沒有 has()；
         // memberPermissions 兩種形狀都拿得到
         if (interaction.memberPermissions?.has(permission)) {
@@ -165,8 +189,8 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.botPermissions?.length) {
-      for (const permission of commandObject.botPermissions) {
+    if (target.botPermissions?.length) {
+      for (const permission of target.botPermissions) {
         const bot = interaction.guild?.members.me;
         if (bot?.permissions.has(permission)) {
           continue;
@@ -178,21 +202,10 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    recordUsage(interaction.commandName);
+    recordUsage(commandObject.route ? fullName : interaction.commandName);
     await commandObject.run(client, interaction);
   } catch (err) {
-    const sub = (() => {
-      try {
-        const group = interaction.options.getSubcommandGroup(false);
-        const name = interaction.options.getSubcommand(false);
-        return [group, name].filter(Boolean).join(" ");
-      } catch (_) {
-        return "";
-      }
-    })();
-    const cmdLabel = sub
-      ? `/${interaction.commandName} ${sub}`
-      : `/${interaction.commandName}`;
+    const cmdLabel = `/${fullName}`;
     const userLabel = `${interaction.user?.tag ?? "?"}(${interaction.user?.id ?? "?"})`;
 
     if (errCode(err) === UNKNOWN_INTERACTION) {

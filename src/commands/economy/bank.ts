@@ -20,6 +20,7 @@ const SUB_TO_TAB: Record<string, string> = {
 };
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("銀行")

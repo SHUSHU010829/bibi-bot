@@ -866,7 +866,7 @@ async function huntWanted(
   };
 }
 
-// ── /自首 ─────────────────────────────────────────────
+// ── 自首 ─────────────────────────────────────────────
 export type SurrenderResult =
   | { ok: false; reason: "disabled" | "bounty_no_surrender" | "not_wanted" }
   | { ok: false; reason: "surrender_needs_hunt"; need: number; have: number }
@@ -882,33 +882,20 @@ export type SurrenderResult =
       paroleUntil: number;
     };
 
-async function surrender(
-  client: Client,
-  {
-    guildId,
-    userId,
-    username,
-    member,
-  }: {
-    guildId: string;
-    userId: string;
-    username?: string;
-    member?: MemberLike;
-  }
-): Promise<SurrenderResult> {
-  const c = cfg();
-  if (!c.enabled || !client.wantedListCollection) return { ok: false, reason: "disabled" };
-  const s = c.surrender || {};
+type SurrenderDenied = Extract<SurrenderResult, { ok: false }>;
 
-  const active = await activeWanted(client, userId, guildId);
+// 自首前提；不能自首時回傳原因，可以就回 null
+function surrenderDenied(active: Awaited<ReturnType<typeof activeWanted>>): SurrenderDenied | null {
+  if (!active) return { ok: false, reason: "not_wanted" };
+  const s = cfg().surrender || {};
 
   // 懸賞通緝（別人出錢掛的）不能自首洗白：只能被追捕、或撐到時效（賞金進基金）。
-  if (active?.funded_by) return { ok: false, reason: "bounty_no_surrender" };
+  if (active.funded_by) return { ok: false, reason: "bounty_no_surrender" };
 
   // 硬性前提：不管時間鎖 / 惡名優惠怎麼算，至少要被追捕過一次才能自首。
   // escape_count 為通緝期間被追捕失敗的次數，沒人挑戰過（0）就不准洗白。
   const minHunts = s.minHuntsBeforeSurrender ?? 0;
-  if (active && minHunts > 0 && (active.escape_count || 0) < minHunts) {
+  if (minHunts > 0 && (active.escape_count || 0) < minHunts) {
     return {
       ok: false,
       reason: "surrender_needs_hunt",
@@ -920,7 +907,7 @@ async function surrender(
   // 剛上通緝榜的鎖定期：被通緝一段時間內不能立刻自首，留空窗給獵人出手。
   // 惡名越高鎖定期越短（老手優惠，能更早自首洗白），但夾在下限之上保留最短空窗。
   const baseLockMs = s.lockMs ?? 0;
-  if (baseLockMs > 0 && active) {
+  if (baseLockMs > 0) {
     const wantedAt = active.wanted_at ? new Date(active.wanted_at).getTime() : null;
     const lockMs = Math.max(
       baseLockMs - (active.notoriety_at || 0) * (s.lockDiscountPerNotorietyMs ?? 0),
@@ -931,14 +918,12 @@ async function surrender(
     }
   }
 
-  const locked = await client.wantedListCollection.findOneAndUpdate(
-    { userId, guildId, status: "wanted" },
-    { $set: { status: "resolving", updated_at: new Date() } },
-    { returnDocument: "after" }
-  );
-  const wanted = locked;
-  if (!wanted) return { ok: false, reason: "not_wanted" };
+  return null;
+}
 
+// 自首條款：確認畫面與實際扣款共用同一份算法
+async function surrenderTerms(client: Client, userId: string, guildId: string, bounty: number) {
+  const s = cfg().surrender || {};
   const now = Date.now();
   const prof = await theftProfile.getOrCreate(client, userId, guildId);
 
@@ -957,8 +942,61 @@ async function surrender(
   // 保釋金上限夾在「退回託管後付得起的額度」內，避免錢包被扣成負值
   const walletBefore = (await getWallet(client, userId, guildId)).balance;
   const bail = Math.min(
-    Math.floor(wanted.bounty * forfeitPct) + disgorge,
-    walletBefore + wanted.bounty
+    Math.floor(bounty * forfeitPct) + disgorge,
+    walletBefore + bounty
+  );
+
+  // 錢不夠時保釋金會被夾小，追繳金額不能顯示得比總額還多
+  return { now, recentSurrenders, repeatCount, forfeitPct, disgorge: Math.min(disgorge, bail), bail };
+}
+
+/** 只試算不扣款，給確認畫面用 */
+async function previewSurrender(
+  client: Client,
+  { guildId, userId }: { guildId: string; userId: string }
+) {
+  if (!cfg().enabled || !client.wantedListCollection) {
+    return { ok: false, reason: "disabled" } as SurrenderDenied;
+  }
+  const active = await activeWanted(client, userId, guildId);
+  const denied = surrenderDenied(active);
+  if (denied || !active) return denied ?? ({ ok: false, reason: "not_wanted" } as SurrenderDenied);
+  const { bail, disgorge } = await surrenderTerms(client, userId, guildId, active.bounty);
+  return { ok: true as const, bounty: active.bounty, bail, disgorge, refunded: active.bounty - bail };
+}
+
+async function surrender(
+  client: Client,
+  {
+    guildId,
+    userId,
+    username,
+    member,
+  }: {
+    guildId: string;
+    userId: string;
+    username?: string;
+    member?: MemberLike;
+  }
+): Promise<SurrenderResult> {
+  const c = cfg();
+  if (!c.enabled || !client.wantedListCollection) return { ok: false, reason: "disabled" };
+
+  const active = await activeWanted(client, userId, guildId);
+
+  const denied = surrenderDenied(active);
+  if (denied) return denied;
+
+  const locked = await client.wantedListCollection.findOneAndUpdate(
+    { userId, guildId, status: "wanted" },
+    { $set: { status: "resolving", updated_at: new Date() } },
+    { returnDocument: "after" }
+  );
+  const wanted = locked;
+  if (!wanted) return { ok: false, reason: "not_wanted" };
+
+  const { now, recentSurrenders, repeatCount, forfeitPct, disgorge, bail } = await surrenderTerms(
+    client, userId, guildId, wanted.bounty
   );
 
   // 先全額退回託管，再沒收保釋（帳本清楚）
@@ -991,7 +1029,7 @@ async function surrender(
   await theftProfile.adjustNotoriety(client, userId, guildId, -(c.notoriety?.surrenderLoss ?? 1));
 
   // 假釋觀察期 + 記錄本次自首（供累犯遞增判定，只留窗內時間戳）
-  const paroleMs = s.paroleCooldownMs ?? 0;
+  const paroleMs = c.surrender?.paroleCooldownMs ?? 0;
   const paroleUntil = paroleMs > 0 ? now + paroleMs : 0;
   await client.theftProfilesCollection.updateOne(
     { userId, guildId },
@@ -2142,6 +2180,7 @@ export {
   steal,
   huntWanted,
   surrender,
+  previewSurrender,
   report,
   reportTiers,
   catchDetective,

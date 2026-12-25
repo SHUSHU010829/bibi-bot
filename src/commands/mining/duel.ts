@@ -112,6 +112,11 @@ const command: BibiCommand = {
         new ButtonBuilder()
           .setCustomId(`duel_decline_${result.duelId}`)
           .setLabel("拒絕 / 取消")
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId("duel_history")
+          .setLabel("我的戰績")
+          .setEmoji("📜")
           .setStyle(ButtonStyle.Secondary)
       );
 

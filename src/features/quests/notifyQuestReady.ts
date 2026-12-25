@@ -22,7 +22,7 @@ const buildReadyEmbed = (
         `-# 用 \`/逼幣任務\` 點「💰 領取」即可入帳。`,
     );
   if (optOut) {
-    embed.setFooter({ text: "不想再收到提醒？用 /通知設定 即可關閉" });
+    embed.setFooter({ text: "不想再收到提醒？用 /設定 通知 即可關閉" });
   }
   return embed;
 };
