@@ -4,6 +4,7 @@ import { ObjectId, type Filter, type MongoServerError } from "mongodb";
 
 import logger = require("../utils/logger");
 import requireAdmin = require("./middleware/requireAdmin");
+import requireHomeGuild = require("./middleware/requireHomeGuild");
 import withAudit = require("./middleware/withAudit");
 import { tierForAmount } from "../features/donation/code";
 import { computePerksSummary } from "../features/donation/perksSummary";
@@ -31,7 +32,7 @@ function parsePagination(req: Request): { page: number; pageSize: number } {
 function createAdminDonationRouter(client: Client): Router {
   const router = express.Router();
 
-  router.use(requireAdmin(client));
+  router.use(requireAdmin(client), requireHomeGuild);
 
   // GET /api/v1/admin/donation/records
   router.get("/records", async (req, res, next) => {

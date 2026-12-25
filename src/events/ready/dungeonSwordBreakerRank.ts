@@ -19,6 +19,7 @@ import * as swordBreakService from "../../features/dungeon/swordBreakService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const MEDALS = swordBreakService.MEDALS;
@@ -34,7 +35,7 @@ async function announceChampion(
   window: BreakWindow,
   expiresAt: number,
 ) {
-  const channelId = dungeon?.swordBreaker?.announceChannelId;
+  const channelId = guildChannelId(guildId, "swordBreaker");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;

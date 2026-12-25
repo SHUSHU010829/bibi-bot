@@ -14,6 +14,7 @@ import { hallButtonRow } from "../../features/stock/stockKingView";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const MEDALS = ["🥇", "🥈", "🥉"];
@@ -75,7 +76,7 @@ async function announceKing(
   reigns = 0,
 ) {
   const titleId = kingTitleId();
-  const channelId = stockSystem?.reportChannelId || gameTitleService.announceChannelId();
+  const channelId = guildChannelId(guildId, "stockReport");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch((e) => {
     logger.warn(`[STOCK] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);

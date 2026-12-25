@@ -25,6 +25,7 @@ import { backfillPoolStocks } from "../../features/stock/seedService";
 import * as treasuryService from "../../features/stock/treasuryService";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId, isModuleEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const SENTIMENT_LABEL = {
@@ -68,7 +69,7 @@ async function rotateSentimentOnce(client: Client) {
       { $set: { marketSentiment: next, sentimentUpdatedAt: new Date() } }
     );
     if (cfg.announce !== false) {
-      await announceSentimentChange(client, prev, next).catch((e) =>
+      await announceSentimentChange(client, guildId, prev, next).catch((e) =>
         logger.warn(`[STOCK] sentiment announce failed guild=${guildId}: ${e?.message || e}`)
       );
     }
@@ -79,10 +80,11 @@ async function rotateSentimentOnce(client: Client) {
 
 async function announceSentimentChange(
   client: Client,
+  guildId: string,
   prev: MarketSentiment,
   next: MarketSentiment,
 ) {
-  const channelId = stockSystem?.announceChannelId || stockSystem?.broadcastChannelId || stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockNews");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
@@ -107,7 +109,8 @@ async function announceSentimentChange(
 
 async function listGuildIdsWithMarket(client: Client) {
   if (!client.stockMarketCollection) return [];
-  return client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
+  const guildIds = await client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
+  return guildIds.filter((guildId) => isModuleEnabled(guildId, "stock"));
 }
 
 async function tickOnce(client: Client) {
@@ -232,7 +235,7 @@ async function broadcastOnce(client: Client) {
 }
 
 async function postMarketBroadcast(client: Client, guildId: string, opts: { forceNew?: boolean } = {}) {
-  const channelId = stockSystem?.broadcastChannelId || stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockBoard");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
@@ -458,7 +461,7 @@ async function postOpenReport(
   guildId: string,
   stocks: WithId<StockMarketDoc>[],
 ) {
-  const channelId = stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockReport");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;
@@ -493,7 +496,7 @@ async function runClose(client: Client) {
 }
 
 async function postCloseReport(client: Client, guildId: string) {
-  const channelId = stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockReport");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;

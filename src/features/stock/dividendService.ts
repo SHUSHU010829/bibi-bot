@@ -12,6 +12,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 import { calcDividendTax, routeToTreasury } from "./stockTax";
 import type { PoolEntry } from "./priceEngine";
 import type { StockMarketDoc } from "../../types/db";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 interface DividendCfg {
@@ -189,7 +190,7 @@ async function announce(
   guildId: string,
   summaries: DividendSummary[],
 ): Promise<void> {
-  const channelId = stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockReport");
   if (!channelId) return;
   if (summaries.length === 0) return;
   const ch = await client.channels.fetch(channelId).catch(() => null);

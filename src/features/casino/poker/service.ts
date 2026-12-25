@@ -72,9 +72,11 @@ export async function findActiveGameInChannel(
 
 export async function findUserActiveGame(
   client: Client,
+  guildId: string,
   userId: string
 ): Promise<PokerDoc | null> {
   return client.pokerGamesCollection.findOne({
+    guildId,
     "players.userId": userId,
     status: { $in: ["waiting", "playing", "settled"] },
   });
@@ -481,7 +483,7 @@ export async function createTable(
   }
 
   // 同人不可多桌
-  const userActive = await findUserActiveGame(client, interaction.user.id);
+  const userActive = await findUserActiveGame(client, interaction.guildId!, interaction.user.id);
   if (userActive) {
     return { error: "🃏 你已經在另一張撲克桌上了，先把那桌結束再開新桌！" };
   }
@@ -619,7 +621,7 @@ export async function joinTable(
     return { error: "🃏 牌桌已滿。" };
   }
   // 同人不可多桌（含其他頻道）
-  const userActive = await findUserActiveGame(client, userId);
+  const userActive = await findUserActiveGame(client, game.guildId, userId);
   if (userActive && userActive.gameId !== game.gameId) {
     return { error: "🃏 你已經在另一張撲克桌上了。" };
   }

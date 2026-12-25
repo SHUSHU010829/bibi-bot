@@ -6,6 +6,7 @@
 import type { Client } from "discord.js";
 import { worldEvents } from "../../config";
 import type { WorldEventDoc } from "../../types/db";
+import { isModuleEnabled } from "../guildSettings/service";
 
 export interface WorldEventBuffEntry {
   event_id: string;
@@ -63,8 +64,11 @@ export const refreshCache = async (client: Client): Promise<BuffCache> => {
   return _cache;
 };
 
-export const getCachedBuffs = (): Record<string, number> => _cache.buffs;
-export const getCachedList = (): WorldEventBuffEntry[] => _cache.list;
+// 世界事件是主伺服器的活動，加成只給有開放的伺服器。
+const active = (guildId: string) => isModuleEnabled(guildId, "homeServer");
+
+export const getCachedBuffs = (guildId: string): Record<string, number> => (active(guildId) ? _cache.buffs : {});
+export const getCachedList = (guildId: string): WorldEventBuffEntry[] => (active(guildId) ? _cache.list : []);
 
 // 來源 → 對應的 world event buff key。整數百分比，0 = 無加成。
 // 若想新增某 source 的世界事件加成，把 source 加進這個表。
@@ -76,14 +80,14 @@ const SOURCE_TO_KEY: Record<string, string> = {
   // farm_harvest 不在此處乘，農場 service 已透過 farm_yield_pct 處理
 };
 
-export function getCoinMultiplierForSource(source: string): number {
+export function getCoinMultiplierForSource(guildId: string, source: string): number {
   const key = SOURCE_TO_KEY[source];
   if (!key) return 1;
-  const pct = _cache.buffs[key] || 0;
+  const pct = getCachedBuffs(guildId)[key] || 0;
   return pct > 0 ? 1 + pct / 100 : 1;
 }
 
-export function getXpMultiplier(): number {
-  const pct = _cache.buffs.xp_boost_pct || 0;
+export function getXpMultiplier(guildId: string): number {
+  const pct = getCachedBuffs(guildId).xp_boost_pct || 0;
   return pct > 0 ? 1 + pct / 100 : 1;
 }

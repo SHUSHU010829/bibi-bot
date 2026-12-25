@@ -22,6 +22,7 @@ import { isGameRoom } from "../../features/gameRoom/service";
 import { dungeon } from "../../config";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { errMessage, errStack } from "../../utils/errorInfo";
@@ -209,11 +210,11 @@ async function runBattleAndRender(client: Client, interaction: ButtonInteraction
       .catch(() => {});
   }
 
-  // 2) 公開精簡播報（送到 dungeon.channelId，沒設或頻道不可用則 fallback 當前頻道）
+  // 2) 公開精簡播報（送到地下城頻道，沒設或頻道不可用則 fallback 當前頻道）
   //    在個人遊戲房內觸發時，播報保留在房內，不外送到公開地下城頻道。
   const displayName = displayNameOf(interaction.member, interaction.user.username);
   const content = dungeonCmd.publicBroadcastContent(displayName, result);
-  const channelId = dungeon?.channelId;
+  const channelId = guildChannelId(interaction.guildId, "dungeon");
   // isTextBased() 窄化後仍含沒有 send 的 PartialGroupDMChannel
   let pubChannel = interaction.channel as SendableChannels | null;
   if (channelId && !isGameRoom(interaction.channelId)) {

@@ -54,6 +54,7 @@
       },
       {
         "id": "daily_gamble",
+        "module": "casino",
         "name": "賭桌新手",
         "description": "完成任意賭博遊戲一局（不論輸贏）",
         "reward": 300,
@@ -61,6 +62,7 @@
       },
       {
         "id": "daily_stock",
+        "module": "stock",
         "name": "股市初探",
         "description": "完成任意一筆股票交易（買或賣）",
         "reward": 250,
@@ -68,6 +70,7 @@
       },
       {
         "id": "daily_mine_3",
+        "module": "gathering",
         "name": "礦工打卡",
         "description": "當日成功挖礦 ≥ 5 次",
         "reward": 150,
@@ -75,6 +78,7 @@
       },
       {
         "id": "daily_sell_ore",
+        "module": "gathering",
         "name": "礦石出清",
         "description": "當日完成任意一次賣礦",
         "reward": 100,
@@ -82,6 +86,7 @@
       },
       {
         "id": "daily_rare_ore",
+        "module": "gathering",
         "name": "幸運礦工",
         "description": "當日挖到稀有礦石（鐵礦／黃金／鑽石）≥ 1 次",
         "reward": 200,
@@ -89,6 +94,7 @@
       },
       {
         "id": "daily_work",
+        "module": "gathering",
         "name": "今日打工",
         "description": "當日完成任意一次打工",
         "reward": 100,
@@ -96,6 +102,7 @@
       },
       {
         "id": "daily_dungeon_win",
+        "module": "adventure",
         "name": "地城獵人",
         "description": "當日地下城戰鬥勝利 ≥ 3 次",
         "reward": 250,
@@ -103,6 +110,7 @@
       },
       {
         "id": "daily_dungeon_10",
+        "module": "adventure",
         "name": "地城常客",
         "description": "當日完成地下城探索 ≥ 15 次（不論勝負）",
         "reward": 350,
@@ -110,6 +118,7 @@
       },
       {
         "id": "daily_dungeon_floor3",
+        "module": "adventure",
         "name": "深淵探索",
         "description": "當日通關 3F 以上樓層 ≥ 3 次",
         "reward": 400,
@@ -117,6 +126,7 @@
       },
       {
         "id": "daily_farm_harvest",
+        "module": "gathering",
         "name": "今日豐收",
         "description": "當日從農場收成 ≥ 4 次",
         "reward": 200,
@@ -124,6 +134,7 @@
       },
       {
         "id": "daily_farm_plant",
+        "module": "gathering",
         "name": "晨間耕作",
         "description": "當日種植任意作物 ≥ 1 次",
         "reward": 100,
@@ -131,6 +142,7 @@
       },
       {
         "id": "daily_cd_fish",
+        "module": "gathering",
         "name": "勤釣不倦",
         "description": "當日成功釣魚 ≥ 8 次",
         "reward": 150,
@@ -139,6 +151,7 @@
       },
       {
         "id": "daily_cd_mine",
+        "module": "gathering",
         "name": "勤挖不輟",
         "description": "當日成功挖礦 ≥ 12 次",
         "reward": 150,
@@ -147,6 +160,7 @@
       },
       {
         "id": "daily_cd_dungeon",
+        "module": "adventure",
         "name": "地城速通",
         "description": "當日完成地下城探索 ≥ 10 次",
         "reward": 200,
@@ -178,6 +192,7 @@
       },
       {
         "id": "weekly_mine_20",
+        "module": "gathering",
         "name": "週末礦工",
         "description": "本週成功挖礦 ≥ 40 次",
         "reward": 1000,
@@ -185,6 +200,7 @@
       },
       {
         "id": "weekly_diamond",
+        "module": "gathering",
         "name": "鑽石獵人",
         "description": "本週挖到鑽石 ≥ 1 次",
         "reward": 2500,
@@ -192,6 +208,7 @@
       },
       {
         "id": "weekly_craft",
+        "module": "gathering",
         "name": "鍛造師週記",
         "description": "本週完成合成 ≥ 6 次",
         "reward": 1200,
@@ -199,6 +216,7 @@
       },
       {
         "id": "weekly_sell_value",
+        "module": "gathering",
         "name": "礦石大亨",
         "description": "本週賣礦累積收入 ≥ 3,000 金幣",
         "reward": 1500,
@@ -206,6 +224,7 @@
       },
       {
         "id": "weekly_dungeon",
+        "module": "adventure",
         "name": "週週下城",
         "description": "本週完成地下城探索 ≥ 70 次",
         "reward": 1500,
@@ -213,6 +232,7 @@
       },
       {
         "id": "weekly_dungeon_win",
+        "module": "adventure",
         "name": "深淵征服者",
         "description": "本週地下城戰鬥勝利 ≥ 20 次",
         "reward": 1800,
@@ -220,6 +240,7 @@
       },
       {
         "id": "weekly_mini_boss",
+        "module": "adventure",
         "name": "屠龍週",
         "description": "本週擊敗 mini-BOSS ≥ 1 次（5F 通關 5 次後解鎖挑戰）",
         "reward": 2500,
@@ -227,6 +248,7 @@
       },
       {
         "id": "weekly_dungeon_ice",
+        "module": "adventure",
         "name": "冰窟洗禮",
         "description": "本週冰窟通關 ≥ 3 次（需先解鎖冰窟主題）",
         "reward": 2200,
@@ -234,6 +256,7 @@
       },
       {
         "id": "weekly_farm_harvest",
+        "module": "gathering",
         "name": "週末市集",
         "description": "本週累積收成 ≥ 25 次",
         "reward": 1500,
@@ -241,6 +264,7 @@
       },
       {
         "id": "weekly_farm_rose",
+        "module": "gathering",
         "name": "黑玫瑰栽培家",
         "description": "本週成功收成黑玫瑰 ≥ 1 次",
         "reward": 2500,
@@ -248,6 +272,7 @@
       },
       {
         "id": "weekly_cd_fish",
+        "module": "gathering",
         "name": "海釣達人",
         "description": "本週成功釣魚 ≥ 60 次",
         "reward": 500,
@@ -256,6 +281,7 @@
       },
       {
         "id": "weekly_cd_mine",
+        "module": "gathering",
         "name": "礦坑常駐",
         "description": "本週成功挖礦 ≥ 80 次",
         "reward": 500,
@@ -264,6 +290,7 @@
       },
       {
         "id": "weekly_cd_farm",
+        "module": "gathering",
         "name": "豐收季",
         "description": "本週累積收成 ≥ 30 次",
         "reward": 500,
@@ -272,6 +299,7 @@
       },
       {
         "id": "weekly_cook_50",
+        "module": "gathering",
         "name": "週末大廚",
         "description": "本週完成烹飪 ≥ 50 次",
         "reward": 6000,

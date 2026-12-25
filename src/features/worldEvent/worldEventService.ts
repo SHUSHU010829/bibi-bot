@@ -15,6 +15,7 @@ import type {
   WorldEventState,
 } from "../../types/db";
 import { errMessage } from "../../utils/errorInfo";
+import { isModuleEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 /** world_events.json 的一筆活動設定。 */
@@ -294,10 +295,13 @@ export async function tryOpenEvent(client: Client, eventId: string) {
 // params 視 kind 不同：{ ore } / { fish } / { crop }
 export async function rollTrigger(
   client: Client,
+  guildId: string,
   kind: string,
   params: TriggerParams = {},
 ) {
   if (!isEnabled()) return;
+  // 世界事件的進度與冷卻是全域的，其他伺服器的行為不能替主伺服器開事件
+  if (!isModuleEnabled(guildId, "homeServer")) return;
   if (!client?.worldEventsCollection) return;
 
   for (const def of eventDefs()) {

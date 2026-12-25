@@ -5,19 +5,26 @@ import { AttachmentBuilder } from "discord.js";
 import { weeklyReport } from "../../config";
 import buildWeeklyReport = require("../../utils/buildWeeklyReport");
 import generateWeeklyReportCard = require("../../utils/generateWeeklyReportCard");
-import type { Client, GuildTextBasedChannel } from "discord.js";
+import type { Client, SendableChannels } from "discord.js";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
-async function runReport(client: Client) {
-  // 週報固定發在公會文字頻道（要讀 guildId 查週報資料）
-  const channel = client.channels.cache.get(weeklyReport.channelId) as GuildTextBasedChannel | undefined;
+async function runReports(client: Client) {
+  let sent = 0;
+  for (const { guildId, channelId } of channelTargets(client, "weeklyReport")) {
+    await runReport(client, guildId, channelId)
+      .then((r) => (sent += r.sent ? 1 : 0))
+      .catch((e) => logger.error(`weeklyReport: guild=${guildId} 發送失敗：${e}`));
+  }
+  return { sent };
+}
+
+async function runReport(client: Client, guildId: string, channelId: string) {
+  const channel = client.channels.cache.get(channelId) as SendableChannels | undefined;
   if (!channel) {
-    logger.error(`weeklyReport: 找不到頻道 ${weeklyReport.channelId}`);
+    logger.error(`weeklyReport: 找不到頻道 ${channelId}`);
     return { sent: false, reason: "channel_not_found" };
   }
-
-  const guildId = channel.guildId || channel.guild?.id;
-  if (!guildId) return { sent: false, reason: "no_guild" };
 
   const tz = weeklyReport.timezone || "Asia/Taipei";
   const report = await buildWeeklyReport(client, { guildId, timezone: tz });
@@ -59,17 +66,13 @@ async function runReport(client: Client) {
 
 function weeklyReportScheduler(client: Client) {
   if (!weeklyReport?.enabled) return;
-  if (!weeklyReport.channelId) {
-    logger.warn(`weeklyReport.enabled = true 但沒設 channelId，跳過`);
-    return;
-  }
 
   registerCron(client, {
     name: "report.weekly",
     label: "等級週報",
     schedule: weeklyReport.cronSchedule || "0 21 * * 0",
     timezone: weeklyReport.timezone || "Asia/Taipei",
-    runner: () => runReport(client),
+    runner: () => runReports(client),
   });
 }
 

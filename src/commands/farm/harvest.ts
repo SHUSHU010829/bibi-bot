@@ -97,7 +97,7 @@ async function harvestAll(client: Client, interaction: ChatInputCommandInteracti
   for (const r of result.results) {
     const note = buildHarvestAnnouncement({ user: interaction.user, result: r });
     if (note) {
-      sendFarmAnnouncement(client, interaction.channel as SendableChannels | null, note).catch(() => {});
+      sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels | null, note).catch(() => {});
     }
   }
 
@@ -293,7 +293,7 @@ const command: BibiCommand = {
 
       const harvestNote = buildHarvestAnnouncement({ user: interaction.user, result });
       if (harvestNote) {
-        sendFarmAnnouncement(client, interaction.channel as SendableChannels | null, harvestNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels | null, harvestNote).catch(() => {});
       }
 
       const nextReadyAt = await farmService.getNextReadyAt(

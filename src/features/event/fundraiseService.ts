@@ -27,6 +27,7 @@ import { getOrCreate } from "../mining/miningProfile";
 import * as split from "./fundraiseSplit";
 import type { DonorSummary, FundraiseEventDoc } from "./fundraiseTypes";
 import * as view from "./fundraiseView";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 export const FUNDING_STATUSES: HostedEventStatus[] = [
@@ -222,15 +223,22 @@ export async function applyFundraise(client: Client, opts: ApplyFundraiseOpts) {
     );
   }
 
-  const reviewChannelId = c.reviewChannelId;
+  const reviewChannelId = guildChannelId(guild.id, "fundraiseReview");
+  if (!reviewChannelId) {
+    return err(
+      "❌ 這個伺服器還沒開放募資",
+      "募資活動要先由管理員審核，但目前沒有設定審核頻道。",
+      "請管理員到網站的伺服器設定頁選擇「募資審核」頻道。",
+    );
+  }
   const reviewChannel = await guild.channels
     .fetch(reviewChannelId)
     .catch(() => null);
   if (!reviewChannel?.isTextBased?.()) {
     return err(
       "❌ 找不到審核頻道",
-      `設定的審核頻道（${reviewChannelId}）不存在或機器人看不到。`,
-      "請聯絡舒舒調整 eventFundraise.reviewChannelId。",
+      `設定的審核頻道（<#${reviewChannelId}>）不存在或機器人看不到。`,
+      "請管理員到網站的伺服器設定頁重新選擇。",
     );
   }
 
@@ -302,16 +310,16 @@ export async function approve(
   eventDoc: FundraiseEventDoc,
   reviewer: User,
 ) {
-  const publishChannelId = hostedEventsConfig?.publishChannelId;
+  const publishChannelId = guildChannelId(eventDoc.guildId, "hostedEvents");
   const guild = client.guilds.cache.get(eventDoc.guildId);
-  const fetched = await client.channels
-    .fetch(publishChannelId)
-    .catch(() => null);
+  const fetched = publishChannelId
+    ? await client.channels.fetch(publishChannelId).catch(() => null)
+    : null;
   if (!fetched?.isTextBased?.()) {
     return err(
       "❌ 找不到活動發布頻道",
-      `設定的發布頻道（${publishChannelId}）不存在或機器人看不到。`,
-      "請聯絡舒舒調整 hostedEvents.publishChannelId。",
+      "這個伺服器還沒設定活動發布頻道，或機器人看不到那個頻道。",
+      "請管理員到網站的伺服器設定頁選擇「活動與問答」頻道。",
     );
   }
 

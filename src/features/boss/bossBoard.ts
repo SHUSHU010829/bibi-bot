@@ -16,6 +16,7 @@ import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import * as bossEngine from "./bossEngine";
 import * as bossSkills from "./bossSkills";
 import { phaseColor, phaseLabel, hpBlock } from "./bossView";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const MIN_INTERVAL_MS = 3000;
@@ -31,8 +32,8 @@ function nameOf(guild: Guild | null | undefined, userId: string): string {
 }
 
 // isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
-async function resolveChannel(client: Client): Promise<SendableChannels | null> {
-  const id = boss?.announceChannelId;
+async function resolveChannel(client: Client, guildId: string): Promise<SendableChannels | null> {
+  const id = guildChannelId(guildId, "boss");
   if (!id) return null;
   const ch = await client.channels.fetch(id).catch(() => null);
   return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
@@ -132,7 +133,7 @@ async function doRefresh(client: Client, guildId: string) {
     if (!client.countersCollection) return;
     const info = await bossEngine.getBossInfo(client, guildId);
     if (!info.ok) return; // 沒有進行中的 BOSS
-    const ch = await resolveChannel(client);
+    const ch = await resolveChannel(client, guildId);
     if (!ch) return;
     const guild = client.guilds.cache.get(guildId) || ("guild" in ch ? ch.guild : null);
     const payload = {
@@ -198,7 +199,7 @@ export async function finalize(client: Client, guildId: string) {
     if (!client.countersCollection) return;
     const rec = await client.countersCollection.findOne({ _id: boardKey(guildId) }).catch(() => null);
     if (rec?.messageId) {
-      const ch = await resolveChannel(client);
+      const ch = await resolveChannel(client, guildId);
       const msg = ch ? await ch.messages.fetch(String(rec.messageId)).catch(() => null) : null;
       if (msg) {
         await msg.unpin().catch(() => {});

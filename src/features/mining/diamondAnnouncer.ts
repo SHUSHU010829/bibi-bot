@@ -10,6 +10,7 @@ import {
 import { mining } from "../../config";
 import * as rankService from "./rankService";
 import type { OreDef } from "./dropTable";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const DEFAULT_FLAVORS = [
@@ -226,7 +227,7 @@ export async function announceDiamond(
   };
 
   try {
-    const channelId = mining.diamondAnnounceChannelId || mining.announceChannelId;
+    const channelId = guildChannelId(guildId, "rareDrop");
     if (channelId) {
       const ch = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannel | null;
       if (ch?.isTextBased?.()) {

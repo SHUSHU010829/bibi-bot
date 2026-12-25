@@ -2,6 +2,7 @@ import { MongoClient } from "mongodb";
 import type { Client } from "discord.js";
 import { declareCollections } from "../../db/collections";
 import { ensureIndexes } from "../../db/indexes";
+import * as guildSettings from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function connectDb(client: Client) {
@@ -31,6 +32,7 @@ async function connectDb(client: Client) {
 
     const collections = declareCollections(client, database);
     await ensureIndexes(database, collections);
+    await guildSettings.loadAll(client);
   } catch (error) {
     logger.error(
       `Failed to connect to MongoDB:\n${error}`);

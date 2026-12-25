@@ -70,11 +70,11 @@ async function runAttack(client: Client, interaction: CommandEntryInteraction, f
       bossAnnouncer.announceCombo(client, result.boss, interaction.user.id).catch(() => {});
     }
     if (result.skillBroken && !result.killed) {
-      bossAnnouncer.announceSkillEvents(client, [result.skillBroken]).catch(() => {});
+      bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, [result.skillBroken]).catch(() => {});
     }
     // 打爆血條 / 反攻號角是全場的事：戰鬥頻道也要看到，次數用完的人才知道可以回來。
     if (result.barEvents?.length) {
-      bossAnnouncer.announceSkillEvents(client, result.barEvents).catch(() => {});
+      bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, result.barEvents).catch(() => {});
     }
     if (result.killed) {
       settleAndAnnounce(client, interaction.guild, result.boss.boss_id).catch((e) =>
@@ -118,11 +118,11 @@ async function runAttack(client: Client, interaction: CommandEntryInteraction, f
     bossAnnouncer.announceCombo(client, combo.lastResult.boss, interaction.user.id).catch(() => {});
   }
   if (combo.skillsBroken?.length && !combo.killed) {
-    bossAnnouncer.announceSkillEvents(client, combo.skillsBroken).catch(() => {});
+    bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, combo.skillsBroken).catch(() => {});
   }
   const barEvents = combo.hits.flatMap((h) => h.barEvents || []);
   if (barEvents.length) {
-    bossAnnouncer.announceSkillEvents(client, barEvents).catch(() => {});
+    bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, barEvents).catch(() => {});
   }
   if (combo.killed) {
     settleAndAnnounce(client, interaction.guild, combo.lastResult.boss.boss_id).catch((e) =>

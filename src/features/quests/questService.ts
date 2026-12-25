@@ -84,9 +84,11 @@ interface MilestoneDef {
   rewardItems?: Record<string, number>;
 }
 
-const milestonesFor = (tier: QuestTier): MilestoneDef[] => {
-  const list = questSystem?.milestones?.[tier];
-  return Array.isArray(list) ? list : [];
+// 關掉太多功能時，做得到的任務會比里程碑門檻少，門檻跟著降才拿得到。
+const milestonesFor = (tier: QuestTier, guildId: string): MilestoneDef[] => {
+  const list: MilestoneDef[] = questSystem?.milestones?.[tier] || [];
+  const available = questAssignmentService.poolFor(tier, guildId).filter((q) => (q.spawnChance ?? 1) >= 1).length;
+  return list.map((m) => ({ ...m, count: Math.min(m.count, Math.max(1, available)) }));
 };
 
 const tierQuestIds = (tier: QuestTier): string[] =>
@@ -124,7 +126,7 @@ const grantTierMilestones = async (
   guildId: string,
   tier: QuestTier,
 ): Promise<GrantedMilestone[]> => {
-  const milestones = milestonesFor(tier);
+  const milestones = milestonesFor(tier, guildId);
   if (!milestones.length) return [];
   const claimedCount = await countClaimedQuests(client, userId, guildId, tier);
   const period = periodKey(tier);
@@ -610,13 +612,13 @@ export const getStatus = async (
 
   // 里程碑狀態（供面板顯示「完成 N 個任務再拿 CD 券」）。
   const msSpecs = [
-    ...milestonesFor("daily").map((m) => ({
+    ...milestonesFor("daily", guildId).map((m) => ({
       ...m,
       tier: "daily" as const,
       period: dailyPeriod,
       claimedCount: dailyRows.filter((q) => q.state === "claimed").length,
     })),
-    ...milestonesFor("weekly").map((m) => ({
+    ...milestonesFor("weekly", guildId).map((m) => ({
       ...m,
       tier: "weekly" as const,
       period: weeklyPeriod,

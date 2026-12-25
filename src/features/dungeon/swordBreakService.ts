@@ -22,6 +22,7 @@ import { DateTime } from "luxon";
 import { dungeon } from "../../config";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import type { MiningProfileDoc, SwordBreakDoc } from "../../types/db";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 export const LEGENDARY_SWORD = "legendary_sword";
@@ -209,7 +210,7 @@ async function announceBreak(
     lifetime: number;
   },
 ): Promise<void> {
-  const channelId = swordBreakerCfg.announceChannelId;
+  const channelId = guildChannelId(guildId, "swordBreaker");
   if (!channelId) return;
   const ch = await client.channels.fetch(channelId).catch(() => null);
   if (!ch?.isTextBased?.()) return;

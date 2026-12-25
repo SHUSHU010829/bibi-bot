@@ -1,28 +1,21 @@
 import { ChannelType, PermissionFlagsBits } from "discord.js";
-import { createVoiceChannelId, voiceChannel } from "../../config";
+import { voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
 import type { Client, VoiceBasedChannel, VoiceState } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function dynamicVoiceChannel(client: Client, oldState: VoiceState, newState: VoiceState) {
   try {
-    // 從 config.json 讀取"點選新增頻道"的 ID
-    const CREATE_CHANNEL_ID = createVoiceChannelId;
-
-    if (!CREATE_CHANNEL_ID) {
-      logger.warn(
-        "createVoiceChannelId not set in config.json"
-          );
-      return;
-    }
-
     const member = newState.member || oldState.member;
     const guild = newState.guild || oldState.guild;
+    const CREATE_CHANNEL_ID = guildChannelId(guild.id, "dynamicVoice");
     // 成員已離開伺服器時兩邊的 member 都可能是 null
     if (!member) return;
 
     // 當用戶加入"點選新增頻道"時（含從其他語音房切過來的情況）
     if (
+      CREATE_CHANNEL_ID &&
       newState.channelId === CREATE_CHANNEL_ID &&
       oldState.channelId !== CREATE_CHANNEL_ID
     ) {

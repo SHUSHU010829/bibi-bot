@@ -28,6 +28,7 @@ import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 
 import type { LooseResult } from "../../types/serviceResult";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 失敗訊息表：標題、說明、提示
@@ -45,16 +46,17 @@ async function handleBarterButton(client: Client, interaction: ButtonInteraction
   if (!interaction.customId?.startsWith("barter_")) return;
 
   // 頻道守門（遊戲房豁免，與指令層 / 全域頻道分流一致）
+  const barterChannelId = guildChannelId(interaction.guildId, "barter");
   if (
-    barter?.allowedChannelId &&
-    interaction.channelId !== barter.allowedChannelId &&
+    barterChannelId &&
+    interaction.channelId !== barterChannelId &&
     !isGameRoom(interaction.channelId)
   ) {
     return interaction.reply({
       components: [
         errorContainer(
           "🚫 這裡不能操作交易所",
-          `請到 <#${barter.allowedChannelId}> 操作交易所掛單。`,
+          `請到 <#${barterChannelId}> 操作交易所掛單。`,
           "限定頻道是為了讓交易資訊集中",
         ),
       ],

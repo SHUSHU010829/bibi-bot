@@ -42,10 +42,9 @@ import * as fundraise from "./fundraiseService";
 import * as fundraiseSplit from "./fundraiseSplit";
 import * as fundraiseView from "./fundraiseView";
 import type { FundraiseDoc } from "./fundraiseTypes";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
-export const EVENT_CHANNEL_ID =
-  hostedEventsConfig?.publishChannelId || "1174352640210124877";
 export const MAX_RANK_COUNT = hostedEventsConfig?.maxRankCount || 5;
 type GuildLike = Guild | null | undefined;
 
@@ -451,11 +450,12 @@ export async function createEvent(client: Client, opts: CreateEventOpts) {
     );
   }
 
-  const channel = await guild.channels
-    .fetch(EVENT_CHANNEL_ID)
-    .catch(() => null);
+  const eventChannelId = guildChannelId(guild.id, "hostedEvents");
+  const channel = eventChannelId
+    ? await guild.channels.fetch(eventChannelId).catch(() => null)
+    : null;
   if (!channel || !channel.isTextBased?.()) {
-    throw new Error(`找不到活動發布頻道（${EVENT_CHANNEL_ID}），請聯絡舒舒。`);
+    throw new Error("找不到活動發布頻道，請管理員到網站的伺服器設定頁選擇「活動與問答」頻道。");
   }
 
   const eventId = newEventId(host.id);
