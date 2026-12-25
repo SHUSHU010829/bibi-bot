@@ -53,7 +53,7 @@ async function _refundOffer(
       client.users.fetch(listing.seller_id)
         .then((u) => u.send(
           `📬 你在交易所的掛單 **#${listing.listing_id}** ${reason === "cancelled" ? "下架" : "到期"}退款時背包放不下，` +
-          `已將 ${oreDef?.name || key} ×${res.mailed} 暫存到信箱。\n請用 \`/信箱\` 領取（騰出背包空間後再領）。`
+          `已將 ${oreDef?.name || key} ×${res.mailed} 暫存到信箱。\n請用 \`/信箱 物品\` 領取（騰出背包空間後再領）。`
         ))
         .catch(() => {});
     }

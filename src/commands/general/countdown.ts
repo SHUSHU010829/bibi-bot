@@ -274,6 +274,7 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("倒數")
     .setDescription("[ADMIN] 日期倒數提醒 / 期間定時提醒")

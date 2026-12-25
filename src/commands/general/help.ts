@@ -54,21 +54,21 @@ const GROUPS: Record<
     emoji: "⛏️",
     blurb: "挖礦、釣魚、打工、農場、地下城、魔王、決鬥",
     folders: ["mining", "fishing", "farm", "boss", "town"],
-    commands: ["鎮", "挖礦", "釣魚", "打工", "農場", "地下城", "魔王", "深挖", "烹飪", "決鬥", "決鬥紀錄"],
+    commands: ["鎮", "挖礦", "釣魚", "打工", "農場", "地下城", "魔王", "深挖", "烹飪", "決鬥"],
   },
   bag: {
     label: "背包與交易",
     emoji: "🎒",
     blurb: "背包、裝備、合成、賣出、市集、商店、送禮",
     folders: ["shop"],
-    commands: ["背包", "狀態", "食物", "裝備", "合成", "賣出", "行情", "市集", "商店", "贈送", "待收", "信箱", "交易所"],
+    commands: ["背包", "狀態", "食物", "裝備", "合成", "賣出", "行情", "市集", "商店", "贈送", "信箱"],
   },
   economy: {
     label: "金錢與銀行",
     emoji: "💰",
     blurb: "銀行、轉帳、每日任務、偷竊與通緝、帳目紀錄",
     folders: ["economy"],
-    commands: ["銀行", "逼幣任務", "轉帳", "乞討", "偷竊", "報案", "通緝榜", "自首", "我的金流紀錄", "我的稅務紀錄"],
+    commands: ["銀行", "逼幣任務", "轉帳", "乞討", "偷竊", "報案", "通緝榜"],
   },
   casino: {
     label: "賭場",
@@ -89,32 +89,56 @@ const GROUPS: Record<
     emoji: "🎉",
     blurb: "公會、世界事件、活動、紅包、預測問答",
     folders: ["guildClub", "worldEvent", "event", "quiz", "roles", "ticket", "festival"],
-    commands: ["公會", "世界事件", "紅包", "活動", "募資活動", "兌換所", "問答", "預測"],
+    commands: ["公會", "世界事件", "紅包", "活動", "兌換所", "問答"],
   },
   profile: {
     label: "個人與設定",
     emoji: "🏅",
-    blurb: "簽到、個人檔案、稱號、排行榜、統計、通知設定",
+    blurb: "簽到、個人檔案、稱號、排行榜、統計、設定",
     folders: ["profile", "level", "leaderboard", "stats"],
-    commands: ["每日簽到", "檔案", "稱號", "卡號", "排行榜", "統計", "邀請", "通知設定", "個人設定"],
+    commands: ["每日簽到", "檔案", "稱號", "排行榜", "統計", "邀請", "設定"],
   },
   utility: {
     label: "生活小工具",
     emoji: "🛠️",
     blurb: "提醒、美食、天氣、抽籤、推薦、遊戲房",
     folders: ["weather", "food", "draw", "ask", "recommendation", "post", "general"],
-    commands: ["提醒", "開房", "關房", "吃什麼", "菜單", "推薦", "天氣", "全台天氣", "抽籤", "二選一", "我想問", "分享", "生成情勒文", "新增情勒文"],
+    commands: ["提醒", "遊戲房", "吃什麼", "推薦", "天氣", "抽籤", "分享", "情勒文"],
   },
   admin: {
     label: "管理 / 開發者",
     emoji: "🔧",
     blurb: "僅限管理員與開發者使用的工具",
     folders: [],
-    commands: [],
+    commands: ["管理", "伺服器管理", "dev"],
   },
 };
 
 const FALLBACK_GROUP = "utility";
+
+// 併掉的舊指令 -> 現在的用法。老玩家照舊名稱查時指到新位置
+const RENAMED: Record<string, string> = {
+  抽籤: "/抽籤 籤詩",
+  二選一: "/抽籤 二選一",
+  我想問: "/抽籤 我想問",
+  我的金流紀錄: "/銀行 金流",
+  我的稅務紀錄: "/銀行 稅務",
+  待收: "/信箱 待收",
+  通知設定: "/設定 通知",
+  個人設定: "/設定 個人",
+  開房: "/遊戲房 開",
+  關房: "/遊戲房 關",
+  菜單: "/吃什麼（清單按鈕在回覆下方）",
+  自首: "/通緝榜（按「自首」）",
+  募資活動: "/活動 募資",
+  卡號: "/稱號 卡號",
+  生成情勒文: "/情勒文 生成",
+  新增情勒文: "/情勒文 新增",
+  預測: "/問答 預測",
+  全台天氣: "/天氣（不填縣市）",
+  決鬥紀錄: "/決鬥（邀請與結果下方的「我的戰績」）",
+  交易所: "/市集 物物交換",
+};
 
 // 首頁「新手從這裡開始」
 const STARTERS: { name: string; sub?: string; hint: string }[] = [
@@ -619,6 +643,14 @@ const command: BibiCommand = {
       const targetName = interaction.options.getString("指令");
 
       if (targetName) {
+        const renamed = RENAMED[normalizeQuery(targetName)];
+        // 「抽籤」這類名稱還在的，直接顯示新指令本身
+        if (renamed && !visibleCommands(showAdmin).some((c) => c.name === normalizeQuery(targetName))) {
+          return interaction.reply({
+            content: `🔁 \`/${normalizeQuery(targetName)}\` 已併到 \`${renamed}\`。`,
+            flags: MessageFlags.Ephemeral,
+          });
+        }
         const cmd = findCommand(targetName, showAdmin);
         if (!cmd) {
           const hint = suggestCommands(targetName, showAdmin)

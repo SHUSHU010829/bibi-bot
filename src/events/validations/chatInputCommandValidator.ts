@@ -72,9 +72,10 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
 
   try {
     const commandObject = localCommands.find(
-      (cmd) => cmd.data.name === interaction.commandName
+      (cmd) => !cmd.subcommandOnly && cmd.data.name === interaction.commandName
     );
     if (!commandObject) return;
+    const target = commandObject.route?.(interaction) ?? commandObject;
 
     // 遊戲房討論串：所有遊戲指令豁免頻道分流，但管理 / 開發者指令一律擋下。
     const inGameRoom = isGameRoom(interaction.channelId);
@@ -88,7 +89,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
     // 頻道分流：只在主伺服器生效。私人(ephemeral)與管理員/開發者指令豁免。
     // 用錯頻道就回覆一則 ephemeral 提醒，引導到對應頻道。
     if (interaction.guildId === serverId && !inGameRoom) {
-      const allowed = allowedChannelsFor(commandObject, commandChannels);
+      const allowed = allowedChannelsFor(target, commandChannels);
       // 討論串繼承母頻道的指令權限：母頻道在白名單，串內就放行（例：公會大廳聊天串）。
       const parentId = interaction.channel?.isThread?.()
         ? interaction.channel.parentId
@@ -104,7 +105,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
           .map((id) => `<#${id}>`)
           .join("、");
         await safeReply(interaction, {
-          content: `🚫 \`/${commandObject.data.name}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
+          content: `🚫 \`/${interaction.commandName}\` 不能在這裡使用喔！請到 ${mentions} 使用這個指令。`,
         });
         return;
       }
@@ -142,7 +143,7 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.testMode) {
+    if (target.testMode) {
       if (interaction.guildId !== serverId) {
         await safeReply(interaction, {
           components: [errorContainer(`${mConfig.commandTestMode}`)],
@@ -151,8 +152,8 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.userPermissions?.length) {
-      for (const permission of commandObject.userPermissions) {
+    if (target.userPermissions?.length) {
+      for (const permission of target.userPermissions) {
         // APIInteractionGuildMember 的 permissions 是字串，沒有 has()；
         // memberPermissions 兩種形狀都拿得到
         if (interaction.memberPermissions?.has(permission)) {
@@ -165,8 +166,8 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (commandObject.botPermissions?.length) {
-      for (const permission of commandObject.botPermissions) {
+    if (target.botPermissions?.length) {
+      for (const permission of target.botPermissions) {
         const bot = interaction.guild?.members.me;
         if (bot?.permissions.has(permission)) {
           continue;

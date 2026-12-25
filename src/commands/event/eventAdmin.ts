@@ -76,6 +76,7 @@ function effectsSummary(event: EventDef) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("event-admin")
     .setDescription("[ADMIN] 限時活動 / 節日系統管理")

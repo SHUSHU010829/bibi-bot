@@ -106,7 +106,7 @@ async function handleCreateConfirm(client: Client, interaction: ButtonInteractio
   if (!entry || entry.hostId !== hostId) {
     return interaction.editReply({
       components: [
-        buildNoticeContainer("⌛ 確認已逾時或失效（5 分鐘），未扣款。請重新使用 /活動。", "warn"),
+        buildNoticeContainer("⌛ 確認已逾時或失效（5 分鐘），未扣款。請重新使用 /活動 自辦。", "warn"),
       ],
       flags: MessageFlags.IsComponentsV2,
     });

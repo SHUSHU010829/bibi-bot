@@ -137,7 +137,7 @@ async function handleBankModal(client: Client, interaction: ModalSubmitInteracti
             client,
             ctx,
             "overview",
-            `📮 已送出待收轉帳給 <@${offer.recipient_id}> **${fmt(held.amount)}**（含手續費 ${fmt(held.fee)}，已預扣，餘額 ${fmt(held.senderAfter)}）${note2}。${deliveredLine}；對方 24 小時內未收下會自動退回，被拒收 / 逾時不計入當日額度。用 /待收 查看狀態。`
+            `📮 已送出待收轉帳給 <@${offer.recipient_id}> **${fmt(held.amount)}**（含手續費 ${fmt(held.fee)}，已預扣，餘額 ${fmt(held.senderAfter)}）${note2}。${deliveredLine}；對方 24 小時內未收下會自動退回，被拒收 / 逾時不計入當日額度。用 /信箱 待收 查看狀態。`
           )
         )
       );

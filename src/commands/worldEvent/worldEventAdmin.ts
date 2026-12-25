@@ -64,6 +64,7 @@ const ok = (title: string, body: string, hint?: string) => {
 };
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

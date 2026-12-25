@@ -13,6 +13,7 @@ import {
 import { theft } from "../../config";
 import theftService = require("../../features/theft/theftService");
 import { COIN_EMOJI } from "../../constants/coin";
+import { surrenderButton } from "../../features/theft/theftView";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -79,6 +80,12 @@ const command: BibiCommand = {
             )
           );
       }
+
+      container
+        .addSeparatorComponents(new SeparatorBuilder())
+        .addActionRowComponents(
+          new ActionRowBuilder<ButtonBuilder>().addComponents(surrenderButton())
+        );
 
       if (rows.length > MAX_SHOWN) {
         container.addTextDisplayComponents(

@@ -1,13 +1,18 @@
 // 決鬥按鈕：
 //   duel_accept_<duelId>   對手接受 → 判定勝負、發放彩池
 //   duel_decline_<duelId>  對手拒絕 / 挑戰者取消 → 退回賭注
+//   duel_history           看自己的戰績（私人回覆）
 
 import {
   ContainerBuilder,
   TextDisplayBuilder,
   SeparatorBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
   MessageFlags
 } from "discord.js";
+import { buildDuelHistory } from "../../features/mining/duelHistoryView";
 import * as duelService from "../../features/mining/duelService";
 import { COIN_EMOJI, MONEY_EMOJI } from "../../constants/coin";
 import logger = require("../../utils/logger");
@@ -23,7 +28,7 @@ async function handleDuelButton(client: Client, interaction: ButtonInteraction) 
   try {
     if (!interaction.isButton()) return;
     const id = interaction.customId || "";
-    if (!id.startsWith("duel_accept_") && !id.startsWith("duel_decline_")) return;
+    if (id !== "duel_history" && !id.startsWith("duel_accept_") && !id.startsWith("duel_decline_")) return;
     if (!client.duelGamesCollection) return;
 
     const rl = consume(interaction.user.id, "btn:duel", { windowMs: 1500, max: 1 });
@@ -37,6 +42,16 @@ async function handleDuelButton(client: Client, interaction: ButtonInteraction) 
         /* noop */
       }
       return;
+    }
+
+    if (id === "duel_history") {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const history = await buildDuelHistory(client, interaction.guildId as string, interaction.user);
+      return interaction.editReply({
+        components: [history],
+        flags: MessageFlags.IsComponentsV2,
+        allowedMentions: { parse: [] },
+      });
     }
 
     // 先 ack，避免 DB / 發幣耗時超過 3 秒 token 效期
@@ -174,6 +189,15 @@ async function handleDuelButton(client: Client, interaction: ButtonInteraction) 
         new TextDisplayBuilder().setContent(
           "-# 攻擊力、武器防禦與爆擊率都會影響勝負；用 /合成 打造更強的武器，或吃加攻食物再開戰！",
         ),
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder()
+            .setCustomId("duel_history")
+            .setLabel("我的戰績")
+            .setEmoji("📜")
+            .setStyle(ButtonStyle.Secondary),
+        ),
       );
 
     await interaction.editReply({
@@ -218,6 +242,6 @@ async function handleDuelButton(client: Client, interaction: ButtonInteraction) 
 // 派發表用：這支 handler 認的 customId 前綴（見 handlers/interactionRouter.ts）。
 // 跟上面 gate 的判斷是同一組，改 gate 一定要一起改這裡；漏了的話
 // handlers/interactionRouter.coverage.test.ts 會因為「沒有人接這個 customId」而失敗。
-const customIdPrefixes = ["duel_accept_", "duel_decline_"] as const;
+const customIdPrefixes = ["duel_accept_", "duel_decline_", "duel_history"] as const;
 
 export = Object.assign(handleDuelButton, { customIdPrefixes });

@@ -39,6 +39,7 @@ async function pickTitle(interaction: ChatInputCommandInteraction) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("title-admin")
     .setDescription("[ADMIN] 遊戲稱號管理（授予 / 撤銷 / 列出）")

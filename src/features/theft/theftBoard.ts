@@ -12,6 +12,7 @@ import {
 import type { Client, SendableChannels } from "discord.js";
 import { theft } from "../../config";
 import * as theftService from "./theftService";
+import { surrenderButton } from "./theftView";
 
 const MAX_SHOWN = 7;
 
@@ -66,6 +67,9 @@ async function render(client: Client, guildId: string): Promise<ContainerBuilder
           )
         );
     }
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(surrenderButton()));
     if (rows.length > MAX_SHOWN) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`-# 還有 ${rows.length - MAX_SHOWN} 名在逃（賞金由高至低）。`)
@@ -85,7 +89,7 @@ async function render(client: Client, guildId: string): Promise<ContainerBuilder
   }
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("-# 即時更新 · `/偷竊` 犯案、點上方「追捕」鈕領賞、`/自首` 脫身")
+    new TextDisplayBuilder().setContent("-# 即時更新 · `/偷竊` 犯案、點上方「追捕」鈕領賞、通緝犯按「自首」脫身")
   );
   return container;
 }

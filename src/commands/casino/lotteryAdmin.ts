@@ -35,6 +35,7 @@ const TYPE_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

@@ -7,7 +7,7 @@ async function autocompleteHandler(client: Client, interaction: Interaction) {
 
   const localCommands = getLocalCommands();
   const commandObject = localCommands.find(
-    (cmd) => cmd.data.name === interaction.commandName
+    (cmd) => !cmd.subcommandOnly && cmd.data.name === interaction.commandName
   );
 
   if (!commandObject?.autocomplete) return;

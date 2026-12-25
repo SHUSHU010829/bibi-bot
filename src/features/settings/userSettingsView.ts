@@ -45,7 +45,7 @@ export async function buildContainer(client: Client, userId: string, guildId: st
   const titleLine = "# ⚙️ 個人設定";
   const description =
     "管理你在 dashboard 公開頁面的顯示方式。\n" +
-    "其他偏好（通知、排程提醒等）請用 `/通知設定`。";
+    "其他偏好（通知、排程提醒等）請用 `/設定 通知`。";
 
   const publicProfileBlock =
     `### 公開資料\n` +

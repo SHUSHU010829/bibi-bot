@@ -19,6 +19,34 @@ interface CatchOutcome {
   penalty?: number;
 }
 
+// 通緝榜與看板共用：點的人自首（handleTheftButton）
+function surrenderButton(): ButtonBuilder {
+  return new ButtonBuilder()
+    .setCustomId("theft_surrender")
+    .setLabel("自首")
+    .setEmoji("🙇")
+    .setStyle(ButtonStyle.Secondary);
+}
+
+function surrenderConfirmContainer(): ContainerBuilder {
+  return new ContainerBuilder()
+    .setAccentColor(0x3498db)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        "# 🙇 確定要自首嗎？\n會扣保釋金並解除通緝，退回剩下的凍結賞金。\n-# 扣掉的保釋金拿不回來。不想自首就關掉這則訊息。"
+      )
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId("theft_surrender_confirm")
+          .setLabel("確認自首")
+          .setEmoji("🙇")
+          .setStyle(ButtonStyle.Danger)
+      )
+    );
+}
+
 // 把治安動態推到設定的通緝廣播頻道。
 // 回傳是否有送出（未設頻道 / 與 skipChannelId 相同 → 不送，回 false，讓呼叫端決定退回原頻道）。
 async function broadcast(
@@ -211,7 +239,7 @@ function fleeOutcomeContainer(result: Extract<FleeStepResult, { ok: true }>): Co
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# 潛伏熬過時效可取回賞金；或撐過 ${Math.round((theft?.surrender?.lockMs ?? 0) / 60000)} 分鐘鎖定期後用 /自首 花保釋金提早脫身。`
+        `-# 潛伏熬過時效可取回賞金；或撐過 ${Math.round((theft?.surrender?.lockMs ?? 0) / 60000)} 分鐘鎖定期後到 /通緝榜 按「自首」花保釋金提早脫身。`
       )
     );
 }
@@ -753,6 +781,8 @@ function reportDrunkBroadcast(victimId: string): ContainerBuilder {
 }
 
 export {
+  surrenderButton,
+  surrenderConfirmContainer,
   errorContainer,
   infoContainer,
   huntResultContainer,

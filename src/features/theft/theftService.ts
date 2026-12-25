@@ -866,7 +866,7 @@ async function huntWanted(
   };
 }
 
-// ── /自首 ─────────────────────────────────────────────
+// ── 自首 ─────────────────────────────────────────────
 export type SurrenderResult =
   | { ok: false; reason: "disabled" | "bounty_no_surrender" | "not_wanted" }
   | { ok: false; reason: "surrender_needs_hunt"; need: number; have: number }

@@ -60,4 +60,6 @@ export interface BibiCommand {
   userPermissions?: bigint[];
   botPermissions?: bigint[];
   autocomplete?: (client: Client, interaction: AutocompleteInteraction) => Promise<unknown>;
+  /** 合併指令用：回傳這次實際呼叫的子指令，頻道分流與權限以它為準 */
+  route?: (interaction: ChatInputCommandInteraction) => BibiCommand | undefined;
 }

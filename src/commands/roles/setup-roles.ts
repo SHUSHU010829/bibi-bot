@@ -52,6 +52,7 @@ function createPanelContainer() {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("setup-roles")
     .setDescription("🎮 遊戲身份組選單管理")

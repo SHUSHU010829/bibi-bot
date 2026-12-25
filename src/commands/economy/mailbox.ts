@@ -114,6 +114,7 @@ function buildMailboxView(
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("信箱")

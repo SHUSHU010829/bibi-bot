@@ -1,4 +1,4 @@
-import { SlashCommandBuilder } from "discord.js";
+import { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } from "discord.js";
 
 import { commandEmojis, commandMessages } from "../../config";
 import {
@@ -19,6 +19,16 @@ function pickOneName(name: string) {
     .filter((s) => s.length > 0);
   if (parts.length <= 1) return name;
   return parts[Math.floor(Math.random() * parts.length)];
+}
+
+// 清單 / 排行榜 / 飲料店（按鈕由 handleFoodMenuButton 接）
+function menuRow(category: FoodCategory | null) {
+  const suffix = category || "all";
+  return new ActionRowBuilder<ButtonBuilder>().addComponents(
+    new ButtonBuilder().setCustomId(`foodmenu_list_${suffix}`).setLabel("清單").setEmoji("📚").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId(`foodmenu_rank_${suffix}`).setLabel("排行榜").setEmoji("🏆").setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId("foodmenu_stores").setLabel("飲料店").setEmoji("🥤").setStyle(ButtonStyle.Secondary),
+  );
 }
 
 const command: BibiCommand = {
@@ -75,7 +85,7 @@ const command: BibiCommand = {
           msg += `${CATEGORY_LABEL[category]}`;
         }
         msg += "選項。";
-        return interaction.editReply(msg);
+        return interaction.editReply({ content: msg, components: [menuRow(category)] });
       }
 
       const picked = items[Math.floor(Math.random() * items.length)];
@@ -105,7 +115,10 @@ const command: BibiCommand = {
         replyMessage += `**${pickedName}**！ ${commandEmojis.hiiiiii}`;
       }
 
-      return interaction.editReply(replyMessage);
+      return interaction.editReply({
+        content: replyMessage,
+        components: [menuRow(isBeverage ? "beverage" : category)],
+      });
     } catch (error) {
       interaction.editReply(commandMessages.getFoodError);
       logger.error(

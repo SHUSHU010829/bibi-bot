@@ -18,6 +18,7 @@ import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   channelBuckets: ["theft"],
   data: new SlashCommandBuilder()
     .setName("自首")
@@ -66,7 +67,7 @@ const command: BibiCommand = {
               errorContainer(
                 "🚨 還沒被追捕過，不能自首",
                 `至少要被獵人追捕 **${result.need}** 次才能自首洗白。\n目前被追捕：**${result.have}** 次`,
-                "撐在通緝榜上等獵人出手；成功躲過一次追捕後就能 /自首，或潛伏熬過時效取回賞金。"
+                "撐在通緝榜上等獵人出手；成功躲過一次追捕後就能按「自首」，或潛伏熬過時效取回賞金。"
               ),
             ],
             flags: MessageFlags.IsComponentsV2,
@@ -79,7 +80,7 @@ const command: BibiCommand = {
               errorContainer(
                 "🚔 剛被通緝，還不能自首",
                 `你才剛上通緝榜，警方尚未受理自首。\n可自首時間：<t:${ready}:R>（<t:${ready}:t>）`,
-                "這段空窗留給獵人出手；撐過去再 /自首，或潛伏熬過時效取回賞金。"
+                "這段空窗留給獵人出手；撐過去再按「自首」，或潛伏熬過時效取回賞金。"
               ),
             ],
             flags: MessageFlags.IsComponentsV2,
