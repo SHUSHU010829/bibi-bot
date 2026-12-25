@@ -84,16 +84,15 @@ const bossMechanics = (boss: MiniBoss | null) =>
       }
     : null;
 
-/** 用現行戰鬥引擎試算整段打贏的機率，不寫任何資料 */
+/** 用現行戰鬥引擎試算整段打贏的機率，不寫任何資料。boost 是怪物血量與攻擊的加成。 */
 export async function winOdds(
   client: Client,
   actor: GatherActor,
   spot: Floor,
-  segment: number,
+  boost: number,
   boss: MiniBoss | null = null,
 ): Promise<number> {
   const { player } = await battleContext(client, actor);
-  const boost = segmentBoost(spot.floor, segment);
   const battles = boss ? 1 : cfg().dungeon.battlesPerSegment;
   const samples = cfg().dungeon.oddsSamples;
   let cleared = 0;
@@ -125,14 +124,14 @@ export async function availableBoss(client: Client, actor: GatherActor, spot: Fl
   return state.unlocked ? (state.miniBoss as MiniBoss) : null;
 }
 
-function rollSpoils(
+export function rollSpoils(
   profile: MiningProfile,
   haul: SortieHaul,
   rolls: number,
   mult: number,
-  input: GatherInput,
+  input: Pick<GatherInput, "rare" | "hot" | "rareMult">,
 ): string[] {
-  const rareBoost = input.rare ? cfg().rareBoost * (input.hot ? cfg().hotZoneMult : 1) : 0;
+  const rareBoost = input.rare ? cfg().rareBoost * (input.hot ? cfg().hotZoneMult : 1) * (input.rareMult ?? 1) : 0;
   const gained = new Map<string, { label: string; qty: number }>();
   const add = (field: string, label: string, qty: number) => {
     addItem(haul, field, qty);
@@ -181,10 +180,44 @@ export async function fightSegment(
 ): Promise<{ lines: string[]; won: boolean }> {
   const { actor, haul, portions, yieldMult } = input;
   const { userId, guildId } = actor;
-  const f: FloorStats = boss
-    ? { weaponDurabilityCost: boss.weaponDurabilityCost || 4, rewardMultiplier: 4, clearReward: boss.clearReward || 0 }
-    : floorDef(spot) || {};
-  const boost = segmentBoost(spot.floor, segment);
+  const f: FloorStats = boss ? bossStats(boss) : floorDef(spot) || {};
+  const boost = segmentBoost(spot.floor, segment) - (boss ? (input.bossEase ?? 0) : 0);
+  const { lines, wins, battles } = await runBattles(client, actor, haul, spot, boost, boss);
+
+  if (wins > 0) {
+    const rolls = stochasticRound(
+      (portions * cfg().dungeon.lootRollsPerPortion * wins * yieldMult) / battles,
+    );
+    const profile = await getOrCreate(client, userId, guildId);
+    const shown = rollSpoils(profile, haul, rolls, f.rewardMultiplier || 1, input);
+    // mini-BOSS 勝利至少給一個傳說碎片
+    if (boss && !haul.items.legendary_fragments) {
+      addItem(haul, "legendary_fragments", 1);
+      shown.push(`${materialLabel("legendary_fragment")} ×1`);
+    }
+    if (shown.length) lines.push(shown.join("　"));
+  }
+  return { lines, won: wins === battles };
+}
+
+const bossStats = (boss: MiniBoss): FloorStats => ({
+  weaponDurabilityCost: boss.weaponDurabilityCost || 4,
+  rewardMultiplier: 4,
+  clearReward: boss.clearReward || 0,
+});
+
+/** 連戰：血量帶到下一場，耐久、藥水與通關紀錄照實扣寫。recordFloor=false 不推進樓層解鎖（遠征用）。 */
+export async function runBattles(
+  client: Client,
+  actor: GatherActor,
+  haul: SortieHaul,
+  spot: Floor,
+  boost: number,
+  boss: MiniBoss | null,
+  { recordFloor = true }: { recordFloor?: boolean } = {},
+): Promise<{ lines: string[]; wins: number; battles: number }> {
+  const { userId, guildId } = actor;
+  const f: FloorStats = boss ? bossStats(boss) : floorDef(spot) || {};
   const battles = boss ? 1 : cfg().dungeon.battlesPerSegment;
   const lines: string[] = [];
   let wins = 0;
@@ -238,7 +271,7 @@ export async function fightSegment(
       if (boss) {
         inc[`mini_boss_kills.${spot.theme}`] = 1;
         inc.dragon_slayer_kills = 1;
-      } else {
+      } else if (recordFloor) {
         const update = floorService.buildClearedUpdate(profile, spot.theme, spot.floor);
         Object.assign(inc, update.inc);
         Object.assign(set, update.set);
@@ -305,20 +338,7 @@ export async function fightSegment(
     if (!won) break;
   }
 
-  if (wins > 0) {
-    const rolls = stochasticRound(
-      (portions * cfg().dungeon.lootRollsPerPortion * wins * yieldMult) / battles,
-    );
-    const profile = await getOrCreate(client, userId, guildId);
-    const shown = rollSpoils(profile, haul, rolls, f.rewardMultiplier || 1, input);
-    // mini-BOSS 勝利至少給一個傳說碎片
-    if (boss && !haul.items.legendary_fragments) {
-      addItem(haul, "legendary_fragments", 1);
-      shown.push(`${materialLabel("legendary_fragment")} ×1`);
-    }
-    if (shown.length) lines.push(shown.join("　"));
-  }
-  return { lines, won: wins === battles };
+  return { lines, wins, battles };
 }
 
 function recordRun(

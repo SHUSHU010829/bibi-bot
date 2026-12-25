@@ -7,6 +7,7 @@ import * as apService from "../../features/town/apService";
 import { buildPanel, TOWN_PREFIX } from "../../features/town/panelView";
 import { unlocks } from "../../features/town/unlocks";
 import { openTrip } from "../../features/town/sortie/sortieService";
+import { hasRecruiting } from "../../features/town/expedition/expeditionService";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
@@ -52,7 +53,8 @@ async function handleTownButton(client: Client, interaction: ButtonInteraction) 
     const status = await apService.getStatus(client, actor);
     const hasOpenTrip = !!(await openTrip(client, actor));
     const unlock = await unlocks(client, actor.userId, actor.guildId);
-    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip, unlock })));
+      const recruiting = unlock.expedition && (await hasRecruiting(client, actor.guildId, actor.userId));
+    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip, recruiting, unlock })));
   } catch (error) {
     logger.error(`handleTownButton:\n${error}\n${errStack(error)}`);
     await interaction

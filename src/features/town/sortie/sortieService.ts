@@ -6,9 +6,8 @@ import { DateTime } from "luxon";
 import { fishing, mining, town, work } from "../../../config";
 import type { DungeonKey, SortieLocation, SortieOffer, SortieTripDoc } from "../../../types/db";
 import type { MemberLike } from "../../../utils/memberRoles";
-import { getOrCreate, backpackCapacity, backpackUsed, fishBagCapacity, fishBagUsed, ORE_KEYS } from "../../mining/miningProfile";
+import { getOrCreate, backpackCapacity, backpackUsed, fishBagCapacity, fishBagUsed } from "../../mining/miningProfile";
 import { isBagLimitEnforced } from "../../mining/bagStatus";
-import { priceOf } from "../../mining/overflowConfirm";
 import * as encounterService from "../../mining/encounterService";
 import * as dungeonService from "../../mining/dungeonService";
 import * as floorService from "../../dungeon/floorService";
@@ -26,7 +25,10 @@ import grantActivityXp = require("../../leveling/grantActivityXp");
 import logger = require("../../../utils/logger");
 import * as apService from "../apService";
 import { applySellTaper } from "../sellTaper";
-import { addCoins, cfg, emptyHaul, keepOnFail, rollPortions, rollRisk, weeklyZones, yieldMultiplier } from "./rules";
+import { addCoins, cfg, emptyHaul, keepOnFail, rollPortions, rollRisk, segmentBoost, weeklyZones, yieldMultiplier } from "./rules";
+import { capItems } from "../deliver";
+import * as jobService from "../jobs/jobService";
+import { hasTalent, perks, rareMultOf } from "../jobs/jobRules";
 import * as gather from "./gather";
 import * as dungeonRun from "./dungeonRun";
 
@@ -194,6 +196,13 @@ export async function start(
   if (hot) notes.push("本週熱區，稀有素材加倍");
   if (danger) notes.push("本週危險區，風險升一級");
 
+  const job = await jobService.getState(client, userId, guildId);
+  let yieldMult = mult;
+  if (location === "dungeon" && hasTalent(job, "explorer")) {
+    yieldMult *= 1 + perks().explorerYield;
+    notes.push(`探秘 +${Math.round(perks().explorerYield * 100)}%`);
+  }
+
   const trip: SortieTripDoc = {
     trip_id: new ObjectId().toString(),
     userId,
@@ -205,7 +214,14 @@ export async function start(
     segment: 0,
     offer: null,
     haul: emptyHaul(),
-    mods: { yieldMult: mult, hot, danger, notes },
+    mods: {
+      yieldMult,
+      hot,
+      danger,
+      notes,
+      rareMult: rareMultOf(job),
+      bossEase: hasTalent(job, "hunter") ? perks().hunterEase : 0,
+    },
     lastReport: [],
     outcome: null,
     rev: 0,
@@ -228,6 +244,17 @@ export async function start(
     return spent.reason === "not_enough"
       ? fail("行動力不夠", `出勤要 ${cost} 點，目前 ${spent.status.ap} 點。`, "每小時回 1 點，或在 /鎮 用行動力補給。")
       : fail("剛剛同時有別的操作", "行動力沒有扣。", "請再按一次。");
+  }
+
+  // 工匠「開刃」送的加成，出發成功才用掉一趟
+  const sharpened = await client.townProfilesCollection.updateOne(
+    { userId, guildId, sharpen_trips: { $gte: 1 } },
+    { $inc: { sharpen_trips: -1 } },
+  );
+  if (sharpened.modifiedCount) {
+    trip.mods.yieldMult *= 1 + perks().sharpenYield;
+    trip.mods.notes.push(`開刃 +${Math.round(perks().sharpenYield * 100)}%`);
+    await client.sortieTripsCollection.updateOne({ trip_id: trip.trip_id }, { $set: { mods: trip.mods } });
   }
 
   try {
@@ -255,6 +282,8 @@ async function runSegment(
     rare: segment === 3,
     hot: trip.mods.hot,
     yieldMult: trip.mods.yieldMult,
+    rareMult: trip.mods.rareMult,
+    bossEase: trip.mods.bossEase,
   };
   let failed = false;
 
@@ -303,9 +332,12 @@ async function nextOffer(client: Client, actor: SortieActor, trip: SortieTripDoc
   if (trip.location === "dungeon") {
     const spot = dungeonRun.parseFloor(trip.option);
     const next = trip.segment + 1;
-    const offer: SortieOffer = { portions, risk: null, winRate: await dungeonRun.winOdds(client, actor, spot, next) };
+    const boost = segmentBoost(spot.floor, next);
+    const offer: SortieOffer = { portions, risk: null, winRate: await dungeonRun.winOdds(client, actor, spot, boost) };
     const boss = next === 3 ? await dungeonRun.availableBoss(client, actor, spot) : null;
-    if (boss) offer.bossWinRate = await dungeonRun.winOdds(client, actor, spot, next, boss);
+    if (boss) {
+      offer.bossWinRate = await dungeonRun.winOdds(client, actor, spot, boost - (trip.mods.bossEase ?? 0), boss);
+    }
     return offer;
   }
   const location = trip.location as "mine" | "water";
@@ -437,26 +469,10 @@ export async function settle(
 
   const { userId, guildId, member, username } = actor;
   const profile = await getOrCreate(client, userId, guildId);
-  const inc: Record<string, number> = {};
-  let space = Math.max(0, backpackCapacity(profile, mining) - backpackUsed(profile));
+  const { inc, overflowByOre, granted } = capItems(profile, haul.items);
   let overflowCoins = 0;
-  const overflowByOre: Record<string, number> = {};
-  let stones = 0;
-  let diamonds = 0;
-
-  for (const [field, qty] of Object.entries(haul.items)) {
-    const [bag, key] = field.split(".");
-    let granted = qty;
-    if (bag === "backpack" && ORE_KEYS.includes(key)) {
-      granted = Math.min(qty, space);
-      space -= granted;
-      if (qty > granted) overflowByOre[key] = priceOf(key) * (qty - granted);
-      if (granted > 0) inc[`lifetime_ore.${key}`] = granted;
-      if (key === "stone") stones = granted;
-      if (key === "diamond") diamonds = granted;
-    }
-    if (granted > 0) inc[field] = granted;
-  }
+  const stones = granted["backpack.stone"] || 0;
+  const diamonds = granted["backpack.diamond"] || 0;
 
   if (trip.location === "mine") {
     inc.mine_count_total = haul.ores.length;
@@ -517,6 +533,7 @@ export async function settle(
       .catch((e) => logger.error(`sortie xp: ${e}`));
   }
 
+  await jobService.addXp(client, userId, guildId, town.jobs.xp.sortie);
   const encounter = await rollEncounter(client, actor, trip);
   rollWorldEvent(client, trip);
 

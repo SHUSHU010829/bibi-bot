@@ -1,9 +1,10 @@
 // 委託版的服務委託：代修與便當。收物品的委託沿用市集收購單。
 // 逼幣只在玩家之間移動，手續費回收；不會憑空增加。
 import type { Client } from "discord.js";
+import { DateTime } from "luxon";
 import { ObjectId } from "mongodb";
 import { dungeon, fishing, mining, town } from "../../../config";
-import type { CommissionDoc, CommissionKind, FoodBagItem, MiningProfile } from "../../../types/db";
+import type { CommissionDoc, CommissionKind, FoodBagItem, GearKey, MiningProfile } from "../../../types/db";
 import type { MemberLike } from "../../../utils/memberRoles";
 import { getOrCreate } from "../../mining/miningProfile";
 import { EQUIP_SLOTS, effectiveMaxOf, equipMaxPct, type EquipSlot } from "../../mining/equipDurability";
@@ -17,11 +18,15 @@ import {
 import { SPECIAL_MAT_FIELDS, isFishMaterial, ownedMaterial } from "../../mining/craftMaterials";
 import { listFresh, removeFood } from "../../fishing/foodBag";
 import * as buildingService from "../../guildClub/buildingService";
+import * as apService from "../apService";
 import { fireImmediateCheck } from "../../economy/suspiciousTransferDetector";
 import { dailyCapFor, dailyUsage } from "../../economy/transferService";
 import grantCoins = require("../../economy/grantCoins");
 import { quotaKey, withUserLock } from "../../../utils/userLock";
 import logger = require("../../../utils/logger");
+import * as jobService from "../jobs/jobService";
+import { hasTalent, perks, repairBonusOf, type JobState } from "../jobs/jobRules";
+import { gearLabel } from "../jobs/gearLabels";
 
 export const cfg = () => town.commission;
 
@@ -49,7 +54,12 @@ const REPAIR_COSTS: Record<EquipSlot, (profile: MiningProfile) => Record<string,
   rod: getRodRepairCost,
 };
 
-export const feeOf = (reward: number) => Math.floor(reward * cfg().feeRate);
+export const feeOf = (reward: number, poster?: JobState) =>
+  poster?.job === "merchant" ? 0 : Math.floor(reward * cfg().feeRate);
+
+/** 委託版上可以訂的遠征道具 */
+export const GEAR_ORDERS: GearKey[] = ["bento", "fine", "kit"];
+const isGearKind = (kind: CommissionKind) => kind === "bento" || kind === "kit";
 
 export function equipLabel(slot: string, itemId: string | null): string {
   const spec = EQUIP_SLOTS[slot as EquipSlot];
@@ -73,7 +83,11 @@ export const recipeChoices = () =>
   Object.keys(fishing.recipes).map((id) => ({ value: id, label: mealLabel(id) }));
 
 export const commissionTitle = (doc: Pick<CommissionDoc, "kind" | "target" | "item_id">) =>
-  doc.kind === "repair" ? `🔧 代修 ${equipLabel(doc.target, doc.item_id)}` : `訂便當 ${mealLabel(doc.target)}`;
+  doc.kind === "repair"
+    ? `🔧 代修 ${equipLabel(doc.target, doc.item_id)}`
+    : isGearKind(doc.kind)
+      ? `訂道具 ${gearLabel(doc.target as GearKey)}`
+      : `訂便當 ${mealLabel(doc.target)}`;
 
 async function damage(client: Client, userId: string, guildId: string, slot: EquipSlot) {
   const spec = EQUIP_SLOTS[slot];
@@ -130,6 +144,10 @@ async function createPost(
       return fail("這件裝備不用修", "耐久是滿的，或目前沒有裝備。", "用壞了再來發委託。");
     }
     itemId = state.itemId;
+  } else if (isGearKind(kind)) {
+    if (!GEAR_ORDERS.includes(target as GearKey) || (kind === "kit") !== (target === "kit")) {
+      return fail("沒有這個道具", "請從選單重新選。", "重新發一張。");
+    }
   } else if (!(target in fishing.recipes)) {
     return fail("沒有這道料理", "請從選單重新選。", "重新發一張。");
   }
@@ -152,7 +170,7 @@ async function createPost(
     }
   }
 
-  const fee = feeOf(reward);
+  const fee = feeOf(reward, await jobService.getState(client, userId, guildId));
   const balance = (await client.userCoinsCollection.findOne({ userId, guildId }))?.totalCoins || 0;
   if (balance < reward + fee) {
     return fail(
@@ -265,8 +283,15 @@ export async function repairQuote(client: Client, helper: CommissionActor, doc: 
   // 出力的是接單人，折扣跟著接單人的公會走
   const cost = applyRepairDiscount(base, buffs?.equipment_repair_discount_pct || 0)!;
   const profile = await getOrCreate(client, helper.userId, helper.guildId);
-  const materials = Object.entries(cost).map(([mat, need]) => ({ mat, need, have: ownedMaterial(profile, mat) }));
-  return { materials, max: state.max, current: state.current };
+  const job = await jobService.getState(client, helper.userId, helper.guildId);
+  const thrifty = hasTalent(job, "thrifty_repair") ? 1 - perks().thriftyRepairDiscount : 1;
+  const materials = Object.entries(cost).map(([mat, base]) => {
+    const need = Math.max(1, Math.ceil(base * thrifty));
+    return { mat, need, have: ownedMaterial(profile, mat) };
+  });
+  // 修完會超過上限的部分跟著接單人的職業走
+  const after = state.max + Math.floor(state.max * repairBonusOf(job));
+  return { materials, max: state.max, after, current: state.current };
 }
 
 /** 接單人手上符合新鮮度的同款料理，最新鮮的那份 */
@@ -277,6 +302,22 @@ export async function mealFor(client: Client, helper: CommissionActor, recipeId:
       .filter((f) => f.recipeId === recipeId && f.freshness >= cfg().minMealFreshness)
       .sort((a, b) => b.freshness - a.freshness)[0] || null
   );
+}
+
+/** 同兩個人今天（不分誰發誰接）是否已經完成過別張單；職業經驗一天只算一次 */
+async function pairedToday(client: Client, doc: CommissionDoc, helperId: string): Promise<boolean> {
+  const since = DateTime.now().setZone(town.timezone).startOf("day").toJSDate();
+  const done = await client.commissionsCollection.countDocuments({
+    guildId: doc.guildId,
+    commission_id: { $ne: doc.commission_id },
+    status: "done",
+    settled_at: { $gte: since },
+    $or: [
+      { requesterId: doc.requesterId, helperId },
+      { requesterId: helperId, helperId: doc.requesterId },
+    ],
+  });
+  return done > 0;
 }
 
 /** settling 超過這麼久就當作中斷了 */
@@ -299,10 +340,11 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
   await track(client, doc, { taken: { materials: quote.materials.map((m) => ({ path: materialPath(m.mat), qty: m.need })) } });
 
   const spec = EQUIP_SLOTS[doc.target as EquipSlot];
+  const job = await jobService.getState(client, helper.userId, helper.guildId);
   const fixed = await client.miningProfilesCollection.updateOne(
     { userId: doc.requesterId, guildId: doc.guildId, [spec.idField]: doc.item_id },
     // 找人修的好處：附送一點超過上限的耐久，自己修拿不到
-    { $set: { [spec.duraField]: quote.max + Math.floor(quote.max * cfg().repairBonusPct), updatedAt: new Date() } },
+    { $set: { [spec.duraField]: quote.after, updatedAt: new Date() } },
   );
   if (!fixed.matchedCount) {
     const giveBack = Object.fromEntries(Object.entries(inc).map(([k, v]) => [k, -v]));
@@ -313,6 +355,25 @@ async function doRepair(client: Client, helper: CommissionActor, doc: Commission
     await client.commissionsCollection.updateOne({ commission_id: doc.commission_id }, { $unset: { taken: "" } });
     return "stale";
   }
+  if (hasTalent(job, "sharpen")) {
+    await addSharpen(client, doc.requesterId, doc.guildId);
+  }
+  return null;
+}
+
+async function addSharpen(client: Client, userId: string, guildId: string) {
+  await apService.getOrCreateTownProfile(client, userId, guildId);
+  // 重新補滿，不累加
+  await client.townProfilesCollection.updateOne({ userId, guildId }, { $set: { sharpen_trips: perks().sharpenTrips } });
+}
+
+async function doGear(client: Client, helper: CommissionActor, doc: CommissionDoc): Promise<Problem | null> {
+  const key = doc.target as GearKey;
+  if (!(await jobService.takeGear(client, helper.userId, helper.guildId, key))) {
+    return { title: "手上沒有這個道具", detail: `需要 1 個 ${gearLabel(key)}。`, hint: "便當要廚師做，工具要工匠做，做好再接單。" };
+  }
+  await track(client, doc, { taken: { gear: key } });
+  await jobService.addGear(client, doc.requesterId, doc.guildId, key, 1);
   return null;
 }
 
@@ -354,7 +415,12 @@ export async function accept(client: Client, helper: CommissionActor, id: string
     );
   let problem: Problem | "stale" | null;
   try {
-    problem = doc.kind === "repair" ? await doRepair(client, helper, doc) : await doMeal(client, helper, doc);
+    problem =
+      doc.kind === "repair"
+        ? await doRepair(client, helper, doc)
+        : isGearKind(doc.kind)
+          ? await doGear(client, helper, doc)
+          : await doMeal(client, helper, doc);
   } catch (error) {
     // 東西已經扣走就留在 settling，交給 recoverStuckCommissions 退還；讀不到也一樣
     const current = await getCommission(client, helper.guildId, id).catch(() => null);
@@ -373,6 +439,11 @@ export async function accept(client: Client, helper: CommissionActor, id: string
 
   await track(client, doc, { delivered: true });
   await payHelper(client, { ...doc, helperId: helper.userId }, helper);
+  if (!(await pairedToday(client, doc, helper.userId))) {
+    const xp = doc.kind === "repair" ? town.jobs.xp.repair : town.jobs.xp.delivery;
+    await jobService.addXp(client, helper.userId, helper.guildId, xp);
+    await jobService.addXp(client, doc.requesterId, doc.guildId, town.jobs.xp.commissionDone, "merchant");
+  }
   fireImmediateCheck(client, { guildId: doc.guildId, senderId: doc.requesterId, recipientId: helper.userId });
   return { ok: true, doc };
 }
@@ -421,7 +492,11 @@ export async function recoverStuckCommissions(client: Client): Promise<number> {
       { $set: { status: "open", helperId: null }, $unset: { taken: "", settling_at: "" } },
     );
     if (!released.modifiedCount || !doc.helperId || !doc.taken) continue;
-    const { materials, food } = doc.taken;
+    const { materials, food, gear } = doc.taken;
+    if (gear) {
+      await jobService.addGear(client, doc.helperId, doc.guildId, gear, 1);
+      continue;
+    }
     await client.miningProfilesCollection.updateOne(
       { userId: doc.helperId, guildId: doc.guildId },
       materials

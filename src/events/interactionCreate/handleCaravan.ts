@@ -13,6 +13,7 @@ import {
   buildRoleView,
 } from "../../features/town/caravan/caravanView";
 import * as roles from "../../features/town/roles";
+import * as jobService from "../../features/town/jobs/jobService";
 import { unlocks } from "../../features/town/unlocks";
 import { town } from "../../config";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
@@ -49,8 +50,11 @@ async function handleCaravan(client: Client, interaction: ButtonInteraction | St
     member: interaction.member,
     username: interaction.user.username,
   };
-  const list = async (notice?: string) =>
-    ({ ...v2(buildList(actor.userId, await caravan.listOpen(client, actor.guildId), notice)), allowedMentions: NO_PING });
+  const list = async (notice?: string) => {
+    const job = await jobService.getState(client, actor.userId, actor.guildId);
+    const docs = await caravan.listOpen(client, actor.guildId);
+    return { ...v2(buildList(actor.userId, docs, notice, caravan.maxCargoOf(job))), allowedMentions: NO_PING };
+  };
 
   try {
     if (ownerId === "0") {
@@ -87,7 +91,12 @@ async function handleCaravan(client: Client, interaction: ButtonInteraction | St
 
     if (action === "new" && interaction.isStringSelectMenu()) {
       const [cargo, recruit] = interaction.values[0].split(":").map(Number);
-      return await interaction.editReply(v2(buildCreateConfirm(actor.userId, cargo, recruit === 1, feeOf(cargo))));
+      const job = await jobService.getState(client, actor.userId, actor.guildId);
+      return await interaction.editReply(
+        v2(
+          buildCreateConfirm(actor.userId, cargo, recruit === 1, feeOf(cargo), job.job === "merchant", caravan.earnCapOf(job)),
+        ),
+      );
     }
 
     if (action === "create") {

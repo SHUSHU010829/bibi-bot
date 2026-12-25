@@ -6,7 +6,7 @@ import { fishing } from "../../config";
 import { canUseTown } from "../../features/town/access";
 import * as sortie from "../../features/town/sortie/sortieService";
 import * as dungeonRun from "../../features/town/sortie/dungeonRun";
-import { cfg } from "../../features/town/sortie/rules";
+import { cfg, segmentBoost } from "../../features/town/sortie/rules";
 import {
   SORTIE_PREFIX,
   buildConfirm,
@@ -74,7 +74,8 @@ async function confirmLines(
   const zones = sortie.currentZones(actor.guildId);
   const lines = [`**${spotName(location, option)}**`];
   if (location === "dungeon") {
-    const odds = await dungeonRun.winOdds(client, actor, dungeonRun.parseFloor(option), 1);
+    const spot = dungeonRun.parseFloor(option);
+    const odds = await dungeonRun.winOdds(client, actor, spot, segmentBoost(spot.floor, 1));
     lines.push(`每段 ${cfg().dungeon.battlesPerSegment} 場連戰，血量帶到下一場。第一段三連勝機率 **${percent(odds)}**。`);
     const warning = lowOddsWarning(odds);
     if (warning) lines.push(warning);

@@ -45,6 +45,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     sortieTripsCollection,
     commissionsCollection,
     caravansCollection,
+    expeditionsCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1514,6 +1515,18 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "caravans_ttl_90d" }
     ).catch((e) => logger.warn(`Caravans TTL: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { exp_id: 1 },
+      { unique: true, name: "expeditions_id" }
+    ).catch((e) => logger.warn(`Expeditions uniq: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { guildId: 1, status: 1, expires_at: 1 },
+      { name: "expeditions_open" }
+    ).catch((e) => logger.warn(`Expeditions open: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "expeditions_ttl_90d" }
+    ).catch((e) => logger.warn(`Expeditions ttl: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(

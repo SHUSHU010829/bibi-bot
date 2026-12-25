@@ -159,7 +159,97 @@
     "unlock": {
       "newbieDays": 7,
       "roleDay": 2,
-      "caravanDay": 4
+      "caravanDay": 4,
+      "jobDay": 2,
+      "expeditionDay": 5
+    },
+    "jobs": {
+      "enabled": true,
+      "switchFee": 20000,
+      "weeklyXpCap": 700,
+      "maxLevel": 20,
+      "xpBase": 100,
+      "xpStep": 30,
+      "startMaxLevel": 5,
+      "startPer": { "artisan": 500, "chef": 500, "adventurer": 200, "merchant": 50 },
+      "xp": {
+        "sortie": 15,
+        "expeditionLeg": 30,
+        "craft": 20,
+        "delivery": 40,
+        "repair": 50,
+        "caravanCreate": 20,
+        "caravanEscort": 30,
+        "commissionDone": 20
+      },
+      "craft": {
+        "dailyBatches": 2,
+        "kitMaterials": { "iron": 10, "coal": 10, "monster_slime": 3 },
+        "bentoFish": [
+          { "fish": "small_fish", "qty": 8 },
+          { "fish": "crucian", "qty": 5 },
+          { "fish": "shark", "qty": 2 }
+        ],
+        "kitYield": 1,
+        "bentoYield": 1,
+        "bigPotYield": 2,
+        "fineYield": 1
+      },
+      "npc": { "ration": 1000, "toolbox": 1500 },
+      "perks": {
+        "artisanRepairBonusPct": 0.2,
+        "solidRepairBonusPct": 0.35,
+        "thriftyRepairDiscount": 0.3,
+        "sharpenTrips": 3,
+        "sharpenYield": 0.1,
+        "thriftyFishDiscount": 0.3,
+        "adventurerRareMult": 1.5,
+        "seekerRareMult": 2,
+        "hunterEase": 0.15,
+        "explorerYield": 0.1,
+        "bigCargo": 80000,
+        "veteranEarnCap": 40000,
+        "generousPay": 0.5
+      }
+    },
+    "expedition": {
+      "enabled": true,
+      "legs": 3,
+      "ttlMs": 172800000,
+      "emptyTtlMs": 21600000,
+      "soloDelayMs": 7200000,
+      "maxOpenPerGuild": 5,
+      "depths": [1, 3, 5],
+      "legFee": { "1": 100, "2": 160, "3": 270, "4": 440, "5": 670 },
+      "battlesPerLeg": 3,
+      "legBoost": [0, 0.1, 0.2],
+      "legBoostByFloor": { "5": [0, 0.1, 0.4] },
+      "legPortions": 2.5,
+      "failKeepPct": 0.3,
+      "ownSharePct": 0.7,
+      "relayBonus": [0, 0.15, 0.3],
+      "mentorBonus": 0.1,
+      "mentorWeeklyLimit": 3,
+      "kitReduce": { "kit": 0.15, "toolbox": 0.1 },
+      "tactics": {
+        "push": { "yield": 0.2, "nextBoost": 0.35 },
+        "guard": { "nextBoost": -0.25 },
+        "scout": { "nextBoost": -0.1 }
+      },
+      "finales": {
+        "vault": { "boost": 0.3, "rareMult": 2 },
+        "safe": {},
+        "rescue": { "yield": -0.5, "share": 0.5 }
+      },
+      "food": { "bento": 0.2, "fine": 0.35, "ration": 0.1 },
+      "conditions": {
+        "calm": { "weight": 30, "boost": 0 },
+        "rocks": { "weight": 15, "boost": 0.3, "counter": "artisan", "counterYield": 0.4 },
+        "miasma": { "weight": 15, "boost": 0.3, "counter": "chef", "counterYield": 0.4 },
+        "beasts": { "weight": 15, "boost": 0.3, "counter": "adventurer", "counterYield": 0.4 },
+        "market": { "weight": 10, "boost": 0, "coinMult": 2, "counter": "merchant", "counterYield": 0.5 },
+        "treasure": { "weight": 15, "boost": 0.3, "rare": true }
+      }
     },
     "quests": {
       "requestReward": 1000,
@@ -239,6 +329,12 @@
         {
           "id": "raid",
           "name": "埋伏劫商隊 1 次",
+          "target": 1,
+          "social": true
+        },
+        {
+          "id": "relay",
+          "name": "接一棒別人開的遠征 1 次",
           "target": 1,
           "social": true
         }

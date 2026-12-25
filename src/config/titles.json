@@ -44,7 +44,8 @@
       "town_elder",
       "town_challenger",
       "town_guard",
-      "town_raider"
+      "town_raider",
+      "town_master"
     ],
     "defs": {
       "coal_collector": {
@@ -320,6 +321,12 @@
         "category": "town",
         "desc": "當週護衛成功次數最多（每週更替）",
         "weekly": true
+      },
+      "town_master": {
+        "name": "鎮上大師",
+        "emoji": "🎓",
+        "category": "town",
+        "desc": "任一職業練到 20 級"
       },
       "town_raider": {
         "name": "攔路虎",

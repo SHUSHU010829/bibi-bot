@@ -6,6 +6,8 @@ import type { CaravanDoc } from "../../../types/db";
 import type { MemberLike } from "../../../utils/memberRoles";
 import grantCoins = require("../../economy/grantCoins");
 import logger = require("../../../utils/logger");
+import * as jobService from "../jobs/jobService";
+import { hasTalent, perks, type JobState } from "../jobs/jobRules";
 import * as apService from "../apService";
 import * as roles from "../roles";
 import { unlocks } from "../unlocks";
@@ -29,12 +31,16 @@ type Result<T> = ({ ok: true } & T) | { ok: false; problem: Problem };
 const fail = (title: string, detail: string, hint: string) => ({ ok: false as const, problem: { title, detail, hint } });
 const n = (v: number) => v.toLocaleString();
 
-export const cargoChoices = () => {
-  const { minCargo, maxCargo, cargoStep } = cfg();
+export const cargoChoices = (max = cfg().maxCargo) => {
+  const { minCargo, cargoStep } = cfg();
   const out: number[] = [];
-  for (let v = minCargo; v <= maxCargo; v += cargoStep) out.push(v);
+  for (let v = minCargo; v <= max; v += cargoStep) out.push(v);
   return out;
 };
+
+export const earnCapOf = (job: JobState) => (hasTalent(job, "veteran") ? perks().veteranEarnCap : cfg().weeklyEarnCap);
+
+export const maxCargoOf = (job: JobState) => (hasTalent(job, "big_cargo") ? perks().bigCargo : cfg().maxCargo);
 
 const createdThisWeek = (client: Client, actor: CaravanActor) =>
   client.caravansCollection.countDocuments({ guildId: actor.guildId, week: roles.currentWeek(), ownerId: actor.userId });
@@ -84,7 +90,8 @@ export async function create(
   actor: CaravanActor,
   { cargo, recruit, channelId }: { cargo: number; recruit: boolean; channelId: string },
 ): Promise<Result<{ doc: CaravanDoc }>> {
-  if (!cargoChoices().includes(cargo)) return fail("貨款不在範圍內", "請從選單重新選。", "打 /鎮 重開。");
+  const job = await jobService.getState(client, actor.userId, actor.guildId);
+  if (!cargoChoices(maxCargoOf(job)).includes(cargo)) return fail("貨款不在範圍內", "請從選單重新選。", "打 /鎮 重開。");
   if (!(await unlocks(client, actor.userId, actor.guildId)).caravan) {
     return fail("商隊還沒開放給你", `加入第 ${town.unlock.caravanDay} 天起可以發商隊。`, "先出勤熟悉一下。");
   }
@@ -105,6 +112,9 @@ export async function create(
     cargo,
     fee,
     recruit,
+    hidden: hasTalent(job, "smuggle"),
+    fee_refundable: job.job === "merchant",
+    escort_bonus: hasTalent(job, "generous") ? perks().generousPay : 0,
     escorts: [],
     raiders: [],
     status: "open",
@@ -122,6 +132,7 @@ export async function create(
     await pay(client, doc.guildId, doc.ownerId, cargo + fee, "caravan_refund", doc.caravan_id);
     throw error;
   }
+  await jobService.addXp(client, actor.userId, actor.guildId, town.jobs.xp.caravanCreate, "merchant");
   return { ok: true, doc };
 }
 
@@ -200,7 +211,9 @@ async function claimEarning(client: Client, guildId: string, userId: string, amo
   const profile = await apService.getOrCreateTownProfile(client, userId, guildId);
   const week = roles.currentWeek();
   const earned = profile.caravan_week === week ? profile.caravan_earned || 0 : 0;
-  const allowed = Math.max(0, Math.min(amount, cfg().weeklyEarnCap - earned));
+  const job = await jobService.getState(client, userId, guildId);
+  const cap = earnCapOf(job);
+  const allowed = Math.max(0, Math.min(amount, cap - earned));
   await client.townProfilesCollection.updateOne(
     { userId, guildId },
     { $set: { caravan_week: week, caravan_earned: earned + allowed } },
@@ -213,6 +226,8 @@ export interface CaravanResult {
   outcome: CaravanOutcome;
   ownerPay: number;
   escortPays: { userId: string; pay: number }[];
+  /** 劫匪實際淨賺（押金退回不算），被每週上限擋到的會標記 */
+  raiderPays?: { userId: string; pay: number; capped: boolean }[];
 }
 
 export async function settle(client: Client, doc: CaravanDoc, rng: () => number = Math.random): Promise<CaravanResult | null> {
@@ -227,29 +242,48 @@ export async function settle(client: Client, doc: CaravanDoc, rng: () => number 
 
   const principal = claimed.cargo + claimed.fee;
   const profit = outcome.ownerGross - principal;
+  // 行商：有護衛上路就退出發費，不算進利潤上限
+  const feeBack = claimed.fee_refundable && claimed.escorts.length ? claimed.fee : 0;
   const ownerPay =
-    profit > 0 ? principal + (await claimEarning(client, guildId, claimed.ownerId, profit)) : outcome.ownerGross;
+    (profit > 0 ? principal + (await claimEarning(client, guildId, claimed.ownerId, profit)) : outcome.ownerGross) + feeBack;
   const payouts = [{ userId: claimed.ownerId, amount: ownerPay, paid: false }];
 
   const escortPays: CaravanResult["escortPays"] = [];
   for (const escort of claimed.escorts) {
     // 捕快的加成由系統出，一樣算進週上限
     const bonus = escort.constable ? 1 + town.roles.constableRewardBonus : 1;
-    const wage = await claimEarning(client, guildId, escort.userId, Math.floor(outcome.escortPay * bonus));
+    const wage = await claimEarning(
+      client,
+      guildId,
+      escort.userId,
+      Math.floor(outcome.escortPay * bonus * (1 + (claimed.escort_bonus || 0))),
+    );
     const returned = outcome.raided ? 0 : (escort.deposit ?? cfg().deposit) + outcome.escortShare;
     payouts.push({ userId: escort.userId, amount: wage + returned, paid: false });
     escortPays.push({ userId: escort.userId, pay: wage });
   }
+  const raiderPays: NonNullable<CaravanResult["raiderPays"]> = [];
   for (const raider of claimed.raiders) {
-    payouts.push({ userId: raider.userId, amount: outcome.raiderTake, paid: false });
+    // 押金退回不算收入，搶到的部分算進週上限
+    const loot = outcome.raided
+      ? await claimEarning(client, guildId, raider.userId, outcome.raiderTake - cfg().deposit)
+      : 0;
+    if (outcome.raided) {
+      raiderPays.push({ userId: raider.userId, pay: loot, capped: loot < outcome.raiderTake - cfg().deposit });
+    }
+    const amount = outcome.raided ? cfg().deposit + loot : outcome.raiderTake;
+    payouts.push({ userId: raider.userId, amount, paid: false });
   }
   // 先把整份帳寫下來，發到一半中斷才接得回去
-  const summary = { outcome, ownerPay, escortPays };
+  const summary = { outcome, ownerPay, escortPays, raiderPays };
   await client.caravansCollection.updateOne(
     { caravan_id: id },
     { $set: { payouts, raided: outcome.raided, summary } },
   );
   await payOut(client, { ...claimed, payouts });
+  if (!outcome.raided) {
+    for (const escort of claimed.escorts) await jobService.addXp(client, escort.userId, guildId, town.jobs.xp.caravanEscort);
+  }
   return { doc: claimed, ...summary };
 }
 
