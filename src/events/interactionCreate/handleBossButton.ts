@@ -146,14 +146,14 @@ async function handleBossButton(client: Client, interaction: ButtonInteraction) 
       const displayName = displayNameOf(interaction.member, interaction.user.username);
       if (result.announcement) {
         bossAnnouncer
-          .announceSkillEvents(client, [{
+          .announceSkillEvents(client, interaction.guildId as string, [{
             text: result.announcement
               .replace(/\{user\}/g, displayName)
               .replace(/\{name\}/g, result.boss.name),
           }, ...(result.barEvents || [])])
           .catch(() => {});
       } else if (result.barEvents?.length) {
-        bossAnnouncer.announceSkillEvents(client, result.barEvents).catch(() => {});
+        bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, result.barEvents).catch(() => {});
       }
       if (result.killed) {
         settleAndAnnounce(client, interaction.guild, result.boss.boss_id).catch((e) =>

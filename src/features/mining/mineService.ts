@@ -405,7 +405,7 @@ export async function mine(
 
   // 世界事件觸發 roll：fire-and-forget，不阻塞主流程
   require("../worldEvent/worldEventService")
-    .rollTrigger(client, "mining_drop", { ore })
+    .rollTrigger(client, guildId, "mining_drop", { ore })
     .catch(() => {});
 
   bus.emit("mine.done", {

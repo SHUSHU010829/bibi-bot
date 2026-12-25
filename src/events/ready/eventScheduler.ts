@@ -9,6 +9,7 @@ ContainerBuilder,
 import * as eventEngine from "../../features/event/eventEngine";
 import { errCode, errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { channelTargets, guildRoleId, isHomeGuild } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // Phase S5 — 限時活動排程：每分鐘掃描設定檔，活動開始 / 結束時發一次公告。
@@ -22,12 +23,12 @@ const COLORS = { start: 0x9b59b6, end: 0x95a5a6 };
 
 type EventDef = eventEngine.EventDef;
 
-function resolveChannelId(event: EventDef) {
-  return event.announceChannelId || eventEngine.cfg().announceChannelId || "";
-}
-
-function resolveRoleId(event: EventDef) {
-  return event.announceRoleId || eventEngine.cfg().announceRoleId || "";
+// 活動自己指定的頻道與身分組是主伺服器的，其他伺服器一律看各自的設定。
+function resolveTargets(client: Client, event: EventDef) {
+  return channelTargets(client, "seasonal").map(({ guildId, channelId }) => ({
+    channelId: (isHomeGuild(guildId) && event.announceChannelId) || channelId,
+    roleId: (isHomeGuild(guildId) && event.announceRoleId) || guildRoleId(guildId, "seasonal") || "",
+  }));
 }
 
 // 嘗試標記某活動某階段已公告；回傳 true 表示「這次才標到（可以發）」。
@@ -63,10 +64,17 @@ function exchangeReminder(event: EventDef) {
 }
 
 async function sendAnnouncement(client: Client, event: EventDef, phase: string) {
-  const channelId = resolveChannelId(event);
-  if (!channelId) return false;
+  for (const target of resolveTargets(client, event)) await sendTo(client, event, phase, target);
+}
+
+async function sendTo(
+  client: Client,
+  event: EventDef,
+  phase: string,
+  { channelId, roleId: startRoleId }: { channelId: string; roleId: string },
+) {
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
-  if (!channel?.isTextBased?.()) return false;
+  if (!channel?.isTextBased?.()) return;
 
   const isStart = phase === "start";
   const title = isStart
@@ -78,7 +86,7 @@ async function sendAnnouncement(client: Client, event: EventDef, phase: string) 
 
   // 開始公告 tag 身分組。Components v2 不能用 content 夾提及，改把 <@&id> 放進
   // TextDisplay，並在 allowedMentions 明確允許該身分組才會真的觸發通知。
-  const roleId = isStart ? resolveRoleId(event) : "";
+  const roleId = isStart ? startRoleId : "";
 
   const container = new ContainerBuilder().setAccentColor(COLORS[phase as keyof typeof COLORS] || 0x9b59b6);
   if (roleId) {
@@ -104,7 +112,6 @@ async function sendAnnouncement(client: Client, event: EventDef, phase: string) 
   await channel
     .send(payload)
     .catch((e) => logger.warn(`[EVENT] 公告發送失敗 ${event.id}/${phase}: ${e.message}`));
-  return true;
 }
 
 async function announceOnce(

@@ -1,6 +1,7 @@
-import { PermissionFlagsBits, type Client, type GuildMember } from "discord.js";
+import type { Client, GuildMember } from "discord.js";
 import type { RequestHandler } from "express";
 
+import { canManageGuild, checkAdminSecret } from "./adminAuth";
 import logger = require("../../utils/logger");
 
 /**
@@ -17,16 +18,7 @@ import logger = require("../../utils/logger");
  */
 function requireAdmin(client: Client): RequestHandler {
   return async function (req, res, next) {
-    const expectedSecret = process.env.DASHBOARD_ADMIN_SECRET;
-    if (!expectedSecret) {
-      return res.status(503).json({ error: "admin secret not configured" });
-    }
-
-    const auth = req.headers.authorization || "";
-    const provided = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-    if (!provided || provided !== expectedSecret) {
-      return res.status(401).json({ error: "unauthorized" });
-    }
+    if (!checkAdminSecret(req, res)) return;
 
     const userId =
       (typeof req.body?.userId === "string" && req.body.userId.trim()) ||
@@ -64,13 +56,8 @@ function requireAdmin(client: Client): RequestHandler {
       return res.status(403).json({ error: "not a member" });
     }
 
-    const perms = member.permissions;
-    const isAdmin =
-      perms.has(PermissionFlagsBits.ManageGuild) ||
-      perms.has(PermissionFlagsBits.Administrator);
     const isOwner = process.env.OWNER_ID === userId;
-
-    if (!isAdmin && !isOwner) {
+    if (!canManageGuild(member)) {
       logger.warn(
         { source: "admin-auth", userId, path: req.path },
         "admin permission denied",

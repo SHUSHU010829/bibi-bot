@@ -1,16 +1,40 @@
 import "colors";
 import { join } from "path";
+import { MessageFlags } from "discord.js";
 import type { Client, ClientEvents, Interaction } from "discord.js";
 
 import getAllFiles = require("../utils/getAllFiles");
 import loadModule = require("../utils/loadModule");
 import * as maintenanceMode from "../utils/maintenanceMode";
+import { handlerModule, type ModuleDef } from "../features/guildSettings/catalog";
+import { isModuleEnabled } from "../features/guildSettings/service";
+import { buildModuleDisabledContainer } from "../features/guildSettings/view";
 import logger = require("../utils/logger");
 import {
   InteractionRouter,
   hasCustomId,
   type InteractionHandler,
 } from "./interactionRouter";
+
+/** 事件發生在哪個伺服器；私訊與沒有伺服器的事件回 null。 */
+function eventGuildId(args: unknown[]): string | null {
+  for (const arg of args) {
+    const source = arg as {
+      guildId?: string | null;
+      guild?: { id?: string } | null;
+      message?: { guildId?: string | null };
+    } | null;
+    const id = source?.guildId ?? source?.guild?.id ?? source?.message?.guildId;
+    if (id) return id;
+  }
+  return null;
+}
+
+/** 這支 handler 在這個伺服器被關掉的話，回傳關掉它的模組。 */
+function disabledModule(file: string, guildId: string | null) {
+  const mod = handlerModule(file);
+  return mod && !isModuleEnabled(guildId, mod.key) ? mod : null;
+}
 
 type EventFunction = (client: Client, ...args: unknown[]) => unknown;
 
@@ -37,6 +61,16 @@ function lazyLoader(eventFiles: readonly string[]) {
     }
     return loaded;
   };
+}
+
+async function replyModuleDisabled(interaction: Interaction, mod: ModuleDef) {
+  if (!interaction.isRepliable() || interaction.replied || interaction.deferred) return;
+  await interaction
+    .reply({
+      components: [buildModuleDisabledContainer(mod)],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    })
+    .catch(() => {});
 }
 
 async function runHandler(
@@ -108,12 +142,20 @@ function eventHandler(client: Client): void {
         const interaction = args[0] as Interaction;
         if (!hasCustomId(interaction)) return;
         for (const { file, fn } of getRouter().matchedRoutes(interaction.customId)) {
+          const off = disabledModule(file, interaction.guildId);
+          if (off) {
+            // 沒有宣告前綴的 handler 每次互動都會被叫到，不代表這顆按鈕是它的
+            if (fn.customIdPrefixes?.length) await replyModuleDisabled(interaction, off);
+            continue;
+          }
           await runHandler(eventName, file, fn as unknown as EventFunction, client, args);
         }
         return;
       }
 
+      const guildId = eventGuildId(args);
       for (const { file, fn } of load()) {
+        if (disabledModule(file, guildId)) continue;
         await runHandler(eventName, file, fn, client, args);
       }
     });

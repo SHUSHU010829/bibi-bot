@@ -1197,7 +1197,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       for (const r of results) {
         const note = buildHarvestAnnouncement({ user: interaction.user, result: r });
         if (note) {
-          sendFarmAnnouncement(client, interaction.channel as SendableChannels, note).catch(() => {});
+          sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels, note).catch(() => {});
         }
       }
 
@@ -1267,7 +1267,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
 
       const harvestNote = buildHarvestAnnouncement({ user: interaction.user, result });
       if (harvestNote) {
-        sendFarmAnnouncement(client, interaction.channel as SendableChannels, harvestNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels, harvestNote).catch(() => {});
       }
 
       const nextReadyAtHarvest = await farmService.getNextReadyAt(
@@ -1350,7 +1350,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
         result,
       });
       if (defendNote) {
-        sendFarmAnnouncement(client, interaction.channel as SendableChannels, defendNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels, defendNote).catch(() => {});
       }
 
       return interaction.editReply({
@@ -1401,7 +1401,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
         result,
       });
       if (trapNote) {
-        sendFarmAnnouncement(client, interaction.channel as SendableChannels, trapNote).catch(() => {});
+        sendFarmAnnouncement(client, interaction.guildId as string, interaction.channel as SendableChannels, trapNote).catch(() => {});
       }
 
       return interaction.editReply({

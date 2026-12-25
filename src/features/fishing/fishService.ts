@@ -669,7 +669,7 @@ export async function fish(
 
   // 世界事件觸發 roll：fire-and-forget
   (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-    .rollTrigger(client, "fish_catch", { fish: fishKey })
+    .rollTrigger(client, guildId, "fish_catch", { fish: fishKey })
     .catch(() => {});
 
   bus.emit("fish.done", {

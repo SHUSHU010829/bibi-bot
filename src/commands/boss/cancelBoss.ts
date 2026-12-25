@@ -12,6 +12,7 @@ import bossBoard = require("../../features/boss/bossBoard");
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
@@ -58,7 +59,7 @@ const command: BibiCommand = {
 
       await bossBoard.finalize(client, interaction.guildId as string);
 
-      const announceId = boss?.announceChannelId;
+      const announceId = guildChannelId(interaction.guildId, "boss");
       if (announceId) {
         const ch = await client.channels.fetch(announceId).catch(() => null);
         if (ch?.isTextBased?.()) {

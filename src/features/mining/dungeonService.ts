@@ -785,7 +785,7 @@ export async function enterDungeon(
   // 世界事件觸發 roll（僅勝利時觸發）：fire-and-forget
   if (won) {
     (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-      .rollTrigger(client, "dungeon_clear", {})
+      .rollTrigger(client, guildId, "dungeon_clear", {})
       .catch(() => {});
   }
 
@@ -1534,7 +1534,7 @@ export async function enterDungeonHp(
   // 事件 / 世界事件
   if (won) {
     (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-      .rollTrigger(client, "dungeon_clear", { theme: themeId, floor })
+      .rollTrigger(client, guildId, "dungeon_clear", { theme: themeId, floor })
       .catch(() => {});
   }
 

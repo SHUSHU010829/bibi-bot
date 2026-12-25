@@ -101,7 +101,7 @@ const command: BibiCommand = {
       } else {
         bossBoard.scheduleRefresh(client, interaction.guildId as string, true);
         if (res.barEvents?.length) {
-          bossAnnouncer.announceSkillEvents(client, res.barEvents).catch(() => {});
+          bossAnnouncer.announceSkillEvents(client, interaction.guildId as string, res.barEvents).catch(() => {});
         }
         if (res.phaseChanged) {
           bossAnnouncer.announcePhase(client, res.boss, res.phaseAfter).catch(() => {});

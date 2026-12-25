@@ -13,6 +13,7 @@ import { rollingWindow } from "../../features/stock/leaderboardService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function treasuryCfg() {
@@ -138,7 +139,7 @@ async function announce(
   rebate: Awaited<ReturnType<typeof runRebate>>,
   remaining: number,
 ) {
-  const channelId = stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockReport");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
   if (!channel?.isTextBased?.()) return;

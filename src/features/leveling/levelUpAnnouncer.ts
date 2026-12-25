@@ -3,6 +3,7 @@ import type { Client, GuildMember, SendableChannels } from "discord.js";
 import { levelSystem } from "../../config";
 import type { LevelUpAnnounceOpts } from "./types";
 import generateLevelUpCard = require("../../utils/generateLevelUpCard");
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 let cardErrorCount = 0;
@@ -37,7 +38,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
  * 升級公告策略：
  *   1. 不是 milestone（5/10/20...）→ 完全不公告，避免洗版
  *   2. milestone:
- *      - 有設 levelUpAnnouncement.channelId → 一律送該頻道
+ *      - 有設升級通知頻道 → 一律送該頻道
  *      - 沒設 → 送觸發升級的當下頻道（messageXp 才有 channel；voice tick 沒有就不公告）
  */
 async function announceLevelUp(
@@ -55,15 +56,17 @@ async function announceLevelUp(
   if (!crossedMilestone) return;
 
   let targetChannel: SendableChannels | null = null;
-  if (cfg.channelId) {
-    targetChannel = (client.channels.cache.get(cfg.channelId) ??
+  const channelId = guildChannelId(opts.guildId, "levelUp");
+  if (channelId) {
+    targetChannel = (client.channels.cache.get(channelId) ??
       null) as SendableChannels | null;
   }
   if (!targetChannel && channel) {
     targetChannel = channel;
   }
-  if (!targetChannel && cfg.fallbackChannelId) {
-    targetChannel = (client.channels.cache.get(cfg.fallbackChannelId) ??
+  const fallbackId = guildChannelId(opts.guildId, "levelUpFallback");
+  if (!targetChannel && fallbackId) {
+    targetChannel = (client.channels.cache.get(fallbackId) ??
       null) as SendableChannels | null;
   }
   if (!targetChannel) return;

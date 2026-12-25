@@ -1,8 +1,9 @@
+import "../../testing/homeGuild";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ApplicationCommandOptionType, PermissionFlagsBits, PermissionsBitField } from "discord.js";
 import type { APIApplicationCommandOption } from "discord.js";
-import { developersId } from "../../config";
+import { developersId, serverId } from "../../config";
 import validate = require("./chatInputCommandValidator");
 import getLocalCommands = require("../../utils/getLocalCommands");
 import toCommandJSON = require("../../utils/commandData");
@@ -39,7 +40,7 @@ async function call(
     await validate({} as never, {
       isChatInputCommand: () => true,
       commandName: name,
-      guildId: "guild",
+      guildId: serverId,
       channelId: "channel",
       user: { id: userId, tag: userId },
       memberPermissions: new PermissionsBitField(admin ? PermissionFlagsBits.Administrator : 0n),

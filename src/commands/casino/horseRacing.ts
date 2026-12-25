@@ -24,6 +24,7 @@ import type { HorseRaceGameDoc } from "../../types/db/casino";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function getCfg() {
@@ -65,7 +66,7 @@ const command: BibiCommand = {
       const hostAvatarURL = interaction.user.displayAvatarURL();
 
       // 取播報頻道（沒設定 / 抓不到就退回到指令當下頻道）
-      const announceChannelId = cfg.announceChannelId;
+      const announceChannelId = guildChannelId(guildId, "horseRacing");
       // isTextBased() 窄化後仍含沒有 send() 的 PartialGroupDMChannel，另存一個
       // SendableChannels 讓後續的 send / id 讀取有型別。
       let announceChannel: SendableChannels;
@@ -75,7 +76,7 @@ const command: BibiCommand = {
           .catch(() => null);
         if (!fetched?.isTextBased?.()) {
           return interaction.editReply(
-            "🔧 賽馬播報頻道設定錯誤，請通知舒舒檢查 `casino.horseRacing.announceChannelId`。",
+            "🔧 機器人看不到賽馬頻道，請管理員到網站的伺服器設定頁重新選擇。",
           );
         }
         announceChannel = fetched as SendableChannels;

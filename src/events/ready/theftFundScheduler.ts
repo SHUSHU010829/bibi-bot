@@ -7,19 +7,25 @@ import { registerCron } from "../../utils/cronRegistry";
 import { theft } from "../../config";
 import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
-import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
+import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId, guildIdsWithModule } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 每週結算治安基金：發給本週逮捕人數最多的獵人，並在通緝廣播頻道公告。
-async function payoutOnce(client: Client) {
-  const chId = theft?.announceChannelId;
-  if (!theft?.fund?.enabled || !chId) return { paid: false };
-  // 通緝廣播固定在公會文字頻道（要讀 guildId 結算基金）
-  const ch = (await client.channels.fetch(chId).catch(() => null)) as GuildTextBasedChannel | null;
-  if (!ch?.isTextBased?.()) return { paid: false };
-  const guildId = ch.guildId || ch.guild?.id;
-  if (!guildId) return { paid: false };
+async function payoutAll(client: Client) {
+  if (!theft?.fund?.enabled) return { paid: 0 };
+  let paid = 0;
+  for (const guildId of guildIdsWithModule(client, "theft")) {
+    const res = await payoutOnce(client, guildId).catch((e) => {
+      logger.error(`[THEFT] 治安基金結算失敗 guild=${guildId}: ${e}`);
+      return null;
+    });
+    if (res?.paid) paid += 1;
+  }
+  return { paid };
+}
 
+async function payoutOnce(client: Client, guildId: string) {
   const res = await theftService.payoutWeeklyFund(client, guildId);
   if (res?.paid) {
     const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
@@ -42,11 +48,15 @@ async function payoutOnce(client: Client) {
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent("-# 治安基金由被逮贖罪金與自首保釋金累積 · 下週再戰")
       );
-    await ch.send({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => {});
+    const channelId = guildChannelId(guildId, "theft");
+    const ch = channelId
+      ? ((await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null)
+      : null;
+    await ch?.send({ components: [container], flags: MessageFlags.IsComponentsV2 }).catch(() => {});
     logger.info(
       `[THEFT] 治安基金週結算：pool=${res.pool} winners=${res.winners.map((w) => `${w.userId}(+${w.amount})`).join(",")}`);
   }
-  await theftBoard.refresh(client);
+  await theftBoard.refresh(client, guildId);
   return res || { paid: false };
 }
 
@@ -55,7 +65,7 @@ async function theftFundScheduler(client: Client) {
     name: "theft.fund.weekly",
     label: "治安基金週結算",
     schedule: theft?.fund?.payoutCron || "0 21 * * 0",
-    runner: () => payoutOnce(client),
+    runner: () => payoutAll(client),
   });
 }
 

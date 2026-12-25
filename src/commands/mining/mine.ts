@@ -14,7 +14,7 @@ import {
   InteractionContextType,
 } from "discord.js";
 
-import { mining, commandChannels, normalChannelId } from "../../config";
+import { mining } from "../../config";
 import mineService = require("../../features/mining/mineService");
 import diamondAnnouncer = require("../../features/mining/diamondAnnouncer");
 import gameTitleService = require("../../features/gameTitles/gameTitleService");
@@ -56,6 +56,7 @@ type MineProgress = NonNullable<
 type MineBatchStep = MineProgress["step"];
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import { commandChannelLinkId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 「背包滿了，繼續挖礦讓溢出折金幣」確認鈕 customId
@@ -1213,7 +1214,7 @@ async function sendLegendaryAnnouncement(client: Client, interaction: CommandEnt
 }
 
 function miningChannelButtonRow(guildId: string | null, label: string) {
-  const channelId = commandChannels?.mining?.[0] || normalChannelId;
+  const channelId = commandChannelLinkId(guildId, "mining");
   if (!guildId || !channelId) return null;
   return new ActionRowBuilder<ButtonBuilder>().addComponents(
     new ButtonBuilder()

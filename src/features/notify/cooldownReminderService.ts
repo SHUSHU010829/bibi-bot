@@ -14,11 +14,12 @@ import {
   EmbedBuilder,
 } from "discord.js";
 
-import { casino, commandChannels, normalChannelId } from "../../config";
+import { casino } from "../../config";
 import * as notifyPrefs from "./notifyPrefs";
 import type { Client } from "discord.js";
 import type { WithId } from "mongodb";
 import type { CooldownReminderDoc } from "../../types/db";
+import { commandChannelLinkId, isHomeGuild } from "../../features/guildSettings/service";
 
 export const CUSTOM_ID_PREFIX = "cdnotify";
 
@@ -81,12 +82,8 @@ export const TYPE_META: Record<ReminderType, ReminderTypeMeta> = {
 // 依活動分類取出該頻道的 Discord 深連結，找不到時退回一般頻道。
 function channelLink(guildId: string, meta: ReminderTypeMeta) {
   const channelId =
-    meta.channelId ||
-    (commandChannels &&
-      (commandChannels as Record<string, string[] | undefined>)[
-        meta.channelKey
-      ]?.[0]) ||
-    normalChannelId;
+    (isHomeGuild(guildId) && meta.channelId) ||
+    commandChannelLinkId(guildId, meta.channelKey);
   if (!channelId) return null;
   return `https://discord.com/channels/${guildId}/${channelId}`;
 }

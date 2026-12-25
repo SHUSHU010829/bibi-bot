@@ -16,6 +16,7 @@ import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function itemChoices() {
@@ -93,7 +94,7 @@ const command: BibiCommand = {
       );
 
       // Audit log：沿用 admin 發錢的稽核頻道
-      const auditChannelId = coinSystem?.adminGrant?.auditLogChannelId;
+      const auditChannelId = guildChannelId(interaction.guildId, "adminLog");
       if (auditChannelId) {
         try {
           const auditChannel = await client.channels.fetch(auditChannelId).catch(() => null);

@@ -4,6 +4,7 @@ import * as listingConfirm from "../../features/marketplace/listingConfirm";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, ModalSubmitInteraction, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 
@@ -97,7 +98,7 @@ async function handleMarketListingConfirm(client: Client, interaction: ButtonInt
       }
       listingConfirm.drop(parsed.token);
       // 公開掛單卡統一發到市集頻道，交易動態集中一處；頻道抓不到才退回當前頻道。
-      const listingChannelId = marketplace?.listingChannelId;
+      const listingChannelId = guildChannelId(interaction.guildId, "marketListing");
       let target = interaction.channel as SendableChannels | null;
       if (listingChannelId && listingChannelId !== interaction.channelId) {
         const routed = (await client.channels

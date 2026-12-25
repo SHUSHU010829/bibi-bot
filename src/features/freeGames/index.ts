@@ -37,7 +37,7 @@ const isInActiveHours = (cfg: FreeGamesConfig) => {
  *
  * @param {object} opts
  * @param {import("discord.js").Client} opts.client
- * @param {string} opts.channelId
+ * @param {string[]} opts.channelIds
  * @param {object} opts.config
  * @param {string} opts.platform
  * @param {string} [opts.apiUrl]  覆寫 GamerPower API base URL
@@ -45,14 +45,14 @@ const isInActiveHours = (cfg: FreeGamesConfig) => {
  */
 export const runFreeGamesJob = async ({
   client,
-  channelId,
+  channelIds,
   config,
   platform,
   apiUrl,
   dryRun = false,
 }: {
   client: Client;
-  channelId: string;
+  channelIds: string[];
   config: FreeGamesConfig;
   platform: string;
   apiUrl?: string;
@@ -66,13 +66,12 @@ export const runFreeGamesJob = async ({
     return stats;
   }
 
-  const channel = dryRun
-    ? null
-    : (client.channels.cache.get(channelId) as SendableChannels | undefined);
-  if (!dryRun && !channel) {
-    logger.error(`喜加一(${platform})：找不到頻道 ${channelId}`);
-    return stats;
-  }
+  const channels = channelIds.flatMap((id) => {
+    const channel = client.channels.cache.get(id) as SendableChannels | undefined;
+    if (!channel) logger.error(`喜加一(${platform})：找不到頻道 ${id}`);
+    return channel ? [channel] : [];
+  });
+  if (!dryRun && channels.length === 0) return stats;
 
   let items;
   try {
@@ -118,18 +117,24 @@ export const runFreeGamesJob = async ({
       continue;
     }
 
-    try {
-      await channel!.send({
-        components: [container],
-        flags: MessageFlags.IsComponentsV2,
-      });
+    let delivered = 0;
+    for (const channel of channels) {
+      try {
+        await channel.send({
+          components: [container],
+          flags: MessageFlags.IsComponentsV2,
+        });
+        delivered += 1;
+      } catch (error) {
+        stats.errors += 1;
+        logger.error(
+          `喜加一 推播失敗 [${platform}] appid=${item.appid} channel=${channel.id}: ${errMessage(error)}`
+            );
+      }
+    }
+    if (delivered > 0) {
       stats.pushed += 1;
       await markPushed(collection, item);
-    } catch (error) {
-      stats.errors += 1;
-      logger.error(
-        `喜加一 推播失敗 [${platform}] appid=${item.appid}: ${errMessage(error)}`
-          );
     }
   }
 

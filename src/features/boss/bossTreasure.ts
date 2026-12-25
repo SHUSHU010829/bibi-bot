@@ -19,6 +19,7 @@ import * as bossBoard from "./bossBoard";
 import { fmt } from "./bossText";
 import { resultDoc } from "../../utils/mongoDoc";
 import type { BossEventDoc, BossTreasure } from "../../types/db";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 export const PREFIX = "boss_chest_";
@@ -166,7 +167,7 @@ export async function tick(client: Client, guild: Guild | null | undefined) {
 
 async function spawnTreasure(client: Client, bossDoc: BossEventDoc) {
   const cfg = tcfg();
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(bossDoc.guild_id, "boss"));
   if (!ch) return;
   const now = Date.now();
   const treasureId = `t${now}`;
@@ -228,7 +229,7 @@ async function expireTreasure(client: Client, bossId: string, guildId: string, t
   );
   if (!resultDoc(res)) return;
   bossBoard.scheduleRefresh(client, guildId, true);
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(guildId, "boss"));
   if (!ch || !t.message_id) return;
   const msg = await ch.messages.fetch(t.message_id).catch(() => null);
   if (msg) {
@@ -437,7 +438,7 @@ async function autoCollectGamble(client: Client, bossDoc: BossEventDoc, t: BossT
     userId: pg.userId, guildId: bossDoc.guild_id, username: pg.username, amount: pg.coins, source: "boss_treasure",
   }).catch(() => {});
   bossBoard.scheduleRefresh(client, bossDoc.guild_id, true);
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(bossDoc.guild_id, "boss"));
   if (!ch || !t.message_id) return;
   const msg = await ch.messages.fetch(t.message_id).catch(() => null);
   if (msg) {

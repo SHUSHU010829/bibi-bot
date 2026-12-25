@@ -7,9 +7,10 @@ ContainerBuilder,
 } from "discord.js";
 
 import { registerCron } from "../../utils/cronRegistry";
-import { bank, stockSystem, coinSystem } from "../../config";
+import { bank, coinSystem } from "../../config";
 import * as goldService from "../../features/bank/goldService";
 import type { Client, SendableChannels } from "discord.js";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const U = () => bank?.gold?.unitLabel || "克";
@@ -22,17 +23,9 @@ function timezone() {
   return coinSystem?.daily?.resetTimezone || "Asia/Taipei";
 }
 
-// 每日黃金報價播報就發在股市播報的同一個頻道（可用 bank.gold.broadcast.channelId 覆寫）。
-function resolveChannelId() {
-  const b = bank?.gold?.broadcast || {};
-  return b.channelId || stockSystem?.broadcastChannelId || stockSystem?.reportChannelId || null;
-}
-
 async function postGoldDaily(client: Client) {
-  const channelId = resolveChannelId();
-  if (!channelId) return { skipped: "no_channel" };
-  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
-  if (!channel?.isTextBased?.()) return { skipped: "no_channel" };
+  const targets = channelTargets(client, "goldPrice");
+  if (targets.length === 0) return { skipped: "no_channel" };
 
   const today = DateTime.now().setZone(timezone());
   const yestStr = today.minus({ days: 1 }).toFormat("yyyyMMdd");
@@ -76,9 +69,13 @@ async function postGoldDaily(client: Client) {
       ),
     );
 
-  await channel
-    .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
-    .catch((e) => logger.warn(`[GOLD] daily broadcast send failed: ${e?.message || e}`));
+  for (const { channelId } of targets) {
+    const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
+    if (!channel?.isTextBased?.()) continue;
+    await channel
+      .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
+      .catch((e) => logger.warn(`[GOLD] daily broadcast send failed: ${e?.message || e}`));
+  }
   return { posted: true, spot, dayChg };
 }
 

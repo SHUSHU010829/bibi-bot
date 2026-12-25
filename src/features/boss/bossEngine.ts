@@ -3,7 +3,7 @@ import type { Client } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { Filter, UpdateFilter, WithId } from "mongodb";
 import { resultDoc } from "../../utils/mongoDoc";
-import { boss, serverId } from "../../config";
+import { boss } from "../../config";
 import * as buffResolver from "../buff/buffResolver";
 import * as cook from "../fishing/cookService";
 import { getOrCreate } from "../mining/miningProfile";
@@ -176,8 +176,8 @@ export function effectiveCounterRate(bossDoc: BossEventDoc, extraBonus = 0): num
 
 // 線上人數只在有開 GuildPresences（privileged intent）時才拿得到；沒開的話 presence 恆為
 // undefined，這裡會回 0。血量因此不能只靠它，見 expectedParticipants()。
-export function countOnlineMembers(client: Client): number {
-  const guild = serverId ? client.guilds.cache.get(serverId) : null;
+export function countOnlineMembers(client: Client, guildId: string): number {
+  const guild = client.guilds.cache.get(guildId);
   if (!guild) return 0;
   let online = 0;
   for (const m of guild.members.cache.values()) {
@@ -225,7 +225,7 @@ async function recentParticipantAvg(client: Client, guildId: string): Promise<nu
 // 血量基準人數：優先用歷史參戰人數，還沒有戰績時才退回「近期活躍玩家 × 參戰率」與線上人數。
 export async function expectedParticipants(client: Client, guildId: string, activeCount: number) {
   const p = participantsCfg();
-  const online = countOnlineMembers(client);
+  const online = countOnlineMembers(client, guildId);
   const history = await recentParticipantAvg(client, guildId);
   const fromActive = (activeCount || 0) * (p.activeParticipationRatio ?? 0.45);
   const raw = history > 0 ? history : Math.max(fromActive, online);

@@ -3,7 +3,14 @@ import * as theftService from "../../features/theft/theftService";
 import * as theftBoard from "../../features/theft/theftBoard";
 import { broadcast, wantedAnnounceContainer } from "../../features/theft/theftView";
 import type { Client } from "discord.js";
+import { guildIdsWithModule } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
+
+async function refreshBoards(client: Client) {
+  for (const guildId of guildIdsWithModule(client, "theft")) {
+    await theftBoard.refresh(client, guildId);
+  }
+}
 
 // 每分鐘掃到期的通緝：退回託管賞金、惡名 −1、標記 expired（潛伏成功）。
 async function sweepOnce(client: Client) {
@@ -13,7 +20,7 @@ async function sweepOnce(client: Client) {
   const listed = await theftService.sweepFleeingTimeouts(client).catch(() => []);
   for (const l of listed) {
     logger.debug(`[THEFT] 逃亡逾時，送上通緝榜：user=${l.userId}`);
-    await broadcast(client, wantedAnnounceContainer(l.userId, l.bounty, l.expiresAt)).catch(() => {});
+    await broadcast(client, l.guildId, wantedAnnounceContainer(l.userId, l.bounty, l.expiresAt)).catch(() => {});
   }
 
   const now = new Date();
@@ -38,7 +45,7 @@ async function sweepOnce(client: Client) {
     }
   }
   // 每分鐘重繪置頂看板：處理「時效到期 / 躲藏冷卻結束」這類沒有玩家事件的狀態變化
-  await theftBoard.refresh(client);
+  await refreshBoards(client);
   return { expired };
 }
 
@@ -50,7 +57,7 @@ async function theftExpiryScheduler(client: Client) {
     runner: () => sweepOnce(client),
   });
   // 啟動時先建立 / 更新一次看板
-  theftBoard.refresh(client).catch(() => {});
+  refreshBoards(client).catch(() => {});
 }
 
 export = theftExpiryScheduler;

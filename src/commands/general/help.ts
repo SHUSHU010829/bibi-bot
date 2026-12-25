@@ -26,6 +26,8 @@ import type {
 import { developersId } from "../../config";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import { guildCommandIds } from "../../features/guildSettings/commandRegistry";
+import { isCommandEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const HOME_COLOR = 0x00ae86;
@@ -236,7 +238,7 @@ interface HelpCommand {
   category: string;
 }
 
-function loadCommandIndex() {
+function loadAllCommands() {
   if (cachedIndex) return cachedIndex;
 
   const folders = fs
@@ -291,10 +293,24 @@ function loadCommandIndex() {
   return cachedIndex;
 }
 
-function sortedCategories(showAdmin: boolean) {
-  const { byCategory } = loadCommandIndex();
+function loadCommandIndex(guildId: string | null) {
+  const visible = (c: HelpCommand) => isCommandEnabled(guildId, c.name);
+  const { commands, byCategory } = loadAllCommands();
+  return {
+    commands: commands.filter(visible),
+    byCategory: new Map([...byCategory].map(([key, cmds]) => [key, cmds.filter(visible)] as const)),
+  };
+}
+
+interface Viewer {
+  admin: boolean;
+  guildId: string | null;
+}
+
+function sortedCategories(viewer: Viewer) {
+  const { byCategory } = loadCommandIndex(viewer.guildId);
   return Object.keys(GROUPS)
-    .filter((key) => showAdmin || key !== "admin")
+    .filter((key) => viewer.admin || key !== "admin")
     .map((key) => [key, byCategory.get(key) || []] as const)
     .filter(([, cmds]) => cmds.length > 0);
 }
@@ -306,21 +322,10 @@ function canSeeAdmin(interaction: Pick<ChatInputCommandInteraction | Autocomplet
   );
 }
 
-// 指令名稱 -> ID。有 ID 才能寫成可點擊的 </指令:ID>
-let commandIds: Map<string, string> | null = null;
-
-async function loadCommandIds(interaction: ChatInputCommandInteraction) {
-  if (commandIds) return commandIds;
-  try {
-    const registered = await interaction.guild?.commands.fetch();
-    if (registered?.size) {
-      commandIds = new Map(registered.map((c) => [c.name, c.id] as const));
-    }
-  } catch (err) {
-    logger.warn(`/help 無法取得指令 ID: ${errMessage(err)}`);
-  }
-  return commandIds;
-}
+const viewerOf = (interaction: ChatInputCommandInteraction | AutocompleteInteraction): Viewer => ({
+  admin: canSeeAdmin(interaction),
+  guildId: interaction.guildId,
+});
 
 type CommandIds = Map<string, string> | null;
 
@@ -370,8 +375,8 @@ function selectRow(select: StringSelectMenuBuilder) {
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(select);
 }
 
-function buildCategorySelect(currentCategory: string | null, showAdmin: boolean, disabled: boolean) {
-  const options = sortedCategories(showAdmin).map(([key, cmds]) => {
+function buildCategorySelect(currentCategory: string | null, viewer: Viewer, disabled: boolean) {
+  const options = sortedCategories(viewer).map(([key, cmds]) => {
     const meta = GROUPS[key];
     return {
       label: `${meta.label} (${cmds.length})`,
@@ -413,7 +418,7 @@ function buildHomeButton(disabled: boolean) {
 
 interface ViewContext {
   ids: CommandIds;
-  showAdmin: boolean;
+  viewer: Viewer;
   disabled?: boolean;
 }
 
@@ -422,8 +427,9 @@ function footerText(ctx: ViewContext, hint: string) {
 }
 
 function buildHomeContainer(ctx: ViewContext) {
-  const categories = sortedCategories(ctx.showAdmin);
-  const names = new Set(loadCommandIndex().commands.map((c) => c.name));
+  const { viewer } = ctx;
+  const categories = sortedCategories(ctx.viewer);
+  const names = new Set(loadCommandIndex(viewer.guildId).commands.map((c) => c.name));
   const starters = STARTERS.filter((s) => names.has(s.name))
     .map((s) => `${mention(ctx.ids, s.name, s.sub)}　${s.hint}`)
     .join("\n");
@@ -453,13 +459,13 @@ function buildHomeContainer(ctx: ViewContext) {
     );
 
   container
-    .addActionRowComponents(selectRow(buildCategorySelect(null, ctx.showAdmin, !!ctx.disabled)));
+    .addActionRowComponents(selectRow(buildCategorySelect(null, ctx.viewer, !!ctx.disabled)));
 
   return container;
 }
 
 function buildCategoryContainer(categoryKey: string, ctx: ViewContext) {
-  const cmds = loadCommandIndex().byCategory.get(categoryKey) || [];
+  const cmds = loadCommandIndex(ctx.viewer.guildId).byCategory.get(categoryKey) || [];
   const meta = GROUPS[categoryKey];
   const title = `## ${meta.emoji} ${meta.label}`;
   const footer = footerText(ctx, "點藍色指令直接使用，參數細節看下方選單");
@@ -480,7 +486,7 @@ function buildCategoryContainer(categoryKey: string, ctx: ViewContext) {
     container.addActionRowComponents(selectRow(buildCommandSelect(cmds, !!ctx.disabled)));
   }
   container
-    .addActionRowComponents(selectRow(buildCategorySelect(categoryKey, ctx.showAdmin, !!ctx.disabled)))
+    .addActionRowComponents(selectRow(buildCategorySelect(categoryKey, ctx.viewer, !!ctx.disabled)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(buildHomeButton(!!ctx.disabled)),
     );
@@ -534,13 +540,13 @@ function normalizeQuery(query: string | null | undefined) {
   return (query || "").trim().replace(/^\//, "").toLowerCase();
 }
 
-function visibleCommands(showAdmin: boolean) {
-  const { commands } = loadCommandIndex();
-  return showAdmin ? commands : commands.filter((c) => c.category !== "admin");
+function visibleCommands(viewer: Viewer) {
+  const { commands } = loadCommandIndex(viewer.guildId);
+  return viewer.admin ? commands : commands.filter((c) => c.category !== "admin");
 }
 
-function findCommand(query: string | null | undefined, showAdmin: boolean) {
-  const commands = visibleCommands(showAdmin);
+function findCommand(query: string | null | undefined, viewer: Viewer) {
+  const commands = visibleCommands(viewer);
   const normalized = normalizeQuery(query);
   if (!normalized) return null;
 
@@ -555,8 +561,8 @@ function findCommand(query: string | null | undefined, showAdmin: boolean) {
   );
 }
 
-function buildAutocompleteEntries(showAdmin: boolean) {
-  const commands = visibleCommands(showAdmin);
+function buildAutocompleteEntries(viewer: Viewer) {
+  const commands = visibleCommands(viewer);
   const entries: { label: string; value: string }[] = [];
   for (const cmd of commands) {
     entries.push({ label: `/${cmd.name}`, value: cmd.name });
@@ -583,8 +589,8 @@ function buildAutocompleteEntries(showAdmin: boolean) {
 }
 
 // 找不到指令時：依名稱與描述比對打分排序，比 charAt(0) 過濾準確很多
-function suggestCommands(query: string | null | undefined, showAdmin: boolean, limit = 5) {
-  const commands = visibleCommands(showAdmin);
+function suggestCommands(query: string | null | undefined, viewer: Viewer, limit = 5) {
+  const commands = visibleCommands(viewer);
   const normalized = normalizeQuery(query);
   if (!normalized) return [];
 
@@ -630,7 +636,7 @@ const command: BibiCommand = {
       if (focused.name !== "指令") return interaction.respond([]);
 
       const q = (focused.value || "").trim().toLowerCase();
-      const entries = buildAutocompleteEntries(canSeeAdmin(interaction));
+      const entries = buildAutocompleteEntries(viewerOf(interaction));
       const filtered = entries.filter((e) =>
         !q ||
         e.value.toLowerCase().includes(q) ||
@@ -660,24 +666,24 @@ const command: BibiCommand = {
 
   run: async (client, interaction) => {
     try {
-      const showAdmin = canSeeAdmin(interaction);
+      const viewer = viewerOf(interaction);
       const targetName = interaction.options.getString("指令");
 
       if (targetName) {
         const query = normalizeQuery(targetName);
         // 「菜單 清單」這種帶子指令的舊寫法，用第一段查
         const oldName = query.split(/\s+/)[0];
-        const renamed = RENAMED[oldName] || (showAdmin ? RENAMED_ADMIN[oldName] : undefined);
+        const renamed = RENAMED[oldName] || (viewer.admin ? RENAMED_ADMIN[oldName] : undefined);
         // 「抽籤」這類名稱還在的，直接顯示新指令本身
-        if (renamed && !visibleCommands(showAdmin).some((c) => c.name === oldName)) {
+        if (renamed && !visibleCommands(viewer).some((c) => c.name === oldName)) {
           return interaction.reply({
             content: `🔁 \`/${oldName}\` 已併到 \`${renamed}\`。`,
             flags: MessageFlags.Ephemeral,
           });
         }
-        const cmd = findCommand(targetName, showAdmin);
+        const cmd = findCommand(targetName, viewer);
         if (!cmd) {
-          const hint = suggestCommands(targetName, showAdmin)
+          const hint = suggestCommands(targetName, viewer)
             .map((c) => `${GROUPS[c.category].emoji} \`/${c.name}\``)
             .join("、");
           return interaction.reply({
@@ -690,7 +696,7 @@ const command: BibiCommand = {
           });
         }
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-        const ids = await loadCommandIds(interaction);
+        const ids = await guildCommandIds(interaction.guild);
         return interaction.editReply({
           components: [buildCommandContainer(cmd, ids)],
           flags: REPLY_FLAGS,
@@ -699,8 +705,8 @@ const command: BibiCommand = {
 
       // 瀏覽模式
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-      const ids = await loadCommandIds(interaction);
-      const ctx: ViewContext = { ids, showAdmin };
+      const ids = await guildCommandIds(interaction.guild);
+      const ctx: ViewContext = { ids, viewer };
 
       let currentCategory: string | null = null;
       let currentCommand: HelpCommand | null = null;
@@ -709,11 +715,11 @@ const command: BibiCommand = {
         const view = { ...ctx, disabled };
         if (currentCommand) {
           const detail = buildCommandContainer(currentCommand, ids);
-          const siblings = loadCommandIndex().byCategory.get(currentCommand.category) || [];
+          const siblings = loadCommandIndex(viewer.guildId).byCategory.get(currentCommand.category) || [];
           detail
             .addActionRowComponents(selectRow(buildCommandSelect(siblings, disabled)))
             .addActionRowComponents(
-              selectRow(buildCategorySelect(currentCommand.category, showAdmin, disabled)),
+              selectRow(buildCategorySelect(currentCommand.category, viewer, disabled)),
             )
             .addActionRowComponents(
               new ActionRowBuilder<ButtonBuilder>().addComponents(buildHomeButton(disabled)),
@@ -752,7 +758,7 @@ const command: BibiCommand = {
             currentCategory = i.values[0];
             currentCommand = null;
           } else if (i.customId === "help_command" && i.isStringSelectMenu()) {
-            currentCommand = findCommand(i.values[0], showAdmin);
+            currentCommand = findCommand(i.values[0], viewer);
           }
 
           await interaction.editReply({

@@ -567,7 +567,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
 
   // 世界事件觸發 roll：fire-and-forget
   require("../worldEvent/worldEventService")
-    .rollTrigger(client, "farm_harvest", { crop: plot.crop })
+    .rollTrigger(client, guildId, "farm_harvest", { crop: plot.crop })
     .catch(() => {});
 
   bus.emit("harvest.done", {
@@ -753,7 +753,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
 
   const worldEventService = require("../worldEvent/worldEventService");
   for (const r of results) {
-    worldEventService.rollTrigger(client, "farm_harvest", { crop: r.crop }).catch(() => {});
+    worldEventService.rollTrigger(client, guildId, "farm_harvest", { crop: r.crop }).catch(() => {});
     bus.emit("harvest.done", { userId, guildId, crop: r.crop, coins: r.coins, plotIndex: r.plotIndex });
     bus.emit("item.gained", { userId, guildId, itemType: "veggie", itemId: r.crop, qty: r.harvestCount, source: "harvest" });
     for (const drop of r.bonusDrops) {

@@ -3,6 +3,7 @@ import type { Client, PrivateThreadChannel, TextChannel } from "discord.js";
 import { guildClub } from "../../config";
 import { fields } from "../../types/mongo";
 import type { GuildClub } from "../../types/db";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 公會聊天串：每個公會自動建立一條 Private Thread 當內部聊天室。
@@ -15,22 +16,19 @@ import logger = require("../../utils/logger");
 /** config/guild_club.json 的 chatThread */
 interface ChatThreadCfg {
   enabled?: boolean;
-  parentChannelId?: string | null;
   autoArchiveDuration?: number;
 }
 
 /** 建串 / 加人只需要公會的這幾個欄位，呼叫端常只有剛 insert 的字面值 */
 type ClubLike = Pick<
   GuildClub,
-  "guild_club_id" | "name" | "level" | "max_members"
+  "guild_club_id" | "guildId" | "name" | "level" | "max_members"
 > &
   Partial<Pick<GuildClub, "chat_thread_id">>;
 
 const cfg = (): ChatThreadCfg => guildClub?.chatThread || {};
 
 export const isEnabled = (): boolean => !!cfg().enabled;
-
-const parentChannelId = (): string | null => cfg().parentChannelId || null;
 
 // config 寫的是分鐘數，discord.js 只收那四個合法值；config 填錯是設定的事，不在這裡擋
 const autoArchiveDuration = () =>
@@ -60,7 +58,7 @@ async function createThread(
   client: Client,
   club: ClubLike,
 ): Promise<PrivateThreadChannel | null> {
-  const parentId = parentChannelId();
+  const parentId = guildChannelId(club.guildId, "guildClubChat");
   if (!parentId) return null;
   const parent = await client.channels.fetch(parentId).catch(() => null);
   if (!parent) return null;

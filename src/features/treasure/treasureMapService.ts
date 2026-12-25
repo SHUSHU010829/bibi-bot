@@ -6,6 +6,7 @@ import grantCoins from "../economy/grantCoins";
 import * as dungeonService from "../mining/dungeonService";
 import type { MemberLike } from "../../utils/memberRoles";
 import { errMessage } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 /** config.treasureMap.events[] 的一筆 */
@@ -19,12 +20,13 @@ async function broadcastNeighborPrank(
   client: Client,
   {
     userId,
+    guildId,
     count,
     threshold,
     unlockedAchievement,
-  }: { userId: string; count: number; threshold: number; unlockedAchievement: boolean },
+  }: { userId: string; guildId: string; count: number; threshold: number; unlockedAchievement: boolean },
 ): Promise<void> {
-  const channelId = cfg().announceChannelId;
+  const channelId = guildChannelId(guildId, "treasureMap");
   if (!channelId) return;
   try {
     const fetched = await client.channels.fetch(channelId).catch(() => null);
@@ -198,7 +200,7 @@ export async function useMap(
     }
     patch.prankAfter = after;
     broadcastNeighborPrank(client, {
-      userId, count: after, threshold, unlockedAchievement: unlocked,
+      userId, guildId, count: after, threshold, unlockedAchievement: unlocked,
     }).catch(() => {});
   }
 

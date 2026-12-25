@@ -7,36 +7,30 @@ import type { GuildClub, GuildClubBanquet } from "../../types/db";
 
 /** handleGuildClubButton 領取週任務後丟進來的 payload */
 interface QuestRewardAnnouncement {
-  club: Pick<GuildClub, "name">;
+  club: Pick<GuildClub, "name" | "guildId">;
   claimed: Array<{ name: string }>;
   totalReward: number;
   leaderId: string;
 }
 import type { LevelUp } from "./guildClubService";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 export async function resolveAnnounceChannel(
   client: Client,
+  guildId: string,
 ): Promise<SendableChannels | null> {
-  const override = guildClub?.announce?.channelIdOverride;
-  if (override) {
-    const ch = await client.channels.fetch(override).catch(() => null);
-    if (ch?.isTextBased?.()) return ch as SendableChannels;
-  }
-  if (guildClub?.announce?.useBossChannel && boss?.announceChannelId) {
-    const ch = await client.channels
-      .fetch(boss.announceChannelId)
-      .catch(() => null);
-    if (ch?.isTextBased?.()) return ch as SendableChannels;
-  }
-  return null;
+  const channelId = guildChannelId(guildId, "guildClub");
+  if (!channelId) return null;
+  const ch = await client.channels.fetch(channelId).catch(() => null);
+  return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
 }
 
 export async function announceLevelUp(
   client: Client,
   levelUp: LevelUp,
 ): Promise<void> {
-  const ch = await resolveAnnounceChannel(client);
+  const ch = await resolveAnnounceChannel(client, levelUp.club.guildId);
   if (!ch) return;
   const container = guildClubView.buildLevelUpAnnouncementContainer(levelUp);
   await ch
@@ -54,7 +48,7 @@ export async function announceQuestReward(
   client: Client,
   payload: QuestRewardAnnouncement,
 ): Promise<void> {
-  const ch = await resolveAnnounceChannel(client);
+  const ch = await resolveAnnounceChannel(client, payload.club.guildId);
   if (!ch) return;
   const container = guildClubView.buildQuestRewardAnnouncementContainer(payload);
   await ch
@@ -70,9 +64,10 @@ export async function announceQuestReward(
 
 export async function announceLargeDeposit(
   client: Client,
+  guildId: string,
   payload: unknown,
 ): Promise<void> {
-  const ch = await resolveAnnounceChannel(client);
+  const ch = await resolveAnnounceChannel(client, guildId);
   if (!ch) return;
   // 延遲 require：warehouseView → warehouseService → guildClubService 這條鏈會繞回來
   const warehouseView = require("./warehouse/warehouseView");
@@ -96,13 +91,13 @@ export async function announceBanquetStart(
     banquet,
     starterTag,
   }: {
-    club: Pick<GuildClub, "name">;
+    club: Pick<GuildClub, "name" | "guildId">;
     menu?: { name?: string; emoji?: string; durationMs?: number } | null;
     banquet: GuildClubBanquet;
     starterTag: string;
   },
 ): Promise<void> {
-  const ch = await resolveAnnounceChannel(client);
+  const ch = await resolveAnnounceChannel(client, club.guildId);
   if (!ch) return;
   const buffStr = (banquet?.buffs || [])
     .map((b) => formatBuff(b.type, b.value))
