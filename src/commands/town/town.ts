@@ -5,6 +5,7 @@ import * as apService from "../../features/town/apService";
 import { buildPanel } from "../../features/town/panelView";
 import { unlocks } from "../../features/town/unlocks";
 import { openTrip } from "../../features/town/sortie/sortieService";
+import { hasRecruiting } from "../../features/town/expedition/expeditionService";
 import { errorContainer, notOpenContainer, v2 } from "../../features/town/uiCommon";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
@@ -32,7 +33,8 @@ const command: BibiCommand = {
       const status = await apService.getStatus(client, actor);
       const hasOpenTrip = !!(await openTrip(client, actor));
       const unlock = await unlocks(client, actor.userId, actor.guildId);
-      await interaction.editReply(v2(buildPanel(interaction.user.id, status, { hasOpenTrip, unlock })));
+      const recruiting = unlock.expedition && (await hasRecruiting(client, actor.guildId, actor.userId));
+      await interaction.editReply(v2(buildPanel(interaction.user.id, status, { hasOpenTrip, recruiting, unlock })));
     } catch (error) {
       logger.error(`/鎮:\n${error}\n${errStack(error)}`);
       await interaction

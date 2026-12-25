@@ -42,9 +42,33 @@ export interface TownProfileDoc {
   challenge_last?: { week: string; best: number };
   sold_week?: string;
   sold?: Record<string, number>;
+  /** 目前的職業；各職業的經驗與天賦分開保留 */
+  job?: JobKey;
+  jobs?: Partial<Record<JobKey, JobRecord>>;
+  /** 每週職業經驗上限用 */
+  job_xp_week?: string;
+  job_xp_earned?: number;
+  /** 帶人加給的本週次數 */
+  mentor_week?: string;
+  mentor_count?: number;
+  /** 遠征道具庫存 */
+  gear?: Partial<Record<GearKey, number>>;
+  craft_date?: string;
+  craft_count?: number;
+  /** 工匠「開刃」送的出勤加成剩餘趟數 */
+  sharpen_trips?: number;
   createdAt?: Date;
   updatedAt?: Date;
 }
+
+export type JobKey = "artisan" | "chef" | "adventurer" | "merchant";
+
+export interface JobRecord {
+  xp: number;
+  talents: string[];
+}
+
+export type GearKey = "bento" | "fine" | "ration" | "kit" | "toolbox";
 
 export interface ChallengeState {
   week: string;
@@ -94,7 +118,7 @@ export interface SortieTripDoc {
   offer: SortieOffer | null;
   haul: SortieHaul;
   /** 首趟加成、疲勞、熱區、危險區，出發當下決定 */
-  mods: { yieldMult: number; hot: boolean; danger: boolean; notes: string[] };
+  mods: { yieldMult: number; hot: boolean; danger: boolean; notes: string[]; rareMult?: number; bossEase?: number };
   /** 上一段發生的事，面板顯示用 */
   lastReport: string[];
   outcome: "stop" | "done" | "fail" | "expired" | null;
@@ -106,7 +130,7 @@ export interface SortieTripDoc {
   settled_at: Date | null;
 }
 
-export type CommissionKind = "repair" | "meal";
+export type CommissionKind = "repair" | "meal" | "bento" | "kit";
 
 /** Commissions：玩家發的服務委託。酬金與手續費在發佈時先扣下來。 */
 export interface CommissionDoc {
@@ -114,7 +138,7 @@ export interface CommissionDoc {
   guildId: string;
   requesterId: string;
   kind: CommissionKind;
-  /** 代修：裝備欄位（pickaxe / weapon / shield / rod）；便當：食譜 id */
+  /** 代修：裝備欄位（pickaxe / weapon / shield / rod）；便當：食譜 id；遠征道具：GearKey */
   target: string;
   /** 代修發佈當下的裝備 id，換裝備後這張單就作廢 */
   item_id: string | null;
@@ -124,7 +148,7 @@ export interface CommissionDoc {
   helperId: string | null;
   /** 以下四個用來在中斷後接續處理 */
   settling_at?: Date;
-  taken?: { materials?: { path: string; qty: number }[]; food?: FoodBagItem };
+  taken?: { materials?: { path: string; qty: number }[]; food?: FoodBagItem; gear?: GearKey };
   delivered?: boolean;
   paid?: boolean;
   created_at: Date;
@@ -142,6 +166,12 @@ export interface CaravanDoc {
   cargo: number;
   fee: number;
   recruit: boolean;
+  /** 行商「密運」：公告不顯示貨款 */
+  hidden?: boolean;
+  /** 行商：有護衛上路就退出發費 */
+  fee_refundable?: boolean;
+  /** 行商「厚酬」：護衛酬勞加成 */
+  escort_bonus?: number;
   escorts: { userId: string; constable: boolean; deposit?: number }[];
   /** 劫匪名單到結算才公開 */
   raiders: { userId: string }[];
@@ -157,4 +187,44 @@ export interface CaravanDoc {
   payouts?: { userId: string; amount: number; paid: boolean }[];
   /** 公告用；中斷後補發完才貼得出結果 */
   summary?: { outcome: CaravanOutcome; ownerPay: number; escortPays: { userId: string; pay: number }[] };
+}
+
+export type ExpeditionCondition = "calm" | "rocks" | "miasma" | "beasts" | "market" | "treasure";
+export type ExpeditionTactic = "push" | "guard" | "scout" | "vault" | "safe" | "rescue";
+
+export interface ExpeditionLeg {
+  userId: string;
+  tactic: ExpeditionTactic;
+  won: boolean;
+  floor: number;
+  items: Record<string, number>;
+  coins: number;
+  /** 剋制路況的加給，整份歸接這一棒的人 */
+  bonus: { items: Record<string, number>; coins: number };
+  /** 打輸被扣掉的部分，「護送回城」可以救回 */
+  lost: { items: Record<string, number>; coins: number };
+  report: string[];
+}
+
+/** Expeditions：三棒接力。 */
+export interface ExpeditionDoc {
+  exp_id: string;
+  guildId: string;
+  channelId: string;
+  leaderId: string;
+  theme: string;
+  depth: number;
+  conditions: ExpeditionCondition[];
+  /** 偵查或嚮導之後，全隊看得到所有路況 */
+  revealed: boolean;
+  legs: ExpeditionLeg[];
+  status: "open" | "running" | "settling" | "done";
+  running_by: string | null;
+  running_at: Date | null;
+  last_leg_at: Date | null;
+  created_at: Date;
+  expires_at: Date;
+  settled_at: Date | null;
+  /** 結算要發的每一份，發過的標 paid */
+  payouts?: { userId: string; items: Record<string, number>; coins: number; legs: number; paid: boolean }[];
 }

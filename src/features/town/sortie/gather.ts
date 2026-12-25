@@ -32,6 +32,10 @@ export interface GatherInput {
   rare: boolean;
   hot: boolean;
   yieldMult: number;
+  /** 冒險者：稀有素材機率倍率 */
+  rareMult?: number;
+  /** 冒險者「獵王」：mini-BOSS 削弱 */
+  bossEase?: number;
 }
 
 /** 回傳這一段要顯示給玩家看的文字 */
@@ -47,13 +51,13 @@ export const fishLabel = (key: string): string => {
   return `${def?.emoji || "🐟"} ${def?.name || "神秘的魚"}`;
 };
 
-const rareWeight = (hot: boolean) => cfg().rareBoost * (hot ? cfg().hotZoneMult : 1);
+const rareWeight = (hot: boolean, mult = 1) => cfg().rareBoost * (hot ? cfg().hotZoneMult : 1) * mult;
 
-function rollOre(luckBonus: number, rare: boolean, hot: boolean): string {
+function rollOre(luckBonus: number, rare: boolean, hot: boolean, rareMult?: number): string {
   const weights: Record<string, number> = {};
   for (const [ore, weight] of Object.entries(dropTable.adjustedWeights(luckBonus))) {
     if (RARE_ORES.includes(ore)) {
-      if (rare) weights[ore] = weight * rareWeight(hot);
+      if (rare) weights[ore] = weight * rareWeight(hot, rareMult);
     } else {
       weights[ore] = weight;
     }
@@ -106,7 +110,7 @@ export async function gatherMine(client: Client, input: GatherInput): Promise<Ga
     if (buff.foodLuckBonus > 0) foodUses += 1;
 
     const deepRoll = deep ? deepMineService.rollDeep(gc.buffsByType.deep_mining_luck_pct || 0) : null;
-    const ore = deepRoll?.ore ?? rollOre(buff.luckBonus, rare, hot);
+    const ore = deepRoll?.ore ?? rollOre(buff.luckBonus, rare, hot, input.rareMult);
     const qty = deepRoll?.qty ?? dropTable.randQty(ore, buff.qtyBonus);
     gained[ore] = (gained[ore] || 0) + qty;
     haul.ores.push([ore, qty]);
@@ -249,7 +253,7 @@ export async function gatherWater(
     for (const drop of rareDropDefs) {
       const isRare = RARE_MATERIAL_FIELDS.includes(drop.field);
       if (isRare && !rare) continue;
-      const chance = (drop.chance || 0) * (isRare ? rareWeight(hot) : 1);
+      const chance = (drop.chance || 0) * (isRare ? rareWeight(hot, input.rareMult) : 1);
       if (Math.random() < chance) {
         addMaterial(drop.field, 1, `${drop.emoji || "✨"} ${drop.name || "稀有素材"}`);
       }

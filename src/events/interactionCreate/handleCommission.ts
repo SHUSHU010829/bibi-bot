@@ -26,7 +26,9 @@ import { errorContainer, notOpenContainer, text, v2, v2Ephemeral, TOWN_COLOR } f
 import { materialLabel } from "../../features/mining/craftMaterials";
 import * as marketplaceService from "../../features/marketplace/marketplaceService";
 import * as itemAccess from "../../features/marketplace/itemAccess";
-import type { CommissionKind, MarketListing } from "../../types/db";
+import * as jobService from "../../features/town/jobs/jobService";
+import { GEAR, gearLabel } from "../../features/town/jobs/gearLabels";
+import type { CommissionKind, GearKey, MarketListing } from "../../types/db";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
 import { errStack } from "../../utils/errorInfo";
@@ -66,7 +68,7 @@ async function boardView(
 function rewardModal(ownerId: string, kind: CommissionKind, target: string) {
   return new ModalBuilder()
     .setCustomId(commissionId(ownerId, "reward", kind, target))
-    .setTitle(kind === "repair" ? "代修委託" : "訂便當")
+    .setTitle(kind === "repair" ? "代修委託" : kind === "meal" ? "訂便當" : "訂遠征道具")
     .addComponents(
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
@@ -127,6 +129,10 @@ async function handleComponent(
   if (action === "recipe" && interaction.isStringSelectMenu()) {
     return interaction.showModal(rewardModal(ownerId, "meal", interaction.values[0]));
   }
+  if (action === "gearitem" && interaction.isStringSelectMenu()) {
+    const item = interaction.values[0];
+    return interaction.showModal(rewardModal(ownerId, item === "kit" ? "kit" : "bento", item));
+  }
 
   // 面板上的按鈕是自己看得到的版面；從公開面板進來要另開一則
   if (!interaction.message.flags.has(MessageFlags.Ephemeral)) {
@@ -169,6 +175,18 @@ async function handleComponent(
     );
   }
 
+  if (action === "newgear") {
+    return interaction.editReply(
+      v2(
+        selectPanel(
+          "### 🧰 想訂哪種遠征道具？\n便當要廚師做，工具要工匠做。",
+          commissionId(ownerId, "gearitem"),
+          commission.GEAR_ORDERS.map((key) => ({ value: key, label: GEAR[key].name, description: GEAR[key].effect })),
+        ),
+      ),
+    );
+  }
+
   const id = rest.join("_");
   if (action === "cancel") {
     const result = await commission.cancel(client, actor, id);
@@ -191,10 +209,14 @@ async function handleComponent(
         body += "\n\n對方的裝備已經換掉或修好了。按確定會把這張單作廢退款。";
       } else {
         blocked = quote.materials.some((m) => m.have < m.need);
-        body += `\n耐久 ${quote.current} → ${quote.max}\n\n**你要付出的材料**\n${quote.materials
+        body += `\n耐久 ${quote.current} → ${quote.after}（上限 ${quote.max}）\n\n**你要付出的材料**\n${quote.materials
           .map((m) => `${m.have >= m.need ? "✅" : "❌"} ${materialLabel(m.mat, m.need)}（你有 ${m.have}）`)
           .join("\n")}`;
       }
+    } else if (doc.kind === "bento" || doc.kind === "kit") {
+      const have = (await jobService.gearOf(client, actor.userId, actor.guildId))[doc.target as GearKey] || 0;
+      blocked = have < 1;
+      body += `\n\n**你要交出**\n${blocked ? "❌" : "✅"} ${gearLabel(doc.target as GearKey)} ×1（你有 ${have}）`;
     } else {
       const food = await commission.mealFor(client, actor, doc.target);
       blocked = !food;

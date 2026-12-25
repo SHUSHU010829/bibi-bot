@@ -8,6 +8,8 @@ import { commissionId } from "./commission/commissionView";
 import { caravanId } from "./caravan/caravanView";
 import { QUEST_PREFIX } from "./quests/questView";
 import { CHALLENGE_PREFIX } from "./challenge/challengeView";
+import { jobId } from "./jobs/jobView";
+import { expeditionId } from "./expedition/expeditionView";
 import type { Unlocks } from "./unlocks";
 
 export const TOWN_PREFIX = "town_";
@@ -40,12 +42,14 @@ function featureButtons(ownerId: string, unlock: Unlocks): ButtonBuilder[] {
   // 還沒開放給新手的功能不顯示
   if (unlock.caravan) buttons.push(button(caravanId(ownerId, "list"), "商隊", "🐪"));
   if (unlock.role) buttons.push(button(`townrole_${ownerId}_view`, "身分", "🎭"));
+  if (unlock.job && town.jobs.enabled) buttons.push(button(jobId(ownerId, "view"), "職業", "🧰"));
   return buttons;
 }
 
 /** 面板最上方的一句建議，跟下面的按鈕對得上 */
-function suggestion(status: ApStatus, hasOpenTrip: boolean): string {
+function suggestion(status: ApStatus, hasOpenTrip: boolean, recruiting: boolean): string {
   if (hasOpenTrip) return "👉 你有一趟出勤還沒收工，先回去決定要不要深入。";
+  if (recruiting && status.ap >= town.actionPoints.tripCost) return "👉 有遠征在等人接棒，或自己出勤一趟。";
   if (status.ap >= town.actionPoints.tripCost) return "👉 行動力夠了，出勤一趟。";
   return "👉 行動力不夠出勤，去挑戰出勤衝排行，或看看任務板和委託版。";
 }
@@ -53,7 +57,12 @@ function suggestion(status: ApStatus, hasOpenTrip: boolean): string {
 export function buildPanel(
   ownerId: string,
   status: ApStatus,
-  { notice, hasOpenTrip = false, unlock }: { notice?: string; hasOpenTrip?: boolean; unlock: Unlocks },
+  {
+    notice,
+    hasOpenTrip = false,
+    recruiting = false,
+    unlock,
+  }: { notice?: string; hasOpenTrip?: boolean; recruiting?: boolean; unlock: Unlocks },
 ): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
@@ -61,7 +70,7 @@ export function buildPanel(
   if (notice) container.addTextDisplayComponents(text(notice));
   container
     .addSeparatorComponents(divider())
-    .addTextDisplayComponents(text(`**${suggestion(status, hasOpenTrip)}**`))
+    .addTextDisplayComponents(text(`**${suggestion(status, hasOpenTrip, recruiting)}**`))
     .addTextDisplayComponents(text(apLines(status)))
     .addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -90,6 +99,9 @@ export function buildPanel(
           .setEmoji("🧗")
           .setStyle(ButtonStyle.Secondary),
         new ButtonBuilder().setCustomId(`townrank_${ownerId}_view`).setLabel("排行").setEmoji("🏆").setStyle(ButtonStyle.Secondary),
+        ...(unlock.expedition && town.expedition.enabled
+          ? [new ButtonBuilder().setCustomId(expeditionId(ownerId, "list")).setLabel("遠征").setEmoji("🗺️").setStyle(ButtonStyle.Secondary)]
+          : []),
       ),
     );
 

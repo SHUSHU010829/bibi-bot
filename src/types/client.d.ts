@@ -129,6 +129,7 @@ import type {
   SortieTripDoc,
   CommissionDoc,
   CaravanDoc,
+  ExpeditionDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -371,6 +372,7 @@ declare module "discord.js" {
     commissionsCollection: Collection<CommissionDoc>;
     /** Caravans */
     caravansCollection: Collection<CaravanDoc>;
+    expeditionsCollection: Collection<ExpeditionDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */

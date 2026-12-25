@@ -76,6 +76,7 @@ export function buildBoard(
       row(
         button(commissionId(ownerId, "newrepair"), "請人代修").setEmoji("🔧"),
         button(commissionId(ownerId, "newmeal"), "訂便當").setEmoji("🍱"),
+        button(commissionId(ownerId, "newgear"), "訂遠征道具").setEmoji("🧰"),
       ),
     );
   } else {

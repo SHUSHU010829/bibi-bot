@@ -7,6 +7,7 @@ import { getOrCreate } from "../../mining/miningProfile";
 import * as apService from "../apService";
 import { grantSupplies } from "../supplies";
 import { currentWeek } from "../roles";
+import { relayCount } from "../expedition/expeditionService";
 import { requestFor, weeklyVerdict, type GoalState } from "./questRules";
 
 export interface QuestActor {
@@ -22,7 +23,7 @@ async function goalProgress(client: Client, userId: string, guildId: string): Pr
   const week = currentWeek();
   const trips = client.sortieTripsCollection;
   const settled = { guildId, settled_at: { $gte: since } };
-  const [profile, tripCount, deep, helped, served, escort, raid] = await Promise.all([
+  const [profile, tripCount, deep, helped, served, escort, raid, relay] = await Promise.all([
     apService.getOrCreateTownProfile(client, userId, guildId),
     trips.countDocuments({ userId, guildId, created_at: { $gte: since } }),
     trips.countDocuments({ userId, guildId, created_at: { $gte: since }, segment: { $gte: 3 }, outcome: { $in: ["stop", "done"] } }),
@@ -30,6 +31,7 @@ async function goalProgress(client: Client, userId: string, guildId: string): Pr
     client.commissionsCollection.countDocuments({ ...settled, status: "done", requesterId: userId }),
     client.caravansCollection.countDocuments({ ...settled, "escorts.userId": userId, raided: false }),
     client.caravansCollection.countDocuments({ ...settled, "raiders.userId": userId }),
+    relayCount(client, userId, guildId, since),
   ]);
   return {
     trips: tripCount,
@@ -40,6 +42,7 @@ async function goalProgress(client: Client, userId: string, guildId: string): Pr
     served,
     escort,
     raid,
+    relay,
   };
 }
 
