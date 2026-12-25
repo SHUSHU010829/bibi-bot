@@ -389,7 +389,7 @@ export async function fish(
   const netBonus = netActive ? craft?.fishingNet?.successBonus ?? 0.1 : 0;
   // 世界事件「漁港補給」buff：整數百分比 → 小數
   const worldFishSuccess =
-    (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
+    (worldEventBuffs.getCachedBuffs(guildId).fishing_success_rate_pct || 0) / 100;
   // 公會漁港 Lv3 與宴會的 fishing_success_rate_pct。整批釣魚沿用 batchCtx.gc，
   // 單次釣魚在這裡讀一次並往下傳給 getFishingResolve，不重複查公會。
   const gc = batchCtx?.gc || (await buffResolver.getGuildClubBuffs(client, userId, guildId));

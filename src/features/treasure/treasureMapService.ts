@@ -171,7 +171,7 @@ export async function useMap(
     } else {
       const loseStamina = Math.max(0, eff.loseStamina || 1);
       const club = await dungeonService.getMemberClub(client, userId, guildId);
-      const max = dungeonService.staminaMax(member, club);
+      const max = dungeonService.staminaMax(guildId, member, club);
       const st = dungeonService.resolveStamina(profile, max);
       const after = Math.max(0, st.stamina - loseStamina);
       const newUpdatedAt = after >= max ? 0 : st.updatedAt || Date.now();

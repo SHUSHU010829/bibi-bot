@@ -158,7 +158,8 @@ export function validateSettings(guild: Guild, member: GuildMember, body: unknow
   for (const [key, on] of Object.entries(modules as Record<string, unknown>)) {
     const def = modulesByKey.get(key);
     if (!def || def.homeOnly || typeof on !== "boolean") return fail("功能開關的內容不正確，請重新整理頁面。");
-    value.modules[key] = on;
+    // 和預設相同就不存，之後調整預設值或 config 才會跟著變
+    if (on !== (isHomeGuild(guild.id) || def.defaultEnabled)) value.modules[key] = on;
   }
 
   // 沒有改動的頻道不重新檢查，否則一個頻道被刪掉就會擋住整頁存檔
@@ -218,7 +219,9 @@ export function validateSettings(guild: Guild, member: GuildMember, body: unknow
       const error = channelError(id, def.name, "text", false);
       if (error) return fail(error);
     }
-    value.commandChannels[key] = unique as string[];
+    const defaults = homeBuckets[key] ?? [];
+    const same = unique.length === defaults.length && defaults.every((id) => unique.includes(id));
+    if (!same) value.commandChannels[key] = unique as string[];
   }
 
   return { ok: true, value };

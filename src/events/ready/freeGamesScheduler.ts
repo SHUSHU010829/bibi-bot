@@ -4,7 +4,7 @@ import config = require("../../config");
 import { runFreeGamesJob, ensureIndexes } from "../../features/freeGames";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
-import { channelTargets, getSettings, isModuleEnabled } from "../../features/guildSettings/service";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function freeGamesScheduler(client: Client) {
@@ -21,19 +21,7 @@ async function freeGamesScheduler(client: Client) {
     return;
   }
 
-  // 主伺服器沒有在設定頁改過時沿用環境變數
-  const homeChannelId =
-    process.env.DISCORD_FREE_GAMES_CHANNEL_ID ||
-    process.env.DISCORD_DEALS_CHANNEL_ID ||
-    cfg.channelId;
-  const resolveChannelIds = () => {
-    const ids = channelTargets(client, "freeGames").map((t) => t.channelId);
-    const homeUntouched = getSettings(config.serverId).channels?.freeGames === undefined;
-    if (homeChannelId && homeUntouched && isModuleEnabled(config.serverId, "freeGames")) {
-      ids.unshift(homeChannelId);
-    }
-    return ids;
-  };
+  const resolveChannelIds = () => channelTargets(client, "freeGames").map((t) => t.channelId);
 
   if (client.freeGamesCollection) {
     await ensureIndexes(client.freeGamesCollection);

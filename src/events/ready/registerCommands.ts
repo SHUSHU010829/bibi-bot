@@ -1,7 +1,7 @@
 import type { Client } from "discord.js";
 
 import { serverId } from "../../config";
-import { registerGuildCommands } from "../../features/guildSettings/commandRegistry";
+import { applySettings } from "../../features/guildSettings/applySettings";
 import { isServedGuild } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
@@ -12,7 +12,7 @@ async function registerCommands(client: Client) {
   for (const guildId of guildIds) {
     if (!isServedGuild(guildId)) continue;
     try {
-      await registerGuildCommands(await client.guilds.fetch(guildId));
+      await applySettings(client, await client.guilds.fetch(guildId));
     } catch (error) {
       logger.error(
         `An error occurred inside the command registry (guild=${guildId}):\n${error}`);

@@ -81,9 +81,14 @@ function configValue(paths: string[]): string | null {
 const pick = <T>(map: Record<string, T> | undefined, key: string): T | undefined =>
   map && Object.hasOwn(map, key) ? map[key] : undefined;
 
+const freeGamesEnvChannel = () =>
+  process.env.DISCORD_FREE_GAMES_CHANNEL_ID || process.env.DISCORD_DEALS_CHANNEL_ID || null;
+
 /** 主伺服器在 config 裡原本的頻道；其他伺服器沒有。 */
 export const homeChannelId = (guildId: string, key: string): string | null =>
-  isHomeGuild(guildId) ? configValue(channelsByKey.get(key)!.homePaths) : null;
+  isHomeGuild(guildId)
+    ? ((key === "freeGames" ? freeGamesEnvChannel() : null) ?? configValue(channelsByKey.get(key)!.homePaths))
+    : null;
 
 /** 這類公告在這個伺服器要發到哪個頻道；null＝不發送。 */
 export function guildChannelId(guildId: string | null | undefined, key: string): string | null {

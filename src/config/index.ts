@@ -66,6 +66,7 @@ export const {
   commandChannels,
   commandChannelsHidden,
   memberCountFormat,
+  memberCountFormatOther,
   morningMessage,
   weeklyReport,
   voiceChannel,

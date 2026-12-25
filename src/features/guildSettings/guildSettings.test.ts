@@ -8,7 +8,11 @@ import { ChannelType, Collection, PermissionFlagsBits, PermissionsBitField, type
 import * as config from "../../config";
 import getAllFiles = require("../../utils/getAllFiles");
 import getLocalCommands = require("../../utils/getLocalCommands");
+import dividendScheduler = require("../../events/ready/dividendScheduler");
 import createGuildSettingsRouter = require("../../httpServer/guildSettingsApi");
+import { questSystem } from "../../config";
+import { processOverdue } from "../bank/loanService";
+import { poolFor } from "../quests/questAssignmentService";
 import { catalog, handlerModule } from "./catalog";
 import { commandsForGuild } from "./commandRegistry";
 import { describeSettings, validateSettings } from "./editor";
@@ -256,4 +260,94 @@ test("設定 API：只有管理員能讀寫自己的伺服器，改開關後重�
     server.close();
     delete process.env.DASHBOARD_ADMIN_SECRET;
   }
+});
+
+test("設定 API：指令同步失敗後，再存一次會重試", async () => {
+  process.env.DASHBOARD_ADMIN_SECRET = "s";
+  const { guild, registered } = makeGuild(OTHER);
+  const commands = guild.commands as unknown as { set: (list: unknown[]) => Promise<unknown> };
+  const works = commands.set;
+  commands.set = async () => {
+    throw new Error("Discord 暫時失敗");
+  };
+  const app = express().use(express.json()).use("/x", createGuildSettingsRouter(makeClient([guild])));
+  const server = app.listen(0);
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/x`;
+  const save = async (body: unknown, user = ADMIN) => {
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: {
+        authorization: "Bearer s",
+        "x-admin-user-id": user,
+        "x-admin-guild-id": OTHER,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: (await res.json()) as Record<string, unknown> };
+  };
+  try {
+    const body = { modules: { casino: true } };
+    assert.equal((await save(body)).body.commandsSynced, false);
+    assert.equal((await save(body)).body.commandsSynced, false);
+    commands.set = works;
+    assert.equal((await save(body)).body.commandsSynced, true);
+    assert.equal(registered.length, 1);
+    await save(body);
+    assert.equal(registered.length, 1);
+
+    // 身分只認標頭，內容裡帶別人的 ID 沒有用
+    assert.equal((await save({ ...body, userId: ADMIN }, PLAYER)).status, 403);
+  } finally {
+    server.close();
+    delete process.env.DASHBOARD_ADMIN_SECRET;
+  }
+});
+
+test("主伺服器的免費遊戲頻道讀得到環境變數", () => {
+  process.env.DISCORD_FREE_GAMES_CHANNEL_ID = "1";
+  try {
+    assert.equal(guildChannelId(HOME, "freeGames"), "1");
+    assert.equal(guildChannelId(OTHER, "freeGames"), null);
+    const field = describeSettings(makeGuild(HOME).guild, admin).channels.find((c) => c.key === "freeGames");
+    assert.match(field!.defaultLabel, /頻道1/);
+    assert.equal(field!.offLabel, "不發送");
+  } finally {
+    delete process.env.DISCORD_FREE_GAMES_CHANNEL_ID;
+  }
+});
+
+test("每日任務不出關閉功能的題目，里程碑也不會搆不到", () => {
+  const modules = new Set(catalog.modules.map((m) => m.key));
+  for (const q of [...questSystem.daily, ...questSystem.weekly] as { module?: string }[]) {
+    if (q.module) assert.ok(modules.has(q.module), q.module);
+  }
+  assert.equal(poolFor("daily", HOME).length, questSystem.daily.length);
+  assert.ok(poolFor("daily", OTHER).every((q) => q.id !== "daily_gamble"));
+});
+
+test("功能關閉後不配息、不加罰貸款", async () => {
+  const { guild } = makeGuild(OTHER);
+  await saveSettings(makeClient([guild]), OTHER, { ...empty, modules: { economy: false } }, ADMIN);
+  const updates: unknown[] = [];
+  const client = {
+    stockMarketCollection: { distinct: async () => [OTHER] },
+    loansCollection: {
+      find: () => ({ toArray: async () => [{ loanId: "a", guildId: OTHER, userId: PLAYER, principal: 100 }] }),
+      updateOne: async (...args: unknown[]) => updates.push(args),
+    },
+  } as unknown as Client;
+  assert.equal((await dividendScheduler.runPayout(client)).guilds, 0);
+  assert.equal((await processOverdue(client)).penalized, 0);
+  assert.equal(updates.length, 0);
+});
+
+test("和預設相同的項目不存進資料庫，之後改 config 才會跟著變", () => {
+  const { guild } = makeGuild(HOME);
+  const page = describeSettings(guild, admin);
+  const result = validateSettings(guild, admin, {
+    modules: Object.fromEntries(page.modules.map((m) => [m.key, m.enabled])),
+    commandChannels: Object.fromEntries(page.commandChannels.map((c) => [c.key, c.value])),
+  });
+  assert.deepEqual(result, { ok: true, value: empty });
 });

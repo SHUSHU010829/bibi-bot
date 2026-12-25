@@ -180,7 +180,7 @@ async function handleBossButton(client: Client, interaction: ButtonInteraction) 
         interaction.user.id,
         interaction.guildId as string,
       );
-      const max = dungeonService.staminaMax(interaction.member, club);
+      const max = dungeonService.staminaMax(interaction.guildId!, interaction.member, club);
       const st = dungeonService.resolveStamina(profile, max);
       return interaction.editReply({
         components: [

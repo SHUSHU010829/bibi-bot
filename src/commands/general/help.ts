@@ -27,7 +27,7 @@ import { developersId } from "../../config";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import { guildCommandIds } from "../../features/guildSettings/commandRegistry";
-import { isCommandEnabled } from "../../features/guildSettings/service";
+import { hiddenSubcommands, isCommandEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const HOME_COLOR = 0x00ae86;
@@ -294,12 +294,24 @@ function loadAllCommands() {
 }
 
 function loadCommandIndex(guildId: string | null) {
-  const visible = (c: HelpCommand) => isCommandEnabled(guildId, c.name);
+  const visible = (cmds: HelpCommand[]) =>
+    cmds
+      .filter((c) => isCommandEnabled(guildId, c.name))
+      .map((c) => {
+        const hidden = hiddenSubcommands(guildId, c.name);
+        return hidden.length ? { ...c, options: c.options.filter((o) => !hidden.includes(o.name)) } : c;
+      });
   const { commands, byCategory } = loadAllCommands();
   return {
-    commands: commands.filter(visible),
-    byCategory: new Map([...byCategory].map(([key, cmds]) => [key, cmds.filter(visible)] as const)),
+    commands: visible(commands),
+    byCategory: new Map([...byCategory].map(([key, cmds]) => [key, visible(cmds)] as const)),
   };
+}
+
+/** 舊指令搬到的新位置在這個伺服器有沒有開放；path 是 RENAMED 裡的說明文字 */
+function isPathAvailable(guildId: string | null, path: string) {
+  const [name, sub] = path.replace(/^\//, "").split(/[ （]/);
+  return isCommandEnabled(guildId, name) && !(sub && hiddenSubcommands(guildId, name).includes(sub));
 }
 
 interface Viewer {
@@ -675,7 +687,7 @@ const command: BibiCommand = {
         const oldName = query.split(/\s+/)[0];
         const renamed = RENAMED[oldName] || (viewer.admin ? RENAMED_ADMIN[oldName] : undefined);
         // 「抽籤」這類名稱還在的，直接顯示新指令本身
-        if (renamed && !visibleCommands(viewer).some((c) => c.name === oldName)) {
+        if (renamed && isPathAvailable(viewer.guildId, renamed) && !visibleCommands(viewer).some((c) => c.name === oldName)) {
           return interaction.reply({
             content: `🔁 \`/${oldName}\` 已併到 \`${renamed}\`。`,
             flags: MessageFlags.Ephemeral,

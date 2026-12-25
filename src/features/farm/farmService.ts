@@ -504,7 +504,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   const foodBonus = getFoodFarmYieldBonus(profileForBuff);
   // 世界事件「草莓教祭典」buff：farm_yield_pct（整數百分比） + farm_yield_count_bonus（+N 個）
   const worldEventBuffs = require("../worldEvent/worldEventBuffs");
-  const worldBuffs = worldEventBuffs.getCachedBuffs();
+  const worldBuffs = worldEventBuffs.getCachedBuffs(guildId);
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
   // 公會農膳坊：收成金幣 +X%（只動幣，不動掉率）+ 低階作物 +1 個（限紅蘿蔔/玉米）
@@ -638,7 +638,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
 
   const foodBonus = getFoodFarmYieldBonus(profile);
   const worldEventBuffs = require("../worldEvent/worldEventBuffs");
-  const worldBuffs = worldEventBuffs.getCachedBuffs();
+  const worldBuffs = worldEventBuffs.getCachedBuffs(guildId);
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
   const buildingBuffs = await buildingService

@@ -330,7 +330,7 @@ async function communityEffort(client: Client, bossDoc: BossEventDoc, ranking: R
     .find({ guildId: bossDoc.guild_id, userId: { $in: userIds } })
     .toArray()
     .catch(() => [] as WithId<MiningProfileDoc>[]);
-  const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p).stamina]));
+  const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p, staminaMax(bossDoc.guild_id)).stamina]));
   let used = 0;
   let capacity = 0;
   for (const r of ranking) {
@@ -695,7 +695,7 @@ export async function applyAttack(client: Client, { userId, guildId, username, m
 
   const profile = await getOrCreate(client, userId, guildId);
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
 
   // 公會 buff 預讀（攻擊上限會吃 boss_attack_limit_bonus）
   const sum = await buffResolver.summary(client, userId, guildId, member).catch(() => null);

@@ -158,7 +158,7 @@ async function renderFarm(interaction: ButtonInteraction | StringSelectMenuInter
   const { trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures, trapHoldings } =
     await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
   const club = await getMemberClub(client, interaction.user.id, interaction.guildId as string);
-  const sMax = staminaMax(interaction.member, club);
+  const sMax = staminaMax(guildId, interaction.member, club);
   const stamina = resolveStamina(profile, sMax).stamina;
   return buildFarmContainer({
     plots,

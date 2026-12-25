@@ -137,7 +137,7 @@ const grantCoins = async (
   // 世界事件金幣加成（依 source 對應的 *_price_pct / income_pct / coin_pct）
   const worldEventMult = skipMultipliers || amount <= 0
     ? 1
-    : worldEventBuffs.getCoinMultiplierForSource(opts.source);
+    : worldEventBuffs.getCoinMultiplierForSource(opts.guildId, opts.source);
   const totalMultiplier = baseMultiplier * buffMultiplier * guildWorkMultiplier * worldEventMult;
   if (totalMultiplier > 1 && amount > 0) {
     amount = Math.floor(amount * totalMultiplier);

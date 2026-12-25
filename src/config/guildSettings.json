@@ -34,7 +34,7 @@
           "interactionCreate/handleCreditRestoreButton",
           "interactionCreate/handleLeaderboard",
           "interactionCreate/handleMailboxButton",
-                    "interactionCreate/handlePendingTransferButton",
+          "interactionCreate/handlePendingTransferButton",
           "interactionCreate/handlePlayerStatusSection",
           "interactionCreate/handlePlayerStatusTabs",
           "interactionCreate/handleProfileTab",
@@ -51,7 +51,7 @@
         "key": "gathering",
         "emoji": "⛏️",
         "name": "採集與打工",
-        "description": "挖礦、釣魚、農場、烹飪、合成和打工。",
+        "description": "挖礦、釣魚、農場、烹飪、合成和打工。關閉期間農作物仍會照時間成熟和枯萎。",
         "defaultEnabled": true,
         "requires": [
           "economy"
@@ -230,7 +230,7 @@
         "key": "activities",
         "emoji": "🎪",
         "name": "自辦活動與問答",
-        "description": "成員自己開活動、募資、出題和預測。",
+        "description": "成員自己開活動、募資、出題和預測。關閉後不能再開新活動，進行中的可以繼續到結束。",
         "defaultEnabled": true,
         "requires": [
           "economy"
@@ -240,8 +240,6 @@
           "問答"
         ],
         "handlers": [
-          "interactionCreate/handleEventInteraction",
-          "interactionCreate/handleFundraiseInteraction",
           "interactionCreate/handleQuizInteraction"
         ]
       },
@@ -784,7 +782,9 @@
         "description": "限時免費遊戲通知。",
         "type": "text",
         "unsetLabel": "不發送",
-        "homePaths": []
+        "homePaths": [
+          "freeGames.channelId"
+        ]
       },
       {
         "key": "memberCount",
@@ -903,7 +903,9 @@
       "inviteDelete/syncInviteCache",
       "threadDelete/handleGameRoomDeletion",
       "threadDelete/handlePokerTableDeletion",
-      "threadUpdate/handleGameRoomArchive"
+      "threadUpdate/handleGameRoomArchive",
+      "interactionCreate/handleEventInteraction",
+      "interactionCreate/handleFundraiseInteraction"
     ]
   }
 }

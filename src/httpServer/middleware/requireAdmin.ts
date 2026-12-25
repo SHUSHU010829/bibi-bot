@@ -9,7 +9,7 @@ import logger = require("../../utils/logger");
  *
  * 認證模式：website 是受信任的呼叫端（與 donation API 同模式）。
  *   - `Authorization: Bearer <DASHBOARD_ADMIN_SECRET>` 驗 server-to-server 身分
- *   - Header `X-Admin-User-Id` / body.userId / query.userId 帶 Discord 使用者 ID
+ *   - Header `X-Admin-User-Id` 帶 Discord 使用者 ID
  *   - Header `X-Admin-Guild-Id` / body.guildId / query.guildId 帶要檢查權限的 guild
  *     （由 website 端的 PRIMARY_GUILD_ID 提供；本 bot 也接受退回 GUILD_ID env）
  *   - 本 middleware 查 guild member，檢查 ManageGuild
@@ -21,8 +21,6 @@ function requireAdmin(client: Client): RequestHandler {
     if (!checkAdminSecret(req, res)) return;
 
     const userId =
-      (typeof req.body?.userId === "string" && req.body.userId.trim()) ||
-      (typeof req.query?.userId === "string" && req.query.userId.trim()) ||
       (typeof req.headers["x-admin-user-id"] === "string" &&
         req.headers["x-admin-user-id"].trim()) ||
       "";

@@ -185,7 +185,7 @@ export async function getMiningResolve(
   const guildQty = gc.buffsByType.mining_qty_bonus || 0;
   // 公會建築 mining_cooldown_pct + 世界事件 mining_cooldown_pct
   const buildingCdPct = gc.buffsByType.mining_cooldown_pct || 0;
-  const worldBuffs = worldEventBuffs.getCachedBuffs();
+  const worldBuffs = worldEventBuffs.getCachedBuffs(guildId);
   const worldLuckPct = (worldBuffs.mining_luck_pct || 0) / 100;
   const worldQty = worldBuffs.mining_qty_bonus || 0;
   const worldCdPct = worldBuffs.mining_cooldown_pct || 0;
@@ -273,7 +273,7 @@ export async function getFishingResolve(
   const roleCdMs = roleCdPerks.roleCdMs("fish", member);
 
   const guildCdPct = gc.buffsByType.fishing_cooldown_pct || 0;
-  const worldCdPct = worldEventBuffs.getCachedBuffs().fishing_cooldown_pct || 0;
+  const worldCdPct = worldEventBuffs.getCachedBuffs(guildId).fishing_cooldown_pct || 0;
   const foodCdPct = (getFoodFishingCdBonus(profile) || 0) * 100;
 
   const { actualCdMs, totalCdPct } = applyFishingCdReduction({
@@ -374,7 +374,7 @@ export async function summary(
         qty: Number(effects.miningQtyBonus) || 0,
       };
     }),
-    worldEvents: worldEventBuffs.getCachedList().map((e) => {
+    worldEvents: worldEventBuffs.getCachedList(guildId).map((e) => {
       const cfg = worldEvents?.events?.find((c) => c.id === e.event_id);
       return { event_id: e.event_id, label: cfg?.label, ends_at: e.ends_at, buffs: e.buffs };
     }),
