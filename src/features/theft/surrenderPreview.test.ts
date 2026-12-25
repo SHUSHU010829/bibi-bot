@@ -46,3 +46,10 @@ test("不能自首的人在確認前就擋下", async () => {
   assert.equal(await reason({ ...wanted, escape_count: 0 }), "surrender_needs_hunt");
   assert.equal(await reason({ ...wanted, wanted_at: new Date() }), "surrender_locked");
 });
+
+test("錢不夠時追繳金額不會顯示得比保釋金還多", async () => {
+  const quote = await previewSurrender(client(wanted, 0, 1000000), who);
+  assert.ok(quote.ok);
+  assert.equal(quote.bail, 10000);
+  assert.equal(quote.disgorge, 10000);
+});

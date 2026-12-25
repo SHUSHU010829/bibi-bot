@@ -946,7 +946,8 @@ async function surrenderTerms(client: Client, userId: string, guildId: string, b
     walletBefore + bounty
   );
 
-  return { now, recentSurrenders, repeatCount, forfeitPct, disgorge, bail };
+  // 錢不夠時保釋金會被夾小，追繳金額不能顯示得比總額還多
+  return { now, recentSurrenders, repeatCount, forfeitPct, disgorge: Math.min(disgorge, bail), bail };
 }
 
 /** 只試算不扣款，給確認畫面用 */
