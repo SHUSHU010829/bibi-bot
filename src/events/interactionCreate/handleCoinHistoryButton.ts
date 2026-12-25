@@ -22,7 +22,7 @@ async function handleCoinHistoryButton(client: Client, interaction: ButtonIntera
 
   if (interaction.user.id !== parsed.ownerId) {
     return interaction.reply({
-      content: "🚫 這不是你的金流紀錄！請自己呼叫 `/我的金流紀錄`。",
+      content: "🚫 這不是你的金流紀錄！請自己呼叫 `/銀行 金流`。",
       flags: MessageFlags.Ephemeral,
     });
   }
@@ -64,7 +64,7 @@ async function handleCoinHistoryButton(client: Client, interaction: ButtonIntera
   } catch (error) {
     logger.error(`handleCoinHistoryButton:\n${error}\n${errStack(error)}`);
     await interaction
-      .editReply({ content: "❌ 翻頁失敗，請重新呼叫 `/我的金流紀錄`。" })
+      .editReply({ content: "❌ 翻頁失敗，請重新呼叫 `/銀行 金流`。" })
       .catch(() => {});
   }
 }

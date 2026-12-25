@@ -71,6 +71,11 @@ export function daysUntil(targetAt: Date, now = new Date()) {
   return Math.round(target.diff(today, "days").days);
 }
 
+/** 超過可預約的最遠日期 */
+export function isTooFar(at: Date, now = new Date()) {
+  return daysUntil(at, now) > cfg.maxDaysAhead;
+}
+
 // 建立時預先標記「已經錯過」的里程碑，避免補報過去的天數。
 function initialAnnounced(daysLeft: number) {
   return MILESTONES().filter((d) => d > daysLeft);
@@ -82,6 +87,7 @@ export async function createCountdown(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description,
     targetAt,
@@ -89,6 +95,7 @@ export async function createCountdown(
     guildId: string;
     channelId: string;
     createdBy: string;
+    byPlayer: boolean;
     title: string;
     description?: string | null;
     targetAt: Date;
@@ -99,6 +106,7 @@ export async function createCountdown(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description: description || "",
     targetAt,
@@ -134,13 +142,15 @@ export function hmLabel(min: number) {
 }
 
 // 每日時段：dailyStartMin > dailyEndMin 視為跨午夜（例 22:00～02:00）。沒設定則全天。
-function inDailyWindow(s: IntervalSpec, ms: number) {
-  if (s.dailyStartMin == null || s.dailyEndMin == null) return true;
-  const dt = DateTime.fromMillis(ms, { zone: TZ() });
-  const m = dt.hour * 60 + dt.minute;
-  return s.dailyStartMin <= s.dailyEndMin
-    ? m >= s.dailyStartMin && m <= s.dailyEndMin
-    : m >= s.dailyStartMin || m <= s.dailyEndMin;
+// 時差只查一次：逐格換算時區很慢，而台北沒有日光節約時間。
+function dailyWindow(s: IntervalSpec) {
+  const { dailyStartMin: from, dailyEndMin: to } = s;
+  if (from == null || to == null) return () => true;
+  const offset = DateTime.fromJSDate(new Date(s.startAt), { zone: TZ() }).offset;
+  return (ms: number) => {
+    const m = (Math.floor(ms / 60_000) + offset) % 1440;
+    return from <= to ? m >= from && m <= to : m >= from || m <= to;
+  };
 }
 
 // 提醒時間點固定對齊 startAt + k × 間隔，且落在每日時段內。
@@ -150,9 +160,10 @@ function firstSlotAtOrAfter(s: IntervalSpec, t: Date | number) {
   const start = new Date(s.startAt).getTime();
   const end = new Date(s.endAt).getTime();
   const at = new Date(t).getTime();
+  const inWindow = dailyWindow(s);
   let ms = at <= start ? start : start + Math.ceil((at - start) / step) * step;
   for (; ms <= end; ms += step) {
-    if (inDailyWindow(s, ms)) return new Date(ms);
+    if (inWindow(ms)) return new Date(ms);
   }
   return null;
 }
@@ -162,9 +173,10 @@ function countSlots(s: IntervalSpec, upTo: Date | number = s.endAt) {
   const step = s.intervalMinutes * 60_000;
   const start = new Date(s.startAt).getTime();
   const last = Math.min(new Date(upTo).getTime(), new Date(s.endAt).getTime());
+  const inWindow = dailyWindow(s);
   let n = 0;
   for (let ms = start; ms <= last; ms += step) {
-    if (inDailyWindow(s, ms)) n += 1;
+    if (inWindow(ms)) n += 1;
   }
   return n;
 }
@@ -189,9 +201,13 @@ export function planInterval(
     dailyStart?: string | null;
     dailyEnd?: string | null;
   },
-  now = new Date(),
+  { now = new Date(), byPlayer = false }: { now?: Date; byPlayer?: boolean } = {},
 ) {
   const icfg = INTERVAL();
+  const minMinutes = byPlayer ? cfg.player.minIntervalMinutes : 0;
+  if (intervalMinutes < minMinutes) {
+    return { ok: false as const, reason: "too_frequent" as const, minMinutes };
+  }
   const start = parseTarget(startDate, startTime || icfg.defaultStartTime || "09:00");
   if (!start) return { ok: false as const, reason: "bad_start" as const };
   const end = parseTarget(endDate, endTime || icfg.defaultEndTime || "22:00");
@@ -206,13 +222,15 @@ export function planInterval(
   if (endAt < startAt) return { ok: false as const, reason: "end_before_start" as const, ...base };
   if (endAt <= now) return { ok: false as const, reason: "ended" as const, ...base };
 
+  if (daysUntil(startAt, now) < 0) return { ok: false as const, reason: "start_past" as const, ...base };
+  if (isTooFar(endAt, now)) return { ok: false as const, reason: "too_far" as const, ...base };
   const s = { ...base, intervalMinutes };
   const nextAt = firstSlotAtOrAfter(s, now);
   if (!nextAt) return { ok: false as const, reason: "no_slot" as const, ...base };
 
   const total = countSlots(s);
   const remaining = total - countSlots(s, nextAt.getTime() - 1);
-  const max = icfg.maxReminders || 200;
+  const max = byPlayer ? cfg.player.maxReminders : icfg.maxReminders || 200;
   if (remaining > max) {
     return { ok: false as const, reason: "too_many" as const, ...base, remaining, max };
   }
@@ -225,6 +243,7 @@ export async function createIntervalReminder(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description,
     startAt,
@@ -237,6 +256,7 @@ export async function createIntervalReminder(
     guildId: string;
     channelId: string;
     createdBy: string;
+    byPlayer: boolean;
     title: string;
     description?: string | null;
     startAt: Date;
@@ -252,6 +272,7 @@ export async function createIntervalReminder(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description: description || "",
     // targetAt 沿用為「結束時間」，讓列表排序、autocomplete 剩餘天數與倒數共用。
@@ -283,7 +304,7 @@ export async function claimIntervalReminder(
   const spec = doc as WithId<CountdownDoc> & IntervalSpec;
   const next = firstSlotAtOrAfter(spec, now.getTime() + 1);
   const isLast = !next;
-  const skipped = !inDailyWindow(spec, now.getTime());
+  const skipped = !dailyWindow(spec)(now.getTime());
   const $set: MutableSet<CountdownDoc> = isLast
     ? { finished: true, finishedAt: now }
     : { nextAt: next };
@@ -314,6 +335,31 @@ export async function listCountdowns(client: Client, guildId: string) {
     .find({ guildId, finished: false })
     .sort({ targetAt: 1 })
     .toArray();
+}
+
+/** 還能不能再建立；管理員只受全伺服器上限 */
+export async function quotaError(
+  client: Client,
+  { guildId, userId, byPlayer }: { guildId: string; userId: string; byPlayer: boolean },
+) {
+  const docs = await listCountdowns(client, guildId);
+  if (docs.length >= cfg.maxPerGuild) {
+    return { scope: "guild" as const, count: docs.length, max: cfg.maxPerGuild };
+  }
+  if (!byPlayer) return null;
+  const players = docs.filter((d) => d.byPlayer).length;
+  if (players >= cfg.player.maxPerGuild) {
+    return { scope: "players" as const, count: players, max: cfg.player.maxPerGuild };
+  }
+  const own = docs.filter((d) => d.createdBy === userId).length;
+  return own >= cfg.player.maxPerUser
+    ? { scope: "user" as const, count: own, max: cfg.player.maxPerUser }
+    : null;
+}
+
+/** 玩家只能刪自己建立的，管理員都能刪 */
+export function canDelete(doc: CountdownDoc, userId: string, isAdmin: boolean) {
+  return isAdmin || doc.createdBy === userId;
 }
 
 export async function deleteCountdown(client: Client, guildId: string, id: string) {

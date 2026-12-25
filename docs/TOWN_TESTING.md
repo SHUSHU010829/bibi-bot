@@ -51,7 +51,7 @@ npm run town:test
 - `/鎮` 開面板。測試啟動器預設等同「全體開放」且新手限制全開。
 - 要測開放前只有測試人員看得到的狀態：`.env.test` 加 `TOWN_OPEN_TO_ALL=false`，`TOWN_TESTER_IDS=` 填測試者 ID。
 - 要測新手分天開放：加 `TOWN_SKIP_UNLOCK=false`。
-- 商隊需要逼幣：用 `/give-coins`（伺服器管理員）發給自己。
+- 商隊需要逼幣：用 `/管理 給金幣`（伺服器管理員）發給自己。
 - 委託、商隊、劫商需要第二個帳號。
 - 週排行週一 00:10 結算；要看公告就在 `config/town.json` 的 `announceChannelId` 填測試頻道 ID（不要 commit）。
 

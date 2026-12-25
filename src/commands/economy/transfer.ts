@@ -85,7 +85,7 @@ const command: BibiCommand = {
           `💸 已預扣 **${(held.amount + held.fee).toLocaleString()}** ${MONEY_EMOJI}（本金 ${held.amount.toLocaleString()} + 手續費 ${held.fee.toLocaleString()}），等待 <@${offer.recipient_id}> 收下。\n` +
           `${deliveredLine}\n` +
           `・你的餘額：**${held.senderAfter.toLocaleString()}**\n` +
-          `・對方 24 小時內未回覆、或按下拒收，會全額退回（不計入當日額度）。用 \`/待收\` 查看狀態或取消。`,
+          `・對方 24 小時內未回覆、或按下拒收，會全額退回（不計入當日額度）。用 \`/信箱 待收\` 查看狀態或取消。`,
         allowedMentions: { users: [] },
       });
     } catch (error) {
@@ -124,7 +124,7 @@ async function deliverOrFallback(
     await pendingTransferService.setOfferMessage(client, offer.offer_id, msg.channelId, msg.id, false);
     return `・對方關閉私訊，已改在此頻道通知 <@${offer.recipient_id}>。`;
   } catch (_) {
-    return `・⚠️ 無法私訊也無法在頻道通知對方，請用 \`/待收\` 取消取回。`;
+    return `・⚠️ 無法私訊也無法在頻道通知對方，請用 \`/信箱 待收\` 取消取回。`;
   }
 }
 

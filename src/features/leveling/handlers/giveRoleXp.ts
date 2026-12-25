@@ -74,7 +74,7 @@ export async function run(
     );
   } catch (error) {
     logger.error(
-      `/level-admin give-xp:\n${error}\n${(error as Error).stack}`);
+      `/管理 等級 give-xp:\n${error}\n${(error as Error).stack}`);
     await interaction
       .editReply("🔧 加分失敗，看 console")
       .catch(() => {});

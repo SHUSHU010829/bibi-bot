@@ -1,5 +1,7 @@
 // 盜賊系統按鈕：
 //   theft_hunt_<wantedUserId>  任何人可點 → 追捕該通緝犯（公開結果）
+//   theft_surrender            點的人要自首 → 先私人確認（保釋金扣了拿不回來）
+//   theft_surrender_confirm    確認自首
 //   theft_noto_<ownerId>       查看自己的惡名與戰績（owner 限定）
 //   theft_bank_<ownerId>       存款捷徑提示（owner 限定）
 import {
@@ -11,6 +13,8 @@ import * as theftService from "../../features/theft/theftService";
 import * as theftProfile from "../../features/theft/theftProfile";
 import {
   errorContainer,
+  surrenderConfirmContainer,
+  surrenderDeniedContainer,
   huntResultContainer,
   broadcast,
   fleeChaseContainer,
@@ -34,7 +38,8 @@ import { COIN_EMOJI } from "../../constants/coin";
 import logger = require("../../utils/logger");
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
-import type { ButtonInteraction, Client, SendableChannels } from "discord.js";
+import type { ButtonInteraction, ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
+import surrender = require("../../commands/economy/surrender");
 
 import { displayNameOf } from "../../utils/memberRoles";
 
@@ -57,6 +62,21 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         .catch(() => {});
     }
 
+    if (id === "theft_surrender") {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const quote = await theftService.previewSurrender(client, {
+        guildId: interaction.guildId as string,
+        userId: interaction.user.id,
+      });
+      return interaction.editReply({
+        components: [quote.ok ? surrenderConfirmContainer(quote) : surrenderDeniedContainer(quote)],
+        flags: MessageFlags.IsComponentsV2,
+      });
+    }
+    if (id === "theft_surrender_confirm") {
+      return surrender.run(client, interaction as unknown as ChatInputCommandInteraction);
+    }
+
     // ── 追捕（公開）──
     if (id.startsWith("theft_hunt_")) {
       const wantedUserId = id.slice("theft_hunt_".length);
@@ -72,7 +92,7 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
       if (!result.ok) {
         const cdEpoch = "readyAt" in result ? Math.floor(result.readyAt / 1000) : 0;
         const map: Record<string, ErrorLines> = {
-          self: ["🪞 不能追捕自己", "自首請用 /自首。", null],
+          self: ["🪞 不能追捕自己", "要自首請按通緝榜上的「自首」。", null],
           not_wanted: ["🕊️ 對方已不在逃", "這名通緝犯已被處理或自首了。", "刷新 /通緝榜 看看還有誰。"],
           daily_limit: [
             "🕵️ 今日追捕次數已用完",

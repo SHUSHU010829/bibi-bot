@@ -34,6 +34,7 @@ const MODE_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("問答")
     .setDescription("發布一題有獎問答，可選擇平分獎金或搶答獨佔模式 🎯")

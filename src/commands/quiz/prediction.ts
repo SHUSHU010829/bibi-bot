@@ -19,6 +19,7 @@ import { errMessage, errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("預測")
     .setDescription("發布一題有獎預測，作答結束後再由主辦人公布正確答案 🔮")

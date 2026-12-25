@@ -20,7 +20,7 @@ const buildClaimEmbed = (
       `${tag} ・ **${claimed.name}**\n自動入帳 ${questRewards.rewardText(claimed)}`,
     );
   if (optOut) {
-    embed.setFooter({ text: "不想再收到提醒？用 /通知設定 即可關閉" });
+    embed.setFooter({ text: "不想再收到提醒？用 /設定 通知 即可關閉" });
   }
   return embed;
 };
@@ -45,7 +45,7 @@ async function notifyQuestClaim(
     }
 
     // 沒有 interaction 的被動事件（發言／語音／表情、grantCoins 賭博／股市）：
-    // 預設私訊通知；玩家可在 /逼幣任務 或 /通知設定 關閉「完成 DM 通知」。
+    // 預設私訊通知；玩家可在 /逼幣任務 或 /設定 通知 關閉「完成 DM 通知」。
     const userId = ctx?.userId || ctx?.user?.id;
     const guildId = ctx?.guildId;
     if (!userId || !guildId) return;
