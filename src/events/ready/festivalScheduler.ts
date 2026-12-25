@@ -10,6 +10,8 @@ async function festivalScheduler(client: Client) {
     label: "春節檔：年獸結算與燈謎公布",
     schedule: "* * * * *",
     timezone: festival.timezone,
+    // 每分鐘跑一次；資料庫短暫斷線不能讓整個檔期停掉
+    maxConsecutiveErrors: Infinity,
     runner: () => tickAll(client, serverId),
   });
 }

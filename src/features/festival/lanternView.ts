@@ -14,7 +14,7 @@ import type { LanternRiddleDoc } from "../../types/db";
 import * as clock from "./clock";
 import * as rules from "./lanternRules";
 import * as service from "./lanternService";
-import { ERROR_COLOR, OK_COLOR, absTime, divider, errorContainer, relTime, text } from "./ui";
+import { ERROR_COLOR, OK_COLOR, absTime, divider, eligibilityText, errorContainer, relTime, text } from "./ui";
 
 const cfg = festival.lantern;
 const COLOR = 0xe17055;
@@ -25,7 +25,17 @@ const button = (id: string, label: string, emoji: string, style = ButtonStyle.Se
   new ButtonBuilder().setCustomId(id).setLabel(label).setEmoji(emoji).setStyle(style);
 
 const authorText = (l: LanternRiddleDoc) => (l.authorId ? `<@${l.authorId}>` : "鎮公所");
-const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+/** 選單文字上限照 UTF-16 算，但不能從表情符號中間切開 */
+function clip(raw: string, max: number): string {
+  const s = raw.replace(/\s+/g, " ");
+  if (s.length <= max) return s;
+  let out = "";
+  for (const ch of s) {
+    if (out.length + ch.length > max - 1) break;
+    out += ch;
+  }
+  return `${out}…`;
+}
 /** 玩家寫的字放進 Markdown 前先跳脫，免得排版被弄壞 */
 const safe = (s: string) => s.replace(/\n+/g, " ").replace(/([\\*_~`|>#[\]()-])/g, "\\$1");
 const answerText = (l: LanternRiddleDoc) => l.answers.map(safe).join("、");
@@ -64,7 +74,7 @@ export async function panel(client: Client, guildId: string, userId: string, pag
     .addTextDisplayComponents(
       text(
         `# 🏮 燈謎大會\n${relTime(clock.parseLocal(cfg.endAt))} 結束　・　` +
-          (mine >= 0 ? `你有 **${ranks[mine].total}** 分，第 ${mine + 1} 名` : "你還沒有分數") +
+          (mine >= 0 ? `你有 **${ranks[mine].total}** 分，第 ${rules.placeOf(ranks, ranks[mine].total)} 名` : "你還沒有分數") +
           "\n-# 燈謎公開答案後才計分。猜中的人平分；出題的人，約一半人猜中時分數最高",
       ),
     )
@@ -113,9 +123,9 @@ export async function rankContainer(client: Client, guildId: string, userId: str
   const ranks = rules.rank(await service.allLanterns(client, guildId));
   const lines = ranks
     .slice(0, 10)
-    .map((r, i) => `${i + 1}. <@${r.userId}>　**${r.total}** 分　猜中 ${r.solved} 盞`);
+    .map((r) => `${rules.placeOf(ranks, r.total)}\\. <@${r.userId}>　**${r.total}** 分　猜中 ${r.solved} 盞`);
   const mine = ranks.findIndex((r) => r.userId === userId);
-  if (mine >= 10) lines.push(`…\n${mine + 1}. <@${userId}>　**${ranks[mine].total}** 分`);
+  if (mine >= 10) lines.push(`…\n${rules.placeOf(ranks, ranks[mine].total)}\\. <@${userId}>　**${ranks[mine].total}** 分`);
   return new ContainerBuilder()
     .setAccentColor(COLOR)
     .addTextDisplayComponents(text("# 🏆 燈謎排行"))
@@ -157,17 +167,34 @@ export function detail(lantern: LanternRiddleDoc, userId: string, note = ""): Co
 export const goneContainer = () =>
   errorContainer("這盞燈已經收起來了", "答案公布了，或是被下架了。", "用 /燈謎 看還開著的。");
 
-export function hangFailContainer(res: Extract<service.HangResult, { ok: false }>): ContainerBuilder {
+export const reportDeniedText = `❌ 檢舉要${eligibilityText}。\n-# 有問題的題目可以直接告訴管理員`;
+
+function hangFailReason(res: Extract<service.HangResult, { ok: false }>): ContainerBuilder {
   switch (res.reason) {
     case "closed":
       return errorContainer("現在不能掛燈謎", `掛燈謎到 ${absTime(clock.parseLocal(cfg.hangUntil))} 為止。`, "還開著的燈謎可以繼續猜。");
     case "limit":
       return errorContainer("燈籠掛滿了", `每個人最多 ${res.limit} 盞，你已經掛滿了。`, "去猜別人的燈謎也能拿分。");
     case "no_answer":
-      return errorContainer("少了題目或答案", "題目和答案都要填，答案不能只有標點。", "多個答案都算對時，用「、」隔開。");
+      return errorContainer("少了題目或答案", "題目和答案都要填，答案要有文字，不能只有標點或表情符號。", "多個答案都算對時，用「、」隔開。");
+    case "link":
+      return errorContainer("不能放網址", "題目或答案裡有網址或邀請連結。", "拿掉網址再掛一次。");
     case "leaks_answer":
       return errorContainer("題目裡有答案", "題目直接寫出了其中一個答案。", "改一下題目再掛一次。");
   }
+}
+
+/** 輸入視窗送出後內容就沒了，附上原文讓玩家複製回去改 */
+export function hangFailContainer(
+  res: Extract<service.HangResult, { ok: false }>,
+  draft: { question: string; answer: string },
+): ContainerBuilder {
+  const plain = (s: string) => s.replaceAll("`", "'");
+  return hangFailReason(res)
+    .addSeparatorComponents(divider())
+    .addTextDisplayComponents(
+      text(`你剛才寫的：\n\`\`\`\n${plain(draft.question)}\n\`\`\`\n\`\`\`\n${plain(draft.answer)}\n\`\`\``),
+    );
 }
 
 export function guessFailText(reason: Extract<service.GuessResult, { ok: false }>["reason"]): string {
@@ -200,7 +227,7 @@ export function hangModal(): ModalBuilder {
       new ActionRowBuilder<TextInputBuilder>().addComponents(
         new TextInputBuilder()
           .setCustomId("answer")
-          .setLabel("謎底（多個都算對時用「、」隔開）")
+          .setLabel("謎底（請用文字；多個都算對時用「、」隔開）")
           .setStyle(TextInputStyle.Short)
           .setMaxLength(cfg.maxAnswerLength)
           .setRequired(true),
@@ -273,12 +300,14 @@ export function openAnnouncement(): ContainerBuilder {
 
 export function finaleAnnouncement(ranks: readonly rules.LanternRank[]): ContainerBuilder {
   const medals = ["🥇", "🥈", "🥉"];
-  const lines = ranks.slice(0, 3).map((r, i) => `${medals[i]} <@${r.userId}>　**${r.total}** 分　猜中 ${r.solved} 盞`);
+  const top = ranks.filter((r) => rules.placeOf(ranks, r.total) <= medals.length);
+  const lines = top.slice(0, 10).map((r) => `${medals[rules.placeOf(ranks, r.total) - 1]} <@${r.userId}>　**${r.total}** 分　猜中 ${r.solved} 盞`);
+  if (top.length > 10) lines.push(`…同分還有 ${top.length - 10} 人`);
   return new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(text("# 🏮 元宵夜：燈謎大會結果"))
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(
-      text(lines.length ? `${lines.join("\n")}\n\n第一名獲得稱號「燈謎狀元」。` : "今年沒有人得分。"),
+      text(lines.length ? `${lines.join("\n")}\n\n第一名獲得稱號「燈謎狀元」，同分都有。` : "今年沒有人得分。"),
     );
 }

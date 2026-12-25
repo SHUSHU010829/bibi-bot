@@ -73,3 +73,19 @@ test("排行只算已公布的燈謎，出題分有上限", () => {
   assert.equal(author?.total, cfg.authorCap);
   assert.equal(ranks.find((r) => r.userId === "u0")?.total, 60);
 });
+
+test("題目擋得住網址和邀請連結，不會誤擋一般文字", () => {
+  for (const s of ["來 https://a.b/c", "discord.gg/abc", "ｄｉｓｃｏｒｄ．ｇｇ/abc", "www.x", "看 shop.example.com 吧"]) {
+    assert.ok(rules.hasLink(s), s);
+  }
+  for (const s of ["3.14 是什麼（猜一字）", "A:B=1/2...", "一口咬掉牛尾巴（猜一字）"]) assert.ok(!rules.hasLink(s), s);
+});
+
+test("斜線不會把一個答案拆成兩個", () => {
+  assert.deepEqual(rules.parseAnswers("1/2"), ["1/2"]);
+});
+
+test("同分同名次", () => {
+  const ranks = [30, 20, 20, 10].map((total, i) => ({ userId: `u${i}`, total, solved: 0 }));
+  assert.deepEqual(ranks.map((r) => rules.placeOf(ranks, r.total)), [1, 2, 2, 4]);
+});

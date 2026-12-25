@@ -6,7 +6,7 @@ import * as clock from "../../features/festival/clock";
 import * as lanternRunner from "../../features/festival/lanternRunner";
 import * as lanternService from "../../features/festival/lanternService";
 import * as nianRules from "../../features/festival/nianRules";
-import { tickAll } from "../../features/festival/tick";
+import { setClock } from "../../features/festival/tick";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -36,16 +36,16 @@ async function clearTestData(client: Client, guildId: string): Promise<number> {
 }
 
 async function runClock(client: Client, interaction: ChatInputCommandInteraction, guildId: string): Promise<string> {
-  if (clock.isLivePeriod()) return "❌ 活動正在進行，不能撥時鐘。";
   const input = interaction.options.getString("時間")?.trim();
   if (!input) {
-    clock.resetClock();
+    await setClock(client, guildId, null);
     return `已回到真實時間。\n${statusText()}`;
   }
+  if (!festival.enabled) return "❌ 節日活動目前關閉，不能試玩。";
+  if (clock.isLivePeriod()) return "❌ 活動正在進行或剛結束，不能撥時鐘。";
   const target = DateTime.fromFormat(input, FORMAT, zone);
   if (!target.isValid) return `❌ 看不懂「${input}」。格式要像 \`2027-02-05 20:00\`。`;
-  clock.simulateAt(target.toMillis());
-  await tickAll(client, guildId);
+  await setClock(client, guildId, target.toMillis());
   return `時鐘撥好了，該結算和公告的都跑過一次。\n${statusText()}`;
 }
 
@@ -54,8 +54,8 @@ async function runLantern(client: Client, interaction: ChatInputCommandInteracti
   const lantern = await lanternService.getLantern(client, guildId, no);
   if (!lantern) return `❌ 沒有第 ${no} 盞燈謎。`;
   if (interaction.options.getSubcommand() === "remove-lantern") {
-    const removed = await lanternService.setStatus(client, lantern, "removed");
-    if (!removed) return `❌ 第 ${no} 盞已經收起來了，不用下架。`;
+    const removed = await lanternService.remove(client, lantern);
+    if (!removed) return `❌ 第 ${no} 盞已經下架了。`;
     await lanternRunner.refreshMessage(client, removed);
     return `已下架第 ${no} 盞燈謎，這盞不計分。`;
   }

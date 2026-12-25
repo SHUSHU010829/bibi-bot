@@ -17,7 +17,7 @@ export function normalizeAnswer(raw: string): string {
 export function parseAnswers(raw: string): string[] {
   const seen = new Set<string>();
   return raw
-    .split(/[、,，/／;；\n]/)
+    .split(/[、,，;；\n]/)
     .map((a) => a.trim())
     .filter((a) => {
       const key = normalizeAnswer(a);
@@ -26,6 +26,10 @@ export function parseAnswers(raw: string): string[] {
       return true;
     });
 }
+
+const LINK = /[a-z][a-z\d+.-]*:\/\/|www\.|discord(?:app)?\.(?:gg|com)|\b[a-z\d-]+\.(?:com|net|org|gg|io|me|cc|tw|cn|xyz|app|dev|link|shop|site|top)\b/i;
+/** 題目和謎底都會貼到公告頻道，不能變成貼廣告或邀請連結的地方 */
+export const hasLink = (raw: string) => LINK.test(raw.normalize("NFKC"));
 
 export const isCorrect = (guess: string, answers: readonly string[]) => {
   const key = normalizeAnswer(guess);
@@ -64,6 +68,9 @@ export interface LanternRank {
   total: number;
   solved: number;
 }
+
+/** 同分同名次 */
+export const placeOf = (ranks: readonly LanternRank[], total: number) => ranks.filter((r) => r.total > total).length + 1;
 
 /** 只算已經公開答案的燈謎，分數才不會洩漏還開著的題目有幾個人猜中 */
 export function rank(lanterns: readonly ScoredLantern[]): LanternRank[] {

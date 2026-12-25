@@ -1,7 +1,8 @@
 import { MessageFlags, type ButtonInteraction, type Client, type Interaction, type StringSelectMenuInteraction } from "discord.js";
+import { festival } from "../../config";
 import * as service from "../../features/festival/nianService";
 import * as view from "../../features/festival/nianView";
-import { errorContainer, v2, v2Ephemeral } from "../../features/festival/ui";
+import { disabledContainer, errorContainer, v2, v2Ephemeral } from "../../features/festival/ui";
 import { errStack } from "../../utils/errorInfo";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
@@ -48,6 +49,11 @@ async function shareClue(client: Client, interaction: NianInteraction, night: nu
 async function handleNian(client: Client, interaction: Interaction) {
   if (!interaction.isButton() && !interaction.isStringSelectMenu()) return;
   if (!interaction.customId.startsWith("nian_") || !interaction.guildId) return;
+
+  if (!festival.enabled) {
+    await interaction.reply(v2Ephemeral(disabledContainer())).catch(() => {});
+    return;
+  }
 
   const rl = consume(interaction.user.id, "btn:nian", { windowMs: 800, max: 1 });
   if (!rl.allowed) {

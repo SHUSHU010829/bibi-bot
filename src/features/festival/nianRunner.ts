@@ -4,6 +4,7 @@ import { errMessage } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 import { claimOnce, isClaimed } from "./claim";
 import * as clock from "./clock";
+import { filterEligible } from "./eligibility";
 import * as rules from "./nianRules";
 import * as service from "./nianService";
 import * as view from "./nianView";
@@ -27,6 +28,7 @@ async function settleDue(client: Client, guildId: string, ms: number): Promise<v
 async function runNight(client: Client, guildId: string, window: rules.NightWindow, ms: number): Promise<void> {
   const season = service.season();
   const doc = await service.ensureNight(client, guildId, window.night);
+  if (!doc) return;
   if (await claimOnce(client, season, "open", window.night)) {
     const settled = await service.settledNights(client, guildId);
     const previous = settled.at(-1)?.result ?? null;
@@ -43,8 +45,9 @@ async function runNight(client: Client, guildId: string, window: rules.NightWind
 async function finish(client: Client, guildId: string): Promise<void> {
   const season = service.season();
   if (await isClaimed(client, season, "finale")) return;
-  const summary = await service.summarize(client, guildId);
-  if (summary.nights.length === 0) return;
+  const reached = await service.summarize(client, guildId);
+  if (reached.nights.length === 0) return;
+  const summary = { ...reached, guardians: await filterEligible(client, guildId, reached.guardians) };
 
   const coins = summary.shares * cfg.rewards.coinsPerShare;
   // 每個人各自去重：發到一半重啟，下一輪會從沒發到的人接著發

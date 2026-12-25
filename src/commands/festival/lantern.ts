@@ -1,7 +1,7 @@
 import { InteractionContextType, MessageFlags, SlashCommandBuilder } from "discord.js";
 import { festival } from "../../config";
 import { panel } from "../../features/festival/lanternView";
-import { errorContainer, v2 } from "../../features/festival/ui";
+import { disabledContainer, errorContainer, v2 } from "../../features/festival/ui";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -18,7 +18,7 @@ const command: BibiCommand = {
     try {
       const container = festival.enabled
         ? await panel(client, interaction.guildId as string, interaction.user.id)
-        : errorContainer("活動沒有開放", "節日活動目前關閉。", "開放時會另外公告。");
+        : disabledContainer();
       await interaction.editReply(v2(container));
     } catch (e) {
       logger.error(`/燈謎：\n${errStack(e) || e}`);

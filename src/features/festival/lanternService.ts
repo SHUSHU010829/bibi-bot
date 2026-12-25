@@ -12,7 +12,7 @@ export const season = () => clock.seasonId(cfg.season);
 
 export type HangResult =
   | { ok: true; lantern: LanternRiddleDoc }
-  | { ok: false; reason: "closed" | "limit" | "no_answer" | "leaks_answer"; limit?: number };
+  | { ok: false; reason: "closed" | "limit" | "no_answer" | "leaks_answer" | "link"; limit?: number };
 
 export type GuessResult =
   | { ok: true; correct: boolean; left: number; lantern: LanternRiddleDoc }
@@ -87,6 +87,7 @@ export function hang(
     if (!rules.canHang(ms)) return { ok: false, reason: "closed" };
     const answers = rules.parseAnswers(answer);
     if (answers.length === 0 || !question.trim()) return { ok: false, reason: "no_answer" };
+    if (rules.hasLink(question) || rules.hasLink(answer)) return { ok: false, reason: "link" };
     const asked = rules.normalizeAnswer(question);
     if (answers.some((a) => rules.normalizeAnswer(a).length > 1 && asked.includes(rules.normalizeAnswer(a)))) {
       return { ok: false, reason: "leaks_answer" };
@@ -142,6 +143,15 @@ export async function setStatus(
   return client.lanternRiddlesCollection.findOneAndUpdate(
     { ...lanternKey(lantern.guildId, lantern.no), status: "open" },
     { $set: { status } },
+    { returnDocument: "after" },
+  );
+}
+
+/** 下架。公布過答案的也能下架，之後就不計分 */
+export function remove(client: Client, lantern: LanternRiddleDoc): Promise<LanternRiddleDoc | null> {
+  return client.lanternRiddlesCollection.findOneAndUpdate(
+    { ...lanternKey(lantern.guildId, lantern.no), status: { $ne: "removed" } },
+    { $set: { status: "removed" } },
     { returnDocument: "after" },
   );
 }

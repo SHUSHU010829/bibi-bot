@@ -7,7 +7,7 @@ import {
   type Message,
   type SendableChannels,
 } from "discord.js";
-import { festival } from "../../config";
+import { coinSystem, festival } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 import * as clock from "./clock";
@@ -32,6 +32,11 @@ export function errorContainer(title: string, detail: string, hint: string): Con
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(text(`${detail}\n-# ${hint}`));
 }
+
+export const disabledContainer = () =>
+  errorContainer("活動沒有開放", "節日活動目前關閉。", "開放時會另外公告。");
+
+export const eligibilityText = `加入伺服器滿 ${coinSystem.eligibility.minServerTenureDays} 天、等級 ${festival.eligibility.minLevel} 以上`;
 
 export const v2 = (...components: ContainerBuilder[]) => ({
   components,

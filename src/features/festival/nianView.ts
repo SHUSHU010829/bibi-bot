@@ -12,7 +12,7 @@ import type { NianActionDoc, NianNightDoc, NianNightResult } from "../../types/d
 import * as clock from "./clock";
 import * as rules from "./nianRules";
 import * as service from "./nianService";
-import { COLOR, OK_COLOR, divider, errorContainer, relTime, absTime, text } from "./ui";
+import { COLOR, OK_COLOR, absTime, divider, eligibilityText, errorContainer, relTime, text } from "./ui";
 
 const cfg = festival.nian;
 
@@ -72,11 +72,11 @@ function aimSelect(night: number, action: NianActionDoc) {
   );
 }
 
-function checkSelect(night: number) {
+function checkSelect(night: number, material: (typeof cfg.materials)[number]) {
   return new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(
     new StringSelectMenuBuilder()
       .setCustomId(`nian_check_${night}`)
-      .setPlaceholder("🔍 查驗一句線索的真假（花 1 份材料）")
+      .setPlaceholder(`🔍 查驗一句線索的真假（花${material.name} ×${material.qty}）`)
       .addOptions(rules.allStatements(night).map((s) => ({ label: clueText(s), value: s }))),
   );
 }
@@ -92,6 +92,9 @@ function finalGateLines(night: NianNightDoc, actions: readonly NianActionDoc[]):
     .join("\n");
 }
 
+export const settlingContainer = () =>
+  errorContainer("昨晚還在結算", "結算完才會開始今晚。", "大約一分鐘後再打開面板。");
+
 export async function panel(client: Client, guildId: string, userId: string): Promise<ContainerBuilder> {
   const ms = clock.now();
   const window = rules.nightAt(ms);
@@ -104,6 +107,7 @@ export async function panel(client: Client, guildId: string, userId: string): Pr
     service.getActions(client, guildId, night),
     service.settledNights(client, guildId),
   ]);
+  if (!doc) return settlingContainer();
   const action = actions.find((a) => a.userId === userId);
   const locked = ms >= window.lockMs;
   const acted = actions.filter((a) => a.choice).length;
@@ -164,9 +168,17 @@ export async function panel(client: Client, guildId: string, userId: string): Pr
 
   if (night >= cfg.fakeFromNight) {
     if (action.checked) {
-      const { statement, truth } = action.checked;
-      container.addTextDisplayComponents(text(`🔍 你查過「${clueText(statement)}」：**${truth ? "真的" : "假的"}**`));
-    } else container.addActionRowComponents(checkSelect(night));
+      const { statement, truth, materialKey } = action.checked;
+      const paid = service.materialDef(materialKey);
+      container.addTextDisplayComponents(
+        text(
+          `🔍 你查過「${clueText(statement)}」：**${truth ? "真的" : "假的"}**` +
+            (paid ? `\n-# 花了${paid.name} ×${paid.qty}` : ""),
+        ),
+      );
+    } else {
+      container.addActionRowComponents(checkSelect(night, await service.checkMaterial(client, { guildId, userId })));
+    }
   }
 
   container
@@ -193,7 +205,7 @@ export async function panel(client: Client, guildId: string, userId: string): Pr
   if (!final) support.unshift(button(`nian_watch_${night}`, "守更", "🕯️"));
   if (action.extra === 0) container.addActionRowComponents(row(...support, button(`nian_refresh_${night}`, "重新整理", "🔄")));
   else container.addActionRowComponents(row(button(`nian_refresh_${night}`, "重新整理", "🔄")));
-  container.addTextDisplayComponents(text(`-# ${absTime(window.lockMs)} 前都可以改`));
+  container.addTextDisplayComponents(text(`-# ${absTime(window.lockMs)} 前都可以改\n-# 寶箱要守城滿 ${cfg.rewards.minNights} 晚，並且${eligibilityText}`));
   return container;
 }
 
@@ -203,6 +215,8 @@ export function failContainer(res: Extract<service.ActResult, { ok: false }>): C
       return closedContainer();
     case "stale":
       return errorContainer("這是前一晚的面板", "年獸已經換了一晚，線索和答案都不同了。", "用 /年獸 打開今晚的面板。");
+    case "settling":
+      return settlingContainer();
     case "locked":
       return errorContainer("來不及了", `開打前 ${cfg.lockMinutesBefore} 分鐘就不能再調整。`, "等結果公布，下一晚馬上接著開始。");
     case "not_joined":
@@ -241,7 +255,7 @@ export function openAnnouncement(night: NianNightDoc, granary: number, previous:
   if (previous?.watchers) {
     lines.push(`🕯️ 昨晚有人守更，血量少了 ${Math.min(cfg.watchReduceMax, previous.watchers)}`);
   }
-  if (night.night === 1) lines.push("", "每人拿一條線索，在頻道交換，拼出牠走哪個門、怕什麼東西。第一晚一定守得住，先練習。");
+  if (night.night === 1) lines.push("", "每人拿一條線索，在頻道交換，拼出牠走哪個門、怕什麼東西。第一晚一定守得住，先練習。", `-# 守城滿 ${cfg.rewards.minNights} 晚有寶箱，領取要${eligibilityText}`);
   if (night.night === cfg.fakeFromNight) lines.push("", "⚠️ **從今晚起，線索裡會混進一條假的。** 可以花材料查驗。");
   if (final) lines.push("", "🔥 **最後一晚：三個門同時被攻，每隻怕的東西都不一樣。** 守住越多門，寶箱越大。");
   return new ContainerBuilder()
@@ -297,6 +311,7 @@ export function finaleAnnouncement(summary: service.SeasonSummary, coins: number
       ? `🎁 守城滿 ${cfg.rewards.minNights} 晚的人，每人 **${coins.toLocaleString()} 幣**和稱號「守歲人」`
       : `糧倉空了，沒有寶箱。守城滿 ${cfg.rewards.minNights} 晚的人仍拿到稱號「守歲人」`,
   ];
+  body.push(`-# 領取資格：${eligibilityText}`);
   return new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(text(board ? "# 🧨 爆竹紀念榜" : "# 🧨 年獸圍鎮結束"))

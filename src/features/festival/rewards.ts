@@ -3,7 +3,7 @@ import grantCoins = require("../economy/grantCoins");
 import * as gameTitleService from "../gameTitles/gameTitleService";
 import * as clock from "./clock";
 
-/** 發活動獎勵。試玩模式什麼都不發 */
+/** 發活動獎勵。看檔期而不是看時鐘：發到一半撥回時鐘，試玩的名單也不能領到真的獎勵 */
 export async function grantReward(
   client: Client,
   { guildId, userId, coins, titleId, festivalId }: {
@@ -14,7 +14,7 @@ export async function grantReward(
     festivalId: string;
   },
 ): Promise<void> {
-  if (clock.isSimulated()) return;
+  if (clock.isTestSeason(festivalId)) return;
   if (coins > 0) {
     await grantCoins(client, { userId, guildId, source: "quest_event", amount: coins, meta: { festival: festivalId } });
   }

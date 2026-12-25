@@ -22,7 +22,8 @@ export type FailReason =
   | "checked"
   | "no_check"
   | "final_watch"
-  | "need_aim";
+  | "need_aim"
+  | "settling";
 
 export type ActResult =
   | { ok: true; action: NianActionDoc }
@@ -46,11 +47,18 @@ export function granaryOf(nights: readonly NianNightDoc[]): number {
   return resultsOf(nights).at(-1)?.result.granaryAfter ?? cfg.granaryMax;
 }
 
-/** 取得當晚資料，還沒有就開一筆。血量要看前幾晚，所以前一晚得先結算 */
-export async function ensureNight(client: Client, guildId: string, night: number): Promise<NianNightDoc> {
+/** 取得當晚資料，還沒有就開一筆。血量要看前幾晚，所以前一晚還沒結算完就先不開，回傳 null */
+export async function ensureNight(client: Client, guildId: string, night: number): Promise<NianNightDoc | null> {
   const key = { guildId, season: season(), night };
   const existing = await client.nianNightsCollection.findOne(key);
   if (existing) return existing;
+  const pending = await client.nianNightsCollection.findOne({
+    guildId,
+    season: key.season,
+    night: { $lt: night },
+    settled: false,
+  });
+  if (pending) return null;
 
   const previous = resultsOf(await settledNights(client, guildId)).map((r) => r.result);
   const answer = rules.rollAnswer(night);
@@ -67,7 +75,7 @@ export async function ensureNight(client: Client, guildId: string, night: number
     return doc;
   } catch (e) {
     if (errCode(e) !== 11000) throw e;
-    return (await client.nianNightsCollection.findOne(key)) as NianNightDoc;
+    return client.nianNightsCollection.findOne(key);
   }
 }
 
@@ -84,13 +92,20 @@ export async function getAction(
   return client.nianActionsCollection.findOne({ guildId, season: season(), night, userId });
 }
 
-/** 參加今晚：從同一疊線索裡隨機抽一條。重複按只會拿回原本那條 */
-export async function join(client: Client, guildId: string, night: number, userId: string): Promise<NianActionDoc> {
+/** 參加今晚：從同一疊線索裡隨機抽一條。重複按只會拿回原本那條；前一晚還在結算時回傳 null */
+export async function join(
+  client: Client,
+  guildId: string,
+  night: number,
+  userId: string,
+): Promise<NianActionDoc | null> {
   const existing = await getAction(client, guildId, night, userId);
   if (existing) return existing;
-  const { deck } = await ensureNight(client, guildId, night);
+  const doc = await ensureNight(client, guildId, night);
+  if (!doc) return null;
+  const { deck } = doc;
   const at = new Date();
-  const doc: NianActionDoc = {
+  const action: NianActionDoc = {
     guildId,
     season: season(),
     night,
@@ -105,11 +120,11 @@ export async function join(client: Client, guildId: string, night: number, userI
     updatedAt: at,
   };
   try {
-    await client.nianActionsCollection.insertOne(doc);
-    return doc;
+    await client.nianActionsCollection.insertOne(action);
+    return action;
   } catch (e) {
     if (errCode(e) !== 11000) throw e;
-    return (await getAction(client, guildId, night, userId)) as NianActionDoc;
+    return getAction(client, guildId, night, userId);
   }
 }
 
@@ -203,19 +218,30 @@ export function addThrow(client: Client, actor: Actor, materialKey: string): Pro
   });
 }
 
-/** 查驗一句線索是真是假，每晚一次。用手上最多的那種材料付 */
+/** 查驗用手上最夠付的那種材料；面板要先讓玩家知道會花什麼 */
+export async function checkMaterial(client: Client, actor: Pick<Actor, "guildId" | "userId">) {
+  const owned = await Promise.all(
+    cfg.materials.map(async (material) => ({
+      material,
+      spare: (await ownedMaterial(client, actor, material.key)) / material.qty,
+    })),
+  );
+  return owned.reduce((a, b) => (b.spare > a.spare ? b : a)).material;
+}
+
+/** 查驗一句線索是真是假，每晚一次 */
 export function check(client: Client, actor: Actor, statement: string): Promise<ActResult> {
   return act(client, actor, async (action) => {
     if (actor.night < cfg.fakeFromNight) return { ok: false, reason: "no_check" };
     if (action.checked) return { ok: false, reason: "checked" };
-    const owned = await Promise.all(
-      cfg.materials.map(async (m) => ({ key: m.key, spare: (await ownedMaterial(client, actor, m.key)) / m.qty })),
-    );
-    const best = owned.reduce((a, b) => (b.spare > a.spare ? b : a));
-    const failed = await takeMaterial(client, actor, best.key);
+    const night = await ensureNight(client, actor.guildId, actor.night);
+    if (!night) return { ok: false, reason: "settling" };
+    const { key } = await checkMaterial(client, actor);
+    const failed = await takeMaterial(client, actor, key);
     if (failed) return failed;
-    const { answer } = await ensureNight(client, actor.guildId, actor.night);
-    return save(client, action, { checked: { statement, truth: rules.isTrue(statement, answer) } });
+    return save(client, action, {
+      checked: { statement, truth: rules.isTrue(statement, night.answer), materialKey: key },
+    });
   });
 }
 
@@ -230,9 +256,10 @@ export async function markShared(client: Client, actor: Actor): Promise<boolean>
 
 /** 沒有人抽到的線索，21:00 貼到頻道 */
 export async function undrawnClues(client: Client, guildId: string, night: number): Promise<string[]> {
-  const { deck } = await ensureNight(client, guildId, night);
+  const doc = await ensureNight(client, guildId, night);
+  if (!doc) return [];
   const drawn = new Set((await getActions(client, guildId, night)).map((a) => a.clue));
-  return deck.filter((s) => !drawn.has(s));
+  return doc.deck.filter((s) => !drawn.has(s));
 }
 
 /** 結算一晚。先搶到 settled 旗標的那次才算數，所以重啟或重入不會算兩次 */
@@ -254,7 +281,7 @@ export interface SeasonSummary {
   nights: { night: number; result: NianNightResult }[];
   wins: number;
   shares: number;
-  /** 出力滿門檻的玩家 */
+  /** 出力滿門檻的玩家，還沒檢查領獎資格 */
   guardians: string[];
 }
 

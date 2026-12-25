@@ -45,7 +45,7 @@ export interface NianActionDoc {
   /** 免費 1 份之外，花材料加的份數 */
   extra: number;
   /** 查驗過的線索與真偽，每晚一次 */
-  checked: { statement: string; truth: boolean } | null;
+  checked: { statement: string; truth: boolean; materialKey: string } | null;
   sharedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
