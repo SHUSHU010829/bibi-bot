@@ -68,9 +68,9 @@
         "minUnits": 1,
         "earlyWithdrawPenaltyRate": 0.15,
         "terms": [
-          { "days": 7,  "rate": 0.01 },
-          { "days": 30, "rate": 0.05 },
-          { "days": 90, "rate": 0.18 }
+          { "days": 7,  "rate": 0.003 },
+          { "days": 30, "rate": 0.015 },
+          { "days": 90, "rate": 0.06 }
         ]
       }
     },

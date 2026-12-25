@@ -9,7 +9,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet, maxBet } from "../../features/casino/betLimit";
 import { fold, shoot } from "../../features/casino/dragonGate/engine";
 import { renderMessage } from "../../features/casino/dragonGate/renderer";
 import logger = require("../../utils/logger");
@@ -136,7 +136,7 @@ async function openBetModal(client: Client, interaction: ButtonInteraction | Mod
     .setTitle(`補注射龍門 ×${(state.multiplier || 0).toFixed(2)}`);
   const input = new TextInputBuilder()
     .setCustomId("amount")
-    .setLabel(`下注金額（最低 ${minBet.toLocaleString()}，梭哈打 all）`)
+    .setLabel(`下注金額（${minBet.toLocaleString()}～${maxBet().toLocaleString()}，梭哈打 all）`)
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setPlaceholder(`例如 100 或 all`)
@@ -209,15 +209,15 @@ async function submitBet(client: Client, interaction: ButtonInteraction | ModalS
     guildId: interaction.guildId as string,
   });
   const preBalance = preDoc?.totalCoins || 0;
-  const parsed = parseBetAmount(raw, preBalance);
+  const parsed = parseCasinoBet(raw, preBalance);
   if (!parsed.ok) {
     return interaction.reply({
-      content: `❌ 金額格式錯誤：${parsed.reason}`,
+      content: `❌ 無法下注：${parsed.reason}`,
       flags: MessageFlags.Ephemeral,
     });
   }
   // 梭哈（all）：補注鎖倉為 2 倍，取 floor(餘額/2) 讓鎖倉剛好等於餘額
-  const bet = parsed.mode === "all" ? Math.floor(preBalance / 2) : parsed.amount;
+  const bet = parsed.mode === "all" ? Math.min(Math.floor(preBalance / 2), maxBet()) : parsed.amount;
   if (bet < minBet) {
     return interaction.reply({
       content: `❌ 至少下注 ${minBet.toLocaleString()} credits（可打 all 梭哈）`,

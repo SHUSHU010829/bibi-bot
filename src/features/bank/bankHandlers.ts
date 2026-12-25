@@ -18,7 +18,7 @@ import * as creditService from "./creditService";
 import * as goldService from "./goldService";
 import * as loanService from "./loanService";
 import * as depositService from "./depositService";
-import { COLOR, fmt, creditCard, progressBar } from "./bankView";
+import { COLOR, fmt, ratePct, creditCard, progressBar } from "./bankView";
 
 /** 各分頁共用的呼叫者資訊。page 只有定存分頁會用到。 */
 interface BankCtx {
@@ -224,7 +224,7 @@ async function buildDeposit(client: Client, ctx: BankCtx) {
   ]);
 
   const rateStr = (coinSystem?.deposit?.terms || [])
-    .map((t) => `${t.days}天+${(t.rate * 100).toFixed(0)}%`)
+    .map((t) => `${t.days}天+${ratePct(t.rate)}`)
     .join("・");
   const container = new ContainerBuilder()
     .setAccentColor(COLOR.blue)

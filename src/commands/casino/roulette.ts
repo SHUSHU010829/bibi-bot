@@ -9,7 +9,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 
 import { coinSystem, casino } from '../../config';
 import grantCoins = require('../../features/economy/grantCoins');
-import parseBetAmount = require('../../utils/parseBetAmount');
+import { parseCasinoBet, overLimitReason } from '../../features/casino/betLimit';
 import { BET_TYPES } from '../../features/casino/roulette/numbers';
 import type { RouletteBetType } from '../../features/casino/roulette/numbers';
 import { spinWheel, settle } from '../../features/casino/roulette/engine';
@@ -116,8 +116,11 @@ const command: BibiCommand = {
         const type = interaction.options.getString(tName);
         if (!type || !BET_TYPES[type as RouletteBetType]) continue;
         const raw = interaction.options.getString(aName);
-        const parsed = parseBetAmount(raw, balance);
-        if (!parsed.ok || parsed.amount < minPerSlot) {
+        const parsed = parseCasinoBet(raw, balance);
+        if (parsed.ok !== true && raw) {
+          return interaction.editReply(`無法下注：${parsed.reason}。`);
+        }
+        if (parsed.ok !== true || parsed.amount < minPerSlot) {
           const def = BET_TYPES[type as RouletteBetType];
           return interaction.editReply(
             `「${def?.label ?? type}」需要指定金額，且每注至少 ${minPerSlot.toLocaleString()} credits。`
@@ -138,6 +141,8 @@ const command: BibiCommand = {
         numbers: BET_TYPES[type].numbers,
       }));
       const wagered = bets.reduce((s, b) => s + b.amount, 0);
+      const overLimit = overLimitReason(wagered);
+      if (overLimit) return interaction.editReply(`無法下注：${overLimit}（${bets.length} 注合計）。`);
 
       if (balance < wagered) {
         return interaction.editReply(

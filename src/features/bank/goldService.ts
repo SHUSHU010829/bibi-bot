@@ -502,6 +502,10 @@ async function openTerm(
   if (units < minUnits) return { ok: false as const, reason: "min" as const, minUnits };
   const term = findTerm(days);
   if (!term) return { ok: false as const, reason: "term" as const };
+  const interestUnits = Math.floor(units * term.rate);
+  if (interestUnits < 1) {
+    return { ok: false as const, reason: "no_interest" as const, minUnits: Math.ceil(1 / term.rate), days };
+  }
 
   const maxActive = tc.maxActivePerUser ?? 5;
   const active = await client.goldDepositsCollection.countDocuments({ userId, guildId, status: "active" });
@@ -515,7 +519,6 @@ async function openTerm(
   const depositId = `gld_${crypto.randomBytes(4).toString("hex")}`;
   const now = new Date();
   const maturesAt = new Date(now.getTime() + days * 86400000);
-  const interestUnits = Math.floor(units * term.rate);
   await client.goldDepositsCollection.insertOne({
     depositId,
     userId,
