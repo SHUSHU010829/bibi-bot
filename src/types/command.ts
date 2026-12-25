@@ -45,6 +45,8 @@ export interface BibiCommand {
   run: (client: Client, interaction: ChatInputCommandInteraction) => Promise<unknown>;
   /** 查詢類指令設 true，提示呼叫端這支是 ephemeral（見 CLAUDE.md UX 檢查 #7） */
   ephemeral?: boolean;
+  /** 管理員不受頻道分流限制，一般玩家照常 */
+  adminAnyChannel?: boolean;
   /** 只有 developersId 名單可用 */
   devOnly?: boolean;
   /** 從 /help 與指令部署中排除 */

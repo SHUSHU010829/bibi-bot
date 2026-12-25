@@ -14,19 +14,28 @@ import {
   buildRegisteredContainer,
   buildListContainer,
   buildIntervalRegisteredContainer,
+  countdownMentions,
 } from "../../features/countdown/countdownView";
 import { buildChoices, respondChoices, resolveChoice } from "../../utils/choiceInput";
 import { buildChoiceErrorContainer } from "../../utils/choiceErrorContainer";
 import type { BibiCommand } from "../../types/command";
+import { withUserLock } from "../../utils/userLock";
 import { errStack } from "../../utils/errorInfo";
-import type { ChatInputCommandInteraction, Client } from "discord.js";
+import type { AutocompleteInteraction, ChatInputCommandInteraction, Client } from "discord.js";
+import type { CountdownDoc } from "../../types/db";
 import logger = require("../../utils/logger");
 
 // 「還剩 N 天」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上標題
 const COUNTDOWN_STRIP = [/\(還剩[^)]*\)/g];
 
-async function countdownChoices(client: Client, guildId: string) {
-  const docs = await countdownService.listCountdowns(client, guildId);
+type AnyInteraction = ChatInputCommandInteraction | AutocompleteInteraction;
+
+const isAdmin = (interaction: AnyInteraction) =>
+  !!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+
+async function countdownChoices(client: Client, guildId: string, visible?: (d: CountdownDoc) => boolean) {
+  const all = await countdownService.listCountdowns(client, guildId);
+  const docs = visible ? all.filter(visible) : all;
   return buildChoices(docs, (d) => ({
     name: `${d.title}（還剩 ${countdownService.daysUntil(d.targetAt)} 天）`,
     value: String(d._id),
@@ -44,6 +53,20 @@ function errorContainer(title: string, detail: string, hint?: string) {
     c.addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
   }
   return c;
+}
+
+function quotaContainer(q: NonNullable<Awaited<ReturnType<typeof countdownService.quotaError>>>) {
+  return q.scope === "user"
+    ? errorContainer(
+        "❌ 你的倒數已達上限",
+        `你進行中的倒數 / 期間提醒有 ${q.count} 個（每人上限 ${q.max} 個）。`,
+        "先用 `/倒數 刪除` 移除不需要的，或等它結束再新增。",
+      )
+    : errorContainer(
+        "❌ 伺服器的倒數已達上限",
+        `全伺服器進行中的倒數 / 期間提醒有 ${q.count} 個（上限 ${q.max} 個）。`,
+        "等其他倒數結束，或刪掉自己不需要的再新增。",
+      );
 }
 
 async function handleCreate(client: Client, interaction: ChatInputCommandInteraction) {
@@ -80,33 +103,34 @@ async function handleCreate(client: Client, interaction: ChatInputCommandInterac
     });
   }
 
-  const count = (await countdownService.listCountdowns(client, interaction.guildId as string)).length;
-  const max = cfg?.maxPerGuild || 25;
-  if (count >= max) {
+  const byPlayer = !isAdmin(interaction);
+  const guildId = interaction.guildId as string;
+  // 上限是「先查再寫」，同時送出多筆要排隊
+  const result = await withUserLock(`countdown:${guildId}`, async () => {
+    const quota = await countdownService.quotaError(client, { guildId, userId: interaction.user.id, byPlayer });
+    if (quota) return { quota };
+    return { doc: await countdownService.createCountdown(client, {
+        guildId: interaction.guildId as string,
+        channelId: interaction.channelId,
+        createdBy: interaction.user.id,
+        byPlayer,
+        title,
+        description,
+        targetAt,
+      }) };
+  });
+  if (result.quota) {
     return interaction.reply({
-      components: [
-        errorContainer(
-          "❌ 倒數數量已達上限",
-          `本伺服器進行中的倒數已有 ${count} 個（上限 ${max}）。`,
-          "先用 `/伺服器管理 倒數 刪除` 移除不需要的倒數，再新增。",
-        ),
-      ],
+      components: [quotaContainer(result.quota)],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   }
-
-  const doc = await countdownService.createCountdown(client, {
-    guildId: interaction.guildId as string,
-    channelId: interaction.channelId,
-    createdBy: interaction.user.id,
-    title,
-    description,
-    targetAt,
-  });
+  const { doc } = result;
 
   return interaction.reply({
     components: [buildRegisteredContainer(doc)],
     flags: MessageFlags.IsComponentsV2,
+    ...countdownMentions(doc),
   });
 }
 
@@ -133,6 +157,12 @@ function intervalPlanError(
         "❌ 每日時段看不懂",
         `我沒辦法解析每日時段「${input.dailyStart || icfg.dailyStart || "09:00"}～${input.dailyEnd || icfg.dailyEnd || "22:00"}」。`,
         `格式：\`HH:mm\`，例如 \`09:00\`、\`22:00\`。不填則預設 ${icfg.dailyStart || "09:00"}～${icfg.dailyEnd || "22:00"}。`,
+      );
+    case "too_frequent":
+      return errorContainer(
+        "❌ 提醒太頻繁",
+        `你選的是${countdownService.intervalLabel(input.intervalMinutes)}，最短只能${countdownService.intervalLabel(plan.minMinutes)}。`,
+        "選長一點的間隔，頻道才不會被洗版。",
       );
     case "end_before_start":
       return errorContainer(
@@ -176,7 +206,7 @@ async function handleInterval(client: Client, interaction: ChatInputCommandInter
   };
   const description = interaction.options.getString("說明") || "";
 
-  const plan = countdownService.planInterval(input);
+  const plan = countdownService.planInterval(input, { byPlayer: !isAdmin(interaction) });
   if (!plan.ok) {
     return interaction.reply({
       components: [intervalPlanError(plan, input)],
@@ -184,38 +214,39 @@ async function handleInterval(client: Client, interaction: ChatInputCommandInter
     });
   }
 
-  const count = (await countdownService.listCountdowns(client, interaction.guildId as string)).length;
-  const max = cfg?.maxPerGuild || 25;
-  if (count >= max) {
+  const byPlayer = !isAdmin(interaction);
+  const guildId = interaction.guildId as string;
+  // 上限是「先查再寫」，同時送出多筆要排隊
+  const result = await withUserLock(`countdown:${guildId}`, async () => {
+    const quota = await countdownService.quotaError(client, { guildId, userId: interaction.user.id, byPlayer });
+    if (quota) return { quota };
+    return { doc: await countdownService.createIntervalReminder(client, {
+        guildId: interaction.guildId as string,
+        channelId: interaction.channelId,
+        createdBy: interaction.user.id,
+        byPlayer,
+        title,
+        description,
+        startAt: plan.startAt,
+        endAt: plan.endAt,
+        dailyStartMin: plan.dailyStartMin,
+        dailyEndMin: plan.dailyEndMin,
+        nextAt: plan.nextAt,
+        intervalMinutes: input.intervalMinutes,
+      }) };
+  });
+  if (result.quota) {
     return interaction.reply({
-      components: [
-        errorContainer(
-          "❌ 倒數數量已達上限",
-          `本伺服器進行中的倒數 / 期間提醒已有 ${count} 個（上限 ${max}）。`,
-          "先用 `/伺服器管理 倒數 刪除` 移除不需要的項目，再新增。",
-        ),
-      ],
+      components: [quotaContainer(result.quota)],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
   }
-
-  const doc = await countdownService.createIntervalReminder(client, {
-    guildId: interaction.guildId as string,
-    channelId: interaction.channelId,
-    createdBy: interaction.user.id,
-    title,
-    description,
-    startAt: plan.startAt,
-    endAt: plan.endAt,
-    dailyStartMin: plan.dailyStartMin,
-    dailyEndMin: plan.dailyEndMin,
-    nextAt: plan.nextAt,
-    intervalMinutes: input.intervalMinutes,
-  });
+  const { doc } = result;
 
   return interaction.reply({
     components: [buildIntervalRegisteredContainer(doc, plan)],
     flags: MessageFlags.IsComponentsV2,
+    ...countdownMentions(doc),
   });
 }
 
@@ -237,8 +268,24 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
       components: [
         buildChoiceErrorContainer(picked, {
           what: "倒數",
-          hint: "-# 用 `/伺服器管理 倒數 列表` 看目前還有哪些倒數；直接貼上選單那一行也可以。",
+          hint: "-# 用 `/倒數 列表` 看目前還有哪些倒數；直接貼上選單那一行也可以。",
         }),
+      ],
+      flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+    });
+  }
+
+  const target = (await countdownService.listCountdowns(client, interaction.guildId as string)).find(
+    (d) => String(d._id) === picked.value,
+  );
+  if (target && !countdownService.canDelete(target, interaction.user.id, isAdmin(interaction))) {
+    return interaction.reply({
+      components: [
+        errorContainer(
+          "🔒 這不是你的倒數",
+          `「${target.title}」是 <@${target.createdBy}> 建立的，只有本人或管理員能刪除。`,
+          "選單裡只會列出你能刪的倒數。",
+        ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });
@@ -255,7 +302,7 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
         errorContainer(
           "❌ 找不到這個倒數",
           "可能剛剛已經被別人刪掉或已結束。",
-          "用 `/伺服器管理 倒數 列表` 看目前還有哪些倒數。",
+          "用 `/倒數 列表` 看目前還有哪些倒數。",
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -274,11 +321,10 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
 }
 
 const command: BibiCommand = {
-  subcommandOnly: true,
+  adminAnyChannel: true,
   data: new SlashCommandBuilder()
     .setName("倒數")
-    .setDescription("[ADMIN] 日期倒數提醒 / 期間定時提醒")
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
+    .setDescription("日期倒數提醒 / 期間定時提醒 ⏳")
     .setContexts(InteractionContextType.Guild)
     .addSubcommand((sub) =>
       sub
@@ -373,7 +419,9 @@ const command: BibiCommand = {
     try {
       const focused = interaction.options.getFocused(true);
       if (focused.name !== "倒數") return interaction.respond([]).catch(() => {});
-      const options = await countdownChoices(client, interaction.guildId as string);
+      const options = await countdownChoices(client, interaction.guildId as string, (d) =>
+        countdownService.canDelete(d, interaction.user.id, isAdmin(interaction)),
+      );
       return respondChoices(interaction, options, focused.value, { strip: COUNTDOWN_STRIP });
     } catch {
       return interaction.respond([]).catch(() => {});

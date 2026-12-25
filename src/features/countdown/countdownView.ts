@@ -33,6 +33,16 @@ function periodLine(doc: IntervalDoc) {
   return `📅 ${ts(doc.startAt)} ～ ${ts(doc.endAt)}`;
 }
 
+// 玩家建立的要署名，管理員的公告維持原樣
+function byline(doc: CountdownDoc) {
+  return doc.byPlayer ? `\n-# 由 <@${doc.createdBy}> 設定` : "";
+}
+
+/** 玩家寫的標題與說明不能標記任何人；管理員維持原本的標記權限 */
+export function countdownMentions(doc: CountdownDoc) {
+  return doc.byPlayer ? { allowedMentions: { parse: [] } } : {};
+}
+
 function scheduleLabel(doc: IntervalDoc) {
   const every = intervalLabel(doc.intervalMinutes as number);
   if (doc.dailyStartMin == null || doc.dailyEndMin == null) return every;
@@ -65,7 +75,7 @@ export function buildIntervalRegisteredContainer(doc: IntervalDoc, plan: Interva
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# 時間到我會在這個頻道發送提醒；用 `/伺服器管理 倒數 刪除` 可以提前停止。",
+        "-# 時間到我會在這個頻道發送提醒；用 `/倒數 刪除` 可以提前停止。",
       ),
     );
   return container;
@@ -92,12 +102,12 @@ export function buildIntervalAnnouncementContainer(doc: IntervalDoc, claim: Inte
     ? "這是最後一次提醒，期間提醒已結束。"
     : `下一次：${ts(claim.nextAt)}（${ts(claim.nextAt, "R")}）`;
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(`${periodLine(doc)}\n-# ${progress}・${tail}`),
+    new TextDisplayBuilder().setContent(`${periodLine(doc)}\n-# ${progress}・${tail}${byline(doc)}`),
   );
   return container;
 }
 
-// 建立成功後回給管理員的確認卡。
+// 建立成功的確認卡。
 export function buildRegisteredContainer(doc: CountdownDoc) {
   const left = daysUntil(doc.targetAt);
   const container = new ContainerBuilder()
@@ -151,12 +161,12 @@ export function buildAnnouncementContainer(doc: CountdownDoc, kind: string, days
     );
   }
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(whenLine(doc.targetAt)),
+    new TextDisplayBuilder().setContent(whenLine(doc.targetAt) + byline(doc)),
   );
   return container;
 }
 
-// 管理員 /伺服器管理 倒數 列表 的卡片。
+// /倒數 列表 的卡片。
 export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
@@ -168,31 +178,28 @@ export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
   if (!docs.length) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "目前沒有任何倒數。\n-# 用 `/伺服器管理 倒數 新增` 建立第一個吧。",
+        "目前沒有任何倒數。\n-# 用 `/倒數 新增` 建立第一個吧。",
       ),
     );
     return container;
   }
 
+  // 單則訊息文字上限 4000 字，放不下的只報數量
+  let chars = 0;
+  let shown = 0;
   for (const doc of docs) {
-    if (isIntervalMode(doc)) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `**${doc.title}** — 🔔 期間提醒・${scheduleLabel(doc)}\n${periodLine(doc)}　<#${doc.channelId}>\n下一次：${ts(doc.nextAt, "R")}\n-# ID：\`${doc._id}\``,
-        ),
-      );
-      continue;
-    }
     const left = daysUntil(doc.targetAt);
-    const leftLabel = left <= 0 ? "今天到期" : `還剩 ${left} 天`;
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**${doc.title}** — ${leftLabel}\n${whenLine(doc.targetAt)}　<#${doc.channelId}>\n-# ID：\`${doc._id}\``,
-      ),
-    );
+    const line = isIntervalMode(doc)
+      ? `**${doc.title}** — 🔔 期間提醒・${scheduleLabel(doc)}\n${periodLine(doc)}　<#${doc.channelId}>\n下一次：${ts(doc.nextAt, "R")}・由 <@${doc.createdBy}> 設定`
+      : `**${doc.title}** — ${left <= 0 ? "今天到期" : `還剩 ${left} 天`}\n${whenLine(doc.targetAt)}　<#${doc.channelId}>\n-# 由 <@${doc.createdBy}> 設定`;
+    if (chars + line.length > 3600) break;
+    chars += line.length;
+    shown += 1;
+    container.addTextDisplayComponents(new TextDisplayBuilder().setContent(line));
   }
+  const more = docs.length > shown ? `還有 ${docs.length - shown} 個沒列出。` : "";
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("-# 用 `/伺服器管理 倒數 刪除 <ID>` 移除某個倒數。"),
+    new TextDisplayBuilder().setContent(`-# ${more}用 \`/倒數 刪除\` 移除自己建立的倒數。`),
   );
   return container;
 }

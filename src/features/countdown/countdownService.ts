@@ -82,6 +82,7 @@ export async function createCountdown(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description,
     targetAt,
@@ -89,6 +90,7 @@ export async function createCountdown(
     guildId: string;
     channelId: string;
     createdBy: string;
+    byPlayer: boolean;
     title: string;
     description?: string | null;
     targetAt: Date;
@@ -99,6 +101,7 @@ export async function createCountdown(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description: description || "",
     targetAt,
@@ -189,9 +192,13 @@ export function planInterval(
     dailyStart?: string | null;
     dailyEnd?: string | null;
   },
-  now = new Date(),
+  { now = new Date(), byPlayer = false }: { now?: Date; byPlayer?: boolean } = {},
 ) {
   const icfg = INTERVAL();
+  const minMinutes = byPlayer ? cfg.player.minIntervalMinutes : 0;
+  if (intervalMinutes < minMinutes) {
+    return { ok: false as const, reason: "too_frequent" as const, minMinutes };
+  }
   const start = parseTarget(startDate, startTime || icfg.defaultStartTime || "09:00");
   if (!start) return { ok: false as const, reason: "bad_start" as const };
   const end = parseTarget(endDate, endTime || icfg.defaultEndTime || "22:00");
@@ -212,7 +219,7 @@ export function planInterval(
 
   const total = countSlots(s);
   const remaining = total - countSlots(s, nextAt.getTime() - 1);
-  const max = icfg.maxReminders || 200;
+  const max = byPlayer ? cfg.player.maxReminders : icfg.maxReminders || 200;
   if (remaining > max) {
     return { ok: false as const, reason: "too_many" as const, ...base, remaining, max };
   }
@@ -225,6 +232,7 @@ export async function createIntervalReminder(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description,
     startAt,
@@ -237,6 +245,7 @@ export async function createIntervalReminder(
     guildId: string;
     channelId: string;
     createdBy: string;
+    byPlayer: boolean;
     title: string;
     description?: string | null;
     startAt: Date;
@@ -252,6 +261,7 @@ export async function createIntervalReminder(
     guildId,
     channelId,
     createdBy,
+    byPlayer,
     title,
     description: description || "",
     // targetAt 沿用為「結束時間」，讓列表排序、autocomplete 剩餘天數與倒數共用。
@@ -314,6 +324,28 @@ export async function listCountdowns(client: Client, guildId: string) {
     .find({ guildId, finished: false })
     .sort({ targetAt: 1 })
     .toArray();
+}
+
+/** 還能不能再建立；管理員只受全伺服器上限 */
+export async function quotaError(
+  client: Client,
+  { guildId, userId, byPlayer }: { guildId: string; userId: string; byPlayer: boolean },
+) {
+  const docs = await listCountdowns(client, guildId);
+  const guildMax = byPlayer ? cfg.player.maxPerGuild : cfg.maxPerGuild;
+  if (docs.length >= guildMax) {
+    return { scope: "guild" as const, count: docs.length, max: guildMax };
+  }
+  if (!byPlayer) return null;
+  const own = docs.filter((d) => d.createdBy === userId).length;
+  return own >= cfg.player.maxPerUser
+    ? { scope: "user" as const, count: own, max: cfg.player.maxPerUser }
+    : null;
+}
+
+/** 玩家只能刪自己建立的，管理員都能刪 */
+export function canDelete(doc: CountdownDoc, userId: string, isAdmin: boolean) {
+  return isAdmin || doc.createdBy === userId;
 }
 
 export async function deleteCountdown(client: Client, guildId: string, id: string) {

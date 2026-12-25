@@ -5,6 +5,12 @@
     "checkCron": "0 9 * * *",
     "milestoneDays": [30, 14, 7, 3, 1],
     "maxPerGuild": 25,
+    "player": {
+      "maxPerUser": 3,
+      "maxPerGuild": 20,
+      "minIntervalMinutes": 60,
+      "maxReminders": 30
+    },
     "keepAfterDays": 3,
     "colors": {
       "create": 3447003,

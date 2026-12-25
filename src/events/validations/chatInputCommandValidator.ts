@@ -104,7 +104,10 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
     // 頻道分流：只在主伺服器生效。私人(ephemeral)與管理員/開發者指令豁免。
     // 用錯頻道就回覆一則 ephemeral 提醒，引導到對應頻道。
     if (interaction.guildId === serverId && !inGameRoom) {
-      const allowed = allowedChannelsFor(target, commandChannels);
+      const exempt =
+        target.adminAnyChannel &&
+        interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
+      const allowed = exempt ? null : allowedChannelsFor(target, commandChannels);
       // 討論串繼承母頻道的指令權限：母頻道在白名單，串內就放行（例：公會大廳聊天串）。
       const parentId = interaction.channel?.isThread?.()
         ? interaction.channel.parentId

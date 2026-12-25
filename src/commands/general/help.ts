@@ -101,9 +101,9 @@ const GROUPS: Record<
   utility: {
     label: "生活小工具",
     emoji: "🛠️",
-    blurb: "提醒、美食、天氣、抽籤、推薦、遊戲房",
+    blurb: "提醒、倒數、美食、天氣、抽籤、推薦、遊戲房",
     folders: ["weather", "food", "draw", "ask", "recommendation", "post", "general"],
-    commands: ["提醒", "遊戲房", "吃什麼", "推薦", "天氣", "抽籤", "分享", "情勒文"],
+    commands: ["提醒", "倒數", "遊戲房", "吃什麼", "推薦", "天氣", "抽籤", "分享", "情勒文"],
   },
   admin: {
     label: "管理 / 開發者",
@@ -148,7 +148,6 @@ const RENAMED_ADMIN: Record<string, string> = {
   "level-admin": "/管理 等級",
   "title-admin": "/管理 稱號",
   "event-admin": "/伺服器管理 活動",
-  倒數: "/伺服器管理 倒數",
   ticket: "/伺服器管理 票務",
   "setup-roles": "/伺服器管理 身分組",
   "food-admin": "/伺服器管理 食物",
