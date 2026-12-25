@@ -285,7 +285,7 @@ export async function craft(
   const slot = await client.townProfilesCollection.updateOne(
     plan.used
       ? { userId, guildId, craft_date: today, craft_count: plan.used }
-      : { userId, guildId, craft_date: { $ne: today } },
+      : { userId, guildId, $or: [{ craft_date: { $ne: today } }, { craft_count: 0 }] },
     { $set: { craft_date: today, craft_count: plan.used + 1 } },
   );
   if (!slot.modifiedCount) return fail("剛剛同時有別的操作", "沒有扣材料。", "請再按一次。");
