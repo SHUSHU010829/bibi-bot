@@ -89,7 +89,7 @@ const command: BibiCommand = {
       if (focused.name !== "活動") return interaction.respond([]).catch(() => {});
       return respondChoices(interaction, mainlineChoices(), focused.value);
     } catch (error) {
-      logger.error(`/worldevent-admin autocomplete: ${error}`);
+      logger.error(`/dev world autocomplete: ${error}`);
       return interaction.respond([]).catch(() => {});
     }
   },
@@ -148,7 +148,7 @@ const command: BibiCommand = {
           components: [
             worldEventView.buildSimpleError({
               title: "❌ 沒有進行中的主線活動",
-              body: "先用 `/worldevent-admin 開啟` 開一個。",
+              body: "先用 `/dev world 開啟` 開一個。",
             }),
           ],
           flags: MessageFlags.IsComponentsV2,

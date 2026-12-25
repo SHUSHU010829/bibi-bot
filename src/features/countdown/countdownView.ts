@@ -65,7 +65,7 @@ export function buildIntervalRegisteredContainer(doc: IntervalDoc, plan: Interva
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# 時間到我會在這個頻道發送提醒；用 `/倒數 刪除` 可以提前停止。",
+        "-# 時間到我會在這個頻道發送提醒；用 `/伺服器管理 倒數 刪除` 可以提前停止。",
       ),
     );
   return container;
@@ -156,7 +156,7 @@ export function buildAnnouncementContainer(doc: CountdownDoc, kind: string, days
   return container;
 }
 
-// 管理員 /倒數 列表 的卡片。
+// 管理員 /伺服器管理 倒數 列表 的卡片。
 export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
   const container = new ContainerBuilder()
     .setAccentColor(COLORS().create ?? 0x3498db)
@@ -168,7 +168,7 @@ export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
   if (!docs.length) {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "目前沒有任何倒數。\n-# 用 `/倒數 新增` 建立第一個吧。",
+        "目前沒有任何倒數。\n-# 用 `/伺服器管理 倒數 新增` 建立第一個吧。",
       ),
     );
     return container;
@@ -192,7 +192,7 @@ export function buildListContainer(docs: Array<WithId<CountdownDoc>>) {
     );
   }
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("-# 用 `/倒數 刪除 <ID>` 移除某個倒數。"),
+    new TextDisplayBuilder().setContent("-# 用 `/伺服器管理 倒數 刪除 <ID>` 移除某個倒數。"),
   );
   return container;
 }

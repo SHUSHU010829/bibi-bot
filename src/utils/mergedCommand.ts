@@ -150,6 +150,7 @@ export function mergeCommands({
   return {
     data,
     devOnly,
+    ...(adminOnly || devOnly ? { userPermissions: [PermissionFlagsBits.Administrator] } : {}),
 
     // 頻道分流與權限檢查要看實際被呼叫的那支指令
     route: (interaction) => resolve(interaction)?.command,

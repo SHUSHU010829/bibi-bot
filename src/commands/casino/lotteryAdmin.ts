@@ -1,4 +1,4 @@
-// /lotteryadmin — 開發者用樂透除錯工具。
+// /dev lottery — 開發者用樂透除錯工具。
 
 import {
   SlashCommandBuilder,

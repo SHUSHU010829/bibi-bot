@@ -152,8 +152,13 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       }
     }
 
-    if (target.userPermissions?.length) {
-      for (const permission of target.userPermissions) {
+    // 母指令與實際子指令的權限都要過，子指令沒宣告時仍受母指令限制
+    const userPermissions = new Set([
+      ...(commandObject.userPermissions ?? []),
+      ...(target.userPermissions ?? []),
+    ]);
+    if (userPermissions.size) {
+      for (const permission of userPermissions) {
         // APIInteractionGuildMember 的 permissions 是字串，沒有 has()；
         // memberPermissions 兩種形狀都拿得到
         if (interaction.memberPermissions?.has(permission)) {

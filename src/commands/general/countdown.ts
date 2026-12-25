@@ -88,7 +88,7 @@ async function handleCreate(client: Client, interaction: ChatInputCommandInterac
         errorContainer(
           "❌ 倒數數量已達上限",
           `本伺服器進行中的倒數已有 ${count} 個（上限 ${max}）。`,
-          "先用 `/倒數 刪除` 移除不需要的倒數，再新增。",
+          "先用 `/伺服器管理 倒數 刪除` 移除不需要的倒數，再新增。",
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -192,7 +192,7 @@ async function handleInterval(client: Client, interaction: ChatInputCommandInter
         errorContainer(
           "❌ 倒數數量已達上限",
           `本伺服器進行中的倒數 / 期間提醒已有 ${count} 個（上限 ${max}）。`,
-          "先用 `/倒數 刪除` 移除不需要的項目，再新增。",
+          "先用 `/伺服器管理 倒數 刪除` 移除不需要的項目，再新增。",
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -237,7 +237,7 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
       components: [
         buildChoiceErrorContainer(picked, {
           what: "倒數",
-          hint: "-# 用 `/倒數 列表` 看目前還有哪些倒數；直接貼上選單那一行也可以。",
+          hint: "-# 用 `/伺服器管理 倒數 列表` 看目前還有哪些倒數；直接貼上選單那一行也可以。",
         }),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -255,7 +255,7 @@ async function handleDelete(client: Client, interaction: ChatInputCommandInterac
         errorContainer(
           "❌ 找不到這個倒數",
           "可能剛剛已經被別人刪掉或已結束。",
-          "用 `/倒數 列表` 看目前還有哪些倒數。",
+          "用 `/伺服器管理 倒數 列表` 看目前還有哪些倒數。",
         ),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,

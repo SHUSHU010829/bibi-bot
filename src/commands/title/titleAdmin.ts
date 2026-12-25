@@ -115,7 +115,7 @@ const command: BibiCommand = {
       if (sub === "revoke") return runRevoke(client, interaction);
       if (sub === "list") return runList(client, interaction);
     } catch (error) {
-      logger.error(`/title-admin ${sub}:\n${error}\n${errStack(error)}`);
+      logger.error(`/管理 稱號 ${sub}:\n${error}\n${errStack(error)}`);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});
