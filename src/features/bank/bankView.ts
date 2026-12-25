@@ -23,6 +23,11 @@ const COLOR = {
   purple: 0x9b59b6,
 };
 
+/** 0.004 → "0.4%"、0.08 → "8%"：利率有小數時不能四捨五入掉 */
+function ratePct(rate: number): string {
+  return `${Number((rate * 100).toFixed(2))}%`;
+}
+
 function fmt(n: number | null | undefined): string {
   return Math.round(n || 0).toLocaleString();
 }
@@ -170,4 +175,4 @@ function earlyWithdrawConfirm({
   return c;
 }
 
-export { COLOR, fmt, errorContainer, progressBar, creditCard, earlyWithdrawConfirm };
+export { COLOR, fmt, ratePct, errorContainer, progressBar, creditCard, earlyWithdrawConfirm };

@@ -10,7 +10,7 @@ import {
 import { coinSystem, casino } from "../../config";
 import { MONEY_EMOJI } from "../../constants/coin";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet } from "../../features/casino/betLimit";
 import { buildWaitingPayload } from "../../features/casino/russianRoulette/render";
 import { startGame, cancelAndRefund } from "../../features/casino/russianRoulette/service";
 import { MODES } from "../../features/casino/russianRoulette/engine";
@@ -107,9 +107,9 @@ const command: BibiCommand = {
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
       const balance = before?.totalCoins || 0;
-      const parsed = parseBetAmount(rawAnte, balance);
+      const parsed = parseCasinoBet(rawAnte, balance);
       if (!parsed.ok) {
-        return interaction.editReply(`賭注格式錯誤：${parsed.reason}`);
+        return interaction.editReply(`無法開桌：${parsed.reason}`);
       }
       const ante = parsed.amount;
       if (ante < minAnte) {

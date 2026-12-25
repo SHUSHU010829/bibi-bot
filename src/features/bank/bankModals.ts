@@ -11,7 +11,7 @@ import { bank, coinSystem } from "../../config";
 import * as goldService from "./goldService";
 import * as loanService from "./loanService";
 import * as depositService from "./depositService";
-import { fmt, earlyWithdrawConfirm } from "./bankView";
+import { fmt, ratePct, earlyWithdrawConfirm } from "./bankView";
 
 /** 呼叫者資訊，由 bankHandlers.ctxOf() 組出來後原樣傳進來。 */
 type ModalCtx = Parameters<typeof goldService.buy>[1] extends infer T
@@ -126,7 +126,7 @@ const ACTIONS: Record<string, ActionDef> = {
     tab: "gold",
     fields: [
       { id: "units", label: "鎖倉克數", placeholder: "例如 20" },
-      { id: "days", label: `天數（${(bank?.gold?.term?.terms || []).map((t) => `${t.days}天+${(t.rate * 100).toFixed(0)}%`).join(" ") || "7"}）`, placeholder: "7" },
+      { id: "days", label: `天數（${(bank?.gold?.term?.terms || []).map((t) => `${t.days}天+${ratePct(t.rate)}`).join(" ") || "7"}）`, placeholder: "7" },
     ],
     submit: async (client, ctx, v) => {
       const units = toInt(v.units);
@@ -139,6 +139,7 @@ const ACTIONS: Record<string, ActionDef> = {
       const res = await goldService.openTerm(client, { ...ctx, units, days });
       if (!res.ok) {
         if (res.reason === "min") return { tab: "gold", note: `⚠️ 最少 ${fmt(res.minUnits)} ${U()}` };
+        if (res.reason === "no_interest") return { tab: "gold", note: `⚠️ ${res.days} 天期至少要存 ${fmt(res.minUnits)} ${U()} 才有利息（不足 1 ${U()}的利息不計），可以多存一點或選更長的天數` };
         if (res.reason === "slots") return { tab: "gold", note: `⚠️ 黃金定存已滿（最多 ${res.maxActive} 筆）` };
         if (res.reason === "holding") return { tab: "gold", note: `⚠️ 金庫只有 ${fmt(res.holding)} ${U()}` };
         return { tab: "gold", note: "🔧 黃金定存失敗，請稍後再試" };
@@ -152,7 +153,7 @@ const ACTIONS: Record<string, ActionDef> = {
     tab: "deposit",
     fields: [
       { id: "amount", label: "存款金額", placeholder: "例如 10000" },
-      { id: "days", label: `天數（${(coinSystem?.deposit?.terms || []).map((t) => `${t.days}天+${(t.rate * 100).toFixed(0)}%`).join(" ") || "7"}）`, placeholder: "30" },
+      { id: "days", label: `天數（${(coinSystem?.deposit?.terms || []).map((t) => `${t.days}天+${ratePct(t.rate)}`).join(" ") || "7"}）`, placeholder: "30" },
     ],
     submit: async (client, ctx, v) => {
       const amount = toInt(v.amount);

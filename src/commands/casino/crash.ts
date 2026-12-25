@@ -6,7 +6,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 import { DateTime } from "luxon";
 
 import { coinSystem, casino } from "../../config";
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet } from "../../features/casino/betLimit";
 import {
   MIN_AUTOCASHOUT,
   clampAutocashout,
@@ -170,9 +170,9 @@ const command: BibiCommand = {
       const balance = before?.totalCoins || 0;
 
       const rawBet = interaction.options.getString("下注");
-      const parsed = parseBetAmount(rawBet, balance);
+      const parsed = parseCasinoBet(rawBet, balance);
       if (!parsed.ok) {
-        return interaction.editReply(`下注格式錯誤：${parsed.reason}`);
+        return interaction.editReply(`無法下注：${parsed.reason}`);
       }
       const bet = parsed.amount;
 

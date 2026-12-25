@@ -1,5 +1,6 @@
 {
   "casino": {
+    "maxBet": 1000000,
     "roulette": {
       "enabled": true,
       "minBetPerSlot": 30,
