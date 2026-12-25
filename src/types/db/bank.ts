@@ -17,6 +17,8 @@ export interface GoldHoldingDoc {
   units?: number;
   /** 累計入庫成本（移動平均的分子） */
   costBasis?: number;
+  /** 其中自己精煉的克數；賣出時先算這部分，和黃金礦共用每週打折 */
+  refinedUnits?: number;
   /** 超出容量的處理期限；沒超額時被 $unset */
   overCapDeadline?: Date;
   overCapNotifiedAt?: Date;
@@ -40,6 +42,8 @@ export interface GoldDepositDoc {
   interestUnits: number;
   /** 鎖倉時從金庫帶走的成本，領回時原樣還原 */
   costBasis: number;
+  /** 鎖倉時帶走的精煉克數，領回時還原 */
+  refinedUnits?: number;
   status: GoldDepositStatus;
   createdAt: Date;
   maturesAt: Date;

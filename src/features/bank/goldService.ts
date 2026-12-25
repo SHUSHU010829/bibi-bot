@@ -6,6 +6,7 @@ import { bank, coinSystem } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import * as creditService from "./creditService";
 import type { CreditTier } from "./creditService";
+import { applySellTaper } from "../town/sellTaper";
 import * as loanService from "./loanService";
 import type { GoldDepositDoc, GoldHoldingDoc } from "../../types/db";
 
@@ -135,10 +136,12 @@ async function addHolding(
   guildId: string,
   delta: number,
   unitCost = 0,
+  refinedUnits = 0,
 ): Promise<number> {
   const col = client.goldHoldingsCollection;
   const now = new Date();
-  const inc: { units: number; costBasis?: number } = { units: delta };
+  const inc: { units: number; costBasis?: number; refinedUnits?: number } = { units: delta };
+  if (refinedUnits > 0) inc.refinedUnits = refinedUnits;
   if (delta > 0 && unitCost > 0) inc.costBasis = Math.round(delta * unitCost);
   const res = await col.findOneAndUpdate(
     { userId, guildId },
@@ -156,7 +159,7 @@ async function addHolding(
 // 同步按均價扣掉對應成本（costBasis），回傳被扣掉的成本 removedCost 供顯示損益 / 回滾。
 type DeductResult =
   | { ok: false }
-  | { ok: true; holding: number; removedCost: number; avgCost: number };
+  | { ok: true; holding: number; removedCost: number; avgCost: number; removedRefined: number };
 
 async function tryDeduct(
   client: Client,
@@ -171,9 +174,22 @@ async function tryDeduct(
   const costBasis = doc?.costBasis || 0;
   const avgCost = have > 0 ? costBasis / have : 0;
   const removedCost = Math.round(avgCost * units);
+  const removedRefined = Math.min(units, doc?.refinedUnits || 0);
   const res = await col.findOneAndUpdate(
-    { userId, guildId, units: { $gte: units } },
-    { $inc: { units: -units, costBasis: -removedCost }, $set: { updatedAt: new Date() } },
+    {
+      userId,
+      guildId,
+      units: { $gte: units },
+      ...(removedRefined > 0 ? { refinedUnits: { $gte: removedRefined } } : {}),
+    },
+    {
+      $inc: {
+        units: -units,
+        costBasis: -removedCost,
+        ...(removedRefined > 0 ? { refinedUnits: -removedRefined } : {}),
+      },
+      $set: { updatedAt: new Date() },
+    },
     { returnDocument: "after" },
   );
   // mongodb v6 的 findOneAndUpdate 直接回文件；沒命中（並發已被扣光）時是 null，
@@ -188,7 +204,7 @@ async function tryDeduct(
     await col.updateOne({ userId, guildId }, { $set: { costBasis: 0 } }).catch(() => {});
     updated.costBasis = 0;
   }
-  return { ok: true as const, holding: holding ?? 0, removedCost, avgCost };
+  return { ok: true as const, holding: holding ?? 0, removedCost, avgCost, removedRefined };
 }
 
 // ── 金庫容量 ────────────────────────────────────────────────────────────────
@@ -334,6 +350,14 @@ async function buy(
   };
 }
 
+// 自己精煉的純金等於把黃金礦賣給系統，和黃金礦共用每週打折；買來的純金不打折。
+async function saleValue(client: Client, userId: string, guildId: string, units: number, refinedUnits: number, price: number) {
+  const boughtValue = (units - refinedUnits) * price;
+  if (refinedUnits <= 0) return { gain: boughtValue, taperNote: "" };
+  const taper = await applySellTaper(client, userId, guildId, `ore_${refineRecipe().oreKey}`, refinedUnits * price);
+  return { gain: boughtValue + taper.total, taperNote: taper.note };
+}
+
 // 賣出黃金：扣金庫、加錢包。
 async function sell(
   client: Client,
@@ -346,9 +370,9 @@ async function sell(
   if (holding < units) return { ok: false as const, reason: "holding" as const, holding };
 
   const prices = await getPrices();
-  const gain = units * prices.sell;
   const deducted = await tryDeduct(client, userId, guildId, units);
   if (!deducted.ok) return { ok: false as const, reason: "holding" as const, holding };
+  const { gain, taperNote } = await saleValue(client, userId, guildId, units, deducted.removedRefined, prices.sell);
   const credit = await grantCoins(client, {
     userId,
     guildId,
@@ -361,7 +385,7 @@ async function sell(
   });
   if (!credit) {
     // 回滾金庫並還原被扣掉的成本
-    await addHolding(client, userId, guildId, units, deducted.removedCost / units);
+    await addHolding(client, userId, guildId, units, deducted.removedCost / units, deducted.removedRefined);
     return { ok: false as const, reason: "credit" as const };
   }
   creditService.award(client, userId, guildId, "gold_trade", { member }).catch(() => {});
@@ -369,6 +393,7 @@ async function sell(
     ok: true as const,
     units,
     gain,
+    taperNote,
     prices,
     holding: deducted.holding,
     avgCost: deducted.avgCost,
@@ -389,7 +414,7 @@ async function liquidate(
   if (!deducted.ok) return { ok: false as const, reason: "holding" as const };
 
   const prices = await getPrices();
-  const gain = units * prices.sell;
+  const { gain } = await saleValue(client, userId, guildId, units, deducted.removedRefined, prices.sell);
   const credit = await grantCoins(client, {
     userId,
     guildId,
@@ -401,7 +426,7 @@ async function liquidate(
     meta: { units, unitPrice: prices.sell, reason },
   });
   if (!credit) {
-    await addHolding(client, userId, guildId, units, deducted.removedCost / units);
+    await addHolding(client, userId, guildId, units, deducted.removedCost / units, deducted.removedRefined);
     return { ok: false as const, reason: "credit" as const };
   }
   return {
@@ -473,7 +498,7 @@ async function refine(
   if (!upd.modifiedCount) return { ok: false as const, reason: "ore" as const, haveOre, needOre, r };
 
   // 精煉入庫的成本以當日現貨價計（原料換算的公允市值），使平均成本貼近市場。
-  const holding = await addHolding(client, userId, guildId, units, spotPrice());
+  const holding = await addHolding(client, userId, guildId, units, spotPrice(), units);
   return { ok: true as const, units, needOre, needCoal, r, holding, capacity: vault.capacity };
 }
 
@@ -525,6 +550,7 @@ async function openTerm(
     rate: term.rate,
     interestUnits,
     costBasis: deducted.removedCost, // 鎖倉時帶走的成本，領回時原樣還原
+    refinedUnits: deducted.removedRefined,
     status: "active",
     createdAt: now,
     maturesAt,
@@ -599,15 +625,17 @@ async function claimTerm(
   const vault = await getVaultStatus(client, userId, guildId, member);
   const storedUnits = Math.min(payoutUnits, vault.free);
   const overflowUnits = payoutUnits - storedUnits;
+  const refinedUnits = Math.min(payoutUnits, doc.refinedUnits || 0);
+  const storedRefined = Math.min(storedUnits, refinedUnits);
   const holding =
     storedUnits > 0
-      ? await addHolding(client, userId, guildId, storedUnits, restoreUnitCost)
+      ? await addHolding(client, userId, guildId, storedUnits, restoreUnitCost, storedRefined)
       : vault.units;
 
   let overflowGain = 0;
   if (overflowUnits > 0) {
     const prices = await getPrices();
-    overflowGain = overflowUnits * prices.sell;
+    overflowGain = (await saleValue(client, userId, guildId, overflowUnits, refinedUnits - storedRefined, prices.sell)).gain;
     await grantCoins(client, {
       userId,
       guildId,

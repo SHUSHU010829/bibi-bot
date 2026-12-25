@@ -89,7 +89,7 @@ async function handleBankButton(client: Client, interaction: ButtonInteraction |
       const pnlStr = typeof pnl === "number"
         ? pnl > 0 ? `，賺 📈 +${fmt(pnl)} 幣` : pnl < 0 ? `，賠 📉 −${fmt(Math.abs(pnl))} 幣` : "，打平"
         : "";
-      return show("gold", `✅ 已賣出全部 **${fmt(res.units)}** ${uLabel}（+${fmt(res.gain)} 幣${pnlStr}）`);
+      return show("gold", `✅ 已賣出全部 **${fmt(res.units)}** ${uLabel}（+${fmt(res.gain)} 幣${pnlStr}）${res.taperNote ? `\n${res.taperNote}` : ""}`);
     }
 
     // 一鍵還清貸款
