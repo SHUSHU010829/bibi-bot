@@ -36,6 +36,8 @@
       "summer_fish_king",
       "moonlight_angler",
       "merry_christmas",
+      "nian_guardian",
+      "lantern_master",
       "pioneer_vanguard",
       "pioneer_hero",
       "rail_guardian",
@@ -259,6 +261,18 @@
         "emoji": "🎄",
         "category": "event",
         "desc": "聖誕挖礦節限定：用雪晶石兌換的榮譽稱號"
+      },
+      "nian_guardian": {
+        "name": "守歲人",
+        "emoji": "🧨",
+        "category": "event",
+        "desc": "春節限定：年獸圍鎮時守城滿 3 晚"
+      },
+      "lantern_master": {
+        "name": "燈謎狀元",
+        "emoji": "🏮",
+        "category": "event",
+        "desc": "元宵限定：燈謎大會總分第一名"
       },
       "pioneer_vanguard": {
         "name": "拓荒先鋒",

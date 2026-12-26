@@ -1,0 +1,92 @@
+{
+  "festival": {
+    "enabled": true,
+    "timezone": "Asia/Taipei",
+    "announceChannelId": "1511610220856475701",
+    "announceRoleId": "1511642998180544592",
+    "eligibility": { "minLevel": 5 },
+    "nian": {
+      "season": "nian_2027",
+      "openAt": "2027-02-05T00:00:00",
+      "firstNight": "2027-02-05",
+      "nights": 8,
+      "settleHour": 23,
+      "bulletinHour": 21,
+      "lockMinutesBefore": 5,
+      "fakeFromNight": 4,
+      "hp": { "first": 3, "min": 3, "max": 30, "lookbackNights": 3 },
+      "granaryMax": 3,
+      "repairNeed": 2,
+      "watchReduceMax": 2,
+      "extraThrows": 2,
+      "gates": [
+        { "key": "east", "name": "東門", "emoji": "🌅" },
+        { "key": "south", "name": "南門", "emoji": "☀️" },
+        { "key": "west", "name": "西門", "emoji": "🌇" }
+      ],
+      "items": [
+        { "key": "firecracker", "name": "鞭炮", "emoji": "🧨" },
+        { "key": "paper", "name": "紅紙", "emoji": "🧧" },
+        { "key": "lantern", "name": "燈籠", "emoji": "🏮" }
+      ],
+      "materials": [
+        { "key": "coal", "name": "煤炭", "emoji": "<:ore_coal:1509063448481366106>", "field": "backpack.coal", "qty": 5 },
+        { "key": "carrot", "name": "紅蘿蔔", "emoji": "🥕", "field": "veggie_bag.carrot", "qty": 2 },
+        { "key": "iron", "name": "鐵礦", "emoji": "<:ore_iron:1509064765249556670>", "field": "backpack.iron", "qty": 3 }
+      ],
+      "rewards": {
+        "minNights": 3,
+        "coinsPerShare": 3000,
+        "boardWins": 5,
+        "titleId": "nian_guardian"
+      }
+    },
+    "lantern": {
+      "season": "lantern_2027",
+      "openAt": "2027-02-13T00:00:00",
+      "hangUntil": "2027-02-20T00:00:00",
+      "endAt": "2027-02-20T23:00:00",
+      "openHours": 24,
+      "maxPerUser": 2,
+      "bonusDay": { "date": "2027-02-14", "name": "情人節", "extra": 1 },
+      "maxGuesses": 3,
+      "maxQuestionLength": 120,
+      "maxAnswerLength": 60,
+      "pool": 100,
+      "singleShareMax": 0.3333,
+      "authorMinAnswerers": 5,
+      "authorMax": 60,
+      "authorCap": 120,
+      "reportsToHide": 3,
+      "systemMinOpen": 3,
+      "systemFromHour": 10,
+      "titleId": "lantern_master",
+      "systemRiddles": [
+        { "question": "一口咬掉牛尾巴（猜一字）", "answers": ["告"] },
+        { "question": "十張口，一顆心（猜一字）", "answers": ["思"] },
+        { "question": "人在草木中（猜一字）", "answers": ["茶"] },
+        { "question": "日月一齊來（猜一字）", "answers": ["明"] },
+        { "question": "一人一張口，口下長隻手（猜一字）", "answers": ["拿"] },
+        { "question": "麻屋子，紅帳子，裡面住著白胖子（猜一種食物）", "answers": ["花生", "土豆", "落花生"] },
+        { "question": "千條線，萬條線，掉到水裡看不見（猜一種天氣）", "answers": ["雨", "下雨", "雨水"] },
+        { "question": "兄弟七八個，圍著柱子坐，大家一分手，衣服就扯破（猜一種食材）", "answers": ["大蒜", "蒜頭", "蒜"] },
+        { "question": "身穿綠衣裳，肚裡水汪汪，生的子兒多，個個黑臉龐（猜一種水果）", "answers": ["西瓜"] },
+        { "question": "有面沒有口，有腳沒有手，雖有四隻腳，自己不會走（猜一種家具）", "answers": ["桌子", "桌", "餐桌", "書桌"] },
+        { "question": "千里相逢（猜一字）", "answers": ["重"] },
+        { "question": "半個朋友不見了（猜一字）", "answers": ["月"] },
+        { "question": "上下一體（猜一字）", "answers": ["卡"] },
+        { "question": "一加一（猜一字）", "answers": ["王"] },
+        { "question": "九十九（猜一字）", "answers": ["白"] },
+        { "question": "七十二小時（猜一字）", "answers": ["晶"] },
+        { "question": "有頭沒有頸，身上冷冰冰，有翅不能飛，無腳也能行（猜一種動物）", "answers": ["魚"] },
+        { "question": "小時四隻腳，長大兩隻腳，老了三隻腳（猜一種生物）", "answers": ["人", "人類"] },
+        { "question": "一個小姑娘，生在水中央，身穿粉紅衫，坐在綠船上（猜一種花）", "answers": ["荷花", "蓮花"] },
+        { "question": "獨木造高樓，沒瓦沒磚頭，人在水下走，水在人上流（猜一種用品）", "answers": ["雨傘", "傘"] },
+        { "question": "紅公雞，綠尾巴，身體鑽到地底下（猜一種蔬菜）", "answers": ["紅蘿蔔", "胡蘿蔔", "蘿蔔"] },
+        { "question": "五個兄弟，住在一起，名字不同，高矮不齊（猜身體部位）", "answers": ["手指", "手指頭"] },
+        { "question": "左邊一片，右邊一片，兩片東西看不見（猜身體部位）", "answers": ["耳朵"] },
+        { "question": "駝背老公公，鬍子毛蓬蓬，熱鍋洗個澡，全身紅通通（猜一種海鮮）", "answers": ["蝦子", "蝦"] }
+      ]
+    }
+  }
+}

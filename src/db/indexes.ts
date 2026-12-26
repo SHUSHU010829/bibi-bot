@@ -26,7 +26,8 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     creditFlagsCollection, welfareClaimsCollection, questProgressCollection,
     questSettingsCollection, serverFlagsCollection, questAssignmentsCollection,
     economySnapshotsCollection, hostedEventsCollection, eventFundDonationsCollection,
-    quizGamesCollection, recommendationsCollection, inviteCacheCollection,
+    quizGamesCollection, nianNightsCollection, nianActionsCollection, lanternRiddlesCollection,
+    recommendationsCollection, inviteCacheCollection,
     inviteRecordsCollection, stockMarketCollection, stockPricesCollection,
     userPortfolioCollection, stockTransactionsCollection, stockEventsCollection,
     stockEventDefsCollection, stockBroadcastCollection, stockShortsCollection,
@@ -359,6 +360,19 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     .catch((e) =>
       logger.warn(`EventAnnouncements index 建立失敗：${e.message}`),
     );
+
+  await nianNightsCollection
+    .createIndex({ guildId: 1, season: 1, night: 1 }, { unique: true, name: "uniq_nian_night" })
+    .catch((e) => logger.warn(`NianNights index 建立失敗：${e.message}`));
+  await nianActionsCollection
+    .createIndex(
+      { guildId: 1, season: 1, night: 1, userId: 1 },
+      { unique: true, name: "uniq_nian_action" },
+    )
+    .catch((e) => logger.warn(`NianActions index 建立失敗：${e.message}`));
+  await lanternRiddlesCollection
+    .createIndex({ guildId: 1, season: 1, no: 1 }, { unique: true, name: "uniq_lantern_no" })
+    .catch((e) => logger.warn(`LanternRiddles index 建立失敗：${e.message}`));
 
   // 周表 RSS 已貼文記錄：同 feed × 同貼文 × 同 thread 唯一（跨週貼兩個 thread 各記一筆）
   await rssWeeklyPostsCollection

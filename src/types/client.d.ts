@@ -13,6 +13,9 @@
 import type { Collection, Db, Document } from "mongodb";
 import type {
   CommandStat,
+  NianNightDoc,
+  NianActionDoc,
+  LanternRiddleDoc,
   RolePanelsDoc,
   SuggestionPanelsDoc,
   VoiceSession,
@@ -301,6 +304,9 @@ declare module "discord.js" {
     questSettingsCollection: Collection<QuestSettings>;
     /** QuizGames */
     quizGamesCollection: Collection<QuizGameDoc>;
+    nianNightsCollection: Collection<NianNightDoc>;
+    nianActionsCollection: Collection<NianActionDoc>;
+    lanternRiddlesCollection: Collection<LanternRiddleDoc>;
     /** Readmoo99Weeks */
     readmoo99WeeksCollection: Collection<Kobo99WeekDoc>;
     /** Recommendations */

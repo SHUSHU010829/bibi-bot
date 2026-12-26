@@ -25,6 +25,7 @@ export * from "./bank";
 export * from "./stats";
 export * from "./quest";
 export * from "./quiz";
+export * from "./festival";
 export * from "./barter";
 export * from "./hostedEvent";
 export * from "./worldEvent";
