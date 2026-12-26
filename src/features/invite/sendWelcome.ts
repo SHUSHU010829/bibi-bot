@@ -9,6 +9,7 @@ import {
 import { welcomeSystem } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
 import * as notifyPrefs from "../notify/notifyPrefs";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 import type {
   Client,
@@ -216,7 +217,7 @@ const sendWelcome = async (
   const amount = Math.max(0, Math.floor(welcomeAmount || 0));
   const dmOn = welcomeSystem.dm !== false;
 
-  const channelId = welcomeSystem.announceChannelId;
+  const channelId = guildChannelId(guild.id, "welcome");
   if (channelId) {
     const channel =
       client.channels.cache.get(channelId) ||

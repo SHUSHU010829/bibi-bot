@@ -100,7 +100,7 @@ const command: BibiCommand = {
 
       // 好事件・釣魚執法：終局，偵探幫你設下陷阱（沒揪兇手）
       if (result.kind === "good_event") {
-        broadcast(client, reportFishingBroadcast(interaction.user.id)).catch(() => {});
+        broadcast(client, interaction.guildId, reportFishingBroadcast(interaction.user.id)).catch(() => {});
         return interaction.editReply({
           components: [reportFishingContainer({ stingLeft: result.stingLeft })],
           flags: MessageFlags.IsComponentsV2,
@@ -109,7 +109,7 @@ const command: BibiCommand = {
 
       // 壞事件・偵探喝掛：終局，無後續選擇
       if (result.kind === "bad_event" && result.badEvent === "drunk") {
-        broadcast(client, reportDrunkBroadcast(interaction.user.id)).catch(() => {});
+        broadcast(client, interaction.guildId, reportDrunkBroadcast(interaction.user.id)).catch(() => {});
         return interaction.editReply({
           components: [reportDrunkContainer({ refunded: result.refunded || 0 })],
           flags: MessageFlags.IsComponentsV2,
@@ -121,6 +121,7 @@ const command: BibiCommand = {
         const accused = result.badEvent === "misid" ? pickInnocent(interaction) : null;
         broadcast(
           client,
+          interaction.guildId,
           reportBadEventBroadcast(result.badEvent, interaction.user.id, tierLabel, accused)
         ).catch(() => {});
         return interaction.editReply({

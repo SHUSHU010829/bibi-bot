@@ -25,6 +25,7 @@ import type { SendableChannels } from "discord.js";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function getSlotConfig() {
@@ -316,7 +317,7 @@ const command: BibiCommand = {
       });
 
       // 爆池公告
-      const announceChannelId = jackpotCfg?.announceChannelId;
+      const announceChannelId = guildChannelId(guildId, "slotJackpot");
       if (jackpotBust > 0 && announceChannelId) {
         try {
           const ch = await client.channels.fetch(announceChannelId).catch(() => null);

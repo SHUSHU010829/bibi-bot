@@ -56,6 +56,7 @@ function withAudit(
       const doc = {
         action,
         adminId: req.admin?.userId ?? null,
+        guildId: req.admin?.guildId ?? null,
         targetId: extracted.targetId ?? null,
         payload: extracted.payload ?? null,
         reason: extracted.reason ?? null,

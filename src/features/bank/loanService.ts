@@ -6,6 +6,7 @@ import { bank } from "../../config";
 import grantCoins from "../economy/grantCoins";
 import * as creditService from "./creditService";
 import type { LoanDoc } from "../../types/db";
+import { isModuleEnabled } from "../guildSettings/service";
 
 // 貸款：憑信用分額度借款，到期一次還本息。逾期每日加罰並扣信用分，
 // 超過寬限天數視為違約（大幅扣信用分、封鎖新貸款直到還清）。
@@ -252,6 +253,8 @@ async function processOverdue(client: Client) {
   const defaultAfter = c.defaultAfterDays ?? 14;
 
   for (const loan of due) {
+    // 逼幣關閉時玩家沒辦法還款，暫停加罰；重新打開後從當天繼續算
+    if (!isModuleEnabled(loan.guildId, "economy")) continue;
     const overdueDays = (loan.overdueDays || 0) + 1;
     const penalty = Math.floor(loan.principal * penaltyRate);
     const isDefault = overdueDays >= defaultAfter;

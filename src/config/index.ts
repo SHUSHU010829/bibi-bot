@@ -56,6 +56,7 @@ import dbMaintenanceJson from "./dbMaintenance.json";
 import maintenanceJson from "./maintenance.json";
 import shareJson from "./share.json";
 import kobo99Json from "./kobo99.json";
+import guildSettingsJson from "./guildSettings.json";
 
 export const {
   normalChannelId,
@@ -65,6 +66,7 @@ export const {
   commandChannels,
   commandChannelsHidden,
   memberCountFormat,
+  memberCountFormatOther,
   morningMessage,
   weeklyReport,
   voiceChannel,
@@ -127,3 +129,4 @@ export const { dbMaintenance } = dbMaintenanceJson;
 export const { maintenance } = maintenanceJson;
 export const { share } = shareJson;
 export const { kobo99 } = kobo99Json;
+export const { guildSettings } = guildSettingsJson;

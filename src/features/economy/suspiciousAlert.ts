@@ -10,6 +10,7 @@ import {
 import { coinSystem, bank } from "../../config";
 import * as creditService from "../bank/creditService";
 import type { CreditFlagDoc, SuspicionField, SuspicionKind } from "../../types/db";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 可疑金流告警：扣涉事者信用分、記錄可復原的 flag、發 embed + 「誤報復原」按鈕。
@@ -31,9 +32,9 @@ const KIND_META: Record<SuspicionKind, { title: string; color: number }> = {
   market: { title: "⚠️ 可疑市集成交", color: 0xe67e22 },
 };
 
-export async function alertChannel(client: Client): Promise<TextBasedChannel | null> {
+export async function alertChannel(client: Client, guildId: string): Promise<TextBasedChannel | null> {
   const channelId =
-    coinSystem?.adminGrant?.auditLogChannelId || coinSystem?.dailyEconomyReport?.channelId;
+    guildChannelId(guildId, "adminLog") ?? guildChannelId(guildId, "economyReport");
   if (!channelId) return null;
   const channel = await client.channels.fetch(channelId).catch(() => null);
   return channel?.isTextBased() ? channel : null;
@@ -69,7 +70,7 @@ export async function raiseSuspicion(
   // 即時告警關閉時：仍扣分並記錄可復原 flag（由每日日報統一呈現），不即時發訊息。
   if (coinSystem?.suspiciousImmediateAlert === false) return { flagId, deltas };
 
-  const channel = await alertChannel(client);
+  const channel = await alertChannel(client, guildId);
   if (!channel || !channel.isSendable()) return { flagId, deltas };
   const { embed, row } = buildFlagMessage(flag);
   await channel

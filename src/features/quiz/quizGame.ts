@@ -22,10 +22,9 @@ type MutableSet<T> = {
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { MemberLike } from "../../utils/memberRoles";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
-export const QUIZ_CHANNEL_ID =
-  hostedEventsConfig?.publishChannelId || "1174352640210124877";
 export const MIN_MINUTES = 1;
 export const MAX_MINUTES = 1440;
 export const MAX_QUESTION_LEN = 250;
@@ -532,10 +531,13 @@ export async function createQuiz(client: Client, opts: CreateQuizInput & { guild
     );
   }
 
-  const channel = await guild.channels.fetch(QUIZ_CHANNEL_ID).catch(() => null);
+  const quizChannelId = guildChannelId(guild.id, "hostedEvents");
+  const channel = quizChannelId
+    ? await guild.channels.fetch(quizChannelId).catch(() => null)
+    : null;
   if (!channel || !channel.isTextBased?.()) {
     throw new Error(
-      `找不到${kind === KIND_PREDICTION ? "預測" : "問答"}發布頻道（${QUIZ_CHANNEL_ID}），請聯絡舒舒。`,
+      `找不到${kind === KIND_PREDICTION ? "預測" : "問答"}發布頻道，請管理員到網站的伺服器設定頁選擇「活動與問答」頻道。`,
     );
   }
 

@@ -46,6 +46,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
     donationRecordsCollection, unmatchedDonationsCollection, dashboardAuditLogCollection,
     cronJobLogCollection, userSettingsCollection, commandStatsCollection,
+    guildSettingsCollection,
     surveyResponsesCollection, gameRoomsCollection, countersCollection,
     rssWeeklyPostsCollection, countdownsCollection, remindersCollection,
     reminderJobsCollection,
@@ -262,6 +263,11 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     );
 
   // UserSettings：(userId, guildId) 唯一
+  await guildSettingsCollection
+    .createIndex({ guildId: 1 }, { unique: true, name: "uniq_guild_settings" })
+    .catch((e) =>
+      logger.warn(`GuildSettings 唯一索引建立失敗：${e.message}`),
+    );
   await userSettingsCollection
     .createIndex(
       { userId: 1, guildId: 1 },

@@ -26,6 +26,7 @@ import type {
   NotifySettingsDoc,
   ReminderDoc,
   ReminderJobDoc,
+  GuildSettingsDoc,
   UserSettingsDoc,
   FoodDoc,
   QuizGameDoc,
@@ -241,6 +242,8 @@ declare module "discord.js" {
     guildClubWarehouseLogsCollection: Collection<GuildWarehouseLog>;
     /** GuildsClub */
     guildsClubCollection: Collection<GuildClub>;
+    /** GuildSettings */
+    guildSettingsCollection: Collection<GuildSettingsDoc>;
     /** HiloGames */
     hiloGamesCollection: Collection<HiloGameDoc>;
     /** HorseRaceGames */

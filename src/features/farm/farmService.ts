@@ -503,8 +503,8 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   const fertBonus = plot.yield_bonus_pct || 0;
   const foodBonus = getFoodFarmYieldBonus(profileForBuff);
   // 世界事件「草莓教祭典」buff：farm_yield_pct（整數百分比） + farm_yield_count_bonus（+N 個）
-  const worldEventBuffs = require("../worldEvent/worldEventBuffs");
-  const worldBuffs = worldEventBuffs.getCachedBuffs();
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
+  const worldBuffs = worldEventBuffs.getCachedBuffs(guildId);
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
   // 公會農膳坊：收成金幣 +X%（只動幣，不動掉率）+ 低階作物 +1 個（限紅蘿蔔/玉米）
@@ -567,7 +567,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
 
   // 世界事件觸發 roll：fire-and-forget
   require("../worldEvent/worldEventService")
-    .rollTrigger(client, "farm_harvest", { crop: plot.crop })
+    .rollTrigger(client, guildId, "farm_harvest", { crop: plot.crop })
     .catch(() => {});
 
   bus.emit("harvest.done", {
@@ -637,8 +637,8 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
   }
 
   const foodBonus = getFoodFarmYieldBonus(profile);
-  const worldEventBuffs = require("../worldEvent/worldEventBuffs");
-  const worldBuffs = worldEventBuffs.getCachedBuffs();
+  const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
+  const worldBuffs = worldEventBuffs.getCachedBuffs(guildId);
   const worldYieldPct = (worldBuffs.farm_yield_pct || 0) / 100;
   const worldYieldCountBonus = worldBuffs.farm_yield_count_bonus || 0;
   const buildingBuffs = await buildingService
@@ -753,7 +753,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
 
   const worldEventService = require("../worldEvent/worldEventService");
   for (const r of results) {
-    worldEventService.rollTrigger(client, "farm_harvest", { crop: r.crop }).catch(() => {});
+    worldEventService.rollTrigger(client, guildId, "farm_harvest", { crop: r.crop }).catch(() => {});
     bus.emit("harvest.done", { userId, guildId, crop: r.crop, coins: r.coins, plotIndex: r.plotIndex });
     bus.emit("item.gained", { userId, guildId, itemType: "veggie", itemId: r.crop, qty: r.harvestCount, source: "harvest" });
     for (const drop of r.bonusDrops) {
@@ -1311,7 +1311,7 @@ export async function markRaid(client: Client, {
 
 // 防禦：耗 1 體力 + 武器耐久，依玩家 ATK 與怪物 HP 計算勝率；勝→獎金、敗→毀作物。
 export async function defendRaid(client: Client, { userId, guildId, username, member, plotIndex }: FarmActorArgs & { plotIndex: number }) {
-  const dungeonService = require("../mining/dungeonService");
+  const dungeonService = require("../mining/dungeonService") as typeof import("../mining/dungeonService");
   if (!farming?.enabled) return { ok: false as const, reason: "disabled" as const };
   if (!coll(client)) return { ok: false as const, reason: "disabled" as const };
 
@@ -1322,7 +1322,7 @@ export async function defendRaid(client: Client, { userId, guildId, username, me
 
   const profile = await getOrCreate(client, userId, guildId);
   const club = await dungeonService.getMemberClub(client, userId, guildId);
-  const max = dungeonService.staminaMax(member, club);
+  const max = dungeonService.staminaMax(guildId, member, club);
   const st = dungeonService.resolveStamina(profile, max);
   if (st.stamina <= 0) {
     return { ok: false as const, reason: "no_stamina" as const, nextRegenAt: st.nextRegenAt };

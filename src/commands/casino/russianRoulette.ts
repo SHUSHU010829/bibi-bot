@@ -20,6 +20,7 @@ import type { RouletteModeKey } from "../../features/casino/russianRoulette/engi
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function getCfg() {
@@ -76,15 +77,12 @@ const command: BibiCommand = {
       const maxPlayers = cfg.maxPlayers ?? 6;
       const windowSec = cfg.joinWindowSeconds ?? 120;
 
-      const announceChannelId = cfg.announceChannelId;
-      if (!announceChannelId) {
-        return interaction.editReply("🔧 左輪公佈頻道未設定，請聯絡舒舒！");
-      }
+      const announceChannelId = guildChannelId(interaction.guildId, "russianRoulette") ?? interaction.channelId;
       const fetchedChannel = await client.channels
         .fetch(announceChannelId)
         .catch(() => null);
       if (!fetchedChannel?.isTextBased?.()) {
-        return interaction.editReply("🔧 左輪公佈頻道無法存取，請聯絡舒舒！");
+        return interaction.editReply("🔧 機器人看不到左輪頻道，請管理員到網站的伺服器設定頁重新選擇。");
       }
 
       const rawAnte = interaction.options.getString("賭注");

@@ -1,0 +1,911 @@
+{
+  "guildSettings": {
+    "websiteUrl": "https://bibi.shushu.tw",
+    "maxCommandChannels": 10,
+    "modules": [
+      {
+        "key": "economy",
+        "emoji": "💰",
+        "name": "逼幣與等級",
+        "description": "聊天、語音賺經驗與逼幣，還有簽到、任務、銀行、商店、紅包和排行榜。其他遊戲都要靠它。",
+        "defaultEnabled": true,
+        "commands": [
+          "銀行",
+          "信箱",
+          "邀請",
+          "逼幣任務",
+          "轉帳",
+          "乞討",
+          "紅包",
+          "每日簽到",
+          "背包",
+          "狀態",
+          "贈送",
+          "商店",
+          "檔案",
+          "稱號",
+          "排行榜"
+        ],
+        "handlers": [
+          "interactionCreate/handleBackpackFilter",
+          "interactionCreate/handleBankButton",
+          "interactionCreate/handleBankModal",
+          "interactionCreate/handleCoinHistoryButton",
+          "interactionCreate/handleCreditRestoreButton",
+          "interactionCreate/handleLeaderboard",
+          "interactionCreate/handleMailboxButton",
+          "interactionCreate/handlePendingTransferButton",
+          "interactionCreate/handlePlayerStatusSection",
+          "interactionCreate/handlePlayerStatusTabs",
+          "interactionCreate/handleProfileTab",
+          "interactionCreate/handleQuestClaimButton",
+          "interactionCreate/handleQuestManageButton",
+          "interactionCreate/handleRedPacketButton",
+          "interactionCreate/handleShopInteraction",
+          "messageCreate/messageXp",
+          "messageReactionAdd/reactionXp",
+          "guildMemberUpdate/serverBoostGrant"
+        ]
+      },
+      {
+        "key": "gathering",
+        "emoji": "⛏️",
+        "name": "採集與打工",
+        "description": "挖礦、釣魚、農場、烹飪、合成和打工。關閉期間農作物仍會照時間成熟和枯萎。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy"
+        ],
+        "commands": [
+          "挖礦",
+          "深挖",
+          "行情",
+          "賣出",
+          "打工",
+          "合成",
+          "裝備",
+          "釣魚",
+          "烹飪",
+          "食物",
+          "農場"
+        ],
+        "handlers": [
+          "interactionCreate/handleBatchPassActivate",
+          "interactionCreate/handleCookButton",
+          "interactionCreate/handleDeepMineButton",
+          "interactionCreate/handleFarmButton",
+          "interactionCreate/handleFishAgainButton",
+          "interactionCreate/handleFishBaitAuto",
+          "interactionCreate/handleFishBatch",
+          "interactionCreate/handleFishButton",
+          "interactionCreate/handleFishCdShortcutTicket",
+          "interactionCreate/handleFishLocationChange",
+          "interactionCreate/handleFoodBagButton",
+          "interactionCreate/handleFoodMenuButton",
+          "interactionCreate/handleMineAgainButton",
+          "interactionCreate/handleMineBagButton",
+          "interactionCreate/handleMineBatch",
+          "interactionCreate/handleMineCdShortcutTicket",
+          "interactionCreate/handleMiningWhetstone",
+          "interactionCreate/handleOverflowConfirm",
+          "interactionCreate/handleSellConfirmButton",
+          "interactionCreate/handleSellModalSubmit",
+          "interactionCreate/handleSellPickSelect",
+          "interactionCreate/handleStoneAppraisal",
+          "interactionCreate/handleUseTreasureMap",
+          "interactionCreate/handleWorkButton",
+          "interactionCreate/handleWorkshopButton"
+        ]
+      },
+      {
+        "key": "adventure",
+        "emoji": "⚔️",
+        "name": "地下城與魔王",
+        "description": "地下城、全伺服器一起打的魔王，以及玩家決鬥。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy",
+          "gathering"
+        ],
+        "commands": [
+          "地下城",
+          "魔王",
+          "決鬥"
+        ],
+        "handlers": [
+          "interactionCreate/handleBossButton",
+          "interactionCreate/handleBossTreasureButton",
+          "interactionCreate/handleDuelButton",
+          "interactionCreate/handleDungeonContinue",
+          "interactionCreate/handleDungeonRaidButton",
+          "interactionCreate/handleMiningStaminaPotion"
+        ]
+      },
+      {
+        "key": "guildClub",
+        "emoji": "🏰",
+        "name": "玩家公會",
+        "description": "玩家自組公會，一起捐款、解任務和蓋建築。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy",
+          "gathering"
+        ],
+        "commands": [
+          "公會"
+        ],
+        "handlers": [
+          "interactionCreate/handleGuildClubButton",
+          "interactionCreate/handleGuildExpansionButton",
+          "interactionCreate/handleGuildWarehouseButton"
+        ]
+      },
+      {
+        "key": "market",
+        "emoji": "🏪",
+        "name": "玩家市集",
+        "description": "玩家之間的擺攤、收購、競標和物物交換。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy",
+          "gathering"
+        ],
+        "commands": [
+          "市集"
+        ],
+        "handlers": [
+          "interactionCreate/handleBarterButton",
+          "interactionCreate/handleMarketInteraction",
+          "interactionCreate/handleMarketListingConfirm",
+          "interactionCreate/handleMarketRenewButton"
+        ]
+      },
+      {
+        "key": "stock",
+        "emoji": "📈",
+        "name": "逼逼股市",
+        "description": "虛擬股票買賣、配息和每日開收盤報告。關閉後股價會暫停。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy"
+        ],
+        "commands": [
+          "股市"
+        ],
+        "handlers": [
+          "interactionCreate/handleProfileStockCover",
+          "interactionCreate/handleProfileStockNav",
+          "interactionCreate/handleProfileStockSell",
+          "interactionCreate/handleStockKingButton"
+        ]
+      },
+      {
+        "key": "casino",
+        "emoji": "🎰",
+        "name": "賭場",
+        "description": "用逼幣玩的賭場小遊戲。預設關閉，開啟前請確認符合你的伺服器規則。",
+        "defaultEnabled": false,
+        "requires": [
+          "economy"
+        ],
+        "commands": [
+          "賭場"
+        ],
+        "handlers": [
+          "interactionCreate/handleBlackjackButton",
+          "interactionCreate/handleCasinoHoldemButton",
+          "interactionCreate/handleCasinoReplayButton",
+          "interactionCreate/handleCrashButton",
+          "interactionCreate/handleCrashStartButton",
+          "interactionCreate/handleDragonGateButton",
+          "interactionCreate/handleHiloButton",
+          "interactionCreate/handleHorseRaceButton",
+          "interactionCreate/handleKenoButton",
+          "interactionCreate/handleMinesButton",
+          "interactionCreate/handlePokerInteraction",
+          "interactionCreate/handleRussianRouletteButton",
+          "interactionCreate/handleScratchButton",
+          "interactionCreate/handleTowerButton"
+        ]
+      },
+      {
+        "key": "theft",
+        "emoji": "🥷",
+        "name": "偷竊與通緝",
+        "description": "玩家可以互偷逼幣、報案和追捕通緝犯。預設關閉。",
+        "defaultEnabled": false,
+        "requires": [
+          "economy"
+        ],
+        "commands": [
+          "偷竊",
+          "報案",
+          "通緝榜"
+        ],
+        "handlers": [
+          "interactionCreate/handleTheftButton"
+        ]
+      },
+      {
+        "key": "activities",
+        "emoji": "🎪",
+        "name": "自辦活動與問答",
+        "description": "成員自己開活動、募資、出題和預測。關閉後不能再開新活動，進行中的可以繼續到結束。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy"
+        ],
+        "commands": [
+          "活動",
+          "問答"
+        ],
+        "handlers": [
+          "interactionCreate/handleQuizInteraction"
+        ]
+      },
+      {
+        "key": "seasonal",
+        "emoji": "🎉",
+        "name": "限時活動",
+        "description": "節日活動的公告與兌換所。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy",
+          "gathering"
+        ],
+        "commands": [
+          "兌換所"
+        ],
+        "handlers": [
+          "interactionCreate/handleEventExchange",
+          "interactionCreate/handleEventExchangeFishSelect"
+        ]
+      },
+      {
+        "key": "lifeTools",
+        "emoji": "🧰",
+        "name": "生活小工具",
+        "description": "抽籤、天氣、倒數、提醒、吃什麼、分享連結和遊戲房。",
+        "defaultEnabled": true,
+        "commands": [
+          "抽籤",
+          "天氣",
+          "倒數",
+          "提醒",
+          "吃什麼",
+          "分享",
+          "遊戲房",
+          "情勒文"
+        ],
+        "handlers": [
+          "interactionCreate/handleGameRoomButton",
+          "interactionCreate/handleReminderInteraction"
+        ]
+      },
+      {
+        "key": "linkPreview",
+        "emoji": "🔗",
+        "name": "社群連結預覽",
+        "description": "自動修正 X、Instagram 和 Threads 連結的預覽。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": [
+          "messageCreate/socialLinkHandler",
+          "messageCreate/threadsLinkHandler"
+        ]
+      },
+      {
+        "key": "welcome",
+        "emoji": "👋",
+        "name": "歡迎新成員",
+        "description": "新成員加入時發歡迎訊息並發放邀請獎勵。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy"
+        ],
+        "commands": [],
+        "handlers": [
+          "guildMemberAdd/grantInviteReward"
+        ]
+      },
+      {
+        "key": "morning",
+        "emoji": "🌅",
+        "name": "早安訊息",
+        "description": "每天早上在指定頻道發早安圖。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": []
+      },
+      {
+        "key": "weeklyReport",
+        "emoji": "🗞️",
+        "name": "等級週報",
+        "description": "每週日晚上整理本週等級排行。",
+        "defaultEnabled": true,
+        "requires": [
+          "economy"
+        ],
+        "commands": [],
+        "handlers": []
+      },
+      {
+        "key": "freeGames",
+        "emoji": "🎁",
+        "name": "免費遊戲通知",
+        "description": "Epic 和 Steam 限時免費遊戲的通知。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": []
+      },
+      {
+        "key": "memberCount",
+        "emoji": "👥",
+        "name": "成員人數頻道",
+        "description": "把一個頻道的名稱自動改成目前的成員人數。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": [
+          "guildMemberAdd/getMemberCount",
+          "guildMemberRemove/getMemberCount"
+        ]
+      },
+      {
+        "key": "dynamicVoice",
+        "emoji": "🔊",
+        "name": "動態語音房",
+        "description": "加入指定語音頻道時，自動開一間自己的語音房。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": []
+      },
+      {
+        "key": "homeServer",
+        "emoji": "🏠",
+        "name": "主伺服器專屬",
+        "description": "彩券、賓果大廳、世界事件、票務、投票、推薦與實況相關功能。",
+        "defaultEnabled": true,
+        "homeOnly": true,
+        "commands": [
+          "彩券",
+          "世界事件",
+          "推薦",
+          "伺服器管理",
+          "dev"
+        ],
+        "handlers": [
+          "interactionCreate/handleBingoHallButton",
+          "interactionCreate/handleCloseSuggestion",
+          "interactionCreate/handleLotteryCancelSubscription",
+          "interactionCreate/handleRecommendationClassify",
+          "interactionCreate/handleRoleSelect",
+          "interactionCreate/handleSuggestionSelect",
+          "interactionCreate/handleWorldEventButton",
+          "interactionCreate/interactionCreate",
+          "messageCreate/kobo99Inbox",
+          "messageCreate/recommendationTracker",
+          "messageCreate/weeklyScheduleForward"
+        ]
+      }
+    ],
+    "channels": [
+      {
+        "key": "general",
+        "module": null,
+        "name": "遊戲公告總頻道",
+        "description": "下面沒有另外指定的公告，都會發到這裡。",
+        "type": "text",
+        "unsetLabel": "不發送公告",
+        "homePaths": []
+      },
+      {
+        "key": "levelUp",
+        "module": "economy",
+        "name": "升級通知",
+        "description": "成員升到里程碑等級時的通知。",
+        "type": "text",
+        "unsetLabel": "發在成員所在的頻道",
+        "homePaths": [
+          "levelSystem.levelUpAnnouncement.channelId"
+        ]
+      },
+      {
+        "key": "levelUpFallback",
+        "module": "economy",
+        "name": "升級通知（備用）",
+        "description": "",
+        "type": "text",
+        "useGeneral": true,
+        "hidden": true,
+        "homePaths": [
+          "levelSystem.levelUpAnnouncement.fallbackChannelId"
+        ]
+      },
+      {
+        "key": "titles",
+        "module": "economy",
+        "name": "稱號與排行公告",
+        "description": "解鎖稱號、礦坑之王與地下城月榜。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "gameTitles.announceChannelId",
+          "mining.announceChannelId",
+          "commandChannels.mining.0"
+        ]
+      },
+      {
+        "key": "economyReport",
+        "module": "economy",
+        "name": "經濟日報",
+        "description": "每天早上的逼幣流向與異常轉帳報告，建議設為管理員頻道。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "private": true,
+        "homePaths": [
+          "coinSystem.dailyEconomyReport.channelId"
+        ]
+      },
+      {
+        "key": "adminLog",
+        "module": "economy",
+        "name": "管理操作紀錄",
+        "description": "管理員發放逼幣或道具的紀錄，建議設為管理員頻道。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "private": true,
+        "homePaths": [
+          "coinSystem.adminGrant.auditLogChannelId"
+        ]
+      },
+      {
+        "key": "morningQuest",
+        "module": "economy",
+        "name": "早安任務頻道",
+        "description": "在這個頻道說早安可以完成每日任務。",
+        "type": "text",
+        "unsetLabel": "任何頻道都算",
+        "homePaths": [
+          "questSystem.daily.0.morningChannelId"
+        ]
+      },
+      {
+        "key": "goldPrice",
+        "module": "economy",
+        "name": "每日黃金報價",
+        "description": "銀行黃金的每日價格。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "bank.gold.broadcast.channelId",
+          "stockSystem.broadcastChannelId",
+          "stockSystem.reportChannelId"
+        ]
+      },
+      {
+        "key": "rareDrop",
+        "module": "gathering",
+        "name": "稀有礦物公告",
+        "description": "有人挖到鑽石等稀有礦物。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "mining.diamondAnnounceChannelId",
+          "mining.announceChannelId"
+        ]
+      },
+      {
+        "key": "treasureMap",
+        "module": "gathering",
+        "name": "藏寶圖事件",
+        "description": "藏寶圖的特殊事件。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "treasureMap.announceChannelId"
+        ]
+      },
+      {
+        "key": "oreMarket",
+        "module": "gathering",
+        "name": "每日礦石行情",
+        "description": "每天更新的礦石價格。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "mining.oreMarket.announceChannelId"
+        ]
+      },
+      {
+        "key": "farm",
+        "module": "gathering",
+        "name": "農場公告",
+        "description": "收成稀有作物和農場遭遇。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "farming.announceChannelId"
+        ]
+      },
+      {
+        "key": "boss",
+        "module": "adventure",
+        "name": "魔王戰場",
+        "description": "魔王登場、即時戰況和寶箱。沒有設定就看不到寶箱。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "boss.announceChannelId"
+        ]
+      },
+      {
+        "key": "bossNotice",
+        "module": "adventure",
+        "name": "魔王出沒預告",
+        "description": "魔王快要登場時的提醒。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "boss.preNotice.channelId",
+          "boss.announceChannelId"
+        ]
+      },
+      {
+        "key": "bossChronicle",
+        "module": "adventure",
+        "name": "魔王紀錄",
+        "description": "把登場與結算公告多發一份到這裡。",
+        "type": "text",
+        "unsetLabel": "不另外發送",
+        "homePaths": [
+          "boss.chronicleChannelId"
+        ]
+      },
+      {
+        "key": "dungeon",
+        "module": "adventure",
+        "name": "地下城頻道",
+        "description": "設定後，/地下城 只能在這個頻道使用。",
+        "type": "text",
+        "unsetLabel": "任何頻道都可以玩",
+        "homePaths": [
+          "dungeon.channelId"
+        ]
+      },
+      {
+        "key": "swordBreaker",
+        "module": "adventure",
+        "name": "斷劍王公告",
+        "description": "武器斷裂和斷劍王結算。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "dungeon.swordBreaker.announceChannelId"
+        ]
+      },
+      {
+        "key": "guildClub",
+        "module": "guildClub",
+        "name": "公會公告",
+        "description": "公會升級、任務和宴席。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "guildClub.announce.channelIdOverride"
+        ]
+      },
+      {
+        "key": "guildClubChat",
+        "module": "guildClub",
+        "name": "公會聊天串",
+        "description": "每個公會會在這個頻道底下開一條私人討論串。",
+        "type": "text",
+        "unsetLabel": "不開聊天串",
+        "homePaths": [
+          "guildClub.chatThread.parentChannelId"
+        ]
+      },
+      {
+        "key": "marketListing",
+        "module": "market",
+        "name": "市集掛單",
+        "description": "玩家上架商品的公開卡片。",
+        "type": "text",
+        "unsetLabel": "發在上架時的頻道",
+        "homePaths": [
+          "marketplace.listingChannelId"
+        ]
+      },
+      {
+        "key": "barter",
+        "module": "market",
+        "name": "物物交換頻道",
+        "description": "設定後，物物交換只能在這個頻道操作。",
+        "type": "text",
+        "unsetLabel": "任何頻道都可以",
+        "homePaths": [
+          "barter.allowedChannelId"
+        ]
+      },
+      {
+        "key": "stockNews",
+        "module": "stock",
+        "name": "股市新聞",
+        "description": "突發新聞、下市和市場情緒。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "stockSystem.announceChannelId",
+          "stockSystem.broadcastChannelId",
+          "stockSystem.reportChannelId"
+        ]
+      },
+      {
+        "key": "stockReport",
+        "module": "stock",
+        "name": "股市報告",
+        "description": "開盤、收盤、配息和操盤週冠。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "stockSystem.reportChannelId"
+        ]
+      },
+      {
+        "key": "stockBoard",
+        "module": "stock",
+        "name": "股價看板",
+        "description": "開盤期間持續更新的走勢圖。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "homePaths": [
+          "stockSystem.broadcastChannelId",
+          "stockSystem.reportChannelId"
+        ]
+      },
+      {
+        "key": "slotJackpot",
+        "module": "casino",
+        "name": "拉霸彩池",
+        "description": "累積彩池里程碑與爆池。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "casino.slot.jackpotPool.announceChannelId"
+        ]
+      },
+      {
+        "key": "horseRacing",
+        "module": "casino",
+        "name": "賽馬頻道",
+        "description": "賽馬開盤與播報。",
+        "type": "text",
+        "unsetLabel": "發在開盤的頻道",
+        "homePaths": [
+          "casino.horseRacing.announceChannelId"
+        ]
+      },
+      {
+        "key": "russianRoulette",
+        "module": "casino",
+        "name": "左輪頻道",
+        "description": "俄羅斯輪盤的牌桌。",
+        "type": "text",
+        "unsetLabel": "發在開桌的頻道",
+        "homePaths": [
+          "casino.russianRoulette.announceChannelId"
+        ]
+      },
+      {
+        "key": "theft",
+        "module": "theft",
+        "name": "通緝看板",
+        "description": "置頂的即時通緝看板和治安新聞。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "theft.announceChannelId"
+        ]
+      },
+      {
+        "key": "hostedEvents",
+        "module": "activities",
+        "name": "活動與問答",
+        "description": "成員自辦活動、問答和預測的發布位置。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "hostedEvents.publishChannelId",
+          "normalChannelId"
+        ]
+      },
+      {
+        "key": "fundraiseReview",
+        "module": "activities",
+        "name": "募資審核",
+        "description": "募資活動要先由管理員在這裡審核。",
+        "type": "text",
+        "unsetLabel": "不開放募資",
+        "private": true,
+        "homePaths": [
+          "eventFundraise.reviewChannelId"
+        ]
+      },
+      {
+        "key": "seasonal",
+        "module": "seasonal",
+        "name": "限時活動公告",
+        "description": "節日活動開始與結束。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "eventSystem.announceChannelId"
+        ]
+      },
+      {
+        "key": "welcome",
+        "module": "welcome",
+        "name": "歡迎訊息",
+        "description": "新成員加入時的歡迎卡片。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "homePaths": [
+          "welcomeSystem.announceChannelId"
+        ]
+      },
+      {
+        "key": "morning",
+        "module": "morning",
+        "name": "早安訊息",
+        "description": "每天早上的早安圖。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "homePaths": [
+          "normalChannelId"
+        ]
+      },
+      {
+        "key": "weeklyReport",
+        "module": "weeklyReport",
+        "name": "等級週報",
+        "description": "每週等級排行圖。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "weeklyReport.channelId"
+        ]
+      },
+      {
+        "key": "freeGames",
+        "module": "freeGames",
+        "name": "免費遊戲",
+        "description": "限時免費遊戲通知。",
+        "type": "text",
+        "unsetLabel": "不發送",
+        "homePaths": [
+          "freeGames.channelId"
+        ]
+      },
+      {
+        "key": "memberCount",
+        "module": "memberCount",
+        "name": "人數頻道",
+        "description": "機器人會改這個頻道的名稱，建議用鎖住的語音頻道。",
+        "type": "voice",
+        "unsetLabel": "不顯示人數",
+        "homePaths": [
+          "memberCountChannelId"
+        ]
+      },
+      {
+        "key": "dynamicVoice",
+        "module": "dynamicVoice",
+        "name": "開房入口",
+        "description": "加入這個語音頻道就會自動開房。",
+        "type": "voice",
+        "unsetLabel": "不開房",
+        "homePaths": [
+          "createVoiceChannelId"
+        ]
+      }
+    ],
+    "roles": [
+      {
+        "key": "seasonal",
+        "module": "seasonal",
+        "name": "限時活動提醒身分組",
+        "description": "限時活動開始時會標記這個身分組。",
+        "homePaths": [
+          "eventSystem.announceRoleId"
+        ]
+      }
+    ],
+    "commandChannels": [
+      {
+        "key": "general",
+        "module": null,
+        "name": "一般指令"
+      },
+      {
+        "key": "citizen",
+        "module": "lifeTools",
+        "name": "生活小工具"
+      },
+      {
+        "key": "mining",
+        "module": "gathering",
+        "name": "挖礦與打工"
+      },
+      {
+        "key": "fishing",
+        "module": "gathering",
+        "name": "釣魚"
+      },
+      {
+        "key": "farm",
+        "module": "gathering",
+        "name": "農場"
+      },
+      {
+        "key": "boss",
+        "module": "adventure",
+        "name": "魔王"
+      },
+      {
+        "key": "duel",
+        "module": "adventure",
+        "name": "決鬥"
+      },
+      {
+        "key": "marketplace",
+        "module": "economy",
+        "name": "商店"
+      },
+      {
+        "key": "stock",
+        "module": "stock",
+        "name": "股市"
+      },
+      {
+        "key": "casino",
+        "module": "casino",
+        "name": "賭場"
+      },
+      {
+        "key": "theft",
+        "module": "theft",
+        "name": "偷竊"
+      }
+    ],
+    "alwaysOnCommands": [
+      "help",
+      "設定",
+      "統計",
+      "管理"
+    ],
+    "homeOnlySubcommands": {
+      "情勒文": [
+        "新增"
+      ]
+    },
+    "alwaysOnHandlers": [
+      "interactionCreate/handleCooldownNotifyButton",
+      "interactionCreate/handleNotifySettingsButton",
+      "interactionCreate/handleUserSettingsButton",
+      "messageCreate/messageStats",
+      "voiceStateUpdate/voiceStats",
+      "voiceStateUpdate/voiceXp",
+      "voiceStateUpdate/dynamicVoiceChannel",
+      "guildCreate/primeInviteCache",
+      "guildCreate/setupGuild",
+      "guildMemberRemove/clawbackInviteReward",
+      "inviteCreate/syncInviteCache",
+      "inviteDelete/syncInviteCache",
+      "threadDelete/handleGameRoomDeletion",
+      "threadDelete/handlePokerTableDeletion",
+      "threadUpdate/handleGameRoomArchive",
+      "interactionCreate/handleEventInteraction",
+      "interactionCreate/handleFundraiseInteraction"
+    ]
+  }
+}

@@ -15,7 +15,7 @@ import {
   InteractionContextType,
 } from "discord.js";
 
-import { fishing, commandChannels, normalChannelId } from "../../config";
+import { fishing } from "../../config";
 import fishService = require("../../features/fishing/fishService");
 import mineService = require("../../features/mining/mineService");
 import { materialLabel } from "../../features/mining/craftMaterials";
@@ -67,6 +67,7 @@ type FishProgress = NonNullable<
   : never;
 import { errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import { commandChannelLinkId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 冷卻中的 /釣魚 訊息上「🎫 使用 CD 縮短券」按鈕。
@@ -622,7 +623,7 @@ async function dmRodLowDurability(
       )
     );
   // /合成 在挖礦頻道桶，連結導到該頻道才能直接使用
-  const channelId = commandChannels?.mining?.[0] || normalChannelId;
+  const channelId = commandChannelLinkId(interaction.guildId, "mining");
   if (interaction.guildId && channelId) {
     container.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(

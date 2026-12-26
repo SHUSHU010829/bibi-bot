@@ -21,7 +21,6 @@ function errorContainer(text: string) {
 import {
 developersId,
   serverId,
-  commandChannels,
   commandChannelsHidden,
   gameRoom
 } from "../../config";
@@ -36,6 +35,9 @@ import { isGameRoom } from "../../features/gameRoom/service";
 import { recordUsage } from "../../utils/commandUsageTracker";
 import { errCode, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import { commandModule } from "../../features/guildSettings/catalog";
+import { buildModuleDisabledContainer, buildNotServedContainer } from "../../features/guildSettings/view";
+import { guildCommandChannels, hiddenSubcommands, isModuleEnabled, isServedGuild } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 賭場類指令冷卻較短，避免打斷遊戲節奏
@@ -92,6 +94,24 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
     if (!commandObject) return;
     const target = commandObject.route?.(interaction) ?? commandObject;
 
+    if (interaction.guildId && !isServedGuild(interaction.guildId)) {
+      await safeReply(interaction, { components: [buildNotServedContainer()] });
+      return;
+    }
+    // 關掉的功能不會註冊指令，但使用者端的指令選單可能還沒更新
+    const commandMod = commandModule(interaction.commandName);
+    if (commandMod && !isModuleEnabled(interaction.guildId, commandMod.key)) {
+      await safeReply(interaction, { components: [buildModuleDisabledContainer(commandMod)] });
+      return;
+    }
+    const topOption = fullName.split(" ")[1];
+    if (topOption && hiddenSubcommands(interaction.guildId, interaction.commandName).includes(topOption)) {
+      await safeReply(interaction, {
+        components: [errorContainer(`### 🔒 只有主伺服器能使用 \`/${fullName}\`\n-# 這份內容是所有伺服器共用的。`)],
+      });
+      return;
+    }
+
     // 遊戲房討論串：所有遊戲指令豁免頻道分流，但管理 / 開發者指令一律擋下。
     const inGameRoom = isGameRoom(interaction.channelId);
     if (inGameRoom && (commandObject.devOnly || isAdminCommand(commandObject))) {
@@ -101,13 +121,13 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
       return;
     }
 
-    // 頻道分流：只在主伺服器生效。私人(ephemeral)與管理員/開發者指令豁免。
+    // 頻道分流：各伺服器自己設定，沒設定就不限制。私人(ephemeral)與管理員/開發者指令豁免。
     // 用錯頻道就回覆一則 ephemeral 提醒，引導到對應頻道。
-    if (interaction.guildId === serverId && !inGameRoom) {
+    if (interaction.guildId && !inGameRoom) {
       const exempt =
         target.adminAnyChannel &&
         interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
-      const allowed = exempt ? null : allowedChannelsFor(target, commandChannels);
+      const allowed = exempt ? null : allowedChannelsFor(target, guildCommandChannels(interaction.guildId));
       // 討論串繼承母頻道的指令權限：母頻道在白名單，串內就放行（例：公會大廳聊天串）。
       const parentId = interaction.channel?.isThread?.()
         ? interaction.channel.parentId

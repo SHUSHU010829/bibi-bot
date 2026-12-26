@@ -1,6 +1,6 @@
 import type { Client } from "discord.js";
 import type { Db } from "mongodb";
-import type { BarterListing, BingoHallCardDoc, BingoHallRoundDoc, BlackjackGameDoc, BossDamageLogDoc, BossEventDoc, BossPlayerStatDoc, BossSummonStateDoc, CasinoHoldemGameDoc, CasinoLastBetDoc, ChannelActivity, CoinDepositDoc, CoinTransaction, CommandStat, CooldownReminderDoc, CountdownDoc, CounterDoc, CrashGameDoc, CreditFlagDoc, CreditProfileDoc, DonationRecordDoc, DonationSessionDoc, DragonGateGameDoc, DuelGame, DungeonRun, EventFundDonationDoc, FarmPlotDoc, FishLog, FoodDoc, FreeGamePushedDoc, GoldDepositDoc, GoldHoldingDoc, GuildClub, GuildClubApplication, GuildClubContribution, GuildClubInvitation, GuildClubLog, GuildClubMember, GuildClubQuestClaim, GuildWarehouseDaily, GuildWarehouseLog, GuildWarehouseRow, HiloGameDoc, HorseRaceGameDoc, HostedEventDoc, InviteCacheDoc, InviteRecordDoc, JackpotPoolDoc, KenoGameDoc, Kobo99WeekDoc, LevelRole, LevelTransaction, LoanDoc, LotteryDrawDoc, LotterySubscriptionDoc, LotteryTicketDoc, LotteryWheelDoc, MarketListing, MarketSale, MarketplaceMail, MessageStat, MineLog, MinesGameDoc, MiningProfileDoc, NotifySettingsDoc, OreMarketPriceDoc, PendingTransfer, PokerGameDoc, QuestAssignment, QuestProgress, QuestSettings, QuizGameDoc, RecommendationDoc, RedPacketGameDoc, ReminderDoc, ReminderJobDoc, RolePanelsDoc, RussianRouletteGameDoc, ScratchGameDoc, ServerFlagDoc, ShopRoleCacheDoc, ShopTransactionDoc, StockBroadcastDoc, StockEventDefDoc, StockEventDoc, StockInsiderTipDoc, StockKingHistoryDoc, StockMarketDoc, StockPriceDoc, StockShortDoc, StockTransactionDoc, StockTreasuryDoc, SuggestionPanelsDoc, SwordBreakDoc, TheftLogDoc, TheftProfileDoc, TowerGameDoc, TwitchLiveStateDoc, TwitchScoreFlushDoc, UnmatchedDonationDoc, UserCoinsDoc, UserInventoryDoc, UserLevelsDoc, UserPortfolioDoc, UserSettingsDoc, VoiceSession, VoiceStat, VotingProposalDoc, WantedDoc, WorkProfileDoc, WorldEventAnnouncement, WorldEventContribution, WorldEventDoc } from "../types/db";
+import type { BarterListing, BingoHallCardDoc, BingoHallRoundDoc, BlackjackGameDoc, BossDamageLogDoc, BossEventDoc, BossPlayerStatDoc, BossSummonStateDoc, CasinoHoldemGameDoc, CasinoLastBetDoc, ChannelActivity, CoinDepositDoc, CoinTransaction, CommandStat, CooldownReminderDoc, CountdownDoc, CounterDoc, CrashGameDoc, CreditFlagDoc, CreditProfileDoc, DonationRecordDoc, DonationSessionDoc, DragonGateGameDoc, DuelGame, DungeonRun, EventFundDonationDoc, FarmPlotDoc, FishLog, FoodDoc, FreeGamePushedDoc, GoldDepositDoc, GoldHoldingDoc, GuildClub, GuildClubApplication, GuildClubContribution, GuildClubInvitation, GuildClubLog, GuildClubMember, GuildClubQuestClaim, GuildSettingsDoc, GuildWarehouseDaily, GuildWarehouseLog, GuildWarehouseRow, HiloGameDoc, HorseRaceGameDoc, HostedEventDoc, InviteCacheDoc, InviteRecordDoc, JackpotPoolDoc, KenoGameDoc, Kobo99WeekDoc, LevelRole, LevelTransaction, LoanDoc, LotteryDrawDoc, LotterySubscriptionDoc, LotteryTicketDoc, LotteryWheelDoc, MarketListing, MarketSale, MarketplaceMail, MessageStat, MineLog, MinesGameDoc, MiningProfileDoc, NotifySettingsDoc, OreMarketPriceDoc, PendingTransfer, PokerGameDoc, QuestAssignment, QuestProgress, QuestSettings, QuizGameDoc, RecommendationDoc, RedPacketGameDoc, ReminderDoc, ReminderJobDoc, RolePanelsDoc, RussianRouletteGameDoc, ScratchGameDoc, ServerFlagDoc, ShopRoleCacheDoc, ShopTransactionDoc, StockBroadcastDoc, StockEventDefDoc, StockEventDoc, StockInsiderTipDoc, StockKingHistoryDoc, StockMarketDoc, StockPriceDoc, StockShortDoc, StockTransactionDoc, StockTreasuryDoc, SuggestionPanelsDoc, SwordBreakDoc, TheftLogDoc, TheftProfileDoc, TowerGameDoc, TwitchLiveStateDoc, TwitchScoreFlushDoc, UnmatchedDonationDoc, UserCoinsDoc, UserInventoryDoc, UserLevelsDoc, UserPortfolioDoc, UserSettingsDoc, VoiceSession, VoiceStat, VotingProposalDoc, WantedDoc, WorkProfileDoc, WorldEventAnnouncement, WorldEventContribution, WorldEventDoc } from "../types/db";
 
 // 只負責「宣告 collection + 掛到 client」。索引與一次性資料修補在 ./indexes.ts，
 // 連線本身在 events/ready/connectDb.ts。
@@ -257,6 +257,7 @@ export function declareCollections(client: Client, database: Db) {
   const cronJobLogCollection = database.collection("CronJobLog");
 
   // 使用者個人偏好（公開資料 opt-in 等）
+  const guildSettingsCollection = database.collection<GuildSettingsDoc>("GuildSettings");
   const userSettingsCollection = database.collection<UserSettingsDoc>("UserSettings");
 
   // 指令使用量統計（每 10 分鐘批次 flush，純粹用來看哪些指令冷門可合併）
@@ -399,6 +400,7 @@ export function declareCollections(client: Client, database: Db) {
   client.unmatchedDonationsCollection = unmatchedDonationsCollection;
   client.dashboardAuditLogCollection = dashboardAuditLogCollection;
   client.cronJobLogCollection = cronJobLogCollection;
+  client.guildSettingsCollection = guildSettingsCollection;
   client.userSettingsCollection = userSettingsCollection;
   client.commandStatsCollection = commandStatsCollection;
   client.surveyResponsesCollection = surveyResponsesCollection;
@@ -449,6 +451,7 @@ export function declareCollections(client: Client, database: Db) {
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
     donationRecordsCollection, unmatchedDonationsCollection, dashboardAuditLogCollection,
     cronJobLogCollection, userSettingsCollection, commandStatsCollection,
+    guildSettingsCollection,
     surveyResponsesCollection, gameRoomsCollection, countersCollection,
     rssWeeklyPostsCollection, countdownsCollection, remindersCollection,
     reminderJobsCollection,

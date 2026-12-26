@@ -14,6 +14,7 @@ import * as shortService from "./shortService";
 import { fields } from "../../types/mongo";
 import type { PoolEntry } from "./priceEngine";
 import type { MarketSentiment, StockMarketDoc } from "../../types/db";
+import { guildChannelId, isModuleEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 個股下市：由稀有「基本面崩壞」觸發把 fairValue 一併砍到地板 → 股票黏在地板進整理期
@@ -67,9 +68,9 @@ function pickCrashHeadline(): CrashHeadline {
   return list[Math.floor(Math.random() * list.length)];
 }
 
-async function announce(client: Client, container: ContainerBuilder): Promise<void> {
+async function announce(client: Client, guildId: string, container: ContainerBuilder): Promise<void> {
   if (cfg().announce === false) return;
-  const channelId = stockSystem?.announceChannelId || stockSystem?.reportChannelId;
+  const channelId = guildChannelId(guildId, "stockNews");
   if (!channelId) return;
   const ch = await client.channels.fetch(channelId).catch(() => null);
   if (!ch?.isTextBased?.()) return;
@@ -144,7 +145,7 @@ async function enterWarning(client: Client, market: WithId<StockMarketDoc>): Pro
         `-# 若整理期內未能連續 ${cfg().recoverDays ?? 3} 天站上 ${escapePrice.toFixed(1)} 則正式下市，屆時持股將按最後收盤價強制結算退幣。趁早出場。`,
       ),
     );
-  await announce(client, container);
+  await announce(client, market.guildId, container);
   logger.warn(`[STOCK-DELIST] ${market.symbol} 進入下市整理（${headline.name}）`);
 }
 
@@ -255,7 +256,7 @@ async function settleAndDelist(client: Client, market: WithId<StockMarketDoc>): 
         `-# ${cfg().relistCooldownDays ?? 7} 天後將有新股上市補位。`,
       ),
     );
-  await announce(client, container);
+  await announce(client, guildId, container);
   logger.error(`[STOCK-DELIST] ${symbol} 正式下市｜股東 ${holdersSettled}・融券 ${shortsCovered}`);
 }
 
@@ -297,7 +298,7 @@ async function advanceWarnings(client: Client, guildId: string, nowMs: number): 
               `# ✅ 撤銷下市警報｜${m.name}（\`${m.symbol}\`）\n股價連續站回門檻，${m.name} 脫離下市整理，恢復正常交易。`,
             ),
           );
-        await announce(client, c);
+        await announce(client, guildId, c);
       } else {
         await client.stockMarketCollection.updateOne(
           { _id: m._id },
@@ -397,7 +398,7 @@ async function relist(client: Client, guildId: string, nowMs: number): Promise<v
           `接替下市的 ${old.name}，${pick.name} 正式掛牌，掛牌價 **${pick.initialPrice.toFixed(1)}**。\n用 \`/股市 買 ${pick.symbol}\` 開始交易。`,
         ),
       );
-    await announce(client, container);
+    await announce(client, guildId, container);
     logger.info(`[STOCK-DELIST] 新股上市 ${pick.symbol} 補位 ${old.symbol}`);
   }
 }
@@ -405,7 +406,9 @@ async function relist(client: Client, guildId: string, nowMs: number): Promise<v
 async function runDailyScan(client: Client): Promise<{ scanned: number }> {
   if (!isEnabled()) return { scanned: 0 };
   if (!client.stockMarketCollection) return { scanned: 0 };
-  const guildIds = await client.stockMarketCollection.distinct("guildId");
+  const guildIds = (await client.stockMarketCollection.distinct("guildId")).filter((guildId) =>
+    isModuleEnabled(guildId, "stock"),
+  );
   const nowMs = Date.now();
   for (const guildId of guildIds) {
     await advanceWarnings(client, guildId, nowMs).catch((e) =>

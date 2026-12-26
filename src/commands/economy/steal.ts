@@ -144,13 +144,13 @@ const command: BibiCommand = {
         flags: MessageFlags.IsComponentsV2,
       });
       const announce = wantedAnnounceContainer(interaction.user.id, result.bounty, result.expiresAt);
-      const broadcasted = await broadcast(client, announce);
+      const broadcasted = await broadcast(client, interaction.guildId, announce);
       if (!broadcasted) {
         await (interaction.channel as SendableChannels | null)
           ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
-      theftBoard.refresh(client).catch(() => {});
+      theftBoard.refresh(client, interaction.guildId).catch(() => {});
     } catch (error) {
       logger.error(`/偷竊:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 偷竊失敗，請呼叫舒舒！").catch(() => {});
