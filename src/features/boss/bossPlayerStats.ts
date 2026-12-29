@@ -70,6 +70,28 @@ function col(client: Client): Collection<BossPlayerStatDoc> | null {
   return client.bossPlayerStatsCollection || null;
 }
 
+// 某位參戰者這場「本來打得出多少」。
+// 打死的場次傷害被血量封頂，直接拿來預估會讓下一場血量長不上去（死得越快、預估越低），
+// 所以要補上沒砍出去的刀：依結算當下剩餘體力還砍得動幾刀（被反擊的空刀也耗體力，照本場反擊率攤進去）。
+// 以「剩餘刀數 × unusedHitWeight」為下限：體力見底的人仍可能靠回體、藥水再砍幾刀；查不到體力時也用它。
+export function potentialDamage(
+  { damage, hits, counters, attackLimit, killed, stamina }: {
+    damage: number;
+    hits: number;
+    counters: number;
+    attackLimit: number;
+    killed: boolean;
+    stamina?: number;
+  },
+  unusedWeight = acfg().unusedHitWeight ?? 0.5,
+): number {
+  if (!killed || hits <= 0) return damage;
+  const unused = Math.max(0, attackLimit - hits);
+  const staminaPerHit = (hits + counters * 2) / hits;
+  const affordable = Math.min(unused, (stamina ?? 0) / staminaPerHit);
+  return Math.round(damage + Math.max(affordable, unused * unusedWeight) * (damage / hits));
+}
+
 // attackLimit 由 bossEngine 算好傳進來（本場基礎出刀數＋號角），本模組不 require engine 以免循環。
 export async function recordFight(
   client: Client,
@@ -81,6 +103,7 @@ export async function recordFight(
     barsBroken,
     attackLimit,
     effortRatio,
+    staminaOf,
   }: {
     bossDoc: BossEventDoc | null;
     ranking?: RankingRow[];
@@ -89,6 +112,8 @@ export async function recordFight(
     barsBroken?: number;
     attackLimit?: number;
     effortRatio?: number | null;
+    /** userId → 結算當下剩餘體力 */
+    staminaOf?: Map<string, number>;
   },
 ): Promise<void> {
   const c = col(client);
@@ -111,15 +136,6 @@ export async function recordFight(
     settledAt,
   };
   const totalDamage = (ranking || []).reduce((s, r) => s + (r.damage || 0), 0);
-  // 打死的場次，傷害被血量封頂（剩下的刀砍不出去），直接拿來預估會讓下一場血量長不上去。
-  // 補上「剩餘刀數 × 本場每刀平均 × unusedHitWeight」當作潛在輸出；權重保守，不是每個人都會砍滿。
-  const unusedWeight = acfg().unusedHitWeight ?? 0.5;
-  const capacityOf = (r: RankingRow, hits: number) => {
-    const dmg = r.damage || 0;
-    if (!killed || hits <= 0) return dmg;
-    const unused = Math.max(0, base.attack_limit - hits);
-    return Math.round(dmg + unused * (dmg / hits) * unusedWeight);
-  };
   const ops: AnyBulkWriteOperation<BossPlayerStatDoc>[] = (ranking || []).map((r) => ({
     updateOne: {
       filter: { boss_id: bossDoc.boss_id, user_id: r.userId },
@@ -132,7 +148,14 @@ export async function recordFight(
           item_damage: itemDmg.get(r.userId) || 0,
           hits: Math.max(0, (r.attacks || 0) - (r.counters || 0)),
           counters: r.counters || 0,
-          capacity_damage: capacityOf(r, Math.max(0, (r.attacks || 0) - (r.counters || 0))),
+          capacity_damage: potentialDamage({
+            damage: r.damage || 0,
+            hits: Math.max(0, (r.attacks || 0) - (r.counters || 0)),
+            counters: r.counters || 0,
+            attackLimit: base.attack_limit,
+            killed: base.killed,
+            stamina: staminaOf?.get(r.userId),
+          }),
         },
       },
       upsert: true,
@@ -198,6 +221,15 @@ export async function recentFights(
   const all = await c.find({ guild_id: guildId, user_id: null, ...when })
     .sort({ fight_started_at: -1 }).limit(n).toArray().catch(() => [] as WithId<BossPlayerStatDoc>[]);
   return { fights: all, scope: "all" };
+}
+
+// 每場從開打到打死花了幾毫秒（boss_id → ms）。逃走的場次、BossEvents 已過期清掉的場次不會在裡面。
+export async function killDurations(client: Client, bossIds: string[]): Promise<Map<string, number>> {
+  if (!client.bossEventsCollection || !bossIds.length) return new Map();
+  const docs = await client.bossEventsCollection
+    .find({ boss_id: { $in: bossIds }, status: "defeated" })
+    .toArray().catch(() => [] as WithId<BossEventDoc>[]);
+  return new Map(docs.flatMap((d) => (d.killed_at ? [[d.boss_id, d.killed_at - d.started_at] as const] : [])));
 }
 
 // 近期權重平均：rows 已依時間新到舊排好，第 i 筆權重 decay^i。

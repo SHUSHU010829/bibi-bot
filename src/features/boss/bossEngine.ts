@@ -316,6 +316,16 @@ async function recentDamagePerHit(client: Client, guildId: string) {
   return { perHit: hits > 0 ? dmg / hits : 0, samples: docs.length };
 }
 
+// 結算當下每位參戰者還剩多少體力；查不到的人不會在 Map 裡。
+async function staminaLeft(client: Client, guildId: string, ranking: RankingRow[]): Promise<Map<string, number>> {
+  if (!ranking?.length || !client.miningProfilesCollection) return new Map();
+  const profiles = await client.miningProfilesCollection
+    .find({ guildId, userId: { $in: ranking.map((r) => r.userId) } })
+    .toArray()
+    .catch(() => [] as WithId<MiningProfileDoc>[]);
+  return new Map(profiles.map((p) => [p.userId, resolveStamina(p, staminaMax(guildId)).stamina]));
+}
+
 // 戰力耗用率：魔王倒下的那一刻，全場還剩多少刀打得出來。
 //
 // 為什麼不能只看時間：出刀額度與體力一次就能倒光（一個指令最多 5 刀），
@@ -323,14 +333,13 @@ async function recentDamagePerHit(client: Client, guildId: string) {
 // 時間差距永遠頂到 maxStepUp，難度比例每場固定 +5%，等於整條回饋線沒有訊號。
 // 真正的瓶頸是刀數與體力，所以改量「還打得動幾刀」：剩越多代表這隻血量還差得遠。
 // 公會加成、攻擊庫存、封魔彈藥的額外刀數都不算進來，寧可低估剩餘戰力、少調一點。
-async function communityEffort(client: Client, bossDoc: BossEventDoc, ranking: RankingRow[], attackLimit: number): Promise<number | null> {
-  if (!ranking?.length || !client.miningProfilesCollection) return null;
-  const userIds = ranking.map((r) => r.userId);
-  const profiles = await client.miningProfilesCollection
-    .find({ guildId: bossDoc.guild_id, userId: { $in: userIds } })
-    .toArray()
-    .catch(() => [] as WithId<MiningProfileDoc>[]);
-  const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p, staminaMax(bossDoc.guild_id)).stamina]));
+function communityEffort(
+  bossDoc: BossEventDoc,
+  ranking: RankingRow[],
+  attackLimit: number,
+  staminaOf: Map<string, number>,
+): number | null {
+  if (!ranking?.length) return null;
   let used = 0;
   let capacity = 0;
   for (const r of ranking) {
@@ -1214,7 +1223,8 @@ export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): 
 
   // 本場每人的基礎額度，難度回饋（還剩幾刀）與戰績都用同一份，兩邊算法不能分岔。
   const attackLimit = baseLimitFor({ ...bossDoc, bars_broken: barsBroken });
-  const effortRatio = await communityEffort(client, bossDoc, ranking, attackLimit);
+  const staminaOf = await staminaLeft(client, bossDoc.guild_id, ranking);
+  const effortRatio = communityEffort(bossDoc, ranking, attackLimit, staminaOf);
 
   await client.bossEventsCollection.updateOne(
     { boss_id: bossDoc.boss_id },
@@ -1240,6 +1250,7 @@ export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): 
     barsBroken,
     attackLimit,
     effortRatio,
+    staminaOf,
   });
 
   const grade = gradeOf({ killed, clearRatio, bossDoc });
