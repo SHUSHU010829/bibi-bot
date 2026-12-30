@@ -34,4 +34,5 @@ export * from "./work";
 export * from "./donation";
 export * from "./voting";
 export * from "./guildSettings";
+export * from "./scheduledPosts";
 export * from "./support";
