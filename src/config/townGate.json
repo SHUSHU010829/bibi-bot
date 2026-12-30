@@ -1,6 +1,7 @@
 {
   "townGate": {
     "enabled": true,
+    "announceChannelId": "1511655301953228800",
     "timezone": "Asia/Taipei",
     "weekdays": [3, 7],
     "quietWeekday": 7,
