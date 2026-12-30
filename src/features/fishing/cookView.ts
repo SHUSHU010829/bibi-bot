@@ -70,9 +70,7 @@ function recipesForCategory(catId: string): RecipeEntry[] {
 
 // 食譜自己寫的 label 優先；沒寫才用共用的效果說明表（cookService.foodBuffValueDesc）。
 function describeBuff(buff: FoodBuffDef | null | undefined): string {
-  if (!buff) return "";
-  if (buff.label) return buff.label;
-  return foodBuffValueDesc(buff.type, buff.value);
+  return cookService.foodBuffLabel(buff);
 }
 
 function materialsText(recipe: CookRecipe, profile: MiningProfile): string {
@@ -402,7 +400,7 @@ export function buildSuccessView({
 }): CookCardOptions {
   const { isCoalEnhanced, coalUsed, buffDef, instance, qty = 1 } = result;
   const accentColor = isCoalEnhanced ? 0xff6b35 : 0x2ecc71;
-  const effectLabel = buffDef?.label || describeBuff(buffDef);
+  const effectLabel = describeBuff(buffDef);
 
   const coalLine = isCoalEnhanced
     ? `\n🔥 消耗 ${COAL_EMOJI} 煤炭 ×${coalUsed}（每份 ${recipe.coalFuel}），保鮮時間 ×${fishing.foodStorage?.coalMultiplier || 1.5}`

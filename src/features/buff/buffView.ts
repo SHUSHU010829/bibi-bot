@@ -25,6 +25,8 @@ import * as freeActions from "../mining/freeActions";
 import * as trapTiers from "../farm/trapTiers";
 import * as theftProfile from "../theft/theftProfile";
 import * as theftService from "../theft/theftService";
+import { isTownLive } from "../town/access";
+import { buildingYieldPct, formatBanquetBuff, formatWorldEventBuff } from "./buffLabels";
 import { SECTIONS, buildSectionRow } from "../playerStatus/statusNav";
 import type { MemberLike } from "../../utils/memberRoles";
 
@@ -100,17 +102,19 @@ async function renderOverview(
     `**🍀 挖礦幸運**：+${Math.round(s.luckBonus * 100)}%`,
     `**⛏️ 挖礦數量**：+${s.qtyBonus}`,
   ];
-  if (cdMin != null) overviewLines.push(`**⏱️ 挖礦冷卻**：${cdMin} 分鐘`);
+  // 鎮上沒有冷卻，冷卻與免冷卻次數都不適用
+  const live = isTownLive();
+  if (!live && cdMin != null) overviewLines.push(`**⏱️ 挖礦冷卻**：${cdMin} 分鐘`);
   const fm = freeActions.resolve("mine", miningProfileForStamina, member);
-  if (fm.limit > 0) {
+  if (!live && fm.limit > 0) {
     overviewLines.push(
       `**⚡ 免冷卻挖礦**：今日剩 ${fm.left}／${fm.limit} 次\n` +
         "-# 冷卻中直接 `/挖礦` 就會用掉一次，原本的冷卻照跑",
     );
   }
-  if (fishCdMin != null) overviewLines.push(`**🎣 釣魚冷卻**：${fishCdMin} 分鐘`);
+  if (!live && fishCdMin != null) overviewLines.push(`**🎣 釣魚冷卻**：${fishCdMin} 分鐘`);
   const ff = freeActions.resolve("fish", miningProfileForStamina, member);
-  if (ff.limit > 0) {
+  if (!live && ff.limit > 0) {
     overviewLines.push(
       `**⚡ 免冷卻釣魚**：今日剩 ${ff.left}／${ff.limit} 次\n` +
         "-# 冷卻中直接 `/釣魚` 就會用掉一次，原本的冷卻照跑",
@@ -194,9 +198,15 @@ async function renderSources(
     if (s.guildClub.bossAttackLimitBonus > 0)
       lines.push(`• ⚔️ 世界王每場攻擊次數 +${s.guildClub.bossAttackLimitBonus}`);
     // 公會建築（礦坑 / 訓練場 / 倉庫擴建）buff
-    if (s.guildClub.miningCooldownPct > 0)
+    if (isTownLive()) {
+      const mineYield = buildingYieldPct(s.guildClub.mineLevel);
+      const harborYield = buildingYieldPct(s.guildClub.harborLevel);
+      if (mineYield > 0) lines.push(`• ⛏️ 礦坑出勤收穫 +${mineYield}%（礦坑）`);
+      if (harborYield > 0) lines.push(`• 🎣 水域出勤收穫 +${harborYield}%（漁港）`);
+    }
+    if (!isTownLive() && s.guildClub.miningCooldownPct > 0)
       lines.push(`• ⏱️ 挖礦冷卻 -${s.guildClub.miningCooldownPct}%（礦坑）`);
-    if (s.guildClub.fishingCooldownPct > 0)
+    if (!isTownLive() && s.guildClub.fishingCooldownPct > 0)
       lines.push(`• 🎣 釣魚冷卻 -${s.guildClub.fishingCooldownPct}%（漁港）`);
     if (s.guildClub.dungeonDamagePct > 0)
       lines.push(`• ⚔️ 地下城傷害 +${s.guildClub.dungeonDamagePct}%（訓練場）`);
@@ -237,9 +247,8 @@ async function renderSources(
     if (banquet && banquet.expires_at > Date.now()) {
       const { guildBanquet } = require("../../config");
       const menu = guildBanquet?.menus?.[banquet.menu_id];
-      const { formatBuff } = require("./buffLabels");
       const buffStr = (banquet.buffs || [])
-        .map((b) => formatBuff(b.type, b.value))
+        .map((b) => formatBanquetBuff(b.type, b.value))
         .join("・");
       lines.push(
         `• 🍽️ 公會宴會「${menu?.emoji || ""}${menu?.name || banquet.menu_id}」：${buffStr}（<t:${Math.floor(banquet.expires_at / 1000)}:R>）`
@@ -256,8 +265,7 @@ async function renderSources(
     const lines = s.worldEvents.map((e) => {
       const left = e.ends_at ? `<t:${Math.floor(new Date(e.ends_at).getTime() / 1000)}:R>` : "";
       const buffLines = Object.entries(e.buffs || {}).map(([k, v]) => {
-        const { formatBuff } = require("./buffLabels");
-        return formatBuff(k, v);
+        return formatWorldEventBuff(k, v);
       }).join("・");
       return `• ${e.label || e.event_id} 結束 ${left}\n  -# ${buffLines}`;
     });

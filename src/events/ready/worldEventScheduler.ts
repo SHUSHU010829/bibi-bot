@@ -14,7 +14,7 @@ import * as worldEventService from "../../features/worldEvent/worldEventService"
 import type { WorldEventDefConfig } from "../../features/worldEvent/worldEventService";
 import type { WorldEventDoc } from "../../types/db";
 import * as worldEventBuffs from "../../features/worldEvent/worldEventBuffs";
-import { formatBuff } from "../../features/buff/buffLabels";
+import { formatWorldEventBuff } from "../../features/buff/buffLabels";
 import { itemLabel } from "../../features/worldEvent/worldEventItems";
 import { errCode } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
@@ -92,7 +92,7 @@ function buildOpenContainer(event: WorldEvent) {
     .join("\n");
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `# ${event.emoji || "🌍"} ${mainline ? "主線活動開啟" : "世界事件開啟"}：${event.label}\n${event.description || ""}`
+      `# ${event.emoji || "🌍"} ${mainline ? "主線活動開啟" : "世界事件開啟"}：${event.label}\n${worldEventService.descriptionOf(event)}`
     )
   );
   // 先講「達標後拿得到什麼」再講「要交什麼」——沒有這段，玩家只看得到成本。
@@ -157,7 +157,7 @@ function buildBuffStartContainer(event: WorldEvent) {
   }
 
   const buffLines = Object.entries((event.rewards?.buffs || {}) as Record<string, number>)
-    .map(([k, v]) => `• ${formatBuff(k, v)}`)
+    .map(([k, v]) => `• ${formatWorldEventBuff(k, v)}`)
     .join("\n");
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(

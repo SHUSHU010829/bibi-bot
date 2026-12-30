@@ -14,7 +14,6 @@ export const REPLACED_PREFIXES = [
   "fish_batch_",
   "fish_toolfix_",
   "fish_loc_change_",
-  "fish_bait_auto_",
   "dungeon_continue_",
   "raid_panel_",
   "raid_enter_",

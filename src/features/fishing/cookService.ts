@@ -4,6 +4,7 @@ import { getOrCreate } from "../mining/miningProfile";
 import * as foodBag from "./foodBag";
 import * as buildingService from "../guildClub/buildingService";
 import type { BuildingBuffs } from "../guildClub/buildingService";
+import { isTownLive } from "../town/access";
 import logger = require("../../utils/logger");
 import type {
   ActiveFoodBuff,
@@ -188,6 +189,13 @@ export function getFoodFarmYieldBonus(profile: ProfileWithFoodBuffs): number {
   return bonus;
 }
 
+/** 只算 fish_haste。鎮上沒有釣魚冷卻，這個值改當水域收穫加成（見 town/sortie/gather） */
+export function getFoodFishHaste(profile: ProfileWithFoodBuffs): number {
+  return getActiveFoodBuffs(profile)
+    .filter((b) => b.type === "fish_haste")
+    .reduce((sum, b) => sum + currentBuffValue(b), 0);
+}
+
 // 取得食物 buff 對釣魚冷卻的減免（fish_haste 全值 + all_boost 半值，皆計時型）。
 // 回傳小數（0.10 = -10%）。all_boost 與單屬性 buff 互斥，故兩者不會同時計入。
 export function getFoodFishingCdBonus(profile: ProfileWithFoodBuffs): number {
@@ -359,13 +367,23 @@ export function foodBuffValueDesc(
     case "fish_fortune":
       return `釣魚成功率 +${pct()}% ・ 稀有度提升`;
     case "fish_haste":
-      return `釣魚冷卻 -${pct()}%`;
+      return isTownLive() ? `水域出勤收穫 +${pct()}%` : `釣魚冷卻 -${pct()}%`;
     case "farm_yield":
       return `農場收成 +${pct()}%`;
     default:
       // 認不得的 type（舊資料 / 新 config 忘了加標籤）也不印英文 key。
       return "未知的食物效果";
   }
+}
+
+/** 食譜寫的完整效果說明；沒寫就用 foodBuffValueDesc。開鎮後冷卻類改寫成實際效果。 */
+export function foodBuffLabel(
+  buff: { type?: string; value?: number; label?: string } | null | undefined,
+): string {
+  if (!buff) return "";
+  if (!buff.label) return foodBuffValueDesc(buff.type, buff.value);
+  if (buff.type !== "fish_haste" || !isTownLive()) return buff.label;
+  return buff.label.replace("釣魚冷卻 -", "水域出勤收穫 +");
 }
 
 // 取得單一 food buff 的顯示資料（emoji / name / desc / expire 子句）。
@@ -678,7 +696,7 @@ export function previewBuffFromInstance(
     isCoalEnhanced,
     durationMs: buffDef.durationMs || null,
     uses: typeof buffDef.uses === "number" ? buffDef.uses : null,
-    label: buffDef.label || "",
+    label: foodBuffLabel(buffDef),
     recipe,
   };
 }

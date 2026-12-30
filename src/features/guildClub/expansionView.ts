@@ -17,7 +17,7 @@ import * as guildClubService from "./guildClubService";
 import * as forgeService from "./forgeService";
 import * as buildingService from "./buildingService";
 import * as banquetService from "./banquetService";
-import { formatBuff } from "../buff/buffLabels";
+import { formatBanquetBuff, formatBuildingBuff } from "../buff/buffLabels";
 import { itemEmojiOf, itemName } from "./warehouse/warehouseSettings";
 import type { GuildClub, GuildClubBanquet } from "../../types/db";
 import type { InventoryEntry } from "./warehouse/warehouseService";
@@ -42,9 +42,13 @@ const formatCost = (cost: Record<string, number> | null | undefined) => {
   return out.join("・");
 };
 
-const formatBuffList = (
-  buffs: Array<{ type: string; value: number }> | null | undefined,
-) => (buffs || []).map((b) => formatBuff(b.type, b.value)).join("・");
+const formatBuildingBuffs = (row: {
+  level: number;
+  buffs?: Array<{ type: string; value: number }> | null;
+}) => (row.buffs || []).map((b) => formatBuildingBuff(b.type, b.value, row.level)).join("・");
+
+const formatBanquetBuffs = (buffs: Array<{ type: string; value: number }> | null | undefined) =>
+  (buffs || []).map((b) => formatBanquetBuff(b.type, b.value)).join("・");
 
 // ───────────────────── 熔爐主面板 ─────────────────────
 function buildForgePanel({
@@ -326,13 +330,13 @@ function buildBuildingsPanel({
 
     if (current) {
       if (current.buffs)
-        lines.push(`-# 當前效果：${formatBuffList(current.buffs)}`);
+        lines.push(`-# 當前效果：${formatBuildingBuffs(current)}`);
       if (current.capacity_bonus)
         lines.push(`-# 當前倉庫容量：每物品 +${current.capacity_bonus}（累計）`);
     }
     if (next) {
       lines.push(`下一級需求：${formatCost(next.cost)}`);
-      if (next.buffs) lines.push(`-# 升級後效果：${formatBuffList(next.buffs)}`);
+      if (next.buffs) lines.push(`-# 升級後效果：${formatBuildingBuffs(next)}`);
       if (next.capacity_bonus)
         lines.push(`-# 升級後再 +${next.capacity_bonus} 容量`);
       const lacks: string[] = [];
@@ -374,7 +378,7 @@ function buildBuildingsPanel({
       c.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `🍽️ **宴會進行中：${menu?.emoji || ""} ${menu?.name || active.menu_id}**\n` +
-            `效果：${formatBuffList(active.buffs)}\n` +
+            `效果：${formatBanquetBuffs(active.buffs)}\n` +
             `席至 <t:${Math.floor(active.expires_at / 1000)}:R>`
         )
       );
@@ -512,7 +516,7 @@ function buildBanquetMenuPanel({
       `${menu.emoji} **${menu.name}**（${durMin} 分鐘）`,
       `-# ${menu.description || ""}`,
       `材料：${matList.join("・")}`,
-      `效果：${formatBuffList(menu.buffs)}`,
+      `效果：${formatBanquetBuffs(menu.buffs)}`,
     ];
     if (lackList.length > 0) lines.push(`-# 缺：${lackList.join("・")}`);
     c.addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join("\n")));
@@ -566,7 +570,7 @@ function buildBanquetConfirmPanel({
     new TextDisplayBuilder().setContent(
       `# 🍽️ 確認召集「${menu.emoji} ${menu.name}」\n` +
         `公會宴會將消耗：${matList.join("・")}\n` +
-        `效果：${formatBuffList(menu.buffs)}（${durMin} 分鐘，全公會生效）`
+        `效果：${formatBanquetBuffs(menu.buffs)}（${durMin} 分鐘，全公會生效）`
     )
   );
   c.addSeparatorComponents(new SeparatorBuilder());
@@ -605,7 +609,7 @@ function buildBanquetSuccessPanel({
     new TextDisplayBuilder().setContent(
       `# 🍽️ 宴會開席！${menu.emoji} ${menu.name}\n` +
         `${menu.description || ""}\n` +
-        `效果：${formatBuffList(banquet.buffs)}（${durMin} 分鐘）\n` +
+        `效果：${formatBanquetBuffs(banquet.buffs)}（${durMin} 分鐘）\n` +
         `席至 <t:${Math.floor(banquet.expires_at / 1000)}:R>`
     )
   );
@@ -691,7 +695,7 @@ function buildBuildingUpgradeSuccess({
   const def = buildingService.kindDef(kind)!;
   const row = buildingService.levelRow(kind, toLevel);
   let effect = "";
-  if (row?.buffs) effect = `\n新效果：${formatBuffList(row.buffs)}`;
+  if (row?.buffs) effect = `\n新效果：${formatBuildingBuffs(row)}`;
   if (row?.capacity_bonus)
     effect = `\n新效果：每物品倉庫容量 +${row.capacity_bonus}（本級）`;
   c.addTextDisplayComponents(
