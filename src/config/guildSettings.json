@@ -548,7 +548,7 @@
         "type": "text",
         "unsetLabel": "不舉辦",
         "homePaths": [
-          "normalChannelId"
+          "townGate.announceChannelId"
         ]
       },
       {
