@@ -15,6 +15,7 @@ function randomColor() {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("我想問")
     .setDescription("跟逼逼機器人問是非題（會回 Yes / No / Maybe）💬")

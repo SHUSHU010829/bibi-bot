@@ -12,6 +12,7 @@ import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const KING_TITLE = "mine_king";
@@ -67,7 +68,7 @@ async function announceKing(
   championCount: number,
   dethroned: string[] = [],
 ) {
-  const channelId = gameTitleService.announceChannelId();
+  const channelId = guildChannelId(guildId, "titles");
   if (!channelId) return;
   const channel = (await client.channels.fetch(channelId).catch((e) => {
     logger.warn(`[MINING] 週冠公告頻道 ${channelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);

@@ -18,9 +18,12 @@ import type {
   LanternRiddleDoc,
   RolePanelsDoc,
   SuggestionPanelsDoc,
+  SupportKeyDoc,
+  SupportReportDoc, SupportTakeoverDoc,
   VoiceSession,
   RecommendationDoc,
   FreeGamePushedDoc,
+  ScheduledPostDoc,
   TwitchLiveStateDoc,
   InviteCacheDoc,
   InviteRecordDoc,
@@ -29,6 +32,7 @@ import type {
   NotifySettingsDoc,
   ReminderDoc,
   ReminderJobDoc,
+  GuildSettingsDoc,
   UserSettingsDoc,
   FoodDoc,
   QuizGameDoc,
@@ -244,6 +248,11 @@ declare module "discord.js" {
     guildClubWarehouseLogsCollection: Collection<GuildWarehouseLog>;
     /** GuildsClub */
     guildsClubCollection: Collection<GuildClub>;
+    /** GuildSettings */
+    guildSettingsCollection: Collection<GuildSettingsDoc>;
+    supportKeysCollection: Collection<SupportKeyDoc>;
+    supportReportsCollection: Collection<SupportReportDoc>;
+    supportTakeoversCollection: Collection<SupportTakeoverDoc>;
     /** HiloGames */
     hiloGamesCollection: Collection<HiloGameDoc>;
     /** HorseRaceGames */
@@ -355,6 +364,8 @@ declare module "discord.js" {
     stockTransactionsCollection: Collection<StockTransactionDoc>;
     /** StockTreasury */
     stockTreasuryCollection: Collection<StockTreasuryDoc>;
+    /** ScheduledPosts */
+    scheduledPostsCollection: Collection<ScheduledPostDoc>;
     /** SuggestionPanels */
     suggestionPanelsCollection: Collection<SuggestionPanelsDoc>;
     /** SurveyResponses */

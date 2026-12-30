@@ -12,6 +12,8 @@ import {
 import type { Client, SendableChannels } from "discord.js";
 import { theft } from "../../config";
 import * as theftService from "./theftService";
+import { surrenderButton } from "./theftView";
+import { guildChannelId } from "../../features/guildSettings/service";
 
 const MAX_SHOWN = 7;
 
@@ -20,9 +22,7 @@ function boardKey(guildId: string): string {
 }
 
 // isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。
-async function resolveChannel(client: Client): Promise<SendableChannels | null> {
-  const id = theft?.announceChannelId;
-  if (!id) return null;
+async function resolveChannel(client: Client, id: string): Promise<SendableChannels | null> {
   const ch = await client.channels.fetch(id).catch(() => null);
   return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
 }
@@ -66,6 +66,9 @@ async function render(client: Client, guildId: string): Promise<ContainerBuilder
           )
         );
     }
+    container
+      .addSeparatorComponents(new SeparatorBuilder())
+      .addActionRowComponents(new ActionRowBuilder<ButtonBuilder>().addComponents(surrenderButton()));
     if (rows.length > MAX_SHOWN) {
       container.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(`-# 還有 ${rows.length - MAX_SHOWN} 名在逃（賞金由高至低）。`)
@@ -85,20 +88,18 @@ async function render(client: Client, guildId: string): Promise<ContainerBuilder
   }
 
   container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent("-# 即時更新 · `/偷竊` 犯案、點上方「追捕」鈕領賞、`/自首` 脫身")
+    new TextDisplayBuilder().setContent("-# 即時更新 · `/偷竊` 犯案、點上方「追捕」鈕領賞、通緝犯按「自首」脫身")
   );
   return container;
 }
 
-// 重繪置頂看板（沒有就建立並置頂）。derive guildId 自廣播頻道，單一頻道即可。
-async function refresh(client: Client): Promise<void> {
+// 重繪置頂看板（沒有就建立並置頂）。
+async function refresh(client: Client, guildId: string | null): Promise<void> {
   try {
-    const chId = theft?.announceChannelId;
-    if (!chId || !client.countersCollection) return;
-    const ch = await resolveChannel(client);
+    const chId = guildChannelId(guildId, "theft");
+    if (!guildId || !chId || !client.countersCollection) return;
+    const ch = await resolveChannel(client, chId);
     if (!ch) return;
-    const guildId = "guildId" in ch ? ch.guildId : null;
-    if (!guildId) return;
 
     const payload = {
       components: [await render(client, guildId)],

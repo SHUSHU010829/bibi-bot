@@ -10,6 +10,7 @@ import type { Filter, WithId } from "mongodb";
 import { stockSystem, stockEventConfig } from "../../config";
 import { applyEvent, clampToLimit } from "./priceEngine";
 import { fields } from "../../types/mongo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 import type {
   StockEventChange,
@@ -184,7 +185,7 @@ async function fireEvent(
     })
     .catch(() => {});
 
-  await announceEvent(client, def, changes).catch((e) =>
+  await announceEvent(client, guildId, def, changes).catch((e) =>
     logger.warn(`[STOCK-EVENT] 推播失敗：${(e as Error)?.message || e}`),
   );
 
@@ -193,10 +194,11 @@ async function fireEvent(
 
 async function announceEvent(
   client: Client,
+  guildId: string,
   def: MergedEventDef,
   changes: StockEventChange[],
 ): Promise<void> {
-  const channelId = stockSystem?.announceChannelId;
+  const channelId = guildChannelId(guildId, "stockNews");
   if (!channelId) return;
   const ch = await client.channels.fetch(channelId).catch(() => null);
   if (!ch?.isTextBased?.()) return;

@@ -5,7 +5,8 @@ import { countdown as cfg } from "../../config";
 import * as countdownService from "../../features/countdown/countdownService";
 import {
 buildAnnouncementContainer,
-  buildIntervalAnnouncementContainer
+  buildIntervalAnnouncementContainer,
+  countdownMentions
 } from "../../features/countdown/countdownView";
 import type { Client, SendableChannels } from "discord.js";
 import type { WithId } from "mongodb";
@@ -49,6 +50,7 @@ async function runCheck(client: Client) {
         .send({
           components: [buildAnnouncementContainer(doc, due.kind, due.days)],
           flags: MessageFlags.IsComponentsV2,
+          ...countdownMentions(doc),
         })
         .then(() => (posted += 1))
         .catch((e) =>
@@ -82,6 +84,7 @@ async function runIntervalTick(client: Client) {
       .send({
         components: [buildIntervalAnnouncementContainer(doc, claim)],
         flags: MessageFlags.IsComponentsV2,
+        ...countdownMentions(doc),
       })
       .then(() => (posted += 1))
       .catch((e) =>

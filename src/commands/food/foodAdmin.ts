@@ -17,6 +17,7 @@ import deleteHandler = require("../../features/food/handlers/delete");
 import type { BibiCommand } from "../../types/command";
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("food-admin")
     .setDescription("[ADMIN] 食物資料管理（新增/批次/匯入/刪除）")
@@ -101,7 +102,7 @@ const command: BibiCommand = {
           option
             .setName("食物名稱")
             .setDescription(
-              "Name of the food to delete (use /菜單 清單 to look up names)"
+              "Name of the food to delete (use the list button under /吃什麼 to look up names)"
             )
             .setRequired(true)
             .setAutocomplete(true)

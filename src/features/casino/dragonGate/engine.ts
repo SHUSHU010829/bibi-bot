@@ -17,7 +17,7 @@
 // 倍率計算（同原本，依柱牌後剩餘牌堆）：
 //   p_b·m − p_o − 2·p_h = −houseEdge
 //     ⇒ m = (p_o + 2·p_h − houseEdge) / p_b
-//   floor 至兩位小數，最低 1.01。
+//   floor 至兩位小數。
 //
 import { freshShuffledDeck, drawOne, rankOf, type Card } from "../blackjack/deck";
 
@@ -114,8 +114,7 @@ export function calcMultiplier(
   const edge = Math.max(0, Math.min(0.5, houseEdge));
   const m = (pO + 2 * pH - edge) / pB;
   if (!Number.isFinite(m)) return 0;
-  const floored = Math.floor(m * 100) / 100;
-  return Math.max(1.01, floored);
+  return Math.max(0, Math.floor(m * 100) / 100);
 }
 
 export function startGame({

@@ -202,6 +202,7 @@ function formatMarketLine(label: string, m: MarketSection | null | undefined) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("economy-dashboard")
     .setDescription("[ADMIN] 經濟健康度儀表板：流通／賭場 Edge／礦魚作物流通量／股票市場／集中度 📊")

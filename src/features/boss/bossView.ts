@@ -1249,6 +1249,13 @@ function difficultyLine(adj: NonNullable<NonNullable<ScaledHp>["adjust"]>) {
   return `-# 📐 ${why} → 難度比例 ${pct(adj.change)}（目前 ×${adj.ratio.toFixed(2)}，範圍 ×${adj.lo.toFixed(2)}～×${adj.hi.toFixed(2)}）`;
 }
 
+function killTimeText(ms: number | undefined): string {
+  if (ms == null) return "";
+  const sec = Math.max(1, Math.round(ms / 1000));
+  if (sec < 60) return ` ${sec} 秒打死`;
+  return ` ${Math.floor(sec / 60)} 分${sec % 60 ? ` ${sec % 60} 秒` : "鐘"}打死`;
+}
+
 // /bossstats：下一場怎麼估出來的 + 近期場次。管理員用，ephemeral。
 export function buildBossStatsReportContainer({
   guild,
@@ -1256,12 +1263,15 @@ export function buildBossStatsReportContainer({
   scaled,
   forecast,
   fights,
+  killMs,
 }: {
   guild?: Guild | null;
   source?: string;
   scaled?: ScaledHp | null;
   forecast?: Forecast | null;
   fights?: RecentFight[] | null;
+  /** boss_id → 開打到打死的毫秒數 */
+  killMs?: Map<string, number>;
 }) {
   const container = new ContainerBuilder()
     .setAccentColor(COLOR_AMMO)
@@ -1307,14 +1317,14 @@ export function buildBossStatsReportContainer({
       `<t:${Math.floor(f.fight_started_at / 1000)}:d> ${sourceLabel(f.spawn_source)}　`
         + `血 ${(f.max_hp || 0).toLocaleString()}・打 ${(f.total_damage || 0).toLocaleString()}`
         + `（${f.max_hp ? Math.round((f.total_damage || 0) / f.max_hp * 100) : 0}%）・${f.participants || 0} 人`
-        + `${typeof f.effort_ratio === "number" ? `・耗戰力 ${Math.round(f.effort_ratio * 100)}%` : ""}　${fightResultMark(f)}`,
+        + `${typeof f.effort_ratio === "number" ? `・耗戰力 ${Math.round(f.effort_ratio * 100)}%` : ""}　${fightResultMark(f)}${killTimeText(killMs?.get(f.boss_id))}`,
     );
     container
       .addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(`**🗂️ 近期場次**\n${lines.join("\n")}`));
   }
   container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
-    "-# 預估方式：每位常客「出席率 × 近 5 場每刀平均（越近越重）× 本場刀數」加總，再加新面孔估計、乘難度比例。"
+    "-# 預估方式：每位常客「出席率 × 近 5 場每刀平均（越近越重）× 本場刀數」加總，再加新面孔估計、乘難度比例。魔王太早倒而沒砍出去的刀，會依當時剩餘體力補算進每刀平均。"
     + "耗戰力＝魔王倒下時全場已經用掉的刀數比例（刀數與體力取少的那個當分母），只算有出手的人；調難度時會再把來不及出手的常客依出席率算進分母（魔王越早倒算越多），剩越多下一場就調得越硬。參數在 boss.json 的自適應血量區塊。",
   ));
   return container;

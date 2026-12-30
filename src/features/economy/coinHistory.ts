@@ -298,7 +298,7 @@ export function buildContainer({
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `-# 紀錄保留 30 天 ・ 🟢 入帳 / 🔴 出帳 ・ 想換條件就重新呼叫 \`/我的金流紀錄\``,
+        `-# 紀錄保留 30 天 ・ 🟢 入帳 / 🔴 出帳 ・ 想換條件就重新呼叫 \`/銀行 金流\``,
       ),
     );
 

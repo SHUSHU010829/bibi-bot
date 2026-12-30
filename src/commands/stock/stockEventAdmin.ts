@@ -58,6 +58,7 @@ function targetLabel(target: string) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("stock-event")
     .setDescription("[ADMIN] Manage stock market events (one-time fire or add to event book)")

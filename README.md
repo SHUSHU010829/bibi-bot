@@ -63,33 +63,34 @@ src/
 │   ├── server.js / .json   # 頻道 ID、指令頻道桶、推播頻道…
 │   └── <功能>.json         # casino / mining / fishing / farming / boss / guild_* / stocks…
 ├── commands/               # Slash Commands（按功能分子目錄）
-│   ├── ask/                # /我想問
+│   ├── ask/                # /抽籤 我想問
 │   ├── boss/               # /世界王（attack / spawn / cancel，管理員召喚＋全服共鬥）
 │   ├── casino/             # /賭場（21點/猜大小/拉霸/賽馬/火箭/射龍門/尋寶/輪盤/德州撲克/骰寶）、/樂透
-│   ├── draw/               # /二選一、/抽籤
-│   ├── economy/            # /轉帳、/存款、/逼幣任務、/乞討、/福利、/以物易物、/信箱、/邀請、/問卷、/稅務紀錄、/逼幣紀錄、/give-coins、/economy-dashboard
-│   ├── event/              # /活動（成員自辦獎金活動）、/募資活動（活動募資錢包）、/event-admin
+│   ├── draw/               # /抽籤（籤詩 / 二選一 / 我想問）
+│   ├── economy/            # /轉帳、/存款、/逼幣任務、/乞討、/福利、/以物易物、/信箱（物品 / 待收）、/邀請、/銀行 金流、/銀行 稅務
+│   ├── event/              # /活動（自辦獎金活動 / 募資）
 │   ├── farm/               # /農場、/施肥、/收成
 │   ├── fishing/            # /釣魚、/料理、/魚袋
-│   ├── food/               # /吃什麼、/菜單、/food-admin
-│   ├── general/            # /help、/通知設定、/個人設定、開 / 關遊戲房
+│   ├── food/               # /吃什麼（清單、排行榜在按鈕）
+│   ├── general/            # /help、/設定（通知 / 個人）、/遊戲房（開 / 關）
 │   ├── guildClub/          # /公會（建立 / 加入 / 倉庫 / 建築 / 鐵匠鋪 / 宴會 / 聊天…）
 │   ├── leaderboard/        # /排行榜（整合等級、訊息、語音、頻道、挖礦、賭場…多種排行）
-│   ├── level/              # /每日簽到（簽到 / 補簽卡）、/level-admin
+│   ├── level/              # /每日簽到（簽到 / 補簽卡）
 │   ├── mining/             # /挖礦、/賣出、/合成、/裝備、/地下城、/決鬥、/贈送、/市集、/礦石市場、/打工、/背包…
-│   ├── post/               # /生成情勒文、/新增情勒文
-│   ├── profile/            # /檔案（個人資料聚合）、/稱號、/卡號
-│   ├── quiz/               # /預測、/問答
-│   ├── recommendation/     # /推薦、/recommendation-admin
-│   ├── roles/              # /setup-roles
+│   ├── post/               # /情勒文（生成 / 新增）
+│   ├── profile/            # /檔案（個人資料聚合）、/稱號（含卡號）
+│   ├── quiz/               # /問答（出題 / 預測）
+│   ├── recommendation/     # /推薦
+│   ├── roles/              # /伺服器管理 身分組
 │   ├── shop/               # /商店
 │   ├── stats/              # /統計
-│   ├── stock/              # /股市（買/賣/走勢/配息/報價/持股/紀錄）、/stock-event
-│   ├── ticket/             # /ticket（suggestion-setup / proposal / vote）
-│   ├── title/              # /title-admin
-│   ├── weather/            # /天氣、/全台天氣
+│   ├── stock/              # /股市（買/賣/走勢/配息/報價/持股/紀錄）
+│   ├── ticket/             # /伺服器管理 票務（suggestion-setup / proposal / vote）
+│   ├── title/              # /管理 稱號
+│   ├── weather/            # /天氣（不填縣市為全台）
 │   ├── worldEvent/         # /世界事件（全服隨機事件）
-│   └── dev/                # /dev、/donation-admin（開發者工具）
+│   ├── dev/                # /dev（開發者工具，含魔王、樂透、抖內、世界事件）
+│   └── admin/              # /管理、/伺服器管理（把各資料夾的管理指令收在一起）
 ├── events/                 # 事件處理器（每個事件一個資料夾）
 │   ├── ready/              # bot 啟動時要做的事（連 DB、註冊指令、起 cron…）
 │   ├── interactionCreate/  # 按鈕、Select Menu、Modal 互動
@@ -210,11 +211,11 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 | 功能 | 指令 / 模組 | 說明 |
 | --- | --- | --- |
 | 動態語音頻道 | `voiceStateUpdate/` | 加入「點選新增頻道」自動開私人語音，全員離開自動刪除 |
-| Ticket 與遊戲頻道投票 | `/ticket`、`features/voting`、`features/ticket` | 申請 → 票務頻道 → 公投 → cron 自動結算 |
-| 身份組自助領取 | `/setup-roles`、`handleRoleSelect` | Select Menu 自助增刪通知身份組 |
-| 建議 / 投票面板 | `/ticket suggestion-setup` | 成員提案、贊成 / 反對輕量投票 |
-| 遊戲房開關 | `/開遊戲房`、`/關遊戲房`、`features/gameRoom` | 臨時遊戲房頻道管理 |
-| 個人 / 通知設定 | `/個人設定`、`/通知設定` | 玩家自訂偏好與通知開關 |
+| Ticket 與遊戲頻道投票 | `/伺服器管理 票務`、`features/voting`、`features/ticket` | 申請 → 票務頻道 → 公投 → cron 自動結算 |
+| 身份組自助領取 | `/伺服器管理 身分組`、`handleRoleSelect` | Select Menu 自助增刪通知身份組 |
+| 建議 / 投票面板 | `/伺服器管理 票務 suggestion-setup` | 成員提案、贊成 / 反對輕量投票 |
+| 遊戲房開關 | `/遊戲房 開`、`/遊戲房 關`、`features/gameRoom` | 臨時遊戲房頻道管理 |
+| 個人 / 通知設定 | `/設定 個人`、`/設定 通知` | 玩家自訂偏好與通知開關 |
 
 ### 資訊推播（cron 主動發送）
 
@@ -231,16 +232,16 @@ docker run -d --env-file .env -v bot-data:/data --name bibi-bot discord-bot
 
 | 功能 | 指令 |
 | --- | --- |
-| 食物 / 飲料 | `/吃什麼`、`/菜單`、`/food-admin` |
-| 天氣 | `/天氣`、`/全台天氣` |
-| 抽籤 / 隨機 | `/抽籤`、`/二選一`（～五選一）、`/我想問` |
-| 推薦清單 | `/推薦`、`/recommendation-admin` |
-| 整人小工具 | `/生成情勒文`、`/新增情勒文` |
+| 食物 / 飲料 | `/吃什麼`、`/伺服器管理 食物` |
+| 天氣 | `/天氣` |
+| 抽籤 / 隨機 | `/抽籤 籤詩`、`/抽籤 二選一`（～五選一）、`/抽籤 我想問` |
+| 推薦清單 | `/推薦`、`/伺服器管理 推薦` |
+| 整人小工具 | `/情勒文 生成`、`/情勒文 新增` |
 | 統計 | `/統計 用戶 / 頻道` |
 
 ### 等級系統與簽到
 
-`/每日簽到`（簽到 / 補簽卡 / 押倍）、`/檔案`、`/稱號`、`/排行榜`、`/level-admin`；XP 來源、徽章、稱號、Twitch 訂閱倍率統一走 `features/leveling`。
+`/每日簽到`（簽到 / 補簽卡 / 押倍）、`/檔案`、`/稱號`、`/排行榜`、`/管理 等級`；XP 來源、徽章、稱號、Twitch 訂閱倍率統一走 `features/leveling`。
 
 ### 遊戲化經濟
 

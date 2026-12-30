@@ -18,6 +18,7 @@ import questsJson from "./quests.json";
 import stocksJson from "./stocks.json";
 import stockEventsJson from "./stockEvents.json";
 import recommendationJson from "./recommendation.json";
+import presenceJson from "./presence.json";
 import inviteJson from "./invite.json";
 import welcomeJson from "./welcome.json";
 import miningJson from "./mining.json";
@@ -56,7 +57,10 @@ import reminderJson from "./reminder.json";
 import dbMaintenanceJson from "./dbMaintenance.json";
 import maintenanceJson from "./maintenance.json";
 import shareJson from "./share.json";
+import supportJson from "./support.json";
 import kobo99Json from "./kobo99.json";
+import guildSettingsJson from "./guildSettings.json";
+import scheduledPostsJson from "./scheduledPosts.json";
 
 export const {
   normalChannelId,
@@ -66,6 +70,7 @@ export const {
   commandChannels,
   commandChannelsHidden,
   memberCountFormat,
+  memberCountFormatOther,
   morningMessage,
   weeklyReport,
   voiceChannel,
@@ -90,6 +95,7 @@ export const { questSystem } = questsJson;
 export const { stockSystem } = stocksJson;
 export const { stockEventConfig } = stockEventsJson;
 export const { recommendation } = recommendationJson;
+export const { presence } = presenceJson;
 export const { inviteSystem } = inviteJson;
 export const { welcomeSystem } = welcomeJson;
 export const { mining } = miningJson;
@@ -128,4 +134,7 @@ export const { reminder } = reminderJson;
 export const { dbMaintenance } = dbMaintenanceJson;
 export const { maintenance } = maintenanceJson;
 export const { share } = shareJson;
+export const { support } = supportJson;
 export const { kobo99 } = kobo99Json;
+export const { guildSettings } = guildSettingsJson;
+export const { scheduledPosts } = scheduledPostsJson;

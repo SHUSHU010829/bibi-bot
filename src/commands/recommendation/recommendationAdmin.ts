@@ -11,6 +11,7 @@ import reanalyzeHandler = require("../../features/recommendation/handlers/reanal
 import type { BibiCommand } from "../../types/command";
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("recommendation-admin")
     .setDescription("[ADMIN] 推薦資料管理（delete / reanalyze）")

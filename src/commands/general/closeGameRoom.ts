@@ -32,6 +32,7 @@ function errorContainer(title: string, detail: string, hint?: string) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("關房")
@@ -55,7 +56,7 @@ const command: BibiCommand = {
               errorContainer(
                 "❌ 這不是你的遊戲房",
                 `這間房的房主是 <@${cached.ownerId}>，只有房主（或管理員）能關房。`,
-                "想開自己的房就用 /開房。"
+                "想開自己的房就用 /遊戲房 開。"
               ),
             ],
             flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -74,7 +75,7 @@ const command: BibiCommand = {
               errorContainer(
                 "❌ 找不到你的遊戲房",
                 "你目前沒有開啟中的遊戲房。",
-                "用 /開房 就能開一間。"
+                "用 /遊戲房 開 就能開一間。"
               ),
             ],
             flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,

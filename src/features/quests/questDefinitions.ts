@@ -17,6 +17,8 @@ export interface QuestDef {
   morningStartHour?: number;
   morningEndHour?: number;
   spawnChance?: number;
+  /** 要開著哪個伺服器功能才做得到；沒填＝都做得到 */
+  module?: string;
   condition?: { type: string; ore?: string; fish?: string };
   eventId?: string;
   eventName?: string;

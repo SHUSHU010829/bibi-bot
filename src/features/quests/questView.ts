@@ -231,7 +231,7 @@ export async function buildQuestContainer(
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `-# 點任務右側「🔄 重抽」可換一個新任務；忘了領的話每天 23:50 系統會自動結算當日未領的任務。\n` +
-        `-# 任務完成 DM 通知開關已搬到 \`/通知設定\`。`,
+        `-# 任務完成 DM 通知開關已搬到 \`/設定 通知\`。`,
     ),
   );
 

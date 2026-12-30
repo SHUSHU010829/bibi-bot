@@ -31,6 +31,7 @@ const GAME_TITLE_PREFIX = "gt:";
 const SLOT_NAMES = ["徽章1", "徽章2", "徽章3", "徽章4", "徽章5"];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("稱號")

@@ -54,7 +54,7 @@ async function handleNotifySettingsButton(client: Client, interaction: ButtonInt
     if (interaction.user.id !== ownerId) {
       await replyEphemeral(
         interaction,
-        "🚫 這是別人的通知設定面板，請呼叫自己的 /通知設定～"
+        "🚫 這是別人的通知設定面板，請呼叫自己的 /設定 通知～"
       );
       return;
     }

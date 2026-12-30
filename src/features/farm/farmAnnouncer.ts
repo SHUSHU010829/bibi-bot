@@ -1,5 +1,6 @@
 import type { Client, SendableChannels, User } from "discord.js";
 import { farming } from "../../config";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 /** 農場公告只讀結果的這幾個欄位；各公告看的欄位不同，全部選填 */
@@ -17,10 +18,11 @@ interface FarmAnnouncementResult {
 
 export async function sendFarmAnnouncement(
   client: Client,
+  guildId: string,
   fallbackChannel: SendableChannels | null | undefined,
   content: string,
 ): Promise<void> {
-  const channelId = farming?.announceChannelId;
+  const channelId = guildChannelId(guildId, "farm");
   try {
     if (channelId) {
       const fetched = await client.channels.fetch(channelId).catch(() => null);

@@ -12,6 +12,7 @@ import grantCoins = require("../../features/economy/grantCoins");
 import { COIN_EMOJI } from "../../constants/coin";
 import type { Client, SendableChannels, GuildTextBasedChannel } from "discord.js";
 import logger = require("../../utils/logger");
+import { isModuleEnabled } from "../../features/guildSettings/service";
 
 async function fetchCasinoWeekly(client: Client, guildId: string) {
   if (!client?.coinTransactionsCollection) return null;
@@ -139,6 +140,7 @@ async function sweepOnce(client: Client, cfg: WealthTaxConfig) {
     const u = await cursor.next();
     // hasNext() 已經確認還有文件，next() 不會回 null
     if (!u) break;
+    if (!isModuleEnabled(u.guildId, "economy")) continue;
     const { tax: rawTax, slices } = computeProgressiveTax(
       u.totalCoins,
       brackets,

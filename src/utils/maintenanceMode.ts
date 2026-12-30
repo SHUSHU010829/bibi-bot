@@ -46,7 +46,13 @@ function isBlockedInteraction(
 
   // slash 指令：查閱白名單放行，其餘擋下
   if (interaction.isChatInputCommand?.()) {
-    return !readCommands.has(interaction.commandName);
+    // 名單可以寫整支指令，或「指令 子指令」
+    const path = [
+      interaction.commandName,
+      interaction.options.getSubcommandGroup(false),
+      interaction.options.getSubcommand(false),
+    ].filter(Boolean);
+    return !path.some((_, i) => readCommands.has(path.slice(0, i + 1).join(" ")));
   }
 
   // 按鈕 / 各種選單 / Modal 一律會動到資料，全擋

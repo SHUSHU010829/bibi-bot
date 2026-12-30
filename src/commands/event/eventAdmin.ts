@@ -38,7 +38,7 @@ async function pickEvent(interaction: ChatInputCommandInteraction) {
       components: [
         buildChoiceErrorContainer(picked, {
           what: "活動",
-          hint: "-# 用 `/event-admin list` 看全部活動；直接貼上選單那一行也可以。",
+          hint: "-# 用 `/伺服器管理 活動 list` 看全部活動；直接貼上選單那一行也可以。",
         }),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
@@ -76,6 +76,7 @@ function effectsSummary(event: EventDef) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("event-admin")
     .setDescription("[ADMIN] 限時活動 / 節日系統管理")
@@ -165,7 +166,7 @@ const command: BibiCommand = {
       if (sub === "force-end") return runForce(client, interaction, "end");
       if (sub === "clear-force") return runClear(interaction);
     } catch (error) {
-      logger.error(`/event-admin ${sub}:\n${error}\n${errStack(error)}`);
+      logger.error(`/伺服器管理 活動 ${sub}:\n${error}\n${errStack(error)}`);
       const errText = "🔧 操作失敗，請呼叫舒舒！";
       if (interaction.replied || interaction.deferred) {
         await interaction.editReply({ content: errText }).catch(() => {});
@@ -254,7 +255,7 @@ async function runForce(
   return interaction.reply({
     content:
       `✅ 已強制${phase === "start" ? "開始" : "結束"} **${event.name}**${announceNote}。\n` +
-      `-# 此為進程內覆寫，機器人重啟後恢復依時間判定；可用 \`/event-admin clear-force\` 還原。`,
+      `-# 此為進程內覆寫，機器人重啟後恢復依時間判定；可用 \`/伺服器管理 活動 clear-force\` 還原。`,
     flags: MessageFlags.Ephemeral,
   });
 }

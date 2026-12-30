@@ -60,7 +60,7 @@ export function buildBoardContainer({
   if (listings.length === 0) {
     c.addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent("🪹 沒有人在掛單，用 `/交易所 上架` 開第一筆吧！"),
+        new TextDisplayBuilder().setContent("🪹 沒有人在掛單，物物交換請到 `/市集 物物交換` 上架。"),
       );
     return c;
   }
@@ -135,7 +135,7 @@ export function buildOwnerContainer({
   if (listings.length === 0) {
     c.addSeparatorComponents(new SeparatorBuilder())
       .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent("沒有掛單。用 `/交易所 上架` 開一筆。"),
+        new TextDisplayBuilder().setContent("沒有掛單。物物交換請到 `/市集 物物交換` 上架。"),
       );
     return c;
   }

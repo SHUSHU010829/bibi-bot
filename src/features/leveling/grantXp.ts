@@ -50,7 +50,7 @@ async function grantXp(
   // 世界事件 XP 加成（xp_boost_pct）。worldEventBuffs 與這支互相引用，所以留在函式內 require。
   const worldEventXpMult = skipMultipliers
     ? 1
-    : require("../worldEvent/worldEventBuffs").getXpMultiplier();
+    : (require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs")).getXpMultiplier(opts.guildId);
   const totalMultiplier =
     eventInfo.multiplier *
     twitchInfo.multiplier *

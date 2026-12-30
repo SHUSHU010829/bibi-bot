@@ -220,16 +220,16 @@ function clubBuildingPct(club: ClubLike | null, type: string): number {
   const buffs = buildingService.buildingsBuffs(club);
   return (buffs as Record<string, number | undefined>)[type] || 0;
 }
-function worldEventPct(type: string): number {
+function worldEventPct(guildId: string, type: string): number {
   const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
-  return worldEventBuffs.getCachedBuffs()[type] || 0;
+  return worldEventBuffs.getCachedBuffs(guildId)[type] || 0;
 }
 
-export function staminaMax(member?: MemberLike, club: ClubLike | null = null): number {
+export function staminaMax(guildId: string, member?: MemberLike, club: ClubLike | null = null): number {
   const base = dungeon?.staminaMax ?? 10;
   // 世界事件「聖光降臨」等事件可給 dungeon_stamina_max
   const worldEventBuffs = require("../worldEvent/worldEventBuffs") as typeof import("../worldEvent/worldEventBuffs");
-  const worldStamina = worldEventBuffs.getCachedBuffs().dungeon_stamina_max || 0;
+  const worldStamina = worldEventBuffs.getCachedBuffs(guildId).dungeon_stamina_max || 0;
   return base + staminaBonus(member) + staminaGuildBonus(club) + worldStamina;
 }
 
@@ -243,7 +243,7 @@ export interface StaminaState {
 
 export function resolveStamina(
   profile: Partial<MiningProfile> | null | undefined,
-  max: number = staminaMax(),
+  max: number,
 ): StaminaState {
   const regenMs = dungeon?.staminaRegenMs ?? 3600000;
   let stamina = typeof profile?.stamina === "number" ? profile.stamina : max;
@@ -291,7 +291,7 @@ export async function restoreStamina(
 ): Promise<RestoreStaminaResult> {
   if (!client?.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
   const profile = await getOrCreate(client, userId, guildId);
   const st = resolveStamina(profile, max);
 
@@ -392,7 +392,7 @@ export async function useStaminaPotion(
   if (!client?.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
   const profile = await getOrCreate(client, userId, guildId);
 
   const useTier = tier && STAMINA_POTION_TIERS[tier] ? tier : bestStaminaTier(profile);
@@ -467,7 +467,7 @@ async function autoDrinkStaminaFor(
   const tiers: StaminaTier[] = [];
   for (let i = 0; i < 12; i += 1) {
     const club = await getMemberClub(client, userId, guildId);
-    const max = staminaMax(member, club);
+    const max = staminaMax(guildId, member, club);
     const profile = await getOrCreate(client, userId, guildId);
     if (resolveStamina(profile, max).stamina >= needed) break;
     const tier = pickAutoStaminaTier(profile, tierPref);
@@ -488,7 +488,7 @@ export async function staminaFullAt(
 ): Promise<number> {
   if (!client?.miningProfilesCollection) return 0;
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
   const profile = await client.miningProfilesCollection
     .findOne({ userId, guildId })
     .catch(() => null);
@@ -552,7 +552,7 @@ export async function enterDungeon(
   if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
   const bonus = staminaBonus(member);
   const profile = await getOrCreate(client, userId, guildId);
 
@@ -587,7 +587,7 @@ export async function enterDungeon(
   // 亡靈制（斷劍王詛咒）反過來扣 dungeon ATK%（compute-on-read，過期即失效）。
   const dmgPct =
     clubBuildingPct(club, "dungeon_damage_pct") +
-    worldEventPct("dungeon_damage_pct") -
+    worldEventPct(guildId, "dungeon_damage_pct") -
     swordBreakService.undeadAtkPenaltyPct(profile);
   const baseAtk = playerAtk(profile);
   const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
@@ -664,7 +664,7 @@ export async function enterDungeon(
   let seedGained: { seedKey: string; qty: number } | null = null;
 
   if (won) {
-    const legendaryDropPct = worldEventPct("dungeon_legendary_drop_pct");
+    const legendaryDropPct = worldEventPct(guildId, "dungeon_legendary_drop_pct");
     loot = rollLoot(profile, legendaryDropPct);
     const kind = loot.kind || loot.id;
 
@@ -785,7 +785,7 @@ export async function enterDungeon(
   // 世界事件觸發 roll（僅勝利時觸發）：fire-and-forget
   if (won) {
     (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-      .rollTrigger(client, "dungeon_clear", {})
+      .rollTrigger(client, guildId, "dungeon_clear", {})
       .catch(() => {});
   }
 
@@ -900,7 +900,7 @@ export async function rollbackDungeon(
   if (!client?.miningProfilesCollection) return;
 
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
   const inc: ProfileInc = {};
   const set: ProfileSet = { updatedAt: new Date() };
 
@@ -1029,7 +1029,7 @@ export async function effectiveHpMax(
       food: getFoodHpMaxBonus(p),
       guild: clubBuildingPct(cl, "dungeon_hp_max"),
       pet: 0,
-    }) + (worldEventPct("dungeon_hp_max") || 0)
+    }) + (worldEventPct(guildId as string, "dungeon_hp_max") || 0)
   );
 }
 
@@ -1061,7 +1061,7 @@ export async function enterDungeonHp(
   if (!client.miningProfilesCollection) return { ok: false as const, reason: "disabled" as const };
 
   const club = await getMemberClub(client, userId, guildId);
-  const staMaxV = staminaMax(member, club);
+  const staMaxV = staminaMax(guildId, member, club);
   const level = await getPlayerLevel(client, userId, guildId);
   let profile = await getOrCreate(client, userId, guildId);
 
@@ -1140,7 +1140,7 @@ export async function enterDungeonHp(
   // 亡靈制（斷劍王詛咒）反過來扣 dungeon ATK%（compute-on-read，過期即失效）。
   const dmgPct =
     clubBuildingPct(club, "dungeon_damage_pct") +
-    worldEventPct("dungeon_damage_pct") -
+    worldEventPct(guildId, "dungeon_damage_pct") -
     swordBreakService.undeadAtkPenaltyPct(profile);
   const baseAtk = playerAtk(profile);
   const atk = Math.max(1, Math.floor(baseAtk * (100 + dmgPct) / 100));
@@ -1154,7 +1154,7 @@ export async function enterDungeonHp(
     (wdef.def || 0) +
     (sdef.def || 0) +
     getFoodDefBonus(profile, (wdef.def || 0) + (sdef.def || 0)) +
-    (worldEventPct("dungeon_def") || 0); // 世界事件「鋼鐵防線」
+    (worldEventPct(guildId, "dungeon_def") || 0); // 世界事件「鋼鐵防線」
 
   let monster;
   let miniBossArg: {
@@ -1291,7 +1291,7 @@ export async function enterDungeonHp(
   }
 
   if (won) {
-    const legendaryDropPct = worldEventPct("dungeon_legendary_drop_pct");
+    const legendaryDropPct = worldEventPct(guildId, "dungeon_legendary_drop_pct");
     loot = rollLoot(profile, legendaryDropPct);
     const kind = loot.kind || loot.id;
     const mult = f.rewardMultiplier || 1;
@@ -1534,7 +1534,7 @@ export async function enterDungeonHp(
   // 事件 / 世界事件
   if (won) {
     (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-      .rollTrigger(client, "dungeon_clear", { theme: themeId, floor })
+      .rollTrigger(client, guildId, "dungeon_clear", { theme: themeId, floor })
       .catch(() => {});
   }
 
@@ -1631,7 +1631,7 @@ export async function getDungeonStatus(
   { userId, guildId, member }: { userId: string; guildId: string; member?: MemberLike }
 ) {
   const club = await getMemberClub(client, userId, guildId);
-  const staMaxV = staminaMax(member, club);
+  const staMaxV = staminaMax(guildId, member, club);
   const level = await getPlayerLevel(client, userId, guildId);
   const profile = await getOrCreate(client, userId, guildId);
   const st = resolveStamina(profile, staMaxV);

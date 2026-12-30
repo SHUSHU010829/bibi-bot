@@ -30,6 +30,7 @@ import type {
 } from "../../features/guildClub/warehouse/warehouseService";
 import type { BibiCommand } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
+import { isHomeGuild } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 「（可寄售 N）」是顯示用尾巴，玩家貼整行回來時要剝掉才對得上物品名
@@ -70,8 +71,9 @@ async function pickWarehouseItem(interaction: ChatInputCommandInteraction) {
 }
 
 // 公會指令類別白名單。Thread 走 parent channel 的 parentId（祖父類別）。
-// 空 / 未設定 → 不限制。
-function isChannelInAllowedCategory(channel: TextBasedChannel | null) {
+// 空 / 未設定 → 不限制。類別 ID 是主伺服器的，其他伺服器不限制。
+function isChannelInAllowedCategory(guildId: string | null, channel: TextBasedChannel | null) {
+  if (!isHomeGuild(guildId)) return true;
   const ids = guildClub?.allowedCategoryIds || [];
   if (ids.length === 0) return true;
   if (!channel) return false;
@@ -291,7 +293,7 @@ const command: BibiCommand = {
       });
     }
 
-    if (!isChannelInAllowedCategory(interaction.channel)) {
+    if (!isChannelInAllowedCategory(interaction.guildId, interaction.channel)) {
       const ids = guildClub?.allowedCategoryIds || [];
       const links = ids.map((id) => `<#${id}>`).join("、");
       return interaction.reply({
@@ -1030,7 +1032,7 @@ async function runDeposit(client: Client, interaction: ChatInputCommandInteracti
 
   if (result.large_announce) {
     guildClubAnnouncer
-      .announceLargeDeposit(client, {
+      .announceLargeDeposit(client, interaction.guildId as string, {
         userId: interaction.user.id,
         club: result.club,
         itemDefArg: result.item,

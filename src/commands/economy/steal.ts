@@ -138,19 +138,19 @@ const command: BibiCommand = {
           errorContainer(
             "🚨 失風被逮！",
             `你偷 ${target} 時失手，遭全鎮通緝。\n頭上賞金 **${result.bounty.toLocaleString()}** ${COIN_EMOJI}（已從你錢包凍結託管）。`,
-            "潛伏熬過時效可取回賞金；或用 /自首 花保釋金提早脫身。"
+            "潛伏熬過時效可取回賞金；或到 /通緝榜 按「自首」花保釋金提早脫身。"
           ),
         ],
         flags: MessageFlags.IsComponentsV2,
       });
       const announce = wantedAnnounceContainer(interaction.user.id, result.bounty, result.expiresAt);
-      const broadcasted = await broadcast(client, announce);
+      const broadcasted = await broadcast(client, interaction.guildId, announce);
       if (!broadcasted) {
         await (interaction.channel as SendableChannels | null)
           ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
-      theftBoard.refresh(client).catch(() => {});
+      theftBoard.refresh(client, interaction.guildId).catch(() => {});
     } catch (error) {
       logger.error(`/偷竊:\n${error}\n${errStack(error)}`);
       await interaction.editReply("🔧 偷竊失敗，請呼叫舒舒！").catch(() => {});
@@ -169,7 +169,7 @@ function stealErrorContainer(
       return errorContainer(
         "🚨 你正在通緝中",
         "身為在逃通緝犯還想偷東西？先把自己的事處理完。",
-        "用 /自首 或潛伏熬過通緝時效。"
+        "到 /通緝榜 按「自首」，或潛伏熬過通緝時效。"
       );
     case "parole": {
       const e = Math.floor(result.until / 1000);

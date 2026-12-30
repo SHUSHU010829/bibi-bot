@@ -100,7 +100,7 @@ function buildWelcomeContainer(room: {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        "-# 此訊息已釘選，隨時可從右上角釘選圖示找到關房按鈕；也可以用 /關房 指令。24 小時沒有動靜會自動封存。"
+        "-# 此訊息已釘選，隨時可從右上角釘選圖示找到關房按鈕；也可以用 /遊戲房 關。24 小時沒有動靜會自動封存。"
       )
     );
 }

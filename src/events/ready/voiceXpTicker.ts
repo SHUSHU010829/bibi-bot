@@ -8,6 +8,7 @@ import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import type { Client, VoiceBasedChannel } from "discord.js";
 import type { VoiceXpSession } from "../../types/client";
+import { isModuleEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function tickVoiceXp(client: Client) {
@@ -42,7 +43,8 @@ async function tickVoiceXp(client: Client) {
   }
 
   let ticks = 0;
-  for (const [, guildSessions] of sessionsByGuild) {
+  for (const [guildId, guildSessions] of sessionsByGuild) {
+    if (!isModuleEnabled(guildId, "economy")) continue;
     for (const { key, session } of guildSessions) {
       try {
         const guild = client.guilds.cache.get(session.guildId);

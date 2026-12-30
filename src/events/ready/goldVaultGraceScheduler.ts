@@ -115,7 +115,7 @@ function settledContainer(res: Extract<GraceAction, { action: "liquidated" }>) {
 
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      "-# 這筆入帳在 `/我的金流紀錄` 顯示為「🪙 金庫滿溢折現」。留在錢包的逼幣會計入每週累進財富稅，想少繳就把它花掉或轉出去。",
+      "-# 這筆入帳在 `/銀行 金流` 顯示為「🪙 金庫滿溢折現」。留在錢包的逼幣會計入每週累進財富稅，想少繳就把它花掉或轉出去。",
     ),
   );
   return c;

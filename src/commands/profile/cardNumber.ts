@@ -18,6 +18,7 @@ import type { BibiCommand } from "../../types/command";
 // 權限與驗證邏輯集中在 features/donation/customCardNumber.js，與背包彈窗共用。
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("卡號")

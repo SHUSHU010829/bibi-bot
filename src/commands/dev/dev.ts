@@ -52,6 +52,7 @@ const SLOT_PREVIEW_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

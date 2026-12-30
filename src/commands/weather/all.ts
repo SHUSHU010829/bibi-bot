@@ -57,6 +57,7 @@ function weatherEmoji(desc: string | null | undefined) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("全台天氣")
     .setDescription("查看全台今日天氣狀況 🌤️"),

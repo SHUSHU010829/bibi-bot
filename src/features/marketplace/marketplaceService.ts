@@ -2828,7 +2828,7 @@ async function _refundEscrow(client: Client, listing: ListingDoc): Promise<void>
       client,
       sellerId,
       `📬 你在市集的掛單 **#${listing.listing_id}** 退款時背包放不下，以下物品已暫存到信箱：\n${lines}\n` +
-        `請用 \`/信箱\` 領取（騰出背包空間後再領）。`,
+        `請用 \`/信箱 物品\` 領取（騰出背包空間後再領）。`,
     ).catch(() => {});
   }
 }

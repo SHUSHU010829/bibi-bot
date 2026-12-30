@@ -1,5 +1,7 @@
 // 盜賊系統按鈕：
 //   theft_hunt_<wantedUserId>  任何人可點 → 追捕該通緝犯（公開結果）
+//   theft_surrender            點的人要自首 → 先私人確認（保釋金扣了拿不回來）
+//   theft_surrender_confirm    確認自首
 //   theft_noto_<ownerId>       查看自己的惡名與戰績（owner 限定）
 //   theft_bank_<ownerId>       存款捷徑提示（owner 限定）
 import {
@@ -11,6 +13,8 @@ import * as theftService from "../../features/theft/theftService";
 import * as theftProfile from "../../features/theft/theftProfile";
 import {
   errorContainer,
+  surrenderConfirmContainer,
+  surrenderDeniedContainer,
   huntResultContainer,
   broadcast,
   fleeChaseContainer,
@@ -34,7 +38,8 @@ import { COIN_EMOJI } from "../../constants/coin";
 import logger = require("../../utils/logger");
 import { consume } from "../../utils/rateLimiter";
 import { errCode, errMessage, errStack } from "../../utils/errorInfo";
-import type { ButtonInteraction, Client, SendableChannels } from "discord.js";
+import type { ButtonInteraction, ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
+import surrender = require("../../commands/economy/surrender");
 
 import { displayNameOf } from "../../utils/memberRoles";
 
@@ -57,6 +62,21 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         .catch(() => {});
     }
 
+    if (id === "theft_surrender") {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const quote = await theftService.previewSurrender(client, {
+        guildId: interaction.guildId as string,
+        userId: interaction.user.id,
+      });
+      return interaction.editReply({
+        components: [quote.ok ? surrenderConfirmContainer(quote) : surrenderDeniedContainer(quote)],
+        flags: MessageFlags.IsComponentsV2,
+      });
+    }
+    if (id === "theft_surrender_confirm") {
+      return surrender.run(client, interaction as unknown as ChatInputCommandInteraction);
+    }
+
     // ── 追捕（公開）──
     if (id.startsWith("theft_hunt_")) {
       const wantedUserId = id.slice("theft_hunt_".length);
@@ -72,7 +92,7 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
       if (!result.ok) {
         const cdEpoch = "readyAt" in result ? Math.floor(result.readyAt / 1000) : 0;
         const map: Record<string, ErrorLines> = {
-          self: ["🪞 不能追捕自己", "自首請用 /自首。", null],
+          self: ["🪞 不能追捕自己", "要自首請按通緝榜上的「自首」。", null],
           not_wanted: ["🕊️ 對方已不在逃", "這名通緝犯已被處理或自首了。", "刷新 /通緝榜 看看還有誰。"],
           daily_limit: [
             "🕵️ 今日追捕次數已用完",
@@ -100,9 +120,9 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         });
       }
       const resultContainer = huntResultContainer(result, interaction.user.id, wantedUserId);
-      theftBoard.refresh(client).catch(() => {});
+      theftBoard.refresh(client, interaction.guildId).catch(() => {});
       // 追捕結果（逮捕成功 / 讓他跑了）都公開推到通緝廣播頻道，不再私訊複製一份給玩家
-      const announced = await broadcast(client, resultContainer);
+      const announced = await broadcast(client, interaction.guildId, resultContainer);
       if (announced) {
         return interaction.deleteReply().catch(() => {});
       }
@@ -236,8 +256,8 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         });
       }
       const announce = bountyAnnounceContainer(victimId, culpritId, result.bounty, result.expiresAt);
-      theftBoard.refresh(client).catch(() => {});
-      const broadcasted = await broadcast(client, announce);
+      theftBoard.refresh(client, interaction.guildId).catch(() => {});
+      const broadcasted = await broadcast(client, interaction.guildId, announce);
       if (!broadcasted) {
         await (interaction.channel as SendableChannels | null)
           ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
@@ -280,14 +300,14 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         const result = await theftService.catchDetective(client, { ...base, recoverable: amount });
         if (!result.ok) return show(errorContainer("🔧 追捕失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportCatchContainer(event, result));
-        broadcast(client, reportCatchBroadcast(event, ownerId, result)).catch(() => {});
+        broadcast(client, interaction.guildId, reportCatchBroadcast(event, ownerId, result)).catch(() => {});
         return;
       }
       if (action === "shreport") {
         const result = await theftService.selfHeistReport(client, { ...base, fee: amount });
         if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportSelfHeistContainer(result));
-        broadcast(client, reportSelfHeistBroadcast(ownerId, result)).catch(() => {});
+        broadcast(client, interaction.guildId, reportSelfHeistBroadcast(ownerId, result)).catch(() => {});
         return;
       }
       if (action === "shrecruit") {
@@ -298,7 +318,7 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         const result = await theftService.gambleBet(client, { ...base, fee: amount });
         if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportGambleContainer(result));
-        broadcast(client, reportGambleBroadcast(ownerId, result)).catch(() => {});
+        broadcast(client, interaction.guildId, reportGambleBroadcast(ownerId, result)).catch(() => {});
         return;
       }
       if (action === "betskip") {
@@ -314,7 +334,7 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
         });
         if (!result.ok) return show(errorContainer("🔧 操作失敗", "系統忙碌或未啟動。", "稍後再試。"));
         await show(reportMisidContainer(result));
-        broadcast(client, reportMisidBroadcast(ownerId, result)).catch(() => {});
+        broadcast(client, interaction.guildId, reportMisidBroadcast(ownerId, result)).catch(() => {});
         return;
       }
       return;
@@ -372,13 +392,13 @@ async function handleTheftButton(client: Client, interaction: ButtonInteraction)
       // 清白脫身 → 神不知鬼不覺，不廣播；被逮 → 公開通緝令 + 刷新看板
       if (result.outcome === "caught") {
         const announce = wantedAnnounceContainer(ownerId, result.bounty, result.expiresAt);
-        const broadcasted = await broadcast(client, announce);
+        const broadcasted = await broadcast(client, interaction.guildId, announce);
         if (!broadcasted) {
           await (interaction.channel as SendableChannels | null)
             ?.send({ components: [announce], flags: MessageFlags.IsComponentsV2 })
             .catch(() => {});
         }
-        theftBoard.refresh(client).catch(() => {});
+        theftBoard.refresh(client, interaction.guildId).catch(() => {});
       }
       return;
     }

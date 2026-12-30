@@ -1,4 +1,4 @@
-// /lotteryadmin — 開發者用樂透除錯工具。
+// /dev lottery — 開發者用樂透除錯工具。
 
 import {
   SlashCommandBuilder,
@@ -35,6 +35,7 @@ const TYPE_CHOICES = [
 ];
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()

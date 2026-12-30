@@ -56,7 +56,7 @@ function offerLines(offer: PendingTransfer): string {
   );
 }
 
-// 待收邀請訊息。DM 給收款人時 includeCancel=false（寄件方不在場，改用 /待收 取消）；
+// 待收邀請訊息。DM 給收款人時 includeCancel=false（寄件方不在場，改用 /信箱 待收 取消）；
 // 頻道退回情境 includeCancel=true 讓寄件方能就地取消。
 export function buildOfferContainer(
   offer: PendingTransfer,

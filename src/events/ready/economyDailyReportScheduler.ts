@@ -6,6 +6,7 @@ import { scanAllPairs, scanRings } from "../../features/economy/suspiciousTransf
 import { gameShortLabel } from "../../features/casino/gameLabels";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 每天 08:00 Asia/Taipei 在指定頻道播報：
@@ -329,17 +330,6 @@ async function runReport(client: Client) {
   const cfg = coinSystem?.dailyEconomyReport;
   if (!cfg?.enabled) return { sent: 0 };
   if (!client.coinTransactionsCollection) return { sent: 0 };
-  const channelId = cfg.channelId;
-  if (!channelId) {
-    logger.warn(`[ECON-REPORT] 未設定 channelId，跳過`);
-    return { sent: 0 };
-  }
-  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
-  if (!channel?.isTextBased?.()) {
-    logger.error(`[ECON-REPORT] 找不到頻道 ${channelId}`);
-    return { sent: 0 };
-  }
-
   const opts = {
     timezone: cfg.timezone || "Asia/Taipei",
     lookbackDays: cfg.lookbackDays ?? 7,
@@ -347,14 +337,18 @@ async function runReport(client: Client) {
     suspiciousLookbackHours: cfg.suspiciousLookbackHours ?? 24,
   };
 
-  const guilds = client.guilds.cache;
-  if (!guilds || guilds.size === 0) return { sent: 0 };
-
   const today = DateTime.now().setZone(opts.timezone).toFormat("yyyy-MM-dd");
 
   let sent = 0;
-  for (const [guildId, guild] of guilds) {
+  for (const { guildId, channelId } of channelTargets(client, "economyReport")) {
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) continue;
     try {
+      const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
+      if (!channel?.isTextBased?.()) {
+        logger.error(`[ECON-REPORT] 找不到頻道 ${channelId}`);
+        continue;
+      }
       const sections: string[] = [];
       sections.push(`🌅 **${guild.name} ｜ ${today} 經濟日報**`);
       sections.push(await buildDailyNetSection(client, guildId, opts));

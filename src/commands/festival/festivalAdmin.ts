@@ -66,6 +66,7 @@ async function runLantern(client: Client, interaction: ChatInputCommandInteracti
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("festival-admin")
     .setDescription("[ADMIN] 春節檔管理：試玩時鐘、下架燈謎")
@@ -104,7 +105,7 @@ const command: BibiCommand = {
       else if (sub.endsWith("-lantern")) reply = await runLantern(client, interaction, guildId);
       await interaction.editReply(reply);
     } catch (e) {
-      logger.error(`/festival-admin：\n${errStack(e) || e}`);
+      logger.error(`/伺服器管理 春節檔：\n${errStack(e) || e}`);
       await interaction.editReply(`❌ 執行失敗：${errMessage(e)}`).catch(() => {});
     }
   },

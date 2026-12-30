@@ -67,7 +67,7 @@ export interface DonationRecordDoc {
   /** 由 unmatched 補發而來 */
   resolvedFromUnmatched?: boolean;
   resolvedBy?: string;
-  /** /donation-admin direct 之類的人工補發 */
+  /** /dev donation direct 之類的人工補發 */
   manualGrantBy?: string;
   updatedAt?: Date;
 }
@@ -86,7 +86,7 @@ export interface UnmatchedDonationDoc {
   resolvedAt?: Date;
   resolvedBy?: string;
   resolveReason?: string;
-  /** dashboard 後台補發寫 resolveUserId，/donation-admin 寫 resolvedTo（同義） */
+  /** dashboard 後台補發寫 resolveUserId，/dev donation 寫 resolvedTo（同義） */
   resolveUserId?: string;
   resolvedTo?: string;
   note?: string;

@@ -23,6 +23,7 @@ import * as gameTitleService from "../../features/gameTitles/gameTitleService";
 import { plainifyUserMentions } from "../../utils/plainifyUserMentions";
 import { errMessage } from "../../utils/errorInfo";
 import type { Client, SendableChannels } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const TITLE_ID = "dungeon_conqueror";
@@ -100,7 +101,7 @@ async function announceConqueror(
   window: MonthWindow,
   dethroned: string[],
 ) {
-  const announceChannelId = gameTitleService.announceChannelId();
+  const announceChannelId = guildChannelId(guildId, "titles");
   if (!announceChannelId) return;
   const channel = (await client.channels.fetch(announceChannelId).catch((e) => {
     logger.warn(`[DUNGEON] 月榜公告頻道 ${announceChannelId} 取不到（頻道不存在或無權限）：${e?.message || e}`);

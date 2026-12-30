@@ -21,6 +21,7 @@ import logger = require("../../utils/logger");
 const MAX_LIST = 12;
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   ephemeral: true,
   data: new SlashCommandBuilder()
     .setName("我的稅務紀錄")

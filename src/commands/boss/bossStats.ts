@@ -23,6 +23,7 @@ function hpMultFor(source: BossSpawnSource) {
 }
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   devOnly: true,
 
   data: new SlashCommandBuilder()
@@ -48,9 +49,10 @@ const command: BibiCommand = {
       const hits = bossEngine.baseAttackLimitFor({ spawn_source: source });
       const forecast = await bossPlayerStats.forecast(client, guildId, source, hits);
       const { fights } = await bossPlayerStats.recentFights(client, guildId, null, 5);
+      const killMs = await bossPlayerStats.killDurations(client, fights.map((f) => f.boss_id));
       return interaction.editReply({
         components: [
-          bossView.buildBossStatsReportContainer({ guild: interaction.guild, source, scaled, forecast, fights }),
+          bossView.buildBossStatsReportContainer({ guild: interaction.guild, source, scaled, forecast, fights, killMs }),
         ],
         flags: MessageFlags.IsComponentsV2,
       });

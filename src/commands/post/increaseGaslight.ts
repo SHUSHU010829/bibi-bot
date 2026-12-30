@@ -5,6 +5,7 @@ import type { BibiCommand } from "../../types/command";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("新增情勒文")
     .setDescription("擴增情勒文庫存")

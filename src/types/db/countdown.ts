@@ -11,6 +11,8 @@ export interface CountdownDoc {
   guildId: string;
   channelId: string;
   createdBy: string;
+  /** 一般玩家建立的：播報時不標記任何人，並署名建立者。 */
+  byPlayer?: boolean;
   title: string;
   description: string;
   targetAt: Date;

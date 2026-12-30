@@ -36,7 +36,7 @@ export async function notifyNewApplication(
         value: message ? message.slice(0, 1000) : "（未填）",
       })
       .setFooter({
-        text: "用 /公會 資訊 點「待審 N」按鈕處理｜不想再收到提醒？/通知設定 即可關閉",
+        text: "用 /公會 資訊 點「待審 N」按鈕處理｜不想再收到提醒？/設定 通知 即可關閉",
       });
 
     await user.send({ embeds: [embed] }).catch(() => {});
@@ -82,7 +82,7 @@ export async function notifyLeaverCooldown(
       });
     }
 
-    embed.setFooter({ text: "不想再收到提醒？/通知設定 即可關閉" });
+    embed.setFooter({ text: "不想再收到提醒？/設定 通知 即可關閉" });
 
     await user.send({ embeds: [embed] }).catch(() => {});
   } catch (e) {
@@ -124,7 +124,7 @@ export async function notifyManagersOfLeave(
           .setTitle("👋 公會成員退出")
           .setDescription(`<@${leaverId}> 退出了你的公會「${clubName}」`)
           .setFooter({
-            text: "不想再收到提醒？/通知設定 即可關閉",
+            text: "不想再收到提醒？/設定 通知 即可關閉",
           });
 
         await user.send({ embeds: [embed] }).catch(() => {});

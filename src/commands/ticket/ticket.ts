@@ -11,6 +11,7 @@ import voteHandler = require("../../features/ticket/handlers/vote");
 import type { BibiCommand } from "../../types/command";
 
 const command: BibiCommand = {
+  subcommandOnly: true,
   data: new SlashCommandBuilder()
     .setName("ticket")
     .setDescription("[ADMIN] 建議票務、提案投票管理 🎫")

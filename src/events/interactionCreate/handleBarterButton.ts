@@ -28,6 +28,7 @@ import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client } from "discord.js";
 
 import type { LooseResult } from "../../types/serviceResult";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 失敗訊息表：標題、說明、提示
@@ -45,16 +46,17 @@ async function handleBarterButton(client: Client, interaction: ButtonInteraction
   if (!interaction.customId?.startsWith("barter_")) return;
 
   // 頻道守門（遊戲房豁免，與指令層 / 全域頻道分流一致）
+  const barterChannelId = guildChannelId(interaction.guildId, "barter");
   if (
-    barter?.allowedChannelId &&
-    interaction.channelId !== barter.allowedChannelId &&
+    barterChannelId &&
+    interaction.channelId !== barterChannelId &&
     !isGameRoom(interaction.channelId)
   ) {
     return interaction.reply({
       components: [
         errorContainer(
           "🚫 這裡不能操作交易所",
-          `請到 <#${barter.allowedChannelId}> 操作 \`/交易所\`。`,
+          `請到 <#${barterChannelId}> 操作交易所掛單。`,
           "限定頻道是為了讓交易資訊集中",
         ),
       ],
@@ -113,7 +115,7 @@ async function handleAccept(client: Client, interaction: ButtonInteraction, list
   const existing = await barterService.getListing(client, interaction.guildId as string, listingId);
   if (!existing) {
     return interaction.editReply({
-      components: [errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "用 `/交易所 列表` 重新整理")],
+      components: [errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "物物交換已併到 `/市集`")],
       flags: MessageFlags.IsComponentsV2,
     });
   }
@@ -205,7 +207,7 @@ async function handleConfirmAccept(client: Client, interaction: ButtonInteractio
 
 function acceptErrorOf(result: AcceptFail, listingId: number) {
   if (result.reason === "not_found") {
-    return errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "用 `/交易所 列表` 重新整理");
+    return errorContainer("❌ 找不到掛單", `編號 #${listingId} 不存在或已下架。`, "物物交換已併到 `/市集`");
   }
   if (result.reason === "not_active") {
     return errorContainer("❌ 已被接走", "這筆交易已經成交或取消。", "看看其他掛單吧");
@@ -283,7 +285,7 @@ async function handlePage(client: Client, interaction: ButtonInteraction) {
   if (interaction.user.id !== viewerId) {
     return interaction.reply({
       components: [
-        errorContainer("❌ 不是你的列表", "這個列表是別人開的。", "用 `/交易所 列表` 自己開一份"),
+        errorContainer("❌ 不是你的列表", "這個列表是別人開的。", "物物交換已併到 `/市集`"),
       ],
       flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
     });

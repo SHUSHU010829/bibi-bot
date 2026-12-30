@@ -162,7 +162,7 @@ const command: BibiCommand = {
           `🎁 已預扣 **${label} ×${qty}**，等待 <@${offer.recipient_id}> 收下。\n` +
           `${deliveredLine}\n` +
           `・今日贈送次數：${usedToday}/${dailyMax}\n` +
-          `・對方 24 小時內未回覆、或按下拒收，物品與次數都會退還。用 \`/待收\` 查看狀態或取消。`,
+          `・對方 24 小時內未回覆、或按下拒收，物品與次數都會退還。用 \`/信箱 待收\` 查看狀態或取消。`,
         allowedMentions: { users: [] },
       });
     } catch (error) {
@@ -201,7 +201,7 @@ async function deliverOrFallback(
     await pendingTransferService.setOfferMessage(client, offer.offer_id, msg.channelId, msg.id, false);
     return `・對方關閉私訊，已改在此頻道通知 <@${offer.recipient_id}>。`;
   } catch (_) {
-    return `・⚠️ 無法私訊也無法在頻道通知對方，請用 \`/待收\` 取消取回。`;
+    return `・⚠️ 無法私訊也無法在頻道通知對方，請用 \`/信箱 待收\` 取消取回。`;
   }
 }
 
