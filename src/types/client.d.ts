@@ -18,6 +18,7 @@ import type {
   VoiceSession,
   RecommendationDoc,
   FreeGamePushedDoc,
+  ScheduledPostDoc,
   TwitchLiveStateDoc,
   InviteCacheDoc,
   InviteRecordDoc,
@@ -352,6 +353,8 @@ declare module "discord.js" {
     stockTransactionsCollection: Collection<StockTransactionDoc>;
     /** StockTreasury */
     stockTreasuryCollection: Collection<StockTreasuryDoc>;
+    /** ScheduledPosts */
+    scheduledPostsCollection: Collection<ScheduledPostDoc>;
     /** SuggestionPanels */
     suggestionPanelsCollection: Collection<SuggestionPanelsDoc>;
     /** SurveyResponses */
