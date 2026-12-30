@@ -1,4 +1,4 @@
-// 網站說明文件是客服回答玩法細節的唯一依據：沒有公開在網站上的設定，模型根本拿不到。
+// 網站說明文件是客服回答玩法數值的唯一依據：沒有公開在網站上的設定，模型根本拿不到。
 import axios from "axios";
 
 import { support } from "../../config";
@@ -19,6 +19,8 @@ export interface DocPage {
 
 interface Section {
   path: string;
+  title: string;
+  heading: string;
   text: string;
   grams: Set<string>;
   titleGrams: Set<string>;
@@ -29,9 +31,24 @@ let loadedAt = -Infinity;
 let loadFailed = false;
 let loading: Promise<void> | null = null;
 
+const { paths: secretPaths, pattern } = support.siteDocs.secrets;
+const SECRET = new RegExp(pattern);
+
+/** 賭場賠率雖然寫在網站，客服也不能講：整段或整行拿掉，模型就無從說溜嘴。 */
+function withoutSecrets(page: DocPage): DocPage {
+  if (!secretPaths.some((p) => page.path === p || page.path.startsWith(`${p}/`))) return page;
+  const content = page.content
+    .split(/^(?=#{1,4} )/m)
+    .filter((part) => !SECRET.test(part.split("\n", 1)[0]) || part.startsWith("# "))
+    .map((part) => part.split("\n").filter((line) => line.startsWith("# ") || !SECRET.test(line)).join("\n"))
+    .join("");
+  return { ...page, content };
+}
+
 /** 依標題切段，太長的頁面才不會整頁塞進提示裡。 */
 export function splitPages(pages: DocPage[]): Section[] {
   return pages
+    .map(withoutSecrets)
     .filter((p) => !support.siteDocs.exclude.includes(p.path))
     .flatMap((page) =>
       page.content
@@ -42,6 +59,8 @@ export function splitPages(pages: DocPage[]): Section[] {
           const heading = body.slice(0, body.indexOf("\n")).replace(/^#+ /, "");
           return {
             path: page.path,
+            title: page.title,
+            heading,
             text: `【${page.title}】\n${clip(body, support.siteDocs.maxSectionLength)}`,
             grams: bigrams(body),
             titleGrams: bigrams(`${page.title} ${heading}`),
@@ -92,7 +111,11 @@ export function isPageAvailable(path: string, knowledge: Knowledge): boolean {
 /** 挑出和問題最相關的段落，總長不超過設定的上限。 */
 export function pickSections(question: string, knowledge: Knowledge, everything: Section[]): string {
   const all = everything.filter((s) => isPageAvailable(s.path, knowledge));
-  const asked = bigrams(question);
+  // 玩家常打錯字或用別的說法，補上網站用的名稱才找得到
+  const known = Object.entries(support.aliases)
+    .filter(([, words]) => words.some((w) => question.includes(w)))
+    .map(([name]) => name);
+  const asked = bigrams([question, ...known].join(" "));
   const relatedPaths = new Set(
     findByKeyword(question, knowledge).matches.map((e) => docFor(e.path)?.url.slice(support.docsBaseUrl.length)),
   );
@@ -120,6 +143,42 @@ export function pickSections(question: string, knowledge: Knowledge, everything:
     .filter(({ s }) => s.text.length <= left && ((left -= s.text.length), true))
     .map(({ s }) => s.text)
     .join("\n\n");
+}
+
+/** 全部說明頁的目錄，讓模型在段落不夠時指定要看哪一頁。 */
+export function pageIndex(knowledge: Knowledge, all: Section[]): string {
+  const pages = new Map<string, { title: string; headings: string[] }>();
+  for (const s of all) {
+    if (!isPageAvailable(s.path, knowledge)) continue;
+    const page = pages.get(s.path) ?? { title: s.title, headings: [] };
+    if (s.heading !== s.title) page.headings.push(s.heading);
+    pages.set(s.path, page);
+  }
+  return [...pages].map(([path, p]) => `${path}：${p.title}（${p.headings.join("、")}）`).join("\n");
+}
+
+export function readPages(paths: string[], knowledge: Knowledge, all: Section[]): string {
+  const wanted = [...new Set(paths)].slice(0, support.siteDocs.maxReadPages);
+  const text = wanted
+    .flatMap((path) => all.filter((s) => s.path === path && isPageAvailable(path, knowledge)))
+    .map((s) => s.text)
+    .join("\n\n");
+  return clip(text, support.siteDocs.maxReadLength);
+}
+
+export interface QuestionDocs {
+  excerpts: string;
+  index: string;
+  read: (paths: string[]) => string;
+}
+
+export async function docsForQuestion(question: string, knowledge: Knowledge): Promise<QuestionDocs> {
+  const all = await loadSections();
+  return {
+    excerpts: pickSections(question, knowledge, all),
+    index: pageIndex(knowledge, all),
+    read: (paths) => readPages(paths, knowledge, all),
+  };
 }
 
 export const relevantDocs = async (question: string, knowledge: Knowledge): Promise<string> =>

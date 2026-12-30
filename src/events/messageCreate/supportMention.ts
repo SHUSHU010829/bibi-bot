@@ -6,7 +6,7 @@ import { guildCommandIds } from "../../features/guildSettings/commandRegistry";
 import { answerQuestion } from "../../features/support/aiAnswer";
 import { isSupportOpen } from "../../features/support/apiKey";
 import { isAiAvailable } from "../../features/support/claude";
-import { relevantDocs } from "../../features/support/docs";
+import { docsForQuestion } from "../../features/support/docs";
 import { findByKeyword } from "../../features/support/keywordAnswer";
 import { buildKnowledge } from "../../features/support/knowledge";
 import { takeQuestion } from "../../features/support/limits";
@@ -36,7 +36,7 @@ async function answer(message: Message, question: string) {
   const ids = await guildCommandIds(message.guild);
   if (isAiAvailable(message.guildId!)) {
     if ("sendTyping" in message.channel) await message.channel.sendTyping().catch(() => {});
-    const result = await answerQuestion(message.guildId!, question, knowledge, await relevantDocs(question, knowledge));
+    const result = await answerQuestion(message.guildId!, question, knowledge, await docsForQuestion(question, knowledge));
     if (result?.chat) return buildChatText(result, knowledge, ids);
     if (result) return buildAiContainer(result, knowledge, ids);
   }
