@@ -33,7 +33,7 @@
     "siteDocs": {
       "url": "https://bibi.shushu.tw/docs-content.json",
       "exclude": ["/admin-commands"],
-      "homeOnly": ["/community", "/twitch-perks", "/server-features"],
+      "homeOnly": ["/community", "/casino/bingo-hall", "/twitch-perks", "/server-features"],
       "refreshMinutes": 360,
       "retryMinutes": 10,
       "maxSectionLength": 4000,
