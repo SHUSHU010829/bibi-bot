@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as config from "../../../config";
 import { buildInfoContainer } from "../guildClubView";
-import { isGuildShopLive, nextRotation, shelfOf, shopWeek } from "./shelf";
+import { guildShopOpenAt, isGuildShopLive, nextRotation, shelfOf, shopWeek } from "./shelf";
 import { buildShop } from "./guildShopView";
 import type { ShopState } from "./guildShopService";
 
@@ -14,8 +14,14 @@ const club = (id: string) => ({ guild_club_id: id, guildId: config.serverId });
 const count = (node: any): number =>
   1 + (node.components || []).reduce((sum: number, c: any) => sum + count(c), 0);
 
-test("沒有排開張時間就不開", () => {
-  assert.equal(isGuildShopLive(), false);
+test("開張時間看得懂，沒排時間就不開", () => {
+  assert.notEqual(guildShopOpenAt(), null);
+  process.env.GUILD_SHOP_OPEN_AT = "never";
+  try {
+    assert.equal(isGuildShopLive(), false);
+  } finally {
+    delete process.env.GUILD_SHOP_OPEN_AT;
+  }
 });
 
 test("每週三樣、恰好一樣公會限定，同一週內不變", () => {

@@ -109,7 +109,7 @@ docker exec bbbot node dist/scripts/townMigrate.js
 
 ### 公會商店與我請客
 
-兩個功能預設關著（`config/guild_shop.json`、`config/feast.json` 的 `openAt` 是 `never`）。要試玩就在 `.env.test` 加：
+公會商店 2027/1/22 12:00 自動開張（`config/guild_shop.json` 的 `openAt`）。我請客預定 2/26，`config/feast.json` 先留 `never`：一填時間指令就會註冊，等上線前那次部署再填。要試玩就在 `.env.test` 加：
 
 ```bash
 GUILD_SHOP_OPEN_AT=2026-01-01T00:00:00+08:00

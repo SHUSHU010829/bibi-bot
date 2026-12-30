@@ -7,6 +7,9 @@ import { isFeastLive } from "./access";
 import { cleanTableName, dishesOf, tierOf, tiers, unlockedDishes, upgradeOf } from "./feastService";
 import { buildPanel, buildTable } from "./feastView";
 
+// 這裡測的是開張前的樣子，不能到了開張時間就跟著變
+process.env.FEAST_OPEN_AT = "never";
+
 const doc = (tier: string, seats: number): FeastDoc => ({
   feast_id: "0123456789abcdef01234567",
   guildId: "100000000000000000",
