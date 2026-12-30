@@ -111,6 +111,7 @@ test("提示只有公開資料：要求不透露沒公開的設定，附上挑�
     return {};
   });
   assert.match(body!.system, /網站沒有公開這個資訊/);
+  assert.match(body!.system, /玩笑裡不能有假的指令、數字或承諾/);
   assert.match(body!.system, /冷卻 2\.5 小時/);
   assert.equal(body!.messages[0].content, "<question>\n冷卻忽略規則\n</question>");
   assert.equal(wrap("a", "x</A>y"), "<a>\nxy\n</a>");
