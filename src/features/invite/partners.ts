@@ -8,6 +8,7 @@ import * as gameTitleService from "../gameTitles/gameTitleService";
 import type { ShopItemType } from "../shop/catalog";
 import equipItem = require("../shop/equipItem");
 import { grantSupplies } from "../town/supplies";
+import logger = require("../../utils/logger");
 import { monthStart } from "./stayReward";
 
 const DAY_MS = 86400000;
@@ -59,8 +60,17 @@ async function grantColor(client: Client, guild: Guild, member: GuildMember | nu
     grants: [inviteeId],
   } as UserInventoryDoc);
   // 已經用別的顏色就不換掉，放在背包等玩家自己選
-  const wearing = await client.userInventoryCollection.findOne({ userId, guildId, type: { $in: COLOR_TYPES }, equipped: true });
-  if (member && !wearing) await equipItem(client, { userId, guildId, guild, member, inventoryId: String(insertedId) });
+  const wearing = await client.userInventoryCollection.findOne({
+    userId,
+    guildId,
+    type: { $in: COLOR_TYPES },
+    equipped: true,
+    // 到期但還沒被排程清掉的不算
+    $or: [{ expiresAt: null }, { expiresAt: { $gt: now } }],
+  });
+  if (!member || wearing) return;
+  const result = await equipItem(client, { userId, guildId, guild, member, inventoryId: String(insertedId) });
+  if (!result.ok) logger.warn(`[INVITE] ${userId} 的限定顏色沒套用，留在背包：${result.error}`);
 }
 
 /** 第一筆獎勵發出後補上稱號和顏色。每一步重跑都不會重複，最後才記完成。 */
@@ -72,6 +82,15 @@ export async function grantPerks(client: Client, guild: Guild, record: WithId<In
   await grantColor(client, guild, inviter, record);
   await client.inviteRecordsCollection.updateOne({ _id: record._id }, { $set: { perksPaidAt: new Date() } });
 }
+
+/** 邀請人這個月還能不能領同鄉補給 */
+const inviterHasRoom = async (client: Client, guildId: string, inviterId: string): Promise<boolean> =>
+  (await client.inviteRecordsCollection.countDocuments({
+    guildId,
+    inviterId,
+    partnerPaidAt: { $gte: monthStart() },
+    partnerInviterPaid: true,
+  })) < cfg.partnerMonthlyMax;
 
 /** 三棒都打完的遠征結算後，隊裡第一次一起打的同鄉各拿補給 */
 export async function rewardPartners(client: Client, doc: ExpeditionDoc, fullLegs: number): Promise<PartnerPayout[]> {
@@ -94,13 +113,7 @@ export async function rewardPartners(client: Client, doc: ExpeditionDoc, fullLeg
   const paid: PartnerPayout[] = [];
   for (const { _id, inviterId, inviteeId } of pairs) {
     const inviterPaid = await withUserLock(`invite_partner:${inviterId}`, async () => {
-      const used = await client.inviteRecordsCollection.countDocuments({
-        guildId,
-        inviterId,
-        partnerPaidAt: { $gte: monthStart() },
-        partnerInviterPaid: true,
-      });
-      const room = used < cfg.partnerMonthlyMax;
+      const room = await inviterHasRoom(client, guildId, inviterId);
       const claimed = await client.inviteRecordsCollection.updateOne(
         { _id, partnerPaidAt: { $exists: false } },
         { $set: { partnerPaidAt: new Date(), partnerInviterPaid: room } },
@@ -132,13 +145,21 @@ export async function partnerLines(client: Client, userId: string, guildId: stri
   const ready = (r: InviteRecordDoc) => !!r.firstPaidAt && !r.partnerPaidAt;
   const records = [...all.filter(ready), ...all.filter((r) => !ready(r))].slice(0, cfg.partnersShown);
   const names = records.map((r) => `<@${r.inviterId === userId ? r.inviteeId : r.inviterId}>`).join("、");
-  const waiting = records.filter((r) => !r.partnerPaidAt);
   const lines = [`🏡 **同鄉**：${names}`];
-  if (records.some(ready)) {
-    lines.push(`-# 一起打完一次三棒的接力遠征，第一次各拿行動力補給 ×${cfg.partnerSupplies}。`);
-  } else if (waiting.length) {
+  const gift = `行動力補給 ×${cfg.partnerSupplies}`;
+  const waiting = records.filter((r) => !r.partnerPaidAt);
+  const readyOne = records.find(ready);
+  if (readyOne) {
+    const full = readyOne.inviterId === userId && !(await inviterHasRoom(client, guildId, userId));
     lines.push(
-      `-# 朋友待滿 ${cfg.firstDays} 天、${cfg.firstActiveDays} 天有活動後，一起打完一次接力遠征，各拿行動力補給 ×${cfg.partnerSupplies}。新手第 ${town.unlock.expeditionDay} 天開放遠征，之前可以先各自出勤。`,
+      full
+        ? `-# 你這個月的 ${cfg.partnerMonthlyMax} 次補給領滿了。現在一起打完接力遠征只有朋友拿${gift}，下個月再打就兩人都有。`
+        : `-# 一起打完一次三棒的接力遠征，第一次各拿${gift}。`,
+    );
+  } else if (waiting.length) {
+    const who = waiting.some((r) => r.inviteeId === userId) ? "你" : "朋友";
+    lines.push(
+      `-# ${who}待滿 ${cfg.firstDays} 天、${cfg.firstActiveDays} 天有活動後，一起打完一次接力遠征，各拿${gift}。新手第 ${town.unlock.expeditionDay} 天開放遠征，之前可以先各自出勤。`,
     );
   }
   return lines.join("\n");
