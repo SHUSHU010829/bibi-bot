@@ -61,6 +61,7 @@ import townJson from "./town.json";
 import comebackJson from "./comeback.json";
 import townGateJson from "./townGate.json";
 import guildSettingsJson from "./guildSettings.json";
+import scheduledPostsJson from "./scheduledPosts.json";
 
 export const {
   normalChannelId,
@@ -138,3 +139,4 @@ export const { town } = townJson;
 export const { comeback } = comebackJson;
 export const { townGate } = townGateJson;
 export const { guildSettings } = guildSettingsJson;
+export const { scheduledPosts } = scheduledPostsJson;

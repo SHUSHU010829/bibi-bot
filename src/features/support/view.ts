@@ -36,11 +36,19 @@ function addDocButtons(container: ContainerBuilder, entries: CommandEntry[]) {
 
 const commandLine = (ids: CommandIds) => (e: CommandEntry) => `▸ ${mentionPath(ids, e)}　${e.description}`;
 
-function answerContainer(result: AiAnswer, knowledge: Knowledge, ids: CommandIds) {
-  const answer = result.answer.replace(/`(\/[^`]+)`/g, (whole, path: string) => {
+/** 把回答裡的指令換成可以點的指令 */
+const withMentions = (answer: string, knowledge: Knowledge, ids: CommandIds) =>
+  answer.replace(/`(\/[^`]+)`/g, (whole, path: string) => {
     const match = matchPath(knowledge, path);
     return match?.exact ? mentionPath(ids, match.entry) : whole;
   });
+
+/** 閒聊就像一般人回訊息：純文字，不附指令清單、按鈕與說明 */
+export const buildChatText = (result: AiAnswer, knowledge: Knowledge, ids: CommandIds) =>
+  withMentions(result.answer, knowledge, ids);
+
+function answerContainer(result: AiAnswer, knowledge: Knowledge, ids: CommandIds) {
+  const answer = withMentions(result.answer, knowledge, ids);
   const container = new ContainerBuilder().setAccentColor(ANSWER_COLOR).addTextDisplayComponents(text(answer));
   if (result.commands.length) {
     container
