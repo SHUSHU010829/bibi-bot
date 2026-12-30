@@ -9,6 +9,7 @@ import {
 import * as config from "../../config";
 import type { GuildSettingsDoc } from "../../types/db";
 import { catalog, commandChannelsByKey, channelsByKey, modulesByKey, rolesByKey, type ChannelDef } from "./catalog";
+import { describeSupportKey } from "../support/apiKey";
 import { getSettings, homeChannelId, isHomeGuild, type GuildSettingsInput } from "./service";
 
 const TEXT_TYPES: ChannelType[] = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
@@ -99,7 +100,7 @@ export function describeSettings(guild: Guild, member: GuildMember) {
       // 只反映自己的開關；依賴的功能沒開時由畫面說明，才不會一存檔就把原本的選擇洗掉
       enabled: saved.modules?.[m.key] ?? (home || m.defaultEnabled),
     })),
-    channels: visibleChannels.map((c) => ({
+    channels: visibleChannels.filter((c) => home || !c.homeOnly).map((c) => ({
       key: c.key,
       module: c.module,
       name: c.name,
@@ -128,6 +129,7 @@ export function describeSettings(guild: Guild, member: GuildMember) {
         [],
     })),
     maxCommandChannels: catalog.maxCommandChannels,
+    supportKey: describeSupportKey(guild.id),
     options: {
       channels,
       roles: guild.roles.cache
@@ -175,7 +177,7 @@ export function validateSettings(guild: Guild, member: GuildMember, body: unknow
 
   for (const [key, id] of Object.entries(channels as Record<string, unknown>)) {
     const def = channelsByKey.get(key);
-    if (!def || def.hidden) return fail("通知頻道的內容不正確，請重新整理頁面。");
+    if (!def || def.hidden || (def.homeOnly && !isHomeGuild(guild.id))) return fail("通知頻道的內容不正確，請重新整理頁面。");
     if (id === null) {
       value.channels[key] = null;
       continue;
