@@ -14,6 +14,7 @@ import type {
   WorldEventRewards,
   WorldEventState,
 } from "../../types/db";
+import { isTownLive } from "../town/access";
 import { errMessage } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
@@ -25,6 +26,8 @@ export interface WorldEventDefConfig {
   emoji?: string;
   color?: number;
   description?: string;
+  /** 開鎮後效果不同時改用這段 */
+  townDescription?: string;
   /** 物資 id → 目標量 */
   requirements?: Record<string, number>;
   /** 物資 id → 每人每日上限 */
@@ -69,6 +72,8 @@ const eventDefs = (): WorldEventDefConfig[] =>
   (cfg().events || []) as unknown as WorldEventDefConfig[];
 export const eventDef = (id: string): WorldEventDefConfig | null =>
   eventDefs().find((e) => e.id === id) || null;
+export const descriptionOf = (event: { event_id: string; description?: string | null }): string =>
+  (isTownLive() && eventDef(event.event_id)?.townDescription) || event.description || "";
 export const allEventIds = () => eventDefs().map((e) => e.id);
 
 export const collectWindowMs = () => (cfg().donation?.collectWindowHours || 24) * 3600 * 1000;

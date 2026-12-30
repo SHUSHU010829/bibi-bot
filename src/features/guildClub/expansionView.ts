@@ -17,7 +17,7 @@ import * as guildClubService from "./guildClubService";
 import * as forgeService from "./forgeService";
 import * as buildingService from "./buildingService";
 import * as banquetService from "./banquetService";
-import { formatBanquetBuff, formatBuff } from "../buff/buffLabels";
+import { formatBanquetBuff, formatBuildingBuff } from "../buff/buffLabels";
 import { itemEmojiOf, itemName } from "./warehouse/warehouseSettings";
 import type { GuildClub, GuildClubBanquet } from "../../types/db";
 import type { InventoryEntry } from "./warehouse/warehouseService";
@@ -42,9 +42,10 @@ const formatCost = (cost: Record<string, number> | null | undefined) => {
   return out.join("・");
 };
 
-const formatBuffList = (
-  buffs: Array<{ type: string; value: number }> | null | undefined,
-) => (buffs || []).map((b) => formatBuff(b.type, b.value)).join("・");
+const formatBuildingBuffs = (row: {
+  level: number;
+  buffs?: Array<{ type: string; value: number }> | null;
+}) => (row.buffs || []).map((b) => formatBuildingBuff(b.type, b.value, row.level)).join("・");
 
 const formatBanquetBuffs = (buffs: Array<{ type: string; value: number }> | null | undefined) =>
   (buffs || []).map((b) => formatBanquetBuff(b.type, b.value)).join("・");
@@ -329,13 +330,13 @@ function buildBuildingsPanel({
 
     if (current) {
       if (current.buffs)
-        lines.push(`-# 當前效果：${formatBuffList(current.buffs)}`);
+        lines.push(`-# 當前效果：${formatBuildingBuffs(current)}`);
       if (current.capacity_bonus)
         lines.push(`-# 當前倉庫容量：每物品 +${current.capacity_bonus}（累計）`);
     }
     if (next) {
       lines.push(`下一級需求：${formatCost(next.cost)}`);
-      if (next.buffs) lines.push(`-# 升級後效果：${formatBuffList(next.buffs)}`);
+      if (next.buffs) lines.push(`-# 升級後效果：${formatBuildingBuffs(next)}`);
       if (next.capacity_bonus)
         lines.push(`-# 升級後再 +${next.capacity_bonus} 容量`);
       const lacks: string[] = [];
@@ -694,7 +695,7 @@ function buildBuildingUpgradeSuccess({
   const def = buildingService.kindDef(kind)!;
   const row = buildingService.levelRow(kind, toLevel);
   let effect = "";
-  if (row?.buffs) effect = `\n新效果：${formatBuffList(row.buffs)}`;
+  if (row?.buffs) effect = `\n新效果：${formatBuildingBuffs(row)}`;
   if (row?.capacity_bonus)
     effect = `\n新效果：每物品倉庫容量 +${row.capacity_bonus}（本級）`;
   c.addTextDisplayComponents(

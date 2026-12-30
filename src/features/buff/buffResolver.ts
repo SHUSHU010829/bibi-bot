@@ -392,6 +392,8 @@ export async function summary(
           bossAttackLimitBonus: guildBossAttackLimitBonus,
           miningCooldownPct: guildMiningCdPct,
           fishingCooldownPct: guildFishingCdPct,
+          mineLevel: gc.club.buildings?.mine || 0,
+          harborLevel: gc.club.buildings?.harbor || 0,
           dungeonDamagePct: guildDungeonDmgPct,
           critRatePct: guildCritPct,
           bossDamagePct: guildBossDmgPct,

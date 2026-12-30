@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Client } from "discord.js";
-import { formatBanquetBuff } from "../../buff/buffLabels";
+import { formatBanquetBuff, formatBuildingBuff, formatWorldEventBuff } from "../../buff/buffLabels";
 import { foodBuffLabel } from "../../fishing/cookService";
+import { descriptionOf } from "../../worldEvent/worldEventService";
 import { isReplacedComponent } from "../cutover";
 import { waterHasteBonus } from "./gather";
 
@@ -59,6 +60,24 @@ test("釣魚冷卻類效果開鎮後改寫成水域收穫，開鎮前照舊", ()
     assert.equal(formatBanquetBuff("fishing_cooldown_pct", 10), "水域出勤收穫 +10%");
     assert.equal(foodBuffLabel(porridge), "水域出勤收穫 +15%（90 分鐘，煤炭烤製）");
     assert.equal(isReplacedComponent("fish_bait_auto_1"), false);
+  } finally {
+    live(false);
+  }
+});
+
+test("公會建築與世界事件的冷卻加成，開鎮後顯示實際效果", () => {
+  const current = { event_id: "ocean_current", description: "全服釣魚冷卻縮短。" };
+  live(false);
+  assert.equal(formatBuildingBuff("mining_cooldown_pct", 15, 3), "挖礦冷卻 -15%");
+  assert.equal(formatWorldEventBuff("fishing_cooldown_pct", 20), "釣魚冷卻 -20%");
+  assert.equal(descriptionOf(current), current.description);
+  live(true);
+  try {
+    assert.equal(formatBuildingBuff("mining_cooldown_pct", 15, 3), "礦坑出勤收穫 +10%");
+    assert.equal(formatBuildingBuff("fishing_cooldown_pct", 5, 1), "水域出勤收穫 +3%");
+    assert.equal(formatBuildingBuff("crit_rate_pct", 5, 1), "暴擊率 +5%");
+    assert.equal(formatWorldEventBuff("fishing_cooldown_pct", 20), "水域出勤風險降一級");
+    assert.doesNotMatch(descriptionOf(current), /冷卻/);
   } finally {
     live(false);
   }

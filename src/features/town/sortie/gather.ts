@@ -102,12 +102,13 @@ export async function gatherMine(client: Client, input: GatherInput): Promise<Ga
   let broke = false;
 
   for (let i = 0; i < actions; i += 1) {
-    const buff = potions > 0 ? buffs.potion : buffs.plain;
+    // 深層礦脈不看幸運，不消耗幸運藥水與料理次數
+    const buff = !deep && potions > 0 ? buffs.potion : buffs.plain;
     if (buff.consume.usePotion) {
       potions -= 1;
       potionsUsed += 1;
     }
-    if (buff.foodLuckBonus > 0) foodUses += 1;
+    if (!deep && buff.foodLuckBonus > 0) foodUses += 1;
 
     const deepRoll = deep ? deepMineService.rollDeep(gc.buffsByType.deep_mining_luck_pct || 0) : null;
     const ore = deepRoll?.ore ?? rollOre(buff.luckBonus, rare, hot, input.rareMult);
@@ -156,7 +157,10 @@ export async function gatherMine(client: Client, input: GatherInput): Promise<Ga
     addItem(haul, `backpack.${ore}`, scaled);
     if (scaled > 0) shown.push(`${oreLabel(ore)} ×${scaled}`);
   }
-  if (deep) lines.push("⛏️ 這一段深入了**深層礦脈**");
+  if (deep) {
+    lines.push("⛏️ 這一段深入了**深層礦脈**");
+    if (hot || (input.rareMult ?? 1) > 1) lines.push("-# 熱區與職業的稀有加倍不影響深層礦脈");
+  }
   lines.push(shown.length ? shown.join("　") : "什麼都沒挖到");
   if (broke) lines.push("💥 鎬子斷了，之後改用木鎬");
   return lines;

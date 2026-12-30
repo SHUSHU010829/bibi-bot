@@ -543,7 +543,7 @@ export async function settle(
 
   await jobService.addXp(client, userId, guildId, town.jobs.xp.sortie);
   const encounter = await rollEncounter(client, actor, trip);
-  rollWorldEvent(client, trip);
+  rollWorldEvent(client, trip).catch((e) => logger.error(`sortie world event: ${e}`));
 
   return { trip, overflowCoins, encounter, appraisal, hooks: questHooks(trip, diamonds) };
 }
@@ -573,18 +573,18 @@ async function rollEncounter(client: Client, actor: SortieActor, trip: SortieTri
     });
 }
 
-function rollWorldEvent(client: Client, trip: SortieTripDoc): void {
+// 逐筆擲、開出一個就停：同時擲會彼此看不到對方剛開的事件，繞過「同時一個」與冷卻。
+async function rollWorldEvent(client: Client, trip: SortieTripDoc): Promise<void> {
   const events = require("../../worldEvent/worldEventService") as typeof import("../../worldEvent/worldEventService");
   if (trip.location === "mine") {
-    for (const [ore] of trip.haul.ores) events.rollTrigger(client, "mining_drop", { ore }).catch(() => {});
+    for (const [ore] of trip.haul.ores) if (await events.rollTrigger(client, "mining_drop", { ore })) return;
   }
   if (trip.location === "water") {
-    for (const [fish] of trip.haul.fishes) events.rollTrigger(client, "fish_catch", { fish }).catch(() => {});
+    for (const [fish] of trip.haul.fishes) if (await events.rollTrigger(client, "fish_catch", { fish })) return;
   }
   for (const battle of trip.haul.battles) {
-    if (battle.won) {
-      events.rollTrigger(client, "dungeon_clear", { theme: battle.theme, floor: battle.floor }).catch(() => {});
-    }
+    if (!battle.won) continue;
+    if (await events.rollTrigger(client, "dungeon_clear", { theme: battle.theme, floor: battle.floor })) return;
   }
 }
 
