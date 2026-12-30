@@ -15,6 +15,11 @@ export interface InviteRecordDoc {
   cappedByDaily: boolean;
   clawedBackAt: Date | null;
   clawedBackAmount?: number;
+  /** 2 = 朋友留下來才分兩期發獎；沒有這欄的是加入當下就發完的舊紀錄 */
+  plan?: 2;
+  firstPaidAt?: Date;
+  secondPaidAt?: Date;
+  inviteePaidAt?: Date;
 }
 
 /**

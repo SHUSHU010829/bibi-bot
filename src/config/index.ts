@@ -58,6 +58,8 @@ import shareJson from "./share.json";
 import supportJson from "./support.json";
 import kobo99Json from "./kobo99.json";
 import townJson from "./town.json";
+import comebackJson from "./comeback.json";
+import townGateJson from "./townGate.json";
 import guildSettingsJson from "./guildSettings.json";
 
 export const {
@@ -133,4 +135,6 @@ export const { share } = shareJson;
 export const { support } = supportJson;
 export const { kobo99 } = kobo99Json;
 export const { town } = townJson;
+export const { comeback } = comebackJson;
+export const { townGate } = townGateJson;
 export const { guildSettings } = guildSettingsJson;

@@ -9,6 +9,18 @@
     "inviteeWelcomeBonus": 500,
     "clawbackDays": 14,
     "minInviteeAccountAgeDays": 7,
-    "ignoreBots": true
+    "ignoreBots": true,
+    "stay": {
+      "firstReward": 1000,
+      "firstDays": 7,
+      "firstActiveDays": 3,
+      "secondReward": 2000,
+      "secondDays": 30,
+      "secondActiveDays": 8,
+      "trackDays": 60,
+      "monthlyMax": 5,
+      "inviteeBonus": 2000,
+      "minAccountAgeDays": 30
+    }
   }
 }

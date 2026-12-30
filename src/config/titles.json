@@ -45,7 +45,9 @@
       "town_challenger",
       "town_guard",
       "town_raider",
-      "town_master"
+      "town_master",
+      "town_returner",
+      "gate_regular"
     ],
     "defs": {
       "coal_collector": {
@@ -327,6 +329,18 @@
         "emoji": "🎓",
         "category": "town",
         "desc": "任一職業練到 20 級"
+      },
+      "town_returner": {
+        "name": "歸鄉人",
+        "emoji": "🎒",
+        "category": "town",
+        "desc": "久別之後回到逼逼鎮，14 天內出勤滿三天"
+      },
+      "gate_regular": {
+        "name": "鎮口常客",
+        "emoji": "🏮",
+        "category": "town",
+        "desc": "參加鎮口怪事滿 10 次"
       },
       "town_raider": {
         "name": "攔路虎",

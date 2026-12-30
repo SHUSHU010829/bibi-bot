@@ -74,6 +74,7 @@
           "interactionCreate/handleBatchPassActivate",
           "interactionCreate/handleCaravan",
           "interactionCreate/handleCommission",
+          "interactionCreate/handleComeback",
           "interactionCreate/handleCookButton",
           "interactionCreate/handleDeepMineButton",
           "interactionCreate/handleExpedition",
@@ -86,6 +87,7 @@
           "interactionCreate/handleFishLocationChange",
           "interactionCreate/handleFoodBagButton",
           "interactionCreate/handleFoodMenuButton",
+          "interactionCreate/handleGateEvent",
           "interactionCreate/handleMineAgainButton",
           "interactionCreate/handleMineBagButton",
           "interactionCreate/handleMineBatch",
@@ -536,6 +538,17 @@
         "useGeneral": true,
         "homePaths": [
           "town.announceChannelId"
+        ]
+      },
+      {
+        "key": "townGate",
+        "module": "gathering",
+        "name": "鎮口怪事",
+        "description": "每週三、日晚上 8 點的小事件，按按鈕就能參加。建議選大家平常聊天的頻道。",
+        "type": "text",
+        "unsetLabel": "不舉辦",
+        "homePaths": [
+          "normalChannelId"
         ]
       },
       {

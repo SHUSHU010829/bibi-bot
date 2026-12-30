@@ -1,5 +1,6 @@
 import grantCoins from "../economy/grantCoins";
 import { inviteSystem } from "../../config";
+import { clawbackAmount } from "./stayReward";
 import type { Client, Guild, GuildMember } from "discord.js";
 import logger = require("../../utils/logger");
 
@@ -19,11 +20,8 @@ const clawbackInviteReward = async (
   if (!record) return null;
   if (record.status !== "active") return null;
 
-  const clawbackDays = Math.max(0, Number(inviteSystem.clawbackDays || 0));
-  const joinedAt = record.joinedAt ? new Date(record.joinedAt).getTime() : 0;
-  const elapsedDays = (Date.now() - joinedAt) / (24 * 60 * 60 * 1000);
-
-  if (clawbackDays > 0 && elapsedDays > clawbackDays) {
+  const amount = clawbackAmount(record);
+  if (amount <= 0) {
     await client.inviteRecordsCollection
       .updateOne(
         { _id: record._id },
@@ -33,31 +31,27 @@ const clawbackInviteReward = async (
     return null;
   }
 
-  const amount = Math.max(0, Math.floor(record.rewardGranted || 0));
-  let clawback: Awaited<ReturnType<typeof grantCoins>> = null;
-  if (amount > 0) {
-    let inviterMember: GuildMember | null = null;
-    try {
-      inviterMember = await guild.members
-        .fetch(record.inviterId)
-        .catch(() => null);
-    } catch {
-      // ignore
-    }
-
-    clawback = await grantCoins(client, {
-      userId: record.inviterId,
-      guildId,
-      amount: -amount,
-      source: "invite_clawback",
-      member: inviterMember,
-      username: inviterMember?.user?.username,
-      meta: { inviteeId, inviteCode: record.inviteCode || null },
-    }).catch((e) => {
-      logger.error(`[INVITE] clawback grantCoins failed: ${e.message}`);
-      return null;
-    });
+  let inviterMember: GuildMember | null = null;
+  try {
+    inviterMember = await guild.members
+      .fetch(record.inviterId)
+      .catch(() => null);
+  } catch {
+    // ignore
   }
+
+  const clawback = await grantCoins(client, {
+    userId: record.inviterId,
+    guildId,
+    amount: -amount,
+    source: "invite_clawback",
+    member: inviterMember,
+    username: inviterMember?.user?.username,
+    meta: { inviteeId, inviteCode: record.inviteCode || null },
+  }).catch((e) => {
+    logger.error(`[INVITE] clawback grantCoins failed: ${e.message}`);
+    return null;
+  });
 
   await client.inviteRecordsCollection
     .updateOne(
