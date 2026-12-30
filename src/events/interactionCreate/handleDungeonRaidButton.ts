@@ -23,6 +23,7 @@ import { dungeon } from "../../config";
 import { consume } from "../../utils/rateLimiter";
 import { deferReplySafe, deferUpdateSafe } from "../../utils/safeAck";
 import { guildChannelId } from "../../features/guildSettings/service";
+import { isTownLive } from "../../features/town/access";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
 import { errMessage, errStack } from "../../utils/errorInfo";
@@ -652,7 +653,11 @@ async function handleDungeonRaidButton(client: Client, interaction: ButtonIntera
 
     if (m.prefix === dungeonCmd.RAID_SETTINGS_PREFIX) {
       const themeId = m.payload.split("_")[1]; // 可選
-      if (!(await deferUpdateSafe(interaction))) return;
+      // 開鎮後從 /背包 打開，另開一則才不會蓋掉背包
+      const acked = isTownLive()
+        ? await deferReplySafe(interaction, { flags: MessageFlags.Ephemeral })
+        : await deferUpdateSafe(interaction);
+      if (!acked) return;
       const status = await dungeonService.getDungeonStatus(client, {
         userId: interaction.user.id,
         guildId: interaction.guildId as string,
