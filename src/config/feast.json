@@ -1,0 +1,30 @@
+{
+  "feast": {
+    "enabled": true,
+    "openAt": "never",
+    "durationMinutes": 120,
+    "sameTierGapHours": 6,
+    "dailySeats": 2,
+    "tableNameMaxLength": 16,
+    "boardSize": 5,
+    "tiers": [
+      { "id": "snack", "name": "小菜", "emoji": "🥟", "price": 50000, "seats": 10, "dishes": ["xp"], "upgradeTo": "banquet" },
+      { "id": "banquet", "name": "辦桌", "emoji": "🍲", "price": 200000, "seats": 20, "dishes": ["xp", "potion"] },
+      {
+        "id": "grand",
+        "name": "流水席",
+        "emoji": "🎆",
+        "price": 1000000,
+        "seats": null,
+        "dishes": ["xp", "potion", "title"],
+        "customName": true,
+        "hostTitle": { "id": "feast_host", "days": 7 }
+      }
+    ],
+    "dishes": [
+      { "id": "xp", "need": 5, "label": "100 XP", "xp": 100 },
+      { "id": "potion", "need": 10, "label": "生命藥水（小）×1", "potion": 1 },
+      { "id": "title", "need": 15, "label": "「座上賓」稱號 1 天", "title": { "id": "feast_guest", "days": 1 } }
+    ]
+  }
+}

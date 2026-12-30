@@ -146,6 +146,7 @@
         "handlers": [
           "interactionCreate/handleGuildClubButton",
           "interactionCreate/handleGuildExpansionButton",
+          "interactionCreate/handleGuildShopButton",
           "interactionCreate/handleGuildWarehouseButton"
         ]
       },
@@ -249,6 +250,7 @@
           "問答"
         ],
         "handlers": [
+          "interactionCreate/handleFeast",
           "interactionCreate/handleQuizInteraction"
         ]
       },

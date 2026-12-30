@@ -1,0 +1,53 @@
+{
+  "guildShop": {
+    "enabled": true,
+    "openAt": "never",
+    "restockFee": 20000,
+    "tenureHours": 72,
+    "commonPerWeek": 2,
+    "offers": [
+      {
+        "id": "rare_bait",
+        "exclusive": true,
+        "price": 420,
+        "weeklyLimit": 3,
+        "item": {
+          "id": "guild_rare_bait",
+          "category": "公會商店",
+          "type": "fishing_rare_bait",
+          "name": "🎏 稀有魚餌 ×12",
+          "description": "釣魚上鉤時自動吃 1 個，大幅提高稀有魚機率",
+          "price": 600,
+          "payload": { "qty": 12 }
+        }
+      },
+      {
+        "id": "color",
+        "exclusive": true,
+        "price": 1050,
+        "weeklyLimit": 1,
+        "item": {
+          "id": "guild_color",
+          "category": "公會商店",
+          "type": "role_color",
+          "name": "🎨 公會限定顏色",
+          "description": "30 天名字顏色，一般商店買不到，每次上架換一色。買完到 /背包 裝備",
+          "price": 1500,
+          "durationDays": 30
+        },
+        "colors": [
+          { "key": "wine", "name": "酒窖紅", "hex": "#8E1B3A" },
+          { "key": "iris", "name": "鳶尾紫", "hex": "#5D3FD3" },
+          { "key": "amber", "name": "琥珀棕", "hex": "#B5651D" },
+          { "key": "lagoon", "name": "潟湖青", "hex": "#00CED1" }
+        ]
+      },
+      { "id": "hp_medium", "shopItemId": "mining_hp_potion_medium", "description": "地下城面板的補血按鈕使用，回 50 HP。最多持有 99 瓶", "price": 350, "weeklyLimit": 5 },
+      { "id": "hp_large", "shopItemId": "mining_hp_potion_large", "description": "地下城面板的補血按鈕使用，立即補滿 HP。最多持有 99 瓶", "price": 1050, "weeklyLimit": 3 },
+      { "id": "whetstone", "shopItemId": "mining_whetstone_inferior", "description": "到 /背包 使用，一件裝備耐久補滿，但最大耐久 −10。最多持有 20 個", "price": 180, "weeklyLimit": 5 },
+      { "id": "xp_boost", "shopItemId": "boost_xp_1h", "description": "1 小時內聊天、語音、簽到等互動的 XP ×1.5，再買會延長時間", "price": 420, "weeklyLimit": 3 },
+      { "id": "watchdog", "shopItemId": "theft_watchdog", "description": "下一次被偷竊時完全免疫，擋一次就消耗。最多持有 3 隻", "price": 560, "weeklyLimit": 2, "module": "theft" },
+      { "id": "safebox", "shopItemId": "theft_safebox", "description": "被偷竊的成功率 −20%，持續 1 天，再買會延長時間", "price": 840, "weeklyLimit": 2, "module": "theft" }
+    ]
+  }
+}

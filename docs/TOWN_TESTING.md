@@ -106,3 +106,16 @@ docker exec bbbot node dist/scripts/townMigrate.js
 時間一定要寫成上面的格式並帶 `+08:00`。寫法不對就不會開，機器人啟動時會私訊開發者；啟動 log 也會印出解讀後的台灣時間。
 
 開鎮後也可以用同一個方法關回去，但已經折抵的舊道具不會退回來。要重新開鎮時填一個新的 `TOWN_OPEN_AT`，關閉期間玩家又拿到的舊道具會再折抵一次；沿用同一個時間則不會，要手動跑 `docker exec bbbot node dist/scripts/townMigrate.js --apply`。
+
+### 公會商店與我請客
+
+兩個功能預設關著（`config/guild_shop.json`、`config/feast.json` 的 `openAt` 是 `never`）。要試玩就在 `.env.test` 加：
+
+```bash
+GUILD_SHOP_OPEN_AT=2026-01-01T00:00:00+08:00
+FEAST_OPEN_AT=2026-01-01T00:00:00+08:00
+```
+
+- 公會商店：`/公會 資訊` 面板的「公會商店」按鈕。入會要滿 72 小時，測試時可以直接改資料庫裡成員的 `joined_at`。
+- 我請客：`/活動 請客`。沒排時間前這個指令不會註冊。上菜要 5 個帳號入座，人不夠可以先把 `feast.json` 菜色的 `need` 改小（不要 commit）。
+- 正式上線就是把 `openAt` 改成含時區的時間（例：`2027-01-22T12:00:00+08:00`）再部署；臨時延後可以在正式機 `.env` 設同名變數再重啟。

@@ -12,6 +12,7 @@ import type {
 } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import { gameTitles, mining } from "../../config";
+import { isFeastLive } from "../feast/access";
 import { errMessage } from "../../utils/errorInfo";
 import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
@@ -37,6 +38,8 @@ export interface TitleDef {
   monthly?: boolean;
   /** weekly 型由排程直接 grant / revoke，不進 check()。 */
   weekly?: boolean;
+  /** 限時頭銜：不是每週爭奪，清單改顯示 desc */
+  timed?: boolean;
   req?: Record<string, number>;
 }
 
@@ -90,7 +93,8 @@ export function def(id: string): TitleDef | null {
 }
 export function order() {
   const o = cfg().order;
-  return Array.isArray(o) && o.length ? o : Object.keys(defs());
+  const ids: string[] = Array.isArray(o) && o.length ? o : Object.keys(defs());
+  return isFeastLive() ? ids : ids.filter((id) => !id.startsWith("feast_"));
 }
 export function label(id: string) {
   const d = def(id);

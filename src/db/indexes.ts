@@ -44,6 +44,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     townProfilesCollection,
     sortieTripsCollection,
     commissionsCollection,
+    guildShopPurchasesCollection, feastsCollection, feastSlotsCollection,
     caravansCollection,
     expeditionsCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
@@ -1505,6 +1506,34 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { created_at: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "commissions_ttl_90d" }
     ).catch((e) => logger.warn(`Commissions TTL: ${e.message}`));
+    await guildShopPurchasesCollection.createIndex(
+      { userId: 1, guildId: 1, week: 1 },
+      { unique: true, name: "guild_shop_user_week" }
+    ).catch((e) => logger.warn(`GuildShopPurchases uniq: ${e.message}`));
+    await guildShopPurchasesCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 60 * 24 * 60 * 60, name: "guild_shop_ttl_60d" }
+    ).catch((e) => logger.warn(`GuildShopPurchases TTL: ${e.message}`));
+    await feastsCollection.createIndex(
+      { feast_id: 1 },
+      { unique: true, name: "feasts_id" }
+    ).catch((e) => logger.warn(`Feasts id: ${e.message}`));
+    await feastsCollection.createIndex(
+      { status: 1, closes_at: 1 },
+      { name: "feasts_due" }
+    ).catch((e) => logger.warn(`Feasts due: ${e.message}`));
+    await feastsCollection.createIndex(
+      { guildId: 1, created_at: -1 },
+      { name: "feasts_guild_recent" }
+    ).catch((e) => logger.warn(`Feasts recent: ${e.message}`));
+    await feastsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "feasts_ttl_90d" }
+    ).catch((e) => logger.warn(`Feasts TTL: ${e.message}`));
+    await feastSlotsCollection.createIndex(
+      { guildId: 1, tier: 1 },
+      { unique: true, name: "feast_slots_uniq" }
+    ).catch((e) => logger.warn(`FeastSlots uniq: ${e.message}`));
     await caravansCollection.createIndex(
       { caravan_id: 1 },
       { unique: true, name: "caravans_id" }

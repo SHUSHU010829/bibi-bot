@@ -1,0 +1,37 @@
+export interface FeastSponsor {
+  userId: string;
+  amount: number;
+}
+
+export interface FeastSeat {
+  userId: string;
+  username?: string;
+  /** 台北日期，算每日入座次數用 */
+  day: string;
+}
+
+/** Feasts：我請客的一桌。TTL 90 天。 */
+export interface FeastDoc {
+  feast_id: string;
+  guildId: string;
+  channelId: string;
+  /** 公告發出後才有 */
+  messageId?: string;
+  tier: string;
+  table_name: string | null;
+  /** 第一位是開席的人，後面是加菜的人 */
+  sponsors: FeastSponsor[];
+  seats: FeastSeat[];
+  /** 菜色 id → 已經拿到的人 */
+  served: Record<string, string[]>;
+  status: "open" | "closed";
+  created_at: Date;
+  closes_at: Date;
+}
+
+/** FeastSlots：(guildId, tier) 唯一，next_at 之前同一檔不能再開。 */
+export interface FeastSlotDoc {
+  guildId: string;
+  tier: string;
+  next_at: Date;
+}

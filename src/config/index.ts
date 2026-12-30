@@ -57,6 +57,8 @@ import maintenanceJson from "./maintenance.json";
 import shareJson from "./share.json";
 import kobo99Json from "./kobo99.json";
 import townJson from "./town.json";
+import guildShopJson from "./guild_shop.json";
+import feastJson from "./feast.json";
 import guildSettingsJson from "./guildSettings.json";
 
 export const {
@@ -131,4 +133,6 @@ export const { maintenance } = maintenanceJson;
 export const { share } = shareJson;
 export const { kobo99 } = kobo99Json;
 export const { town } = townJson;
+export const { guildShop } = guildShopJson;
+export const { feast } = feastJson;
 export const { guildSettings } = guildSettingsJson;

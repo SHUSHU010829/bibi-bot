@@ -40,6 +40,7 @@ const MINING_ITEM_TYPES: ShopItemType[] = [
   "mining_hp_potion_small",
   "mining_hp_potion_medium",
   "mining_hp_potion_large",
+  "fishing_rare_bait",
 ];
 
 // 持有上限需在扣款前檢查的挖礦道具：type → 對應 miningProfile 欄位
@@ -78,6 +79,8 @@ interface BuyItemOpts {
   quantity?: number;
   /** 僅 role_color_custom 使用，將自訂 hex 注入 inventory payload */
   overridePayload?: ShopItemPayload;
+  /** 公會商店等另外定價的來源：商品與價格由呼叫端決定，不查 shop.json */
+  offer?: { item: ShopItem; source: string };
 }
 
 type BuyItemResult =
@@ -105,9 +108,9 @@ type BuyItemResult =
 // 處理一筆購買：扣款 → 寫入 inventory → 對特殊 type 立即生效（buff/casino_token）
 async function buyItem(
   client: Client,
-  { userId, guildId, username, member, itemId, quantity = 1, overridePayload }: BuyItemOpts,
+  { userId, guildId, username, member, itemId, quantity = 1, overridePayload, offer }: BuyItemOpts,
 ): Promise<BuyItemResult> {
-  const item = getItem(itemId);
+  const item = offer?.item ?? getItem(itemId);
   if (!item) return { ok: false, error: "找不到商品" };
   if (isRetiredShopType(item.type)) return { ok: false, error: "這項商品已經下架（冷卻和體力改成行動力了）" };
 
@@ -267,7 +270,7 @@ async function buyItem(
     guildId,
     username,
     amount: -totalPrice,
-    source: "shop_buy",
+    source: offer?.source ?? "shop_buy",
     member,
     meta: { itemId, name: item.name, quantity: qty },
   });
@@ -361,6 +364,7 @@ async function buyItem(
       mining_hp_potion_small: { field: "hp_potion_small", payloadKey: "qty" },
       mining_hp_potion_medium: { field: "hp_potion_medium", payloadKey: "qty" },
       mining_hp_potion_large: { field: "hp_potion_large", payloadKey: "qty" },
+      fishing_rare_bait: { field: "rare_bait", payloadKey: "qty" },
     };
     const mapping = MINING_FIELD_MAP[item.type];
     const incField = mapping?.field || "luck_potion_uses";

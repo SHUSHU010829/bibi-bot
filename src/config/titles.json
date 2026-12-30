@@ -45,7 +45,9 @@
       "town_challenger",
       "town_guard",
       "town_raider",
-      "town_master"
+      "town_master",
+      "feast_host",
+      "feast_guest"
     ],
     "defs": {
       "coal_collector": {
@@ -334,6 +336,22 @@
         "category": "town",
         "desc": "當週劫商成功次數最多（每週更替）",
         "weekly": true
+      },
+      "feast_host": {
+        "name": "散財大俠",
+        "emoji": "🎆",
+        "category": "event",
+        "desc": "開一桌流水席，保留 7 天",
+        "weekly": true,
+        "timed": true
+      },
+      "feast_guest": {
+        "name": "座上賓",
+        "emoji": "🥢",
+        "category": "event",
+        "desc": "坐進湊滿 15 人的流水席，保留 1 天",
+        "weekly": true,
+        "timed": true
       }
     }
   }

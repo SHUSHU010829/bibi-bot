@@ -131,7 +131,7 @@ async function buildAchievementsView(
       const d = gameTitleService.def(row.id);
       const done = gtUnlocked.has(row.id);
       const head = `${done ? "✅" : "🔒"} ${d?.emoji || ""} ${d?.name || row.id}`.trim();
-      if (row.weekly) return `${head}${done ? titleSuffix(row.id) : ""} — 每週爭奪`;
+      if (row.weekly) return `${head}${done ? titleSuffix(row.id) : ""} — ${d?.timed ? d.desc : "每週爭奪"}`;
       if (done) return `${head}${titleSuffix(row.id)}`;
       const parts = row.parts
         .map((p) => {
