@@ -14,6 +14,8 @@ export interface TrapTier {
   blocksPerCraft?: number;
   /** 抵擋成功率，1 = 必定抵擋 */
   blockChance?: number;
+  /** 擋下時拿到打贏逼幣的幾成 */
+  rewardPct?: number;
 }
 
 /** 陷阱次數的欄位名由 config 決定（動態字串），所以讀取端只要是物件就行 */
@@ -42,6 +44,8 @@ export function trapTier(id: string | undefined): TrapTier {
   return list.find((t) => t.id === id) || list[list.length - 1];
 }
 
+export const dailyPaidBlocks = () => cfg().dailyPaidBlocks ?? 8;
+
 export const maxStack = () => cfg().maxStack ?? 12;
 
 export function usesOf(profile: TrapHolder, tierId: string): number {
@@ -50,6 +54,34 @@ export function usesOf(profile: TrapHolder, tierId: string): number {
 
 export function totalTrapUses(profile: TrapHolder): number {
   return tiers().reduce((s, t) => s + usesOfField(profile, t.field), 0);
+}
+
+/** 自動使用的開關，預設開 */
+export const isAutoOn = (profile: TrapHolder) =>
+  (profile as { farm_trap_off?: boolean } | null | undefined)?.farm_trap_off !== true;
+
+export const rewardText = () =>
+  `擋下怪物時，${tiers().map((t) => `${t.name}拿打贏逼幣的 ${Math.round((t.rewardPct ?? 0) * 100)}%`).join("、")}，每天最多 ${dailyPaidBlocks()} 次`;
+
+export interface TrapReport {
+  trapBlocksBlocked: number;
+  trapFailures: number;
+  trapCoins: number;
+  trapUnpaid: number;
+}
+
+/** 這次陷阱做了什麼。農場面板與收成的成功、失敗訊息共用，免得錢進了錢包卻沒人說。 */
+export function reportLines(r: TrapReport | null | undefined): string[] {
+  if (!r) return [];
+  const lines: string[] = [];
+  if (r.trapBlocksBlocked > 0) {
+    lines.push(`🪤 **陷阱抵擋了 ${r.trapBlocksBlocked} 次來犯**${r.trapCoins > 0 ? `，拿到 **+${r.trapCoins.toLocaleString()}** 幣` : ""}`);
+    lines.push("-# 自己打贏可以拿全部，要自己打就到 /背包 的農場頁關閉陷阱");
+  }
+  if (r.trapUnpaid > 0) lines.push(`-# 陷阱逼幣每天最多領 ${dailyPaidBlocks()} 次，有 ${r.trapUnpaid} 次沒拿到`);
+  // 簡易陷阱會失效，不講的話玩家會以為「明明有陷阱還被偷襲」是 bug
+  if (r.trapFailures > 0) lines.push(`💥 **有 ${r.trapFailures} 個簡易陷阱沒夾住**，該地塊仍被入侵`);
+  return lines;
 }
 
 // 玩家可見的持有摘要，例：「🪤 簡易陷阱 ×4（70% 抵擋）・⚙️ 高級陷阱 ×8」

@@ -65,8 +65,9 @@ const command: BibiCommand = {
       const plots = await farmService.getPlots(client, userId, guildId, plotCount);
 
       // 兌現已排定且到時間的入侵（陷阱優先抵擋）；觸發與 /收成 走同一支共用邏輯。
-      const { trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures, trapHoldings } =
-        await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
+      const traps = await farmService.applyPendingRaids(client, {
+        userId, guildId, plots, profile, username: interaction.user.username, member: interaction.member,
+      });
 
       const club = await getMemberClub(client, userId, guildId);
       const sMax = staminaMax(guildId, interaction.member, club);
@@ -81,11 +82,7 @@ const command: BibiCommand = {
         plotCount,
         maxPlots: farming.maxPlots || 8,
         stamina,
-        trapBlocksRemaining,
-        trapBlocksUsedThisOpen,
-        trapBlocksBlocked,
-        trapFailures,
-        trapHoldings,
+        ...traps,
         foodYieldPct,
         worldYieldPct,
       });

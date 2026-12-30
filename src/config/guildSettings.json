@@ -78,6 +78,7 @@
           "interactionCreate/handleDeepMineButton",
           "interactionCreate/handleExpedition",
           "interactionCreate/handleFarmButton",
+          "interactionCreate/handleTrapToggle",
           "interactionCreate/handleFishAgainButton",
           "interactionCreate/handleFishBaitAuto",
           "interactionCreate/handleFishBatch",

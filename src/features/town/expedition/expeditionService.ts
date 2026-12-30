@@ -45,6 +45,9 @@ const n = (v: number) => v.toLocaleString();
 /** 認領超過這麼久就當作中斷了 */
 const STUCK_MS = 10 * 60 * 1000;
 
+/** 藏寶圖改的是第二棒 */
+const MAP_LEG = 1;
+
 export const legFee = (depth: number): number => (cfg().legFee as Record<string, number | undefined>)[String(depth)] ?? 0;
 
 export const get = (client: Client, guildId: string, id: string) =>
@@ -121,6 +124,48 @@ export async function open(
   await client.expeditionsCollection.insertOne({ ...doc });
   return { ok: true, doc };
 }
+
+/** 第二棒還沒開打、本來也不是寶藏室，隊長才能附圖 */
+export const canAttachMap = (doc: ExpeditionDoc, userId: string) =>
+  doc.leaderId === userId &&
+  doc.status === "open" &&
+  doc.legs.length <= MAP_LEG &&
+  !doc.map_by &&
+  doc.conditions[MAP_LEG] !== "treasure";
+
+export async function attachMap(
+  client: Client,
+  { userId, guildId }: ExpeditionActor,
+  id: string,
+): Promise<Result<{ doc: ExpeditionDoc }>> {
+  const doc = await get(client, guildId, id);
+  if (!doc || !canAttachMap(doc, userId)) {
+    return fail("這團不能附藏寶圖", "只有隊長能附，而且要在第二棒開打之前，一團一張。", "可以留到下一團，或在 /背包 自己打開。");
+  }
+  const taken = await client.miningProfilesCollection.updateOne(
+    { userId, guildId, treasure_maps: { $gte: 1 } },
+    { $inc: { treasure_maps: -1 } },
+  );
+  if (!taken.modifiedCount) {
+    return fail("沒有藏寶圖", "需要 1 張，目前 0 張。", "收集 6 個藏寶圖碎片，到 /工坊 合成。");
+  }
+  const conditions = doc.conditions.map((c, i) => (i === MAP_LEG ? "treasure" : c));
+  const written = await client.expeditionsCollection.findOneAndUpdate(
+    { exp_id: id, status: "open", legs: { $size: doc.legs.length }, expires_at: { $gt: new Date() }, map_by: { $exists: false } },
+    { $set: { map_by: userId, conditions } },
+    { returnDocument: "after" },
+  );
+  if (!written) {
+    await returnMap(client, guildId, userId);
+    return fail("慢了一步", "剛好有人接棒或遠征結束了，藏寶圖已經還你。", "重開遠征列表看目前狀態。");
+  }
+  return { ok: true, doc: written };
+}
+
+const returnMap = (client: Client, guildId: string, userId: string) =>
+  client.miningProfilesCollection.updateOne({ userId, guildId }, { $inc: { treasure_maps: 1 } });
+
+export const mapWon = (doc: ExpeditionDoc) => !!doc.map_by && !!doc.legs[MAP_LEG]?.won;
 
 export interface Choice {
   tactic: ExpeditionTactic;
@@ -276,7 +321,7 @@ export async function runLeg(
 
   const claimedAt = new Date();
   const claimed = await client.expeditionsCollection.updateOne(
-    { exp_id: id, status: "open", legs: { $size: index } },
+    { exp_id: id, status: "open", legs: { $size: index }, conditions: doc.conditions },
     { $set: { status: "running", running_by: userId, running_at: claimedAt, pending: { ap: 0, gear: [], fee: 0 } } },
   );
   if (!claimed.modifiedCount) return fail("慢了一步", "這一棒剛剛被別人接走了。", "看看下一棒。");
@@ -340,7 +385,7 @@ export async function runLeg(
     const def = dungeonRun.floorDef(spot);
     const profile = await getOrCreate(client, userId, guildId);
     const rolls = stochasticRound(cfg().legPortions * town.sortie.dungeon.lootRollsPerPortion * mods.yieldMult);
-    dungeonRun.rollSpoils(profile, haul, rolls, def?.rewardMultiplier || 1, {
+    dungeonRun.rollSpoils(profile, spot.theme, haul, rolls, def?.rewardMultiplier || 1, {
       rare: mods.rare,
       hot: false,
       rareMult: mods.rareMult,
@@ -435,6 +480,12 @@ async function claimMentors(client: Client, doc: ExpeditionDoc): Promise<Set<str
 async function distribute(client: Client, doc: ExpeditionDoc): Promise<Settlement> {
   const mentors = await claimMentors(client, doc);
   const payouts = splitPool(doc.legs, mentors).map((s) => ({ ...s, paid: false }));
+  if (mapWon(doc)) {
+    if (!payouts.some((p) => p.userId === doc.map_by)) {
+      payouts.push({ userId: doc.map_by!, items: {}, coins: 0, legs: 0, paid: false });
+    }
+    for (const p of payouts) p.coins += cfg().mapCoins + (p.userId === doc.map_by ? cfg().mapOwnerCoins : 0);
+  }
   await client.expeditionsCollection.updateOne({ exp_id: doc.exp_id }, { $set: { payouts } });
   await payOut(client, { ...doc, payouts });
   return { doc, payouts, mentors: [...mentors] };
@@ -510,6 +561,8 @@ export async function sweep(client: Client): Promise<Settlement[]> {
       // last_leg_at 讓中斷補處理認得這筆
       { $set: { status: doc.legs.length ? "settling" : "done", last_leg_at: new Date(), ...(doc.legs.length ? {} : { settled_at: new Date() }) } },
     );
+    // 寶藏室還沒開打就散團，圖還給隊長
+    if (claimed.modifiedCount && doc.map_by && doc.legs.length <= MAP_LEG) await returnMap(client, doc.guildId, doc.map_by);
     if (claimed.modifiedCount && doc.legs.length) results.push(await distribute(client, doc));
   });
   return results;

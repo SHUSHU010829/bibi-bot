@@ -9,12 +9,16 @@
  */
 export type WorldEventState = "collecting" | "buffing" | "completed" | "ended";
 
-/** buff：一般世界事件；mainline：跑好幾天、達標後寫 serverFlags 的主線活動 */
-export type WorldEventKind = "buff" | "mainline";
+/** buff：一般世界事件；mainline：跑好幾天、達標後寫 serverFlags 的主線活動；garden：每週固定的鎮民花圃 */
+export type WorldEventKind = "buff" | "mainline" | "garden";
 
 /** 達標後的獎勵；buffs 是 buff key → 整數百分比 */
 export interface WorldEventRewards {
   buffs?: Record<string, number>;
+  /** 花圃：貢獻百分比門檻 → 經驗，取達到的最高一階 */
+  xpTiers?: { minPct: number; xp: number }[];
+  /** 花圃：累積參與幾次成功 → 稱號 */
+  titles?: { times: number; id: string }[];
   [key: string]: unknown;
 }
 
@@ -43,6 +47,9 @@ export interface WorldEventDoc {
   updated_at?: Date;
   buff_started_at?: Date;
   completed_at?: Date;
+  /** 花圃已領獎的人，避免重複發 */
+  rewarded?: string[];
+  rewarded_at?: Date;
   ended_at?: Date;
 }
 

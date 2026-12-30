@@ -3,6 +3,7 @@
 // customId（dispatch 用 _，欄位用 |，因為 eventDbId / itemId 本身含 _）：
 //   we_view|<eventDbId>                       — 從公告點查看（不限 user）
 //   we_donate|<viewerId>|<eventDbId>          — 開啟捐獻選單
+//   we_fill|<viewerId>|<eventDbId>            — 花圃一次捐滿今天的上限
 //   we_pick|<viewerId>|<eventDbId>            — Select 選物品
 //   we_give|<viewerId>|<eventDbId>|<itemId>|<qty> — 確認捐獻
 
@@ -128,6 +129,31 @@ async function handleDonate(client: Client, interaction: ButtonInteraction | Str
   return editReplyV2(
     interaction,
     worldEventView.buildDonatePicker({ viewerId, event })
+  );
+}
+
+async function handleFill(client: Client, interaction: ButtonInteraction | StringSelectMenuInteraction) {
+  // we_fill|<viewerId>|<eventDbId>
+  const [, viewerId, eventDbId] = splitId(interaction.customId);
+  const blocked = verifyViewer(interaction, viewerId);
+  if (blocked) return blocked;
+
+  if (!(await deferUpdateSafe(interaction))) return;
+
+  const r = await worldEventService.fillDaily(client, {
+    userId: interaction.user.id,
+    guildId: interaction.guildId as string,
+    eventDbId,
+  });
+  return editReplyV2(
+    interaction,
+    r
+      ? worldEventView.buildFillResult(r)
+      : worldEventView.buildSimpleError({
+          title: "❌ 花圃已結束",
+          body: "這次的花圃不再接受捐獻。",
+          hint: "每週五晚上 8 點會再開",
+        }),
   );
 }
 
@@ -279,6 +305,7 @@ async function handleWorldEventButton(client: Client, interaction: ButtonInterac
     if (!interaction.isButton()) return;
     if (prefix === "we_view") return handleView(client, interaction);
     if (prefix === "we_donate") return handleDonate(client, interaction);
+    if (prefix === "we_fill") return handleFill(client, interaction);
     if (prefix === "we_give") return handleGive(client, interaction);
   } catch (e) {
     logger.error(`[WORLD_EVENT] ${id} 失敗：${errStack(e) || errMessage(e)}`);

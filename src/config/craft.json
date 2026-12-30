@@ -629,26 +629,30 @@
     },
     "advancedTrap": {
       "maxStack": 12,
+      "dailyPaidBlocks": 8,
       "tiers": {
         "basic": {
           "name": "簡易陷阱",
           "emoji": "🪤",
           "field": "basic_trap_uses",
           "blocksPerCraft": 4,
-          "blockChance": 0.7
+          "blockChance": 0.7,
+          "rewardPct": 0.25
         },
         "advanced": {
           "name": "高級陷阱",
           "emoji": "⚙️",
           "field": "advanced_trap_uses",
           "blocksPerCraft": 4,
-          "blockChance": 1
+          "blockChance": 1,
+          "rewardPct": 0.5
         }
       }
     },
     "fishingNet": {
       "dropChancePerFish": 0.02,
       "successBonus": 0.1,
+      "extraCatchChance": 0.2,
       "usesPerCraft": 3
     },
     "repairTools": {

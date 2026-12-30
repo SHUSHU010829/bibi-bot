@@ -4,7 +4,7 @@
 // 開關狀態存在 MiningProfiles.rare_bait_auto（預設 false），每次釣魚時才依當下庫存換算要不要吃餌。
 // 切換後不重建整個結果訊息（會洗掉 Components V2 內容），只就地改這顆按鈕的 label / style。
 
-import { MessageFlags, ButtonStyle } from "discord.js";
+import { MessageFlags } from "discord.js";
 
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
@@ -14,8 +14,8 @@ import * as fishService from "../../features/fishing/fishService";
 // 指令模組用 `export =`，必須整包 require 回來再取用（不能直接解構）。
 import fishCommand = require("../../commands/fishing/fish");
 import { errMessage, errStack } from "../../utils/errorInfo";
-import type { ButtonInteraction, Client, Message, TopLevelComponent } from "discord.js";
-import type { MessageComponentNode } from "../../types/handler";
+import type { ButtonInteraction, Client } from "discord.js";
+import { repaintToggleButton } from "../../utils/repaintToggleButton";
 const { parseFishBaitAutoId, rareBaitToggleLabel } = fishCommand;
 
 async function replyEphemeral(interaction: ButtonInteraction, content: string) {
@@ -28,29 +28,6 @@ async function replyEphemeral(interaction: ButtonInteraction, content: string) {
   } catch (_) {
     /* noop */
   }
-}
-
-// 在原訊息的 component JSON 裡找到這顆開關按鈕（可能在 ActionRow 或 Section accessory 內），
-// 換掉 label / style，其餘內容原樣送回。
-function repaintToggleButton(message: Message, customId: string, enabled: boolean) {
-  let changed = false;
-  const paint = (node: MessageComponentNode | null | undefined) => {
-    if (!node || typeof node !== "object") return;
-    if (node.type === 2 && node.custom_id === customId) {
-      node.label = rareBaitToggleLabel(enabled);
-      node.style = enabled ? ButtonStyle.Success : ButtonStyle.Secondary;
-      changed = true;
-      return;
-    }
-    if (Array.isArray(node.components)) node.components.forEach(paint);
-    if (node.accessory) paint(node.accessory);
-  };
-  const components = message.components.map((top) => {
-    const json = top.toJSON() as MessageComponentNode;
-    paint(json);
-    return json;
-  }) as unknown as TopLevelComponent[];
-  return { changed, components };
 }
 
 async function handleFishBaitAuto(client: Client, interaction: ButtonInteraction) {
@@ -94,6 +71,7 @@ async function handleFishBaitAuto(client: Client, interaction: ButtonInteraction
     const { changed, components } = repaintToggleButton(
       interaction.message,
       interaction.customId,
+      rareBaitToggleLabel(result.enabled),
       result.enabled,
     );
     if (changed) {

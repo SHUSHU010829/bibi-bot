@@ -149,6 +149,11 @@ export interface MiningProfile {
   sealing_ammo_count: number;
   advanced_trap_uses: number;
   basic_trap_uses: number;
+  /** 農場陷阱關閉自動使用；沒有值就是開 */
+  farm_trap_off?: boolean;
+  /** 陷阱逼幣的每日次數 */
+  trap_pay_date?: string;
+  trap_pay_count?: number;
   /** BOSS 戰鬥道具 key → 數量 */
   boss_items: Record<string, number>;
 

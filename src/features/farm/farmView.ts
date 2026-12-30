@@ -7,6 +7,7 @@ import {
   ButtonStyle,
 } from "discord.js";
 import { farming } from "../../config";
+import { reportLines, type TrapReport } from "./trapTiers";
 import { resolveLiveStatus } from "./farmService";
 import { bagStatusLine } from "../mining/bagStatus";
 import type { FarmPlotDoc } from "../../types/db";
@@ -135,6 +136,9 @@ export function buildFarmContainer({
   trapBlocksBlocked,
   trapFailures = 0,
   trapHoldings = [],
+  trapCoins = 0,
+  trapUnpaid = 0,
+  trapsOn = true,
   foodYieldPct = 0,
   worldYieldPct = 0,
 }: {
@@ -148,6 +152,9 @@ export function buildFarmContainer({
   trapBlocksBlocked?: number;
   trapFailures?: number;
   trapHoldings?: string[];
+  trapCoins?: number;
+  trapUnpaid?: number;
+  trapsOn?: boolean;
   foodYieldPct?: number;
   worldYieldPct?: number;
 }): ContainerBuilder {
@@ -179,15 +186,12 @@ export function buildFarmContainer({
 
   if ((trapBlocksRemaining || 0) > 0 || (trapBlocksUsedThisOpen || 0) > 0) {
     const lines: string[] = [];
-    const blocked = trapBlocksBlocked ?? trapBlocksUsedThisOpen ?? 0;
-    if (blocked > 0) {
-      lines.push(`🪤 **陷阱抵擋了 ${blocked} 次本次來犯**`);
-    }
-    // 簡易陷阱會失效，不講的話玩家會以為「明明有陷阱還被偷襲」是 bug
-    if (trapFailures > 0) {
-      lines.push(`💥 **有 ${trapFailures} 個簡易陷阱沒夾住**，該地塊仍被入侵`);
-    }
-    if (trapHoldings.length) {
+    lines.push(...reportLines({
+      trapBlocksBlocked: trapBlocksBlocked ?? trapBlocksUsedThisOpen ?? 0, trapFailures, trapCoins, trapUnpaid,
+    }));
+    if (!trapsOn) {
+      lines.push("-# 🪤 陷阱目前關閉，怪物來了要自己打。到 /背包 的農場頁可以打開");
+    } else if (trapHoldings.length) {
       lines.push(`-# 剩餘保護：${trapHoldings.join("・")}`);
     } else if ((trapBlocksRemaining || 0) > 0) {
       lines.push(`-# 陷阱剩餘 ${trapBlocksRemaining} 次保護`);
@@ -300,11 +304,13 @@ export function buildHarvestAllContainer({
   bagFull,
   userId,
   xpGained = 0,
+  trap,
 }: {
   results: HarvestResultLike[];
   bagFull?: { used: number; cap: number } | null;
   userId: string;
   xpGained?: number;
+  trap?: TrapReport;
 }): ContainerBuilder {
   const cropAgg = new Map<string | null, { def: CropDefLike; count: number; coins: number }>();
   let totalCoins = 0;
@@ -336,6 +342,7 @@ export function buildHarvestAllContainer({
     ...cropLines,
     `💰 總收益：**+${totalCoins.toLocaleString()} 幣**`,
     xpGained > 0 ? `⭐ 經驗值：**+${xpGained}**` : null,
+    ...reportLines(trap),
     ...bonusLines,
     bagFull
       ? `-# 🥬 菜籃中途滿了（${bagFull.used}/${bagFull.cap}），剩下的地塊還沒收，賣菜後再收一次`

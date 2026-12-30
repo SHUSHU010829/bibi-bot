@@ -22,6 +22,7 @@ import { dungeon, theft } from "../../config";
 import * as swordBreakService from "../dungeon/swordBreakService";
 import * as deepMineService from "../mining/deepMineService";
 import * as freeActions from "../mining/freeActions";
+import { netEffectText, netUnit } from "../fishing/fishingNet";
 import * as trapTiers from "../farm/trapTiers";
 import * as theftProfile from "../theft/theftProfile";
 import * as theftService from "../theft/theftService";
@@ -346,10 +347,10 @@ async function renderTimed(
     const trapUses = trapTiers.totalTrapUses(miningProfileForStamina);
     if (netUses > 0 || trapUses > 0) {
       const lines = [] as string[];
-      if (netUses > 0) lines.push(`🕸️ **撈網生效中**：剩 **${netUses}** 次（+10% 釣魚成功率）`);
+      if (netUses > 0) lines.push(`🕸️ **撈網生效中**：剩 **${netUses}** ${netUnit()}（${netEffectText()}）`);
       if (trapUses > 0) {
         lines.push(
-          `🪤 **農場陷阱保護中**：剩 **${trapUses}** 次（自動抵擋農場 raid）\n`
+          `🪤 **農場陷阱保護中**：剩 **${trapUses}** 次（${trapTiers.isAutoOn(miningProfileForStamina) ? "自動抵擋農場怪物" : "目前關閉"}）\n`
             + `-# ${trapTiers.describeHoldings(miningProfileForStamina).join("・")}`,
         );
       }

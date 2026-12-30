@@ -232,6 +232,8 @@
       "relayBonus": [0, 0.15, 0.3],
       "mentorBonus": 0.1,
       "mentorWeeklyLimit": 3,
+      "mapCoins": 600,
+      "mapOwnerCoins": 300,
       "kitReduce": { "kit": 0.15, "toolbox": 0.1 },
       "tactics": {
         "push": { "yield": 0.2, "nextBoost": 0.35 },
