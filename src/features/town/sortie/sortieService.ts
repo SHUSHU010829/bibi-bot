@@ -24,6 +24,7 @@ import applyQuestHooks = require("../../quests/applyQuestHooks");
 import grantActivityXp = require("../../leveling/grantActivityXp");
 import logger = require("../../../utils/logger");
 import * as apService from "../apService";
+import { markFirstSortie } from "../unlocks";
 import { applySellTaper } from "../sellTaper";
 import { addCoins, cfg, emptyHaul, keepOnFail, rollPortions, rollRisk, segmentBoost, weeklyZones, yieldMultiplier } from "./rules";
 import { capItems } from "../deliver";
@@ -272,6 +273,7 @@ export async function start(
     await apService.refund(client, actor, cost);
     throw error;
   }
+  await markFirstSortie(client, userId, guildId);
   return { ok: true, trip };
 }
 

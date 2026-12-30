@@ -265,6 +265,8 @@ export interface MiningProfile {
   gift_date: string | null;
   gift_count: number;
 
+  /** 已給過第一天歸鎮禮的那次領取時間 */
+  comeback_gift_at?: Date;
   createdAt: Date;
   updatedAt?: Date;
 }

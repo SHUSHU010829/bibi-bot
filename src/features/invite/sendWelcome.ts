@@ -6,7 +6,7 @@ import {
   ThumbnailBuilder,
   MessageFlags,
 } from "discord.js";
-import { welcomeSystem } from "../../config";
+import { inviteSystem, welcomeSystem } from "../../config";
 import { COIN_EMOJI } from "../../constants/coin";
 import * as notifyPrefs from "../notify/notifyPrefs";
 import { guildChannelId } from "../../features/guildSettings/service";
@@ -28,6 +28,7 @@ interface WelcomeInput {
   inviterReward?: number;
   activeCount?: number;
   cappedByDaily?: boolean;
+  stayPlan?: boolean;
 }
 
 const ACCENT = welcomeSystem?.accentColor ?? 0x57f287;
@@ -106,12 +107,14 @@ function buildDmContainer({
   invitee,
   inviter,
   welcomeAmount,
+  stayPlan,
 }: {
   guild: Guild;
   member?: GuildMember | null;
   invitee: User;
   inviter: User;
   welcomeAmount: number;
+  stayPlan: boolean;
 }) {
   const displayName = member?.displayName || invitee.username;
   const container = new ContainerBuilder().setAccentColor(ACCENT);
@@ -134,6 +137,10 @@ function buildDmContainer({
       `${COIN_EMOJI} 入坑禮金 **+${welcomeAmount.toLocaleString()}** 已經放進你口袋`,
     );
   }
+  if (stayPlan) {
+    const stay = inviteSystem.stay;
+    lines.push(`-# 待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，再送你 ${stay.inviteeBonus.toLocaleString()}`);
+  }
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(lines.join("\n")),
   );
@@ -153,12 +160,14 @@ function buildInviterDmContainer({
   inviterReward,
   position,
   cappedByDaily,
+  stayPlan,
 }: {
   guild: Guild;
   inviteeName: string;
   inviterReward: number;
   position: number;
   cappedByDaily: boolean;
+  stayPlan: boolean;
 }) {
   const container = new ContainerBuilder().setAccentColor(ACCENT);
 
@@ -175,7 +184,14 @@ function buildInviterDmContainer({
 
   container.addSeparatorComponents(new SeparatorBuilder());
   const lines: string[] = [];
-  if (cappedByDaily || inviterReward <= 0) {
+  if (stayPlan) {
+    const stay = inviteSystem.stay;
+    lines.push(
+      `🏅 這是你邀請的第 **${position}** 位`,
+      `${COIN_EMOJI} 朋友待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，你拿 **${stay.firstReward.toLocaleString()}**`,
+      `${COIN_EMOJI} 待滿 ${stay.secondDays} 天、其中 ${stay.secondActiveDays} 天有活動，你再拿 **${stay.secondReward.toLocaleString()}**`,
+    );
+  } else if (cappedByDaily || inviterReward <= 0) {
     lines.push("🪙 今日邀請獎勵已達上限，這位暫時沒有獎勵金");
     lines.push(`🏅 這是你邀請的第 **${position}** 位（仍計入邀請數）`);
   } else {
@@ -191,7 +207,9 @@ function buildInviterDmContainer({
   container.addSeparatorComponents(new SeparatorBuilder());
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      cappedByDaily
+      stayPlan
+        ? "-# 找朋友一起聊天、玩遊戲，達標會自動入帳。用 `/邀請` 看進度"
+        : cappedByDaily
         ? "-# 明天上限會重置，再揪人就有獎勵囉 ⏰"
         : "-# 邀請越多人，下一位的獎勵金越高 💰 用 `/邀請` 看你的戰績",
     ),
@@ -210,6 +228,7 @@ const sendWelcome = async (
     inviterReward,
     activeCount,
     cappedByDaily,
+    stayPlan,
   }: WelcomeInput,
 ) => {
   if (!welcomeSystem?.enabled) return;
@@ -258,6 +277,7 @@ const sendWelcome = async (
             invitee,
             inviter,
             welcomeAmount: amount,
+            stayPlan: !!stayPlan,
           }),
         ],
         flags: MessageFlags.IsComponentsV2,
@@ -279,6 +299,7 @@ const sendWelcome = async (
             inviterReward: Math.max(0, Math.floor(inviterReward || 0)),
             position: Math.max(0, Math.floor(activeCount || 0)) + 1,
             cappedByDaily: !!cappedByDaily,
+            stayPlan: !!stayPlan,
           }),
         ],
         flags: MessageFlags.IsComponentsV2,

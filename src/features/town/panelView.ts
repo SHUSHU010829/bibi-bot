@@ -11,6 +11,7 @@ import { CHALLENGE_PREFIX } from "./challenge/challengeView";
 import { jobId } from "./jobs/jobView";
 import { expeditionId } from "./expedition/expeditionView";
 import type { Unlocks } from "./unlocks";
+import { comebackId, type ComebackEntry } from "./comeback/comebackView";
 
 export const TOWN_PREFIX = "town_";
 export const townId = (ownerId: string, action: string) => `${TOWN_PREFIX}${ownerId}_${action}`;
@@ -62,12 +63,23 @@ export function buildPanel(
     hasOpenTrip = false,
     recruiting = false,
     unlock,
-  }: { notice?: string; hasOpenTrip?: boolean; recruiting?: boolean; unlock: Unlocks },
+    comeback,
+  }: { notice?: string; hasOpenTrip?: boolean; recruiting?: boolean; unlock: Unlocks; comeback?: ComebackEntry },
 ): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
     .addTextDisplayComponents(text("## 🏘️ 逼逼鎮"));
   if (notice) container.addTextDisplayComponents(text(notice));
+  if (comeback) {
+    container
+      .addSeparatorComponents(divider())
+      .addTextDisplayComponents(text(comeback.text))
+      .addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(
+          new ButtonBuilder().setCustomId(comebackId(ownerId, "view")).setLabel(comeback.label).setEmoji("🎒").setStyle(ButtonStyle.Success),
+        ),
+      );
+  }
   container
     .addSeparatorComponents(divider())
     .addTextDisplayComponents(text(`**${suggestion(status, hasOpenTrip, recruiting)}**`))

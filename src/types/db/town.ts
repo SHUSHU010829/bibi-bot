@@ -63,8 +63,32 @@ export interface TownProfileDoc {
   craft_count?: number;
   /** 工匠「開刃」送的出勤加成剩餘趟數 */
   sharpen_trips?: number;
+  /** 從沒玩過的人第一次出勤的時間；以前就玩過的人不寫 */
+  first_sortie_at?: Date;
+  comeback?: ComebackState;
+  /** 鎮口怪事累計參加次數，新面孔加成時一次算兩次 */
+  gate_count?: number;
+  /** 當過幾次新面孔 */
+  gate_new_face_count?: number;
+  /** 最後一次計入 gate_count 的事件，防止重複計算 */
+  gate_last?: string;
   createdAt?: Date;
   updatedAt?: Date;
+}
+
+export type ComebackPack = "friend" | "solo";
+export type ComebackGift = "day2" | "day3" | "friend";
+
+/** 歸鎮禮。只存來源，出勤日數從 SortieTrips 算。 */
+export interface ComebackState {
+  /** 回來後第一次遊玩的時間；還沒玩就是領取當下 */
+  started_at: Date;
+  claimed_at: Date;
+  pack: ComebackPack;
+  friend?: string;
+  paid: ComebackGift[];
+  announced?: boolean;
+  guild_told?: boolean;
 }
 
 export type JobKey = "artisan" | "chef" | "adventurer" | "merchant";
@@ -246,4 +270,26 @@ export interface ExpeditionDoc {
   settled_at: Date | null;
   /** 結算要發的每一份，發過的標 paid */
   payouts?: { userId: string; items: Record<string, number>; coins: number; legs: number; paid: boolean }[];
+}
+
+/** GateEvents：鎮口怪事，一個伺服器一天最多一則。 */
+export interface GateEventDoc {
+  event_id: string;
+  guildId: string;
+  /** 開場日期（yyyy-MM-dd） */
+  day: string;
+  channelId: string;
+  messageId: string | null;
+  scene: string;
+  status: "open" | "settling" | "done";
+  /** userId → 選項索引或填的數字；公布前不對外顯示 */
+  choices: Record<string, number>;
+  created_at: Date;
+  closes_at: Date;
+  settled_at: Date | null;
+  /** 結算後寫入 */
+  payouts?: { userId: string; amount: number }[];
+  new_faces?: string[];
+  /** 結果已經貼到原訊息；沒有就由排程補貼 */
+  published_at?: Date;
 }

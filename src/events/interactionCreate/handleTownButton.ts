@@ -4,10 +4,8 @@ import type { ButtonInteraction, Client } from "discord.js";
 
 import { canUseTown } from "../../features/town/access";
 import * as apService from "../../features/town/apService";
-import { buildPanel, TOWN_PREFIX } from "../../features/town/panelView";
-import { unlocks } from "../../features/town/unlocks";
-import { openTrip } from "../../features/town/sortie/sortieService";
-import { hasRecruiting } from "../../features/town/expedition/expeditionService";
+import { TOWN_PREFIX } from "../../features/town/panelView";
+import { openPanel } from "../../features/town/openPanel";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import { consume } from "../../utils/rateLimiter";
 import { deferUpdateSafe } from "../../utils/safeAck";
@@ -50,11 +48,7 @@ async function handleTownButton(client: Client, interaction: ButtonInteraction) 
       const result = await apService.useSupply(client, actor);
       notice = result.ok ? `🍱 補給下肚，行動力 +${result.restored}。` : SUPPLY_NOTICE[result.reason];
     }
-    const status = await apService.getStatus(client, actor);
-    const hasOpenTrip = !!(await openTrip(client, actor));
-    const unlock = await unlocks(client, actor.userId, actor.guildId);
-      const recruiting = unlock.expedition && (await hasRecruiting(client, actor.guildId, actor.userId));
-    await interaction.editReply(v2(buildPanel(ownerId, status, { notice, hasOpenTrip, recruiting, unlock })));
+    await interaction.editReply(v2(await openPanel(client, actor, notice)));
   } catch (error) {
     logger.error(`handleTownButton:\n${error}\n${errStack(error)}`);
     await interaction

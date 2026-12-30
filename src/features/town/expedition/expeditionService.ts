@@ -14,6 +14,7 @@ import { getOrCreate } from "../../mining/miningProfile";
 import logger = require("../../../utils/logger");
 import { quotaKey, withUserLock } from "../../../utils/userLock";
 import * as apService from "../apService";
+import { rewardReunions } from "../comeback/comebackService";
 import { applySellTaper } from "../sellTaper";
 import { capItems } from "../deliver";
 import { currentWeek } from "../roles";
@@ -405,6 +406,8 @@ export interface Settlement {
   doc: ExpeditionDoc;
   payouts: NonNullable<ExpeditionDoc["payouts"]>;
   mentors: string[];
+  /** 敘舊包配成對的兩人，各拿補給 */
+  reunions: [string, string][];
 }
 
 /** 隊裡有人打得比遠征深度淺時，其他人拿帶人加給（每週有次數上限） */
@@ -437,7 +440,7 @@ async function distribute(client: Client, doc: ExpeditionDoc): Promise<Settlemen
   const payouts = splitPool(doc.legs, mentors).map((s) => ({ ...s, paid: false }));
   await client.expeditionsCollection.updateOne({ exp_id: doc.exp_id }, { $set: { payouts } });
   await payOut(client, { ...doc, payouts });
-  return { doc, payouts, mentors: [...mentors] };
+  return { doc, payouts, mentors: [...mentors], reunions: await rewardReunions(client, doc, cfg().legs) };
 }
 
 async function payOut(client: Client, doc: ExpeditionDoc): Promise<void> {
@@ -497,7 +500,7 @@ export async function sweep(client: Client): Promise<Settlement[]> {
     logger.warn(`expedition ${doc.exp_id} 停在 settling，補處理`);
     if (doc.payouts) {
       await payOut(client, doc);
-      results.push({ doc, payouts: doc.payouts, mentors: doc.mentors ?? [] });
+      results.push({ doc, payouts: doc.payouts, mentors: doc.mentors ?? [], reunions: await rewardReunions(client, doc, cfg().legs) });
     } else {
       results.push(await distribute(client, doc));
     }
