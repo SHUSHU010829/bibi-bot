@@ -15,6 +15,7 @@ import createAdminUsersRouter = require("./adminUsersApi");
 import createAdminCronRouter = require("./adminCronApi");
 import createAdminEconomyRouter = require("./adminEconomyApi");
 import createGuildSettingsRouter = require("./guildSettingsApi");
+import createGameMetricsRouter = require("./gameMetricsApi");
 import createPublicProfileHandler = require("./publicProfileApi");
 import requireAdmin = require("./middleware/requireAdmin");
 import requireDatabase = require("./middleware/requireDatabase");
@@ -95,6 +96,9 @@ function startHttpServer(client: Client): Server {
 
   // 各伺服器的功能開關與通知頻道（網站的伺服器設定頁）
   app.use("/api/v1/guild-settings", createGuildSettingsRouter(client));
+
+  // 遊戲平衡統計（唯讀、無玩家身分；需 GAME_METRICS_TOKEN）
+  app.use("/api/v1/game-metrics", createGameMetricsRouter(client));
 
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     logger.error({ source: "http", err: err.message, stack: err.stack }, "HTTP unhandled error");
