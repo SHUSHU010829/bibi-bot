@@ -9,7 +9,7 @@ import { choiceLabel, parseNumber, sceneDef } from "../../features/town/gate/gat
 import { GATE_PREFIX, buildEvent, buildNumberModal } from "../../features/town/gate/gateView";
 import { openPanel } from "../../features/town/openPanel";
 import { hasPlayed } from "../../features/town/playHistory";
-import { currentZones } from "../../features/town/sortie/sortieService";
+import { currentZones, openTrip } from "../../features/town/sortie/sortieService";
 import { buildPicker } from "../../features/town/sortie/sortieView";
 import { errorContainer, notOpenContainer, relTime, v2, v2Ephemeral } from "../../features/town/uiCommon";
 import { consume } from "../../utils/rateLimiter";
@@ -24,7 +24,8 @@ async function enterTown(client: Client, interaction: Interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const actor = { userId: interaction.user.id, guildId: interaction.guildId as string, member: interaction.member };
   // 沒玩過的人直接從選地點開始，少看一頁
-  const view = (await hasPlayed(client, actor.userId, actor.guildId))
+  const started = (await hasPlayed(client, actor.userId, actor.guildId)) || (await openTrip(client, actor));
+  const view = started
     ? await openPanel(client, actor)
     : buildPicker(actor.userId, currentZones(actor.guildId));
   await interaction.editReply(v2(view));

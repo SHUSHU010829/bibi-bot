@@ -19,6 +19,8 @@ const PROBLEMS = {
   friend_taken: () => errorContainer("這位朋友最近被指名過了", `同一位朋友每 ${cfg().friendCooldownDays} 天只能被指名一次。`, "換一位，或選獨行包。"),
 };
 
+const CANNOT_SEND = () => errorContainer("發不出去", "我沒辦法在那裡說話。", "換個頻道再打 /鎮 試試。");
+
 function friendProblem(interaction: UserSelectMenuInteraction) {
   const friend = interaction.users.first()!;
   if (friend.id === interaction.user.id) return errorContainer("不能指名自己", "敘舊包要兩個人一起完成。", "選一位朋友，或選獨行包。");
@@ -63,11 +65,18 @@ async function handleComeback(client: Client, interaction: Interaction) {
       const thread = action === "guild" ? await ensureThread(client, club) : null;
       const target = action === "guild" ? thread : interaction.channel;
       if (!target?.isSendable()) {
-        return await interaction.followUp(v2Ephemeral(errorContainer("發不出去", "我沒辦法在那裡說話。", "換個頻道再打 /鎮 試試。")));
+        return await interaction.followUp(v2Ephemeral(CANNOT_SEND()));
       }
-      const state = await comeback.markTold(client, ownerId, guildId, action === "tell" ? "announced" : "guild_told");
+      const flag = action === "tell" ? "announced" : "guild_told";
+      const state = await comeback.markTold(client, ownerId, guildId, flag);
       if (state) {
-        await target.send({ content: helloText(ownerId, state), allowedMentions: { users: state.friend ? [state.friend] : [] } });
+        const sent = await target
+          .send({ content: helloText(ownerId, state), allowedMentions: { users: state.friend ? [state.friend] : [] } })
+          .catch(() => null);
+        if (!sent) {
+          await comeback.unmarkTold(client, ownerId, guildId, flag);
+          return await interaction.followUp(v2Ephemeral(CANNOT_SEND()));
+        }
         notice = "👋 說出去了。";
       }
     }

@@ -13,8 +13,8 @@ import type { MessageActionRowComponentBuilder } from "discord.js";
 import { COIN_EMOJI } from "../../../constants/coin";
 import type { GateEventDoc } from "../../../types/db";
 import { OK_COLOR, TOWN_COLOR, divider, relTime, text } from "../uiCommon";
-import { cfg, choiceLabel, sceneDef } from "./gateRules";
-import { choicesOf, type GateSettlement } from "./gateService";
+import { cfg, choiceLabel, sceneDef, settleScene } from "./gateRules";
+import { choicesOf } from "./gateService";
 
 export const GATE_PREFIX = "gate_";
 export const gateId = (...parts: (string | number)[]) => `${GATE_PREFIX}${parts.join("_")}`;
@@ -86,9 +86,17 @@ const groupBy = (entries: [string, number][]): [number, string[]][] => {
   return [...groups];
 };
 
-export function buildResult({ doc, story, newFaces }: GateSettlement): ContainerBuilder {
+/** 只留放得下的整行，不把標記切成半截 */
+function fit(lines: string[], max: number): string {
+  let used = 0;
+  return lines.filter((line) => (used += line.length + 1) <= max).join("\n");
+}
+
+export function buildResult(doc: GateEventDoc): ContainerBuilder {
   const scene = sceneDef(doc.scene);
   const choices = choicesOf(doc);
+  const newFaces = doc.new_faces ?? [];
+  const { story } = settleScene(doc.scene, choices);
   const container = new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(text(`## ${scene.emoji} 鎮口怪事：${scene.name}\n${story}`));
@@ -101,8 +109,8 @@ export function buildResult({ doc, story, newFaces }: GateSettlement): Container
       .map(([amount, ids]) => `${COIN_EMOJI} **${amount}**：${names(ids, NAMES_PER_PRIZE)}`);
     container
       .addSeparatorComponents(divider())
-      .addTextDisplayComponents(text(`**大家的選擇**\n${picked.join("\n")}`.slice(0, 1800)))
-      .addTextDisplayComponents(text(`**獎勵**\n${prizes.join("\n")}`.slice(0, 1500)));
+      .addTextDisplayComponents(text(`**大家的選擇**\n${fit(picked, 1800)}`))
+      .addTextDisplayComponents(text(`**獎勵**\n${fit(prizes, 1500)}`));
   }
   if (newFaces.length) {
     container.addTextDisplayComponents(

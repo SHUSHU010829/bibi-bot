@@ -62,6 +62,6 @@ export async function stayRewardLines(client: Client, guildId: string, inviterId
       "",
       `**🗓️ 這個月發過第一筆**\n${paid} / ${cfg.monthlyMax} 位${paid >= cfg.monthlyMax ? "，其他人留到下個月發" : ""}`,
     ].join("\n"),
-    `有活動＝那天說過話、出勤或參加鎮口怪事，而且至少一天不只是說話。${cfg.trackDays} 天內沒達標就不發；領第二筆前朋友離開，會收回第一筆。`,
+    `有活動＝那天說過話、出勤或參加鎮口怪事，而且至少一天不只是說話。朋友的 Discord 帳號要滿 ${cfg.minAccountAgeDays} 天，${cfg.trackDays} 天內沒達標就不發；領第二筆前朋友離開，會收回第一筆。`,
   ];
 }

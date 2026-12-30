@@ -7,7 +7,7 @@ import { EQUIP_SLOTS, effectiveMaxes, slotEquipped, type EquipSlot } from "../..
 import { getOrCreate } from "../../mining/miningProfile";
 import { isTownLive } from "../access";
 import * as apService from "../apService";
-import { DAY_MS, hasPlayed, playedWithin, playsSince } from "../playHistory";
+import { DAY_MS, hasPlayed, playedWithin, playsSince, profileSince } from "../playHistory";
 import { grantSupplies } from "../supplies";
 import { cfg, deadline, dueGifts, isFinished, returnedAt } from "./comebackRules";
 
@@ -36,9 +36,9 @@ async function eligibleSince(client: Client, profile: TownProfileDoc): Promise<n
   const span = (cfg().windowDays + cfg().awayDays) * DAY_MS;
   const since = returnedAt(await playsSince(client, userId, guildId, Date.now() - span));
   if (since === null) return null;
-  // 這兩週才開始玩的新人，前面沒有紀錄不是因為停玩
-  const firstSortie = profile.first_sortie_at?.getTime();
-  return firstSortie !== undefined && firstSortie > since - cfg().awayDays * DAY_MS ? null : since;
+  // 最近才開始玩的新人，前面沒有紀錄不是因為停玩
+  const startedAt = profile.first_sortie_at?.getTime() ?? (await profileSince(client, userId, guildId));
+  return startedAt !== null && startedAt > since - cfg().awayDays * DAY_MS ? null : since;
 }
 
 export async function isEligible(client: Client, userId: string, guildId: string): Promise<boolean> {
@@ -89,15 +89,25 @@ async function claimLocked(client: Client, userId: string, guildId: string, frie
     { $set: { comeback, updatedAt: new Date() }, ...(friend ? {} : { $inc: gear }) },
   );
 
+  await grantFirstDay(client, userId, guildId, comeback.claimed_at);
+  return { ok: true };
+}
+
+/** 修裝備、給藥水。記號和禮物寫在同一次更新，領到一半中斷可以由 sync 補發而不會重複。 */
+async function grantFirstDay(client: Client, userId: string, guildId: string, claimedAt: Date): Promise<void> {
+  const profile = await getOrCreate(client, userId, guildId);
+  if (profile.comeback_gift_at?.getTime() === claimedAt.getTime()) return;
   const repaired: Partial<MiningProfile> = {};
   for (const item of await equipment(client, userId, guildId)) {
     if (item.durability < item.max) repaired[EQUIP_SLOTS[item.slot].duraField] = item.max;
   }
   await client.miningProfilesCollection.updateOne(
-    { userId, guildId },
-    { $set: { ...repaired, updatedAt: new Date() }, $inc: { hp_potion_medium: cfg().potions } },
+    { userId, guildId, comeback_gift_at: { $ne: claimedAt } },
+    {
+      $set: { ...repaired, comeback_gift_at: claimedAt, updatedAt: new Date() },
+      $inc: { hp_potion_medium: cfg().potions },
+    },
   );
-  return { ok: true };
 }
 
 /** 看進度，順便把已經達成的出勤日禮物發掉。沒領過或已經過期就回傳 null。 */
@@ -108,6 +118,7 @@ export async function sync(
 ): Promise<{ status: ComebackStatus | null; gifts: string[] }> {
   const state = (await client.townProfilesCollection.findOne({ userId, guildId }))?.comeback;
   if (!state || isFinished(state)) return { status: null, gifts: [] };
+  await grantFirstDay(client, userId, guildId, state.claimed_at);
   const days = await client.sortieTripsCollection.distinct("day", {
     userId,
     guildId,
@@ -177,3 +188,7 @@ export async function markTold(
   );
   return doc?.comeback ?? null;
 }
+
+/** 訊息沒發出去，讓按鈕可以再按 */
+export const unmarkTold = (client: Client, userId: string, guildId: string, flag: "announced" | "guild_told") =>
+  client.townProfilesCollection.updateOne({ userId, guildId }, { $unset: { [`comeback.${flag}`]: "" } });

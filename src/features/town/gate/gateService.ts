@@ -10,20 +10,16 @@ import { cfg, isQuiet, openingSlot, pickScene, settleScene, type Choice } from "
 import grantCoins = require("../../economy/grantCoins");
 import logger = require("../../../utils/logger");
 
-export interface GateSettlement {
-  doc: GateEventDoc;
-  story: string;
-  newFaces: string[];
-}
-
 export const choicesOf = (doc: GateEventDoc): Choice[] => Object.entries(doc.choices);
 
-/** 到了開場時間就建立一場，已經開過或不該開回傳 null。訊息由呼叫端發。 */
+/** 到了開場時間就建立一場；上次建立了卻沒發出訊息的，回傳同一場讓呼叫端補發。不該開回傳 null。 */
 export async function open(client: Client, guildId: string, channelId: string, now = Date.now()): Promise<GateEventDoc | null> {
   if (!openingSlot(now, false)) return null;
   const recent = await client.gateEventsCollection.find({ guildId }).sort({ created_at: -1 }).limit(20).toArray();
-  const slot = openingSlot(now, isQuiet(recent.filter((e) => e.status === "done")));
-  if (!slot || recent.some((e) => e.day === slot.day)) return null;
+  const slot = openingSlot(now, isQuiet(recent.filter((e) => e.status === "done" && e.messageId)));
+  if (!slot) return null;
+  const today = recent.find((e) => e.day === slot.day);
+  if (today) return today.status === "open" && !today.messageId ? today : null;
   const doc: GateEventDoc = {
     event_id: new ObjectId().toString(),
     guildId,
@@ -107,8 +103,8 @@ async function payOut(client: Client, doc: GateEventDoc, newFaces: string[]): Pr
   }
 }
 
-async function settle(client: Client, doc: GateEventDoc): Promise<GateSettlement> {
-  const { rewards, story } = settleScene(doc.scene, choicesOf(doc));
+async function settle(client: Client, doc: GateEventDoc): Promise<void> {
+  const { rewards } = settleScene(doc.scene, choicesOf(doc));
   const payouts = doc.payouts ?? [...rewards].map(([userId, amount]) => ({ userId, amount }));
   let newFaces = doc.new_faces;
   if (!newFaces) {
@@ -118,29 +114,36 @@ async function settle(client: Client, doc: GateEventDoc): Promise<GateSettlement
     }
     await client.gateEventsCollection.updateOne({ event_id: doc.event_id }, { $set: { payouts, new_faces: newFaces } });
   }
-  const settled = { ...doc, payouts, new_faces: newFaces };
-  await payOut(client, settled, newFaces);
+  await payOut(client, { ...doc, payouts }, newFaces);
   await client.gateEventsCollection.updateOne(
     { event_id: doc.event_id },
     { $set: { status: "done", settled_at: new Date() } },
   );
-  return { doc: settled, story, newFaces };
 }
 
 /** 時間到的全部結算；上次中斷的接著做完。排隊執行，前一輪沒跑完不會重複。 */
-export const settleDue = (client: Client): Promise<GateSettlement[]> =>
+export const settleDue = (client: Client): Promise<void> =>
   withUserLock("gate:settle", async () => {
     // 先關門再讀名單，截止瞬間送出的選擇才不會漏算
     await client.gateEventsCollection.updateMany(
       { status: "open", closes_at: { $lte: new Date() } },
       { $set: { status: "settling" } },
     );
-    const results: GateSettlement[] = [];
     for (const doc of await client.gateEventsCollection.find({ status: "settling" }).toArray()) {
-      await settle(client, doc).then(
-        (result) => results.push(result),
-        (e) => logger.error(`gate ${doc.event_id} 結算: ${e}`),
-      );
+      await settle(client, doc).catch((e) => logger.error(`gate ${doc.event_id} 結算: ${e}`));
     }
-    return results;
   });
+
+/** 發完獎但結果還沒貼出去的，一天內都會重試 */
+export const unpublished = (client: Client): Promise<GateEventDoc[]> =>
+  client.gateEventsCollection
+    .find({
+      status: "done",
+      messageId: { $ne: null },
+      published_at: { $exists: false },
+      settled_at: { $gt: new Date(Date.now() - DAY_MS) },
+    })
+    .toArray();
+
+export const markPublished = (client: Client, eventId: string) =>
+  client.gateEventsCollection.updateOne({ event_id: eventId }, { $set: { published_at: new Date() } });

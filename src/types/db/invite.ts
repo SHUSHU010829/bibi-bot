@@ -19,7 +19,6 @@ export interface InviteRecordDoc {
   plan?: 2;
   firstPaidAt?: Date;
   secondPaidAt?: Date;
-  inviteePaidAt?: Date;
 }
 
 /**

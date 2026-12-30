@@ -290,4 +290,6 @@ export interface GateEventDoc {
   /** 結算後寫入 */
   payouts?: { userId: string; amount: number }[];
   new_faces?: string[];
+  /** 結果已經貼到原訊息；沒有就由排程補貼 */
+  published_at?: Date;
 }

@@ -30,19 +30,16 @@ async function activity(client: Client, record: InviteRecordDoc) {
 
 async function payFirst(client: Client, record: WithId<InviteRecordDoc>): Promise<void> {
   const { guildId, inviterId, inviteeId } = record;
-  if (!record.inviteePaidAt) {
-    await grantCoins(client, {
-      userId: inviteeId,
-      guildId,
-      amount: cfg.inviteeBonus,
-      source: "invite_welcome",
-      onceKey: `invite_stay:${inviteeId}`,
-      meta: { inviterId },
-    });
-    await client.inviteRecordsCollection.updateOne({ _id: record._id }, { $set: { inviteePaidAt: new Date() } });
-  }
-  // 超過每月人數的留到下個月再發
+  // 超過每月人數的，兩個人的獎勵都留到下個月再發
   if ((await countPaidThisMonth(client, guildId, inviterId)) >= cfg.monthlyMax) return;
+  await grantCoins(client, {
+    userId: inviteeId,
+    guildId,
+    amount: cfg.inviteeBonus,
+    source: "invite_welcome",
+    onceKey: `invite_stay:${inviteeId}`,
+    meta: { inviterId },
+  });
   await payInviter(client, record, "first");
 }
 
