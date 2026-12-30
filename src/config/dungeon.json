@@ -344,7 +344,7 @@
         "name": "廢墟",
         "emoji": "🏛️",
         "lootHint": "逼幣與幸運藥水較多",
-        "lootMult": { "coins_small": 1.25, "coins_big": 1.15, "luck_potion": 1.5, "ore_iron": 0.6, "ore_coal": 0.6, "ore_gold": 0.5 },
+        "lootMult": { "coins_small": 1.38, "coins_big": 1.27, "luck_potion": 1.65, "ore_iron": 0.66, "ore_coal": 0.66, "ore_gold": 0.55, "monster_slime": 1.1, "seed_strawberry": 1.1, "nothing": 1.1 },
         "unlock": {
           "level": 35,
           "prereqFloor": {
@@ -358,7 +358,7 @@
         "name": "冰窟",
         "emoji": "❄️",
         "lootHint": "黃金與草莓種子較多",
-        "lootMult": { "ore_gold": 2.5, "seed_strawberry": 2, "ore_iron": 0.75, "ore_coal": 0.75, "coins_small": 0.9, "coins_big": 0.9 },
+        "lootMult": { "ore_gold": 1.5, "seed_strawberry": 2.5, "ore_iron": 0.9, "ore_coal": 0.9 },
         "unlock": {
           "level": 60,
           "prereqFloor": {

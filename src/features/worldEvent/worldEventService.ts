@@ -4,7 +4,7 @@ import { worldEvents } from "../../config";
 import * as worldEventBuffs from "./worldEventBuffs";
 import * as serverFlags from "../serverFlags";
 import * as gameTitleService from "../gameTitles/gameTitleService";
-import { gameTitles, serverId } from "../../config";
+import { gameTitles, guildWarehouse, serverId } from "../../config";
 import grantActivityXp from "../leveling/grantActivityXp";
 import { withUserLock } from "../../utils/userLock";
 import type { Client } from "discord.js";
@@ -351,12 +351,82 @@ export async function openGardenIfDue(client: Client, now = DateTime.now()) {
   return r.opened ? r.event : null;
 }
 
-/** 花圃種滿後發經驗與稱號。每個人先記名再發，中斷後重跑不會重複。 */
+// 整體進度取各項需求完成率的平均：主線同時要鐵礦與逼幣，只看其中一項會誤導。
+export function overallProgressPct(event: WorldEventDoc): number {
+  const totals = Object.entries(event.requirements_total || {});
+  if (!totals.length) return 0;
+  const sum = totals.reduce((acc, [k, total]) => {
+    if (!total) return acc + 1;
+    const remain = (event.requirements_remaining || {})[k] || 0;
+    return acc + Math.max(0, Math.min(1, (total - remain) / total));
+  }, 0);
+  return Math.floor((sum / totals.length) * 100);
+}
+
+/** 花圃經驗的倍率：種滿全拿，沒種滿但過門檻拿一部分 */
+export function gardenXpShare(event: WorldEventDoc): number {
+  if (event.state === "completed") return 1;
+  return overallProgressPct(event) >= cfg().garden.consolationPct ? cfg().garden.consolationXpShare : 0;
+}
+
+/** 已經結束、還沒發完獎的花圃 */
+export const gardensToReward = (client: Client) =>
+  client.worldEventsCollection
+    .find({ kind: "garden", state: { $in: ["completed", "ended"] as WorldEventState[] }, rewarded_at: { $exists: false } })
+    .toArray();
+
+export interface FillResult {
+  itemId: string;
+  deposited: number;
+  /** 今天的額度還剩多少沒捐（背包不夠） */
+  short: number;
+}
+
+/** 一次捐滿今天的上限。只動個人背包，公會倉庫的東西不會被順手捐掉。 */
+export const fillDaily = (client: Client, args: Parameters<typeof fillDailyNow>[1]) =>
+  withUserLock(`garden_fill:${args.userId}`, () => fillDailyNow(client, args));
+
+async function fillDailyNow(
+  client: Client,
+  { userId, guildId, eventDbId }: { userId: string; guildId: string; eventDbId: string },
+) {
+  const event = await client.worldEventsCollection.findOne({ event_db_id: eventDbId, kind: "garden" });
+  if (!event || event.state !== "collecting" || event.ends_at.getTime() < Date.now()) return null;
+  const results: FillResult[] = [];
+  let completed = false;
+  for (const [itemId, limit] of Object.entries(event.daily_limits)) {
+    const used = await donatedTodayBy(client, { eventDbId, userId, itemId });
+    const room = Math.min(limit - used, event.requirements_remaining[itemId] || 0);
+    if (room <= 0) continue;
+    const have = await personalQty(client, userId, guildId, itemId);
+    const qty = Math.min(room, have);
+    const r = qty > 0 ? await donate(client, { userId, guildId, eventDbId, itemId, qty, from: "personal" }) : null;
+    const deposited = r?.ok ? r.deposited : 0;
+    if (r?.ok && r.completed) completed = true;
+    results.push({ itemId, deposited, short: room - deposited });
+  }
+  const fresh = (await client.worldEventsCollection.findOne({ event_db_id: eventDbId })) || event;
+  return { event: fresh, results, completed };
+}
+
+function bagFieldOf(itemId: string): "fish_bag" | "veggie_bag" | "backpack" {
+  const items = guildWarehouse.items as Record<string, { kind?: string } | undefined>;
+  const kind = items[itemId]?.kind;
+  return kind === "fish_bag" || kind === "veggie_bag" ? kind : "backpack";
+}
+
+async function personalQty(client: Client, userId: string, guildId: string, itemId: string): Promise<number> {
+  const profile = await client.miningProfilesCollection.findOne({ userId, guildId });
+  return (profile?.[bagFieldOf(itemId)] as Record<string, number> | undefined)?.[itemId] || 0;
+}
+
+/** 花圃結束後發經驗與稱號。每個人先記名再發，中斷後重跑不會重複。 */
 export async function rewardGarden(client: Client, event: WorldEventDoc) {
   const { xpTiers = [], titles = [] } = event.rewards;
+  const share = gardenXpShare(event);
   let rewarded = 0;
   for (const { _id: userId, pct } of await contributionScores(client, event)) {
-    const xp = Math.max(0, ...xpTiers.filter((t) => pct >= t.minPct).map((t) => t.xp));
+    const xp = Math.floor(share * Math.max(0, ...xpTiers.filter((t) => pct >= t.minPct).map((t) => t.xp)));
     if (!xp) continue;
     const claimed = await client.worldEventsCollection.updateOne(
       { event_db_id: event.event_db_id, rewarded: { $ne: userId } },
@@ -365,7 +435,8 @@ export async function rewardGarden(client: Client, event: WorldEventDoc) {
     if (!claimed.modifiedCount) continue;
     rewarded += 1;
     await grantActivityXp(client, "farm", { userId, guildId: serverId, amount: xp, meta: { event: event.event_db_id } });
-    const times = await client.worldEventsCollection.countDocuments({ event_id: event.event_id, rewarded: userId });
+    if (event.state !== "completed") continue;
+    const times = await client.worldEventsCollection.countDocuments({ event_id: event.event_id, state: "completed", rewarded: userId });
     for (const t of titles) {
       if (times < t.times) continue;
       await gameTitleService
@@ -449,14 +520,7 @@ async function donateNow(
   }
 
   // 決定來源：先看個人背包再公會倉庫
-  const { guildWarehouse } = require("../../config");
-  const itemMeta = guildWarehouse?.items?.[itemId];
-  const bagField =
-    itemMeta?.kind === "fish_bag"
-      ? "fish_bag"
-      : itemMeta?.kind === "veggie_bag"
-      ? "veggie_bag"
-      : "backpack";
+  const bagField = bagFieldOf(itemId);
 
   const profile = await client.miningProfilesCollection
     .findOne({ userId, guildId })

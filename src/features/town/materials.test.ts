@@ -6,7 +6,7 @@ import { dungeon, mining, treasureMap } from "../../config";
 import type { ExpeditionDoc, WorldEventDoc } from "../../types/db";
 import { netEffectText } from "../fishing/fishingNet";
 import * as trapTiers from "../farm/trapTiers";
-import { openGardenIfDue } from "../worldEvent/worldEventService";
+import { gardenXpShare, openGardenIfDue } from "../worldEvent/worldEventService";
 import { canAttachMap } from "./expedition/expeditionService";
 
 process.env.TOWN_OPEN_AT = "never";
@@ -17,29 +17,32 @@ const live = (on: boolean) => {
 
 interface Loot { id: string; kind: string; weight: number; ore?: string; qty?: number; minCoins?: number; maxCoins?: number }
 
-test("三個地下城主題偏重不同掉落，但每次掉落的總價值相差在 3% 內", () => {
+test("三個地下城主題偏重不同掉落，但總價值與總權重都接近", () => {
   const loot = dungeon.loot as unknown as Loot[];
   const prices = mining.ores as unknown as Record<string, { price: number }>;
-  const valueOf = (l: Loot) =>
-    l.kind === "ore" ? prices[l.ore!].price * (l.qty ?? 1) : l.kind === "coins" ? (l.minCoins! + l.maxCoins!) / 2 : 0;
-  const average = (mult: Record<string, number>) => {
+  const valueOf = (l: Loot, gold: number) =>
+    l.kind === "ore" ? (l.ore === "gold" ? gold : prices[l.ore!].price) * (l.qty ?? 1) : l.kind === "coins" ? (l.minCoins! + l.maxCoins!) / 2 : 0;
+  const average = (mult: Record<string, number>, gold: number) => {
     let weights = 0;
     let value = 0;
     for (const l of loot) {
       if (l.kind === "cd_ticket") continue;
       const w = l.weight * (mult[l.id] ?? 1);
       weights += w;
-      value += w * valueOf(l);
+      value += w * valueOf(l, gold);
     }
-    return value / weights;
+    return { value: value / weights, weights };
   };
-  const base = average({});
   const ids = new Set(loot.map((l) => l.id));
   for (const theme of dungeon.themes as unknown as { id: string; lootMult: Record<string, number>; lootHint: string }[]) {
     assert.ok(theme.lootHint, theme.id);
     assert.ok(Object.keys(theme.lootMult).every((k) => ids.has(k)), theme.id);
-    const ratio = average(theme.lootMult) / base;
-    assert.ok(Math.abs(ratio - 1) < 0.03, `${theme.id} ${ratio}`);
+    for (const [gold, tolerance] of [[prices.gold.price, 0.03], [550, 0.08]]) {
+      const base = average({}, gold);
+      const themed = average(theme.lootMult, gold);
+      assert.ok(Math.abs(themed.value / base.value - 1) < tolerance, `${theme.id} ${gold} ${themed.value / base.value}`);
+      assert.ok(Math.abs(themed.weights / base.weights - 1) < 0.05, `${theme.id} ${themed.weights / base.weights}`);
+    }
   }
 });
 
@@ -76,6 +79,14 @@ test("藏寶圖只有隊長能附，第二棒開打後就不行", () => {
   assert.equal(canAttachMap({ ...doc, map_by: "a" }, "a"), false);
   assert.equal(canAttachMap({ ...doc, legs: [{}, {}] as ExpeditionDoc["legs"] }, "a"), false);
   assert.equal(canAttachMap({ ...doc, conditions: ["calm", "treasure", "calm"] }, "a"), false);
+});
+
+test("花圃沒種滿：過半發一半經驗，不到一半沒有", () => {
+  const at = (state: string, left: number) =>
+    gardenXpShare({ state, requirements_total: { a: 100, b: 100 }, requirements_remaining: { a: left, b: left } } as unknown as WorldEventDoc);
+  assert.equal(at("completed", 0), 1);
+  assert.equal(at("ended", 50), 0.5);
+  assert.equal(at("ended", 51), 0);
 });
 
 test("花圃每週五 20:00 開 48 小時，一週一次，太晚就等下週", async () => {

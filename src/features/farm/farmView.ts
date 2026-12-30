@@ -189,6 +189,7 @@ export function buildFarmContainer({
     const blocked = trapBlocksBlocked ?? trapBlocksUsedThisOpen ?? 0;
     if (blocked > 0) {
       lines.push(`🪤 **陷阱抵擋了 ${blocked} 次來犯**${trapCoins > 0 ? `，拿到 **+${trapCoins.toLocaleString()}** 幣` : ""}`);
+      lines.push("-# 自己打贏可以拿全部，要自己打就到 /背包 的農場頁關閉陷阱");
       if (trapUnpaid > 0) lines.push(`-# 陷阱逼幣每天最多領 ${dailyPaidBlocks()} 次，有 ${trapUnpaid} 次沒拿到`);
     }
     // 簡易陷阱會失效，不講的話玩家會以為「明明有陷阱還被偷襲」是 bug

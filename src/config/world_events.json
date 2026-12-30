@@ -10,7 +10,7 @@
       "cooldownHours": 168,
       "globalCooldownHours": 72
     },
-    "garden": { "eventId": "town_garden", "weekday": 5, "hour": 20, "openGraceHours": 12 },
+    "garden": { "eventId": "town_garden", "weekday": 5, "hour": 20, "openGraceHours": 12, "consolationPct": 50, "consolationXpShare": 0.5, "remindHoursLeft": 8 },
     "events": [
       {
         "id": "town_garden",
@@ -36,7 +36,8 @@
           "title": "🌷 花圃種滿了！",
           "lines": [
             "⭐ 有幫忙的人拿經驗：貢獻達全部的 1% 拿 150，達 6% 拿 400（捐滿一天的上限大約 7%）",
-            "🏅 貢獻達 1% 就拿稱號「花圃園丁」，累積參與 4 次成功的花圃再拿「花圃守護者」"
+            "🏅 貢獻達 1% 就拿稱號「花圃園丁」，累積參與 4 次成功的花圃再拿「花圃守護者」",
+            "-# 沒種滿但進度有 50% 以上，經驗發一半，沒有稱號"
           ],
           "footer": "謝謝大家，下週五晚上再來種下一片。"
         }

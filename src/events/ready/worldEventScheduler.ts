@@ -21,6 +21,7 @@ import type { Client, SendableChannels } from "discord.js";
 import logger = require("../../utils/logger");
 
 const eventDef = (id: string) => worldEventService.eventDef(id);
+const { overallProgressPct } = worldEventService;
 
 type WorldEvent = WorldEventDoc;
 
@@ -176,16 +177,27 @@ function buildBuffStartContainer(event: WorldEvent) {
   return c;
 }
 
-// 整體進度取各項需求完成率的平均：主線同時要鐵礦與逼幣，只看其中一項會誤導。
-function overallProgressPct(event: WorldEvent) {
-  const totals = Object.entries((event.requirements_total || {}) as Record<string, number>);
-  if (!totals.length) return 0;
-  const sum = totals.reduce((acc, [k, total]) => {
-    if (!total) return acc + 1;
-    const remain = (event.requirements_remaining as Record<string, number> || {})[k] || 0;
-    return acc + Math.max(0, Math.min(1, (total - remain) / total));
-  }, 0);
-  return Math.floor((sum / totals.length) * 100);
+/** 花圃剩最後幾小時：直接講還差什麼 */
+function buildGardenReminder(event: WorldEvent) {
+  const missing = Object.entries(event.requirements_remaining)
+    .filter(([, v]) => v > 0)
+    .map(([k, v]) => `• ${itemLabel(k)} 還差 **${v.toLocaleString()}**`);
+  return new ContainerBuilder()
+    .setAccentColor(event.color || COLOR_OPEN)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# ${event.emoji} 花圃還差一點（${overallProgressPct(event)}%）\n${missing.join("\n")}\n\n<t:${Math.floor(event.ends_at.getTime() / 1000)}:R> 截止`,
+      ),
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder<ButtonBuilder>().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`we_view|${event.event_db_id}`)
+          .setLabel("我來補")
+          .setEmoji("🌷")
+          .setStyle(ButtonStyle.Primary),
+      ),
+    );
 }
 
 function buildMilestoneContainer(event: WorldEvent, milestone: number) {
@@ -231,7 +243,9 @@ function buildEndContainer(event: WorldEvent, kind: string) {
     kind === "buff_ended"
       ? `全服 buff 已停止，感謝大家的貢獻。`
       : event.kind === "garden"
-        ? `這週的花圃沒有種滿，種到 ${overallProgressPct(event)}%。下週五晚上再試一次。`
+        ? `這週的花圃沒有種滿，種到 ${overallProgressPct(event)}%。${
+            worldEventService.gardenXpShare({ ...event, state: "ended" }) > 0 ? "有幫忙的人還是拿得到一半經驗。" : ""
+          }下週五晚上再試一次。`
         : `本次募集未達標，全服 buff 不會啟動。請等下次機會。`;
   c.addTextDisplayComponents(new TextDisplayBuilder().setContent(title));
   c.addSeparatorComponents(new SeparatorBuilder());
@@ -285,6 +299,14 @@ async function scanOnce(client: Client) {
         await sendAnnounce(client, channelId, buildBuffStartContainer(e), { ping: true });
       }
     }
+    if (
+      e.kind === "garden" &&
+      e.state === "collecting" &&
+      e.ends_at.getTime() - Date.now() <= config.worldEvents.garden.remindHoursLeft * 3600 * 1000 &&
+      (await claimAnnounce(client, e.event_db_id, "remind"))
+    ) {
+      await sendAnnounce(client, channelId, buildGardenReminder(e));
+    }
     // 主線活動跑好幾天，中間要有進度回報維持參與感
     if (e.kind === "mainline" && e.state === "collecting") {
       const pct = overallProgressPct(e);
@@ -298,11 +320,12 @@ async function scanOnce(client: Client) {
     }
   }
 
+  for (const e of await worldEventService.gardensToReward(client)) await worldEventService.rewardGarden(client, e);
+
   // 3) 主線達標公告：mainline 達標後 state 直接進 completed（沒有會過期的
   //    buffing 階段），所以不在 getActiveEvents 裡，得另外撈才發得出來。
   for (const e of await worldEventService.getRecentlyCompleted(client)) {
     if (e.kind === "garden") {
-      if (!e.rewarded_at) await worldEventService.rewardGarden(client, e);
       if (await claimAnnounce(client, e.event_db_id, "completed")) {
         await sendAnnounce(client, channelId, buildBuffStartContainer(e));
       }

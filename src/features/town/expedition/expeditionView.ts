@@ -52,7 +52,7 @@ const legLine = (leg: ExpeditionLeg, index: number) =>
 function summary(doc: ExpeditionDoc): string {
   const lines = [`**${title(doc)}**　隊長 <@${doc.leaderId}>`, `-# 掉落：${themeHint(doc.theme)}`, ...doc.legs.map(legLine)];
   if (doc.map_by && doc.legs.length <= 1) {
-    lines.push(`🗺️ 隊長附了藏寶圖：第 2 棒是寶藏室，打贏全隊每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}`);
+    lines.push(`🗺️ 隊長附了藏寶圖：第 2 棒是寶藏室，打贏全隊每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}，隊長再多 ${cfg().mapOwnerCoins.toLocaleString()}`);
   }
   const next = doc.legs.length;
   if (next < cfg().legs) {
@@ -255,7 +255,7 @@ export function buildResult({ doc, payouts, mentors }: Settlement): ContainerBui
   doc.legs.forEach((leg, i) => {
     if (leg.held) head.push(`-# 第 ${i + 1} 棒的開路獎勵：${doc.legs[i + 1]?.won ? "入帳" : "下一棒沒打贏，落空"}`);
   });
-  if (mapWon(doc)) head.push(`-# 🗺️ 寶藏室打贏，每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}（已算在下面）`);
+  if (mapWon(doc)) head.push(`-# 🗺️ 寶藏室打贏，每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}，出圖的隊長再多 ${cfg().mapOwnerCoins.toLocaleString()}（已算在下面）`);
   else if (doc.map_by && doc.legs.length > 1) head.push("-# 🗺️ 寶藏室沒打贏，寶藏落空");
   if (bonus) head.push(`-# 接力加成 +${pct(bonus)}`);
   const lines = payouts.map(

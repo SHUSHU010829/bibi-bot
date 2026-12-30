@@ -484,7 +484,7 @@ async function distribute(client: Client, doc: ExpeditionDoc): Promise<Settlemen
     if (!payouts.some((p) => p.userId === doc.map_by)) {
       payouts.push({ userId: doc.map_by!, items: {}, coins: 0, legs: 0, paid: false });
     }
-    for (const p of payouts) p.coins += cfg().mapCoins;
+    for (const p of payouts) p.coins += cfg().mapCoins + (p.userId === doc.map_by ? cfg().mapOwnerCoins : 0);
   }
   await client.expeditionsCollection.updateOne({ exp_id: doc.exp_id }, { $set: { payouts } });
   await payOut(client, { ...doc, payouts });

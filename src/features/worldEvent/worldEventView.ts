@@ -13,7 +13,7 @@ import { itemLabel, itemEmoji } from "./worldEventItems";
 import { worldEvents } from "../../config";
 import { isTownLive } from "../town/access";
 import type { WorldEventDoc } from "../../types/db";
-import { descriptionOf, type WorldEventDefConfig } from "./worldEventService";
+import { descriptionOf, overallProgressPct, type FillResult, type WorldEventDefConfig } from "./worldEventService";
 
 // config JSON 推論出來是逐條的 literal union，整張表在這裡 cast 一次。
 const eventDef = (id: string): WorldEventDefConfig | null =>
@@ -83,19 +83,58 @@ export function buildHomePanel({
       )
     );
     if (e.state === "collecting") {
-      c.addActionRowComponents(
-        new ActionRowBuilder<ButtonBuilder>().addComponents(
+      const row = new ActionRowBuilder<ButtonBuilder>();
+      if (e.kind === "garden") {
+        row.addComponents(
           new ButtonBuilder()
-            .setCustomId(`we_donate|${viewerId}|${e.event_db_id}`)
-            .setLabel(`捐獻物資`)
-            .setEmoji("🎁")
-            .setStyle(ButtonStyle.Primary)
-        )
+            .setCustomId(`we_fill|${viewerId}|${e.event_db_id}`)
+            .setLabel("捐滿今天的上限")
+            .setEmoji("🌷")
+            .setStyle(ButtonStyle.Success),
+        );
+      }
+      row.addComponents(
+        new ButtonBuilder()
+          .setCustomId(`we_donate|${viewerId}|${e.event_db_id}`)
+          .setLabel(e.kind === "garden" ? "自己選數量" : "捐獻物資")
+          .setEmoji("🎁")
+          .setStyle(e.kind === "garden" ? ButtonStyle.Secondary : ButtonStyle.Primary),
       );
+      c.addActionRowComponents(row);
     }
     c.addSeparatorComponents(new SeparatorBuilder());
   }
   return c;
+}
+
+export function buildFillResult({ event, results, completed }: { event: WorldEventDoc; results: FillResult[]; completed: boolean }) {
+  const given = results.filter((r) => r.deposited > 0);
+  const short = results.filter((r) => r.short > 0);
+  const label = (id: string) => `${itemEmoji(id)} ${itemLabel(id)}`;
+  if (!given.length) {
+    return buildSimpleError({
+      title: short.length ? "❌ 背包裡沒有要捐的材料" : "⏳ 今天的額度已經捐滿了",
+      body: short.length
+        ? short.map((r) => `• ${label(r.itemId)}：需要 ${r.short.toLocaleString()}，背包有 0`).join("\n")
+        : `花圃目前 ${overallProgressPct(event)}%。`,
+      hint: short.length ? "黏液打地城會掉，堆肥從烹飪來，草莓在 /農場 種。" : "明天 00:00（台北）重置，可以找朋友一起來。",
+    });
+  }
+  const c = new ContainerBuilder()
+    .setAccentColor(completed ? COLOR_BUFF : COLOR_OPEN)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# ✅ 已捐給${event.label}\n${given.map((r) => `${label(r.itemId)} ×${r.deposited.toLocaleString()}`).join("　")}`,
+      ),
+    )
+    .addSeparatorComponents(new SeparatorBuilder());
+  const lines = completed
+    ? ["🎉 就是你補上最後一塊！花圃種滿了，獎勵馬上發放。"]
+    : [`花圃目前 **${overallProgressPct(event)}%**`];
+  if (!completed && short.length) {
+    lines.push(`-# 今天還能再捐：${short.map((r) => `${label(r.itemId)} ×${r.short.toLocaleString()}`).join("、")}`);
+  }
+  return c.addTextDisplayComponents(new TextDisplayBuilder().setContent(lines.join("\n")));
 }
 
 export function buildDonatePicker({
