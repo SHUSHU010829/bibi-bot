@@ -376,12 +376,14 @@
         "key": "homeServer",
         "emoji": "🏠",
         "name": "主伺服器專屬",
-        "description": "彩券、賓果大廳、世界事件、票務、投票、推薦與實況相關功能。",
+        "description": "彩券、賓果大廳、世界事件、節日活動、票務、投票、推薦與實況相關功能。",
         "defaultEnabled": true,
         "homeOnly": true,
         "commands": [
           "彩券",
           "世界事件",
+          "年獸",
+          "燈謎",
           "推薦",
           "伺服器管理",
           "dev"
@@ -389,7 +391,9 @@
         "handlers": [
           "interactionCreate/handleBingoHallButton",
           "interactionCreate/handleCloseSuggestion",
+          "interactionCreate/handleLantern",
           "interactionCreate/handleLotteryCancelSubscription",
+          "interactionCreate/handleNian",
           "interactionCreate/handleRecommendationClassify",
           "interactionCreate/handleRoleSelect",
           "interactionCreate/handleSuggestionSelect",

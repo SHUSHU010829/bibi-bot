@@ -40,7 +40,7 @@
     "siteDocs": {
       "url": "https://bibi.shushu.tw/docs-content.json",
       "exclude": ["/admin-commands"],
-      "homeOnly": ["/community", "/casino/bingo-hall", "/twitch-perks", "/server-features"],
+      "homeOnly": ["/spring-festival", "/community", "/casino/bingo-hall", "/twitch-perks", "/server-features"],
       "secrets": {
         "paths": ["/casino", "/lottery"],
         "pattern": "賠率|倍率|機率|勝率|中獎率|優勢|投報|RTP|期望|回報率|%|％|[×x]\\s?\\d|\\d+(\\.\\d+)?\\s?(倍|:\\s?1)"
@@ -77,6 +77,7 @@
       { "words": ["打王", "打怪", "boss"], "commands": ["魔王", "地下城"] },
       { "words": ["樂透", "威力彩", "刮刮"], "commands": ["彩券", "賭場 刮刮樂"] },
       { "words": ["買股票", "股票", "配息"], "commands": ["股市"] },
+      { "words": ["過年", "春節", "年獸", "元宵", "燈謎"], "commands": ["年獸", "燈謎"] },
       { "words": ["關通知", "私訊通知", "不要私訊"], "commands": ["設定 通知"] },
       { "words": ["隱藏資料", "不公開"], "commands": ["設定 個人"] },
       { "words": ["鬧鐘", "提醒我"], "commands": ["提醒 新增"] }
@@ -102,6 +103,7 @@
       { "title": "世界 BOSS 共鬥", "path": "/dungeon/boss", "commands": ["魔王"] },
       { "title": "1v1 決鬥", "path": "/dungeon/duel", "commands": ["決鬥"] },
       { "title": "世界事件總覽", "path": "/world-events", "commands": ["世界事件"] },
+      { "title": "春節活動", "path": "/spring-festival", "commands": ["年獸", "燈謎"] },
       { "title": "公會總覽", "path": "/guild", "commands": ["公會"] },
       { "title": "玩家交易", "path": "/trading", "commands": ["市集", "贈送"] },
       { "title": "商店與背包", "path": "/shop", "commands": ["商店", "背包"] },
