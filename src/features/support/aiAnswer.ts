@@ -58,7 +58,8 @@ export function cleanAnswer(raw: Record<string, unknown>, knowledge: Knowledge):
   const answer = withoutLinks(raw.answer);
   // 寫出不存在的指令會讓玩家白試一次，整則作廢
   const written = [...answer.matchAll(/`(\/[^`]+)`/g)].map((m) => m[1]);
-  if (!answer || written.some((w) => !matchPath(knowledge, w))) return null;
+  const known = (w: string) => !!matchPath(knowledge, w) || knowledge.replaced.includes(w.slice(1).split(/\s+/)[0]);
+  if (!answer || !written.every(known)) return null;
 
   const commands = Array.isArray(raw.commands)
     ? raw.commands

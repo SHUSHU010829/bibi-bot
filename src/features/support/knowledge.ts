@@ -28,6 +28,8 @@ export interface Knowledge {
   entries: CommandEntry[];
   byPath: Map<string, CommandEntry>;
   renamed: { oldName: string; target: string }[];
+  /** 開鎮後改成導向 /鎮 的舊指令：不推薦，但打了仍會被帶到 /鎮 */
+  replaced: string[];
   facts: string[];
   home: boolean;
 }
@@ -77,6 +79,7 @@ export function buildKnowledge(guildId: string | null): Knowledge {
   return {
     entries,
     home,
+    replaced: live && names.has("鎮") ? REPLACED_COMMANDS : [],
     facts: [
       ...support.facts,
       ...(live ? support.town.facts : support.beforeTownFacts),

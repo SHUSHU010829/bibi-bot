@@ -86,7 +86,7 @@ export function isPageAvailable(path: string, knowledge: Knowledge): boolean {
   const [owner] = supportDocs()
     .filter((d) => path === d.path || path.startsWith(`${d.path}/`))
     .sort((a, b) => b.path.length - a.path.length);
-  return !owner || owner.commands.some((c) => knowledge.byPath.has(c));
+  return !owner || owner.commands.some((c) => knowledge.byPath.has(c) || knowledge.replaced.includes(c));
 }
 
 /** 挑出和問題最相關的段落，總長不超過設定的上限。 */

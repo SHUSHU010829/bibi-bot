@@ -84,6 +84,20 @@ test("開鎮前客服不提 /鎮，開鎮後把舊玩法指到 /鎮", () => {
   assert.doesNotMatch(live.facts.join(), /逼幣任務、\/挖礦/);
 });
 
+test("開鎮後可以說明舊指令搬到哪，舊玩法的說明頁也還查得到", () => {
+  const raw = { answer: "`/挖礦` 已經搬到 `/鎮` 了", commands: ["鎮", "挖礦"] };
+  assert.equal(cleanAnswer(raw, knowledge), null, "開鎮前不能提 /鎮");
+
+  process.env.TOWN_OPEN_TO_ALL = "true";
+  const live = buildKnowledge(HOME);
+  assert.equal(cleanAnswer(raw, live)?.answer, raw.answer);
+  assert.deepEqual(cleanAnswer(raw, live)?.commands.map((c) => c.path), ["鎮"]);
+  assert.equal(cleanAnswer({ answer: "用 `/不存在`", commands: [] }, live), null);
+  for (const path of ["/fishing", "/mining", "/mining/deep-vein", "/dungeon", "/dungeon/hp-combat"]) {
+    assert.equal(isPageAvailable(path, live), true, path);
+  }
+});
+
 test("剛開鎮時勤勞重讀網站說明，之後恢復平常頻率", () => {
   const at = "2020-01-01T12:00:00+08:00";
   process.env.TOWN_OPEN_AT = at;
