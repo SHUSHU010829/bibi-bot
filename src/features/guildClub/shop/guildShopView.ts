@@ -54,6 +54,8 @@ export function buildBought(userId: string, result: BuyResult): ContainerBuilder
   const use =
     offer.item.type === "role_color"
       ? "到 /背包 裝備後名字才會變色。"
+      : offer.item.type === "fishing_rare_bait"
+        ? "到 /背包 打開自動吃餌，釣魚時才會用掉。"
       : result.expiresAt
         ? `生效到 <t:${Math.floor(result.expiresAt.getTime() / 1000)}:f>。`
         : "";

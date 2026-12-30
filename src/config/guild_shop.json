@@ -16,7 +16,7 @@
           "category": "公會商店",
           "type": "fishing_rare_bait",
           "name": "🎏 稀有魚餌 ×12",
-          "description": "釣魚上鉤時自動吃 1 個，大幅提高稀有魚機率",
+          "description": "釣魚上鉤時吃 1 個，大幅提高稀有魚機率。要先到 /背包 打開自動吃餌",
           "price": 600,
           "payload": { "qty": 12 }
         }

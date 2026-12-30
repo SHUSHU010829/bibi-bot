@@ -8,11 +8,11 @@ import {  ContainerBuilder,
   StringSelectMenuOptionBuilder,
 } from "discord.js";
 
-import { formatBuff } from "../buff/buffLabels";
+import { formatWorldEventBuff } from "../buff/buffLabels";
 import { itemLabel, itemEmoji } from "./worldEventItems";
 import { worldEvents } from "../../config";
 import type { WorldEventDoc } from "../../types/db";
-import type { WorldEventDefConfig } from "./worldEventService";
+import { descriptionOf, type WorldEventDefConfig } from "./worldEventService";
 
 // config JSON 推論出來是逐條的 literal union，整張表在這裡 cast 一次。
 const eventDef = (id: string): WorldEventDefConfig | null =>
@@ -69,7 +69,7 @@ export function buildHomePanel({
       })
       .join("\n");
     const buffLines = Object.entries(e.rewards?.buffs || {})
-      .map(([k, v]) => `-# 達標 buff：${formatBuff(k, v)}`)
+      .map(([k, v]) => `-# 達標 buff：${formatWorldEventBuff(k, v)}`)
       .join("\n");
     const stateTxt =
       e.state === "buffing"
@@ -77,7 +77,7 @@ export function buildHomePanel({
         : `⏳ 募集中（截止 <t:${Math.floor(new Date(e.ends_at).getTime() / 1000)}:R>）`;
     c.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## ${e.emoji || "🌍"} ${e.label}\n${e.description || ""}\n\n${stateTxt}\n\n${reqLines}\n${buffLines}`
+        `## ${e.emoji || "🌍"} ${e.label}\n${descriptionOf(e)}\n\n${stateTxt}\n\n${reqLines}\n${buffLines}`
       )
     );
     if (e.state === "collecting") {
@@ -251,7 +251,7 @@ export function buildDonateSuccess({
       );
     } else {
       const buffLines = Object.entries(event.rewards?.buffs || {})
-        .map(([k, v]) => `• ${formatBuff(k, v)}`)
+        .map(([k, v]) => `• ${formatWorldEventBuff(k, v)}`)
         .join("\n");
       c.addTextDisplayComponents(
         new TextDisplayBuilder().setContent(

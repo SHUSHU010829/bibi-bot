@@ -2,7 +2,7 @@ import { MessageFlags } from "discord.js";
 import type { Client, SendableChannels } from "discord.js";
 import { boss, guildClub } from "../../config";
 import * as guildClubView from "./guildClubView";
-import { formatBuff } from "../buff/buffLabels";
+import { formatBanquetBuff } from "../buff/buffLabels";
 import type { GuildClub, GuildClubBanquet } from "../../types/db";
 
 /** handleGuildClubButton 領取週任務後丟進來的 payload */
@@ -100,7 +100,7 @@ export async function announceBanquetStart(
   const ch = await resolveAnnounceChannel(client, club.guildId);
   if (!ch) return;
   const buffStr = (banquet?.buffs || [])
-    .map((b) => formatBuff(b.type, b.value))
+    .map((b) => formatBanquetBuff(b.type, b.value))
     .join("・");
   const durMin = Math.floor((menu?.durationMs || 0) / 60000);
   await ch

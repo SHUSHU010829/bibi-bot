@@ -27,6 +27,11 @@ import reminder = require("../../features/notify/cooldownReminderService");
 import type { QuestHook } from "../../features/quests/types";
 import type { FreeActionState } from "../../features/mining/freeActions";
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
+import {
+  FISH_BAIT_AUTO_PREFIX,
+  rareBaitToggleButton,
+  rareBaitToggleLabel,
+} from "../../features/fishing/rareBaitToggle";
 import type { FishBatchStep } from "../../features/fishing/fishService";
 
 // config 的查表物件在 JSON 推論下是逐鍵的字面值型別，但這些 key 來自玩家輸入與 DB
@@ -118,26 +123,10 @@ function fishAgainButton(ownerId: string, location: string) {
     .setStyle(ButtonStyle.Primary);
 }
 
-// 稀有魚餌「上鉤時自動吃 1 個」開關（預設關閉）。customId = fish_bait_auto_<ownerId>
-// 狀態只寫在按鈕 label / style 上，切換時處理器就地改這顆按鈕即可（見 handleFishBaitAuto.js）。
-const FISH_BAIT_AUTO_PREFIX = "fish_bait_auto_";
-
 function parseFishBaitAutoId(customId: string) {
   if (!customId || !customId.startsWith(FISH_BAIT_AUTO_PREFIX)) return null;
   const ownerId = customId.slice(FISH_BAIT_AUTO_PREFIX.length);
   return ownerId ? { ownerId } : null;
-}
-
-function rareBaitToggleLabel(enabled: boolean) {
-  return enabled ? "自動吃魚餌：開" : "自動吃魚餌：關";
-}
-
-function rareBaitToggleButton(ownerId: string, enabled: boolean) {
-  return new ButtonBuilder()
-    .setCustomId(`${FISH_BAIT_AUTO_PREFIX}${ownerId}`)
-    .setLabel(rareBaitToggleLabel(enabled))
-    .setEmoji("🎏")
-    .setStyle(enabled ? ButtonStyle.Success : ButtonStyle.Secondary);
 }
 
 // 釣魚結果訊息上的稀有魚餌開關區塊：庫存與開關擺在一起，按鈕緊貼該項目。

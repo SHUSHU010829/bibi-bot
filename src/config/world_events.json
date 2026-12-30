@@ -95,6 +95,7 @@
         "emoji": "🌊",
         "color": 3447003,
         "description": "順洋流帶來大批魚群，全服釣魚冷卻縮短。",
+        "townDescription": "順洋流帶來大批魚群，全服水域出勤更安全。",
         "trigger": {
           "kind": "fish_catch",
           "fish": "crucian",

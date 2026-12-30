@@ -5,6 +5,7 @@ import { applySettings, needsApply } from "../features/guildSettings/applySettin
 import { commandsForGuild } from "../features/guildSettings/commandRegistry";
 import { describeSettings, validateSettings } from "../features/guildSettings/editor";
 import { isHomeGuild, isOpenToAll, isServedGuild, saveSettings } from "../features/guildSettings/service";
+import { setSupportKey } from "../features/support/apiKey";
 import { canManageGuild, checkAdminSecret } from "./middleware/adminAuth";
 import requireAdmin = require("./middleware/requireAdmin");
 import withAudit = require("./middleware/withAudit");
@@ -123,6 +124,24 @@ function createGuildSettingsRouter(client: Client): Router {
           });
         }
         res.json({ ok: true, commandsSynced });
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
+
+  // PUT /api/v1/guild-settings/support-key — { key: string | null }；稽核紀錄不能寫進金鑰
+  router.put(
+    "/support-key",
+    withAudit(client, "guild.supportKey", (req) => ({
+      targetId: req.admin.guildId,
+      payload: { action: req.body?.key === null ? "clear" : "set" },
+    })),
+    async (req, res, next) => {
+      try {
+        const result = await setSupportKey(client, req.admin.guildId, req.body?.key, req.admin.userId);
+        if (!result.ok) return res.status(400).json({ error: result.error });
+        res.json({ ok: true, hint: result.hint });
       } catch (err) {
         next(err);
       }

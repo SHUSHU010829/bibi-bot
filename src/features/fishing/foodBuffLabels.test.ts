@@ -5,6 +5,9 @@ import { foodBuffValueDesc } from "./cookService";
 import { buffShortDesc } from "./foodBagView";
 import type { FoodBuffType } from "../../types/db";
 
+// 開鎮後文字會換成出勤加成，這裡測的是開鎮前
+process.env.TOWN_OPEN_AT = "never";
+
 // config/fishing.json 的食譜實際用到的 buff 類型（這張清單不用手維護）。
 function configBuffTypes(): string[] {
   const recipes = fishing?.recipes || {};

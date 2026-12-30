@@ -90,6 +90,8 @@ import { getSellableItem, SELL_MODAL_OPEN_PREFIX, SELL_PICK_PREFIX } from "./sel
 
 const FISH_SECTION_MAX = 6;
 import * as foodBag from "../fishing/foodBag";
+import { foodBuffLabel } from "../fishing/cookService";
+import { rareBaitToggleButton } from "../fishing/rareBaitToggle";
 import * as foodBagView from "../fishing/foodBagView";
 import * as trapTiers from "../farm/trapTiers";
 
@@ -1190,13 +1192,15 @@ async function buildBackpackView(
       );
     }
     if (farmProfile.rare_bait > 0) {
-      const baitAuto = farmProfile.rare_bait_auto === true;
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `**🎏 稀有魚餌** ×${farmProfile.rare_bait}\n`
-            + `-# 黑玫瑰收成額外掉落物・開啟後 \`/釣魚\` 上鉤時自動吃 1 個，大幅提高稀有魚機率\n`
-            + `-# 目前自動吃餌：${baitAuto ? "**開啟中**" : "**關閉中**（預設）"}，到 \`/釣魚\` 結果訊息按「自動吃魚餌」切換`,
-        ),
+      container.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              `**🎏 稀有魚餌** ×${farmProfile.rare_bait}\n`
+                + `-# 黑玫瑰收成額外掉落物・開啟後釣魚上鉤時自動吃 1 個，大幅提高稀有魚機率（預設關閉）`,
+            ),
+          )
+          .setButtonAccessory(rareBaitToggleButton(userId, farmProfile.rare_bait_auto === true)),
       );
     }
     // 高級陷阱保護中（自動抵擋農場 raid，與農場 raid 系統強相關，放這裡）
@@ -1249,7 +1253,7 @@ async function buildBackpackView(
         const buffDef = oldest.useCoal && (recipe.coalFuel || 0) > 0 && recipe.coalBuff
           ? recipe.coalBuff
           : recipe.buff;
-        const effectFull = buffDef?.label || foodBagView.buffShortDesc(buffDef?.type, buffDef?.value);
+        const effectFull = foodBuffLabel(buffDef);
         const rangeText = items.length === 1
           ? foodBagView.freshnessTag(oldest.freshness)
           : `最舊 ${oldestPct}% ～ 最新 ${newestPct}%`;

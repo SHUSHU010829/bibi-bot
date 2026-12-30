@@ -50,8 +50,9 @@ import {
 function buildingBuffLines(club: GuildClub) {
   if (!guildBuildings?.enabled) return [];
   const buffs = buildingService.buildingsBuffs(club);
+  const { mine, harbor } = buildingsOf(club);
   return Object.entries(buffs).map(
-    ([type, value]) => `・🏗️ ${buffLabels.formatBuff(type, value)}`
+    ([type, value]) => `・🏗️ ${buffLabels.formatBuildingBuff(type, value, type === "mining_cooldown_pct" ? mine : harbor)}`
   );
 }
 

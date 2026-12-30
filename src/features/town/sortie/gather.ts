@@ -102,12 +102,13 @@ export async function gatherMine(client: Client, input: GatherInput): Promise<Ga
   let broke = false;
 
   for (let i = 0; i < actions; i += 1) {
-    const buff = potions > 0 ? buffs.potion : buffs.plain;
+    // 深層礦脈不看幸運，不消耗幸運藥水與料理次數
+    const buff = !deep && potions > 0 ? buffs.potion : buffs.plain;
     if (buff.consume.usePotion) {
       potions -= 1;
       potionsUsed += 1;
     }
-    if (buff.foodLuckBonus > 0) foodUses += 1;
+    if (!deep && buff.foodLuckBonus > 0) foodUses += 1;
 
     const deepRoll = deep ? deepMineService.rollDeep(gc.buffsByType.deep_mining_luck_pct || 0) : null;
     const ore = deepRoll?.ore ?? rollOre(buff.luckBonus, rare, hot, input.rareMult);
@@ -156,7 +157,10 @@ export async function gatherMine(client: Client, input: GatherInput): Promise<Ga
     addItem(haul, `backpack.${ore}`, scaled);
     if (scaled > 0) shown.push(`${oreLabel(ore)} ×${scaled}`);
   }
-  if (deep) lines.push("⛏️ 這一段深入了**深層礦脈**");
+  if (deep) {
+    lines.push("⛏️ 這一段深入了**深層礦脈**");
+    if (hot || (input.rareMult ?? 1) > 1) lines.push("-# 熱區與職業的稀有加倍不影響深層礦脈");
+  }
   lines.push(shown.length ? shown.join("　") : "什麼都沒挖到");
   if (broke) lines.push("💥 鎬子斷了，之後改用木鎬");
   return lines;
@@ -349,4 +353,14 @@ export function cooldownEventActive(guildId: string, location: "mine" | "water")
   const buffs = worldEventBuffs.getCachedBuffs(guildId);
   const pct = location === "mine" ? buffs.mining_cooldown_pct : buffs.fishing_cooldown_pct;
   return (pct || 0) > 0;
+}
+
+/** 鎮上沒有釣魚冷卻：料理與宴會的「釣魚冷卻縮短」改成水域收穫加成 */
+export async function waterHasteBonus(client: Client, { userId, guildId }: GatherActor): Promise<number> {
+  const profile = await getOrCreate(client, userId, guildId);
+  const { activeBanquet } = await buffResolver.getGuildClubBuffs(client, userId, guildId);
+  const banquetPct = (activeBanquet?.buffs || [])
+    .filter((b) => b.type === "fishing_cooldown_pct")
+    .reduce((sum, b) => sum + b.value, 0);
+  return cookService.getFoodFishHaste(profile) + banquetPct / 100;
 }

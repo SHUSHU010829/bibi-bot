@@ -36,3 +36,4 @@ export * from "./voting";
 export * from "./town";
 export * from "./feast";
 export * from "./guildSettings";
+export * from "./support";
