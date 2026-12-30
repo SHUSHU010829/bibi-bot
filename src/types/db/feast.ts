@@ -24,7 +24,12 @@ export interface FeastDoc {
   seats: FeastSeat[];
   /** 菜色 id → 已經拿到的人 */
   served: Record<string, string[]>;
-  status: "open" | "closed";
+  /** 已經在頻道公告過的菜色，同時入座也只喊一次 */
+  announced?: string[];
+  /** 正在加菜的人；付款途中重啟時靠它退款 */
+  upgrading?: { userId: string; amount: number; tier: string; key: string; at: Date };
+  /** opening = 還在付款或貼公告，沒人能入座 */
+  status: "opening" | "open" | "closed";
   created_at: Date;
   closes_at: Date;
 }

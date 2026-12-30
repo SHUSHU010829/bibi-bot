@@ -192,12 +192,24 @@ export async function buy(
     await refundTreasury(client, club.guild_club_id, week, offer, paid);
     await returnQuota(client, quotaKey, offer);
   };
+  const writeLog = (source: "guild_shop" | "guild_shop_interrupted") =>
+    client.guildClubLogsCollection
+      .insertOne({
+        guild_club_id: club.guild_club_id,
+        user_id: actor.userId,
+        amount: -paid.cost,
+        source,
+        meta: { offer: offer.id, restocked: paid.restocked, price: offer.price },
+        createdAt: new Date(),
+      })
+      .catch((e) => logger.warn(`[GUILD_SHOP] 金庫流水寫入失敗：${e.message}`));
   let bought: Awaited<ReturnType<typeof buyItem>>;
   try {
     bought = await buyItem(client, { ...actor, itemId: offer.item.id, offer: { item: offer.item, source: "guild_shop_buy" } });
   } catch (e) {
     // 不知道停在扣款前還是後，金庫不退，避免玩家拿到貨又退補貼；流水查得到
     logger.error(`[GUILD_SHOP] ${actor.userId} 買 ${offer.id} 中斷，金庫已付 ${paid.cost}：${errStack(e)}`);
+    await writeLog("guild_shop_interrupted");
     throw e;
   }
   if (!bought.ok) {
@@ -205,16 +217,7 @@ export async function buy(
     return fail("沒有買成", bought.error, "你的錢和公會金庫都沒有被扣。");
   }
 
-  await client.guildClubLogsCollection
-    .insertOne({
-      guild_club_id: club.guild_club_id,
-      user_id: actor.userId,
-      amount: -paid.cost,
-      source: "guild_shop",
-      meta: { offer: offer.id, restocked: paid.restocked, price: offer.price },
-      createdAt: new Date(),
-    })
-    .catch((e) => logger.warn(`[GUILD_SHOP] 金庫流水寫入失敗：${e.message}`));
+  await writeLog("guild_shop");
   return {
     ok: true,
     offer,

@@ -42,8 +42,8 @@
           { "key": "lagoon", "name": "潟湖青", "hex": "#00CED1" }
         ]
       },
-      { "id": "hp_medium", "shopItemId": "mining_hp_potion_medium", "description": "地下城面板的補血按鈕使用，回 50 HP。最多持有 99 瓶", "price": 350, "weeklyLimit": 5 },
-      { "id": "hp_large", "shopItemId": "mining_hp_potion_large", "description": "地下城面板的補血按鈕使用，立即補滿 HP。最多持有 99 瓶", "price": 1050, "weeklyLimit": 3 },
+      { "id": "hp_medium", "shopItemId": "mining_hp_potion_medium", "description": "地城戰鬥中 HP 低於 30% 時自動使用，回 50 HP。最多持有 99 瓶", "price": 350, "weeklyLimit": 5 },
+      { "id": "hp_large", "shopItemId": "mining_hp_potion_large", "description": "地城戰鬥中 HP 低於 30% 時自動使用，立即補滿。最多持有 99 瓶", "price": 1050, "weeklyLimit": 3 },
       { "id": "whetstone", "shopItemId": "mining_whetstone_inferior", "description": "到 /背包 使用，一件裝備耐久補滿，但最大耐久 −10。最多持有 20 個", "price": 180, "weeklyLimit": 5 },
       { "id": "xp_boost", "shopItemId": "boost_xp_1h", "description": "1 小時內聊天、語音、簽到等互動的 XP ×1.5，再買會延長時間", "price": 420, "weeklyLimit": 3 },
       { "id": "watchdog", "shopItemId": "theft_watchdog", "description": "下一次被偷竊時完全免疫，擋一次就消耗。最多持有 3 隻", "price": 560, "weeklyLimit": 2, "module": "theft" },

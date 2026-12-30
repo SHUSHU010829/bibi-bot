@@ -63,20 +63,27 @@ test("商店面板與加了入口的會長面板都在 Discord 元件上限內",
 
   process.env.GUILD_SHOP_OPEN_AT = "2020-01-01T00:00:00+08:00";
   try {
-    const info = buildInfoContainer({
-      viewerId: "1",
-      club: doc as never,
-      members: [{ userId: "1", role: "leader" }] as never,
-      isMember: true,
-      isLeader: true,
-      pendingApplicationCount: 2,
-      warehouseSummary: null,
-      warehouseInventory: [],
-      guild: null,
-    }).toJSON();
-    assert.ok(JSON.stringify(info).includes("gshop_1_open"));
-    // 倉庫摘要另外再加 2 個元件
-    assert.ok(count(info) + 2 <= 40, `${count(info)} 個元件`);
+    for (const level of [1, 2, 3, 4, 5]) {
+      const info = buildInfoContainer({
+        viewerId: "1",
+        club: {
+          ...doc,
+          level,
+          treasury_locked: 5000,
+          locked_entries: [{ amount: 5000, unlocksAt: new Date(START), source: "quest" }],
+        } as never,
+        members: [{ userId: "1", role: "leader" }] as never,
+        isMember: true,
+        isLeader: true,
+        pendingApplicationCount: 2,
+        warehouseSummary: null,
+        warehouseInventory: [],
+        guild: null,
+      }).toJSON();
+      assert.ok(JSON.stringify(info).includes("gshop_1_open"));
+      // 倉庫摘要另外再加 2 個元件
+      assert.ok(count(info) + 2 <= 40, `${level} 級 ${count(info)} 個元件`);
+    }
   } finally {
     delete process.env.GUILD_SHOP_OPEN_AT;
   }

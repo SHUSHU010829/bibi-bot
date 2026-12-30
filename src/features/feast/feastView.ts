@@ -192,7 +192,7 @@ export function buildUpgradeConfirm(userId: string, doc: FeastDoc, balance: numb
         `### 🍽️ 加菜升級成${tier.name}？\n` +
           `補差價 **${n(cost)}** ${COIN_EMOJI}，剩 ${n(balance - cost)}。\n` +
           `位子變成 ${tier.seats ?? "不限"}，多一道 ${added.map((d) => `${d.label}（${d.need} 人）`).join("、")}。\n` +
-          `-# 你的名字會跟主人一起掛在桌上。散席時間不變，不會退錢。`,
+          `-# 你的名字會跟主人一起掛在桌上。這桌 ${relTime(doc.closes_at.getTime())} 散席，加菜不會延長，也不會退錢。`,
       ),
     )
     .addActionRowComponents(row(button(userId, `addok_${doc.feast_id}`, `付 ${n(cost)} 加菜`, ButtonStyle.Success)));
@@ -209,24 +209,27 @@ export const buildUpgraded = (doc: FeastDoc) =>
   );
 
 export function buildSeated(userId: string, doc: FeastDoc, servings: Serving[]): ContainerBuilder {
-  const mine = servings.filter((s) => s.userIds.includes(userId)).map((s) => s.dish.label);
+  const mine = servings.filter((s) => s.userIds.includes(userId));
+  const got = mine.filter((s) => !s.missed.includes(userId)).map((s) => s.dish.label);
+  const missed = mine.filter((s) => s.missed.includes(userId)).map((s) => s.dish.label);
   const next = dishesOf(tierOf(doc.tier)!).find((d) => doc.seats.length < d.need);
   return new ContainerBuilder().setAccentColor(OK_COLOR).addTextDisplayComponents(
     text(
       `### 🥢 你入座了\n` +
-        (mine.length ? `你拿到 ${mine.join("、")}。\n` : "") +
+        (got.length ? `你拿到 ${got.join("、")}。\n` : "") +
+        (missed.length ? `${missed.join("、")} 已經拿滿，這份沒拿到。\n` : "") +
         (next ? `再 ${next.need - doc.seats.length} 人就上「${next.label}」，會自動發給你。` : "菜都上完了，慢慢吃。"),
     ),
   );
 }
 
-/** 有菜解鎖時在頻道說一聲；只補給剛坐下的人不算 */
-export function buildServed(servings: Serving[]): ContainerBuilder | null {
-  const fresh = servings.filter((s) => s.userIds.length > 1);
+/** 菜剛解鎖時在頻道說一聲 */
+export function buildServed(doc: FeastDoc, servings: Serving[]): ContainerBuilder | null {
+  const fresh = servings.filter((s) => s.first);
   if (!fresh.length) return null;
   return new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(
-      text(fresh.map((s) => `🍽️ 上菜了！在座 ${s.userIds.length} 人都拿到 **${s.dish.label}**`).join("\n")),
+      text(fresh.map((s) => `🍽️ 坐滿 ${s.dish.need} 人，上菜了！在座 ${doc.seats.length} 人每人一份 **${s.dish.label}**`).join("\n")),
     );
 }

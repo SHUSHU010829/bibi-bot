@@ -79,23 +79,33 @@ const taipeiDay = () => DateTime.now().setZone(TZ).toFormat("yyyy-MM-dd");
 const balanceOf = async (client: Client, { userId, guildId }: Actor) =>
   (await client.userCoinsCollection.findOne({ userId, guildId }))?.totalCoins || 0;
 
-const refund = (client: Client, { userId, guildId }: { userId: string; guildId: string }, amount: number, feastId: string) =>
-  grantCoins(client, { userId, guildId, amount, source: "feast_refund", meta: { feastId } }).catch((e) =>
-    logger.error(`[FEAST] ${feastId} 退款 ${amount} → ${userId} 失敗：${e}`),
-  );
+/** 付款記號跟餘額寫在同一次更新，重啟後查得到到底扣了沒 */
+const payKey = (feastId: string) => `feast:${feastId}`;
 
-async function charge(client: Client, actor: Actor, amount: number, feastId: string): Promise<Fail | null> {
+/** 有扣到錢才退，重複呼叫也只退一次 */
+async function refundIfPaid(client: Client, payer: { userId: string; guildId: string }, amount: number, key: string) {
+  const paid = await client.userCoinsCollection.findOne({ userId: payer.userId, guildId: payer.guildId, once_keys: key });
+  if (!paid) return;
+  await grantCoins(client, {
+    userId: payer.userId,
+    guildId: payer.guildId,
+    amount,
+    source: "feast_refund",
+    meta: { key },
+    onceKey: `${key}:refund`,
+  });
+}
+
+/** 扣款；沒扣成回傳原因。呼叫端遇到失敗或例外都要接 refundIfPaid。 */
+async function charge(client: Client, actor: Actor, amount: number, key: string): Promise<Fail | null> {
   const balance = await balanceOf(client, actor);
   const poor = (have: number) =>
     fail("逼幣不夠", `需要 ${n(amount)}，你有 ${n(have)}，還差 ${n(amount - have)}。`, "選便宜一點的，或等存夠了再來。");
   if (balance < amount) return poor(balance);
-  const paid = await grantCoins(client, { ...actor, amount: -amount, source: "feast_host", meta: { feastId } });
+  const paid = await grantCoins(client, { ...actor, amount: -amount, source: "feast_host", meta: { key }, onceKey: key });
   if (!paid) return fail("扣款失敗", "逼幣沒有被扣走。", "請再試一次。");
   // 查餘額到扣款之間錢可能被花掉
-  if ("doc" in paid && paid.doc.totalCoins < 0) {
-    await refund(client, actor, amount, feastId);
-    return poor(paid.doc.totalCoins + amount);
-  }
+  if ("doc" in paid && paid.doc.totalCoins < 0) return poor(paid.doc.totalCoins + amount);
   return null;
 }
 
@@ -120,11 +130,11 @@ async function takeSlot(client: Client, guildId: string, tier: string): Promise<
 const returnSlot = (client: Client, guildId: string, tier: string, previous: Date) =>
   client.feastSlotsCollection.updateOne({ guildId, tier }, { $set: { next_at: previous } });
 
-const busy = (tier: Tier, nextAt: Date) =>
+const busy = (tier: Tier, nextAt: Date, hint = "可以改開別檔，不同檔不互相影響。") =>
   fail(
     `${tier.name}剛開過一桌`,
     `同一檔要隔 ${cfg.sameTierGapHours} 小時，下一桌 <t:${Math.floor(nextAt.getTime() / 1000)}:R> 可以開。`,
-    "可以改開別檔，不同檔不互相影響。",
+    hint,
   );
 
 /** 開席。post 負責把公告貼出去並回傳訊息 id；貼不出去就全額退款。 */
@@ -149,28 +159,38 @@ export async function open(
     sponsors: [{ userId: actor.userId, amount: tier.price }],
     seats: [],
     served: {},
-    status: "open",
+    status: "opening",
     created_at: new Date(now),
     closes_at: new Date(now + cfg.durationMinutes * 60 * 1000),
   };
-  const unpaid = await charge(client, actor, tier.price, doc.feast_id);
-  if (unpaid) {
-    await returnSlot(client, actor.guildId, tier.id, slot.previous);
-    return unpaid;
-  }
   try {
+    // 先有桌子才扣款：中途重啟的話，recoverStuck 靠這筆退款
     await client.feastsCollection.insertOne({ ...doc });
-    doc.messageId = await post(doc);
+    const unpaid = await charge(client, actor, tier.price, payKey(doc.feast_id));
+    if (unpaid) {
+      await cancelOpening(client, doc, slot.previous);
+      return unpaid;
+    }
+    doc.messageId = await post({ ...doc, status: "open" });
+    doc.status = "open";
+    await client.feastsCollection.updateOne(
+      { feast_id: doc.feast_id },
+      { $set: { messageId: doc.messageId, status: "open" } },
+    );
   } catch (e) {
     logger.error(`[FEAST] ${doc.feast_id} 開席失敗，退款：${errStack(e)}`);
-    await client.feastsCollection.deleteOne({ feast_id: doc.feast_id });
-    await returnSlot(client, actor.guildId, tier.id, slot.previous);
-    await refund(client, actor, tier.price, doc.feast_id);
+    await cancelOpening(client, doc, slot.previous);
     return fail("沒辦法在這裡開席", "公告貼不出去，逼幣已經退給你。", "換一個逼逼能發言的頻道再開。");
   }
-  await client.feastsCollection.updateOne({ feast_id: doc.feast_id }, { $set: { messageId: doc.messageId } });
   if (tier.hostTitle) await grantTitle(client, actor.guildId, actor.userId, tier.hostTitle);
   return { ok: true, doc };
+}
+
+async function cancelOpening(client: Client, doc: FeastDoc, previous: Date) {
+  const [host] = doc.sponsors;
+  await refundIfPaid(client, { userId: host.userId, guildId: doc.guildId }, host.amount, payKey(doc.feast_id));
+  await returnSlot(client, doc.guildId, doc.tier, previous);
+  await client.feastsCollection.deleteOne({ feast_id: doc.feast_id });
 }
 
 const grantTitle = (client: Client, guildId: string, userId: string, title: { id: string; days: number }) =>
@@ -185,22 +205,30 @@ const grantTitle = (client: Client, guildId: string, userId: string, title: { id
     })
     .catch((e) => logger.error(`[FEAST] 稱號 ${title.id} → ${userId} 失敗：${e}`));
 
-async function deliver(client: Client, guildId: string, { userId, username }: FeastSeat, dish: Dish) {
+/** 回傳有沒有真的拿到（藥水滿了就拿不到） */
+async function deliver(client: Client, guildId: string, { userId, username }: FeastSeat, dish: Dish): Promise<boolean> {
   if (dish.xp) await grantXp(client, { userId, guildId, username, amount: dish.xp, source: "feast" });
   if (dish.potion) {
     await getMiningProfile(client, userId, guildId);
     const max = getItem("mining_hp_potion_small")?.payload?.maxStack || 99;
-    await client.miningProfilesCollection.updateOne(
+    const given = await client.miningProfilesCollection.updateOne(
       { userId, guildId, hp_potion_small: { $lte: max - dish.potion } },
       { $inc: { hp_potion_small: dish.potion } },
     );
+    if (!given.modifiedCount) return false;
   }
   if (dish.title) await grantTitle(client, guildId, userId, dish.title);
+  return true;
 }
 
 export interface Serving {
   dish: Dish;
+  /** 這次輪到的人 */
   userIds: string[];
+  /** 其中持有滿了沒拿到的人 */
+  missed: string[];
+  /** 這道菜剛解鎖，由這次負責公告 */
+  first: boolean;
 }
 
 /** 把已經解鎖、還沒端到的菜端給每個在座的人。先記再發，中斷了寧可漏發也不重複發。 */
@@ -211,7 +239,12 @@ export async function serve(client: Client, feastId: string): Promise<{ doc: Fea
   for (const dish of unlockedDishes(doc)) {
     const field = `served.${dish.id}` as `served.${string}`;
     const got = new Set(doc.served[dish.id] || []);
+    const first = await client.feastsCollection.updateOne(
+      { feast_id: feastId, announced: { $ne: dish.id } },
+      { $push: { announced: dish.id } },
+    );
     const userIds: string[] = [];
+    const missed: string[] = [];
     for (const seat of doc.seats) {
       const { userId } = seat;
       if (got.has(userId)) continue;
@@ -221,11 +254,15 @@ export async function serve(client: Client, feastId: string): Promise<{ doc: Fea
       );
       if (!marked.modifiedCount) continue;
       userIds.push(userId);
-      await deliver(client, doc.guildId, seat, dish).catch((e) =>
-        logger.error(`[FEAST] ${feastId} ${dish.id} → ${userId} 沒發成：${errStack(e)}`),
-      );
+      const given = await deliver(client, doc.guildId, seat, dish).catch((e) => {
+        logger.error(`[FEAST] ${feastId} ${dish.id} → ${userId} 沒發成：${errStack(e)}`);
+        return false;
+      });
+      if (!given) missed.push(userId);
     }
-    if (userIds.length) servings.push({ dish, userIds });
+    if (userIds.length || first.modifiedCount) {
+      servings.push({ dish, userIds, missed, first: first.modifiedCount > 0 });
+    }
   }
   return { doc, servings };
 }
@@ -291,34 +328,101 @@ export async function getOpen(client: Client, guildId: string, feastId: string):
   return client.feastsCollection.findOne({ ...openFilter(feastId), guildId });
 }
 
+const UPGRADE_HINT = "加菜要等檔期空出來，直接入座也能吃。";
+
+/** 現在能不能加菜。確認頁先看一次，付款時再看一次。 */
+export async function checkUpgrade(
+  client: Client,
+  guildId: string,
+  feastId: string,
+): Promise<{ ok: true; doc: FeastDoc; target: { tier: Tier; cost: number } } | Fail> {
+  const doc = await getOpen(client, guildId, feastId);
+  if (!doc) return gone();
+  const target = upgradeOf(doc);
+  if (!target) return fail("已經有人加過菜了", `這桌現在是${tierOf(doc.tier)!.name}，不能再升級。`, "直接入座吃就好。");
+  if (doc.upgrading) return fail("有人正在加菜", "他付完錢這桌就升級了。", "等幾秒再看看。");
+  const slot = await client.feastSlotsCollection.findOne({ guildId, tier: target.tier.id });
+  if (slot && slot.next_at.getTime() > Date.now()) return busy(target.tier, slot.next_at, UPGRADE_HINT);
+  return { ok: true, doc, target };
+}
+
 /** 補差價把桌子升級，兩個人的名字一起掛在桌上 */
 export async function upgrade(
   client: Client,
   actor: Actor,
   feastId: string,
 ): Promise<{ ok: true; doc: FeastDoc; servings: Serving[] } | Fail> {
-  const doc = await getOpen(client, actor.guildId, feastId);
-  if (!doc) return gone();
-  const target = upgradeOf(doc);
-  if (!target) return fail("已經有人加過菜了", `這桌現在是${tierOf(doc.tier)!.name}，不能再升級。`, "直接入座吃就好。");
+  const checked = await checkUpgrade(client, actor.guildId, feastId);
+  if (!checked.ok) return checked;
+  const { doc, target } = checked;
   const slot = await takeSlot(client, actor.guildId, target.tier.id);
-  if ("nextAt" in slot) return busy(target.tier, slot.nextAt);
-  const unpaid = await charge(client, actor, target.cost, feastId);
-  if (unpaid) {
-    await returnSlot(client, actor.guildId, target.tier.id, slot.previous);
-    return unpaid;
-  }
-  const upgraded = await client.feastsCollection.updateOne(
-    { ...openFilter(feastId), tier: doc.tier },
-    { $set: { tier: target.tier.id }, $push: { sponsors: { userId: actor.userId, amount: target.cost } } },
+  if ("nextAt" in slot) return busy(target.tier, slot.nextAt, UPGRADE_HINT);
+
+  const upgrading = {
+    userId: actor.userId,
+    amount: target.cost,
+    tier: target.tier.id,
+    key: payKey(new ObjectId().toString()),
+    at: new Date(),
+  };
+  const late = fail("晚了一步", "這桌剛剛散席或已經有人加菜，你沒有花到錢。", "用 /活動 請客 自己開一桌。");
+  const claimed = await client.feastsCollection.updateOne(
+    { ...openFilter(feastId), tier: doc.tier, upgrading: { $exists: false } },
+    { $set: { upgrading } },
   );
-  if (!upgraded.modifiedCount) {
+  if (!claimed.modifiedCount) {
     await returnSlot(client, actor.guildId, target.tier.id, slot.previous);
-    await refund(client, actor, target.cost, feastId);
-    return fail("晚了一步", "這桌剛剛散席或已經有人加菜，逼幣退給你了。", "用 /活動 請客 自己開一桌。");
+    return late;
+  }
+  let problem: Fail | null;
+  try {
+    problem = await charge(client, actor, target.cost, upgrading.key);
+    if (!problem) {
+      const upgraded = await client.feastsCollection.updateOne(
+        { ...openFilter(feastId), "upgrading.key": upgrading.key },
+        {
+          $set: { tier: target.tier.id },
+          $push: { sponsors: { userId: actor.userId, amount: target.cost } },
+          $unset: { upgrading: "" },
+        },
+      );
+      if (!upgraded.modifiedCount) problem = late;
+    }
+  } catch (e) {
+    logger.error(`[FEAST] ${feastId} 加菜失敗，退款：${errStack(e)}`);
+    problem = fail("加菜沒有成功", "剛剛那一步出錯了，扣掉的逼幣會退給你。", "等一下再試一次。");
+  }
+  if (problem) {
+    await cancelUpgrade(client, { ...doc, upgrading }, slot.previous);
+    return problem;
   }
   const served = await serve(client, feastId);
   return { ok: true, doc: served!.doc, servings: served!.servings };
+}
+
+async function cancelUpgrade(client: Client, doc: FeastDoc, previous: Date) {
+  const { userId, amount, tier, key } = doc.upgrading!;
+  // 寫入成功但回應遺失時桌子其實升級了，記號已經不在，不能退
+  const pending = await client.feastsCollection.findOne({ feast_id: doc.feast_id, "upgrading.key": key });
+  if (!pending) return;
+  await refundIfPaid(client, { userId, guildId: doc.guildId }, amount, key);
+  await returnSlot(client, doc.guildId, tier, previous);
+  await client.feastsCollection.updateOne({ feast_id: doc.feast_id, "upgrading.key": key }, { $unset: { upgrading: "" } });
+}
+
+const STUCK_MS = 5 * 60 * 1000;
+
+/** 開席或加菜付款到一半機器人重啟：退錢、還檔期 */
+export async function recoverStuck(client: Client): Promise<number> {
+  const before = new Date(Date.now() - STUCK_MS);
+  const opening = await client.feastsCollection.find({ status: "opening", created_at: { $lt: before } }).toArray();
+  for (const doc of opening) await cancelOpening(client, doc, new Date(0));
+  const upgrading = await client.feastsCollection.find({ "upgrading.at": { $lt: before } }).toArray();
+  for (const doc of upgrading) await cancelUpgrade(client, doc, new Date(0));
+  if (opening.length || upgrading.length) {
+    logger.warn(`[FEAST] 退掉中斷的開席 ${opening.length} 桌、加菜 ${upgrading.length} 筆`);
+  }
+  return opening.length + upgrading.length;
 }
 
 export interface Overview {
@@ -337,7 +441,7 @@ export async function getOverview(client: Client, actor: Actor): Promise<Overvie
     client.feastsCollection.find({ guildId, status: "open", closes_at: { $gt: now } }).sort({ created_at: 1 }).limit(5).toArray(),
     client.feastsCollection
       .aggregate<{ _id: string; amount: number }>([
-        { $match: { guildId, created_at: { $gte: weekStart } } },
+        { $match: { guildId, status: { $ne: "opening" }, created_at: { $gte: weekStart } } },
         { $unwind: "$sponsors" },
         { $group: { _id: "$sponsors.userId", amount: { $sum: "$sponsors.amount" } } },
         { $sort: { amount: -1, _id: 1 } },
