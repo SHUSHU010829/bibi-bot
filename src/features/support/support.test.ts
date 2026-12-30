@@ -2,6 +2,7 @@ import "../../testing/homeGuild";
 import { afterEach, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import { ChannelType, Collection, PermissionFlagsBits, PermissionsBitField, type ButtonInteraction, type Client, type ContainerBuilder, type Message } from "discord.js";
+import axios from "axios";
 import { ObjectId } from "mongodb";
 
 import * as config from "../../config";
@@ -102,6 +103,34 @@ test("回答寫到不存在的指令或沒講完就作廢，網址會拿掉", as
   assert.equal(cleanAnswer({ answer: "用 `/送錢`", commands: [] }, knowledge), null);
   assert.equal(await answerQuestion(HOME, "x", knowledge, "", reply({ answer: "半", commands: [] }, "max_tokens")), null);
   assert.equal(await answerQuestion(HOME, "x", knowledge, "", reply({}, "refusal")), null);
+});
+
+test("閒聊用純文字回覆，問指令才用完整格式", async () => {
+  const ask = async (kind: string) => {
+    let sent: { content?: string; components?: unknown[] } = {};
+    const { get, post } = axios;
+    axios.get = (async () => ({ data: { pages: [] } })) as typeof axios.get;
+    axios.post = reply({ kind, answer: "吃牛肉麵！不然用 `/吃什麼` 抽", commands: ["吃什麼"] }) as typeof axios.post;
+    try {
+      await supportMention({ user: { id: BOT } } as unknown as Client, {
+        author: { bot: false, id: `chat-${kind}` },
+        guildId: HOME,
+        guild: { id: HOME, roles: { cache: new Collection() }, commands: { fetch: async () => new Collection(), cache: new Collection() } },
+        content: `<@${BOT}> 今天晚上要吃什麼`,
+        channel: { type: ChannelType.GuildText, name: "聊天" },
+        reply: async (body: typeof sent) => (sent = body),
+      } as unknown as Message);
+    } finally {
+      Object.assign(axios, { get, post });
+    }
+    return sent;
+  };
+  const chat = await ask("chat");
+  assert.match(chat.content!, /^吃牛肉麵！不然用 .*吃什麼.* 抽$/);
+  assert.equal(chat.components, undefined);
+  const help = await ask("help");
+  assert.equal(help.content, undefined);
+  assert.equal(help.components?.length, 1);
 });
 
 test("提示只有公開資料：要求不透露沒公開的設定，附上挑出的網站段落", async () => {
