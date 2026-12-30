@@ -1,6 +1,7 @@
 import { support } from "../../config";
 import { askClaude, type Post } from "./claude";
 import { matchPath, type CommandEntry, type Knowledge } from "./knowledge";
+import { clip, withoutLinks } from "./text";
 
 const MAX_COMMANDS = 3;
 
@@ -45,7 +46,7 @@ function describe(entry: CommandEntry): string {
 export function knowledgePrompt(knowledge: Knowledge, docs: string): string {
   return [
     `# 網站說明（只列出和這次問題相關的段落）\n${docs || "（沒有找到相關段落）"}`,
-    `# 補充資訊\n${support.facts.map((f) => `- ${f}`).join("\n")}`,
+    `# 補充資訊\n${knowledge.facts.map((f) => `- ${f}`).join("\n")}`,
     `# 指令清單\n${knowledge.entries.map(describe).join("\n")}`,
     `# 舊指令（已搬家）\n${knowledge.renamed.map((r) => `/${r.oldName} → ${r.target}`).join("\n")}`,
   ].join("\n\n");
@@ -54,7 +55,7 @@ export function knowledgePrompt(knowledge: Knowledge, docs: string): string {
 /** 檢查並整理模型的回答；不能給玩家看就回 null。 */
 export function cleanAnswer(raw: Record<string, unknown>, knowledge: Knowledge): AiAnswer | null {
   if (typeof raw.answer !== "string") return null;
-  const answer = raw.answer.replace(/(?:https?:\/\/|discord\.gg\/)\S+/gi, "").trim();
+  const answer = withoutLinks(raw.answer);
   // 寫出不存在的指令會讓玩家白試一次，整則作廢
   const written = [...answer.matchAll(/`(\/[^`]+)`/g)].map((m) => m[1]);
   if (!answer || written.some((w) => !matchPath(knowledge, w))) return null;
@@ -65,7 +66,7 @@ export function cleanAnswer(raw: Record<string, unknown>, knowledge: Knowledge):
         .filter((e): e is CommandEntry => !!e)
     : [];
   return {
-    answer: [...answer].slice(0, support.ai.maxAnswerLength).join(""),
+    answer: clip(answer, support.ai.maxAnswerLength),
     commands: [...new Set(commands)].slice(0, MAX_COMMANDS),
   };
 }
@@ -85,6 +86,7 @@ export async function answerQuestion(
   const raw = await askClaude(
     {
       guildId,
+      purpose: "question",
       system: `${INSTRUCTIONS}\n\n${knowledgePrompt(knowledge, docs)}`,
       user: wrap("question", question),
       schema: SCHEMA,

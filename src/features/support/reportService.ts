@@ -16,8 +16,10 @@ export const activeReports = (client: Client, guildId: string): Promise<SupportR
     .toArray();
 
 /**
- * 記下一筆回報。同一張單再補充就更新原本那筆；和別張單是同一個問題就併在一起，
- * 併入時保留原本的說明，只增加票務數量。
+ * 記下一筆回報。每張單的最新說明一定會留下來：
+ * - 這張單自己的回報：直接更新。
+ * - 和別張單共用的回報，或這次 AI 沒整理成功：存成這張單的補充。
+ * - 換成不同的問題：另開一筆。
  */
 export async function recordReport(
   client: Client,
@@ -28,35 +30,57 @@ export async function recordReport(
 ): Promise<void> {
   const reports = client.supportReportsCollection;
   const now = new Date();
-  const own = await reports.findOne({ guildId, "tickets.channelId": channelId, status: { $in: ["open", "accepted"] } });
+  const active = { status: { $in: ["open", "accepted"] as SupportReportStatus[] } };
+  const own = await reports.find({ guildId, "tickets.channelId": channelId, ...active }).sort({ createdAt: -1 }).toArray();
+  const alone = own.find((r) => r.tickets.length === 1);
+  const addNote = (report: SupportReportDoc) =>
+    reports.updateOne(
+      { _id: report._id, "tickets.channelId": channelId, ...active },
+      { $set: { "tickets.$.note": draft.summary, updatedAt: now } },
+    );
 
-  if (own) {
-    // 整理失敗的原文不能蓋掉已經整理好的說明；多張單共用的說明也不能被其中一張改掉
-    const keep = own.tickets.length > 1 || (draft.kind === "unsorted" && own.kind !== "unsorted");
-    await reports.updateOne({ _id: own._id }, { $set: { ...(keep ? {} : draft), updatedAt: now } });
+  if (draft.kind === "unsorted" && own.length) {
+    await (alone?.kind === "unsorted"
+      ? reports.updateOne({ _id: alone._id }, { $set: { ...draft, updatedAt: now } })
+      : addNote(alone ?? own[0]));
     return;
   }
-  const ticket = { channelId, at: now };
-  if (duplicateOf) {
-    const merged = await reports.updateOne(
-      { _id: duplicateOf._id, status: { $in: ["open", "accepted"] }, "tickets.channelId": { $ne: channelId } },
-      { $push: { tickets: ticket }, $set: { updatedAt: now } },
+
+  const target = duplicateOf && !duplicateOf._id!.equals(alone?._id ?? "") ? duplicateOf : null;
+  if (target) {
+    const joined = own.some((r) => r._id!.equals(target._id!));
+    const { matchedCount } = joined
+      ? await addNote(target)
+      : await reports.updateOne(
+          { _id: target._id, "tickets.channelId": { $ne: channelId }, ...active },
+          { $push: { tickets: { channelId, at: now, note: draft.summary } }, $set: { updatedAt: now } },
+        );
+    if (matchedCount) {
+      // 之前沒整理成功的原文已經併過去了
+      if (alone?.kind === "unsorted") await reports.deleteOne({ _id: alone._id });
+      return;
+    }
+  }
+  if (alone) {
+    await reports.updateOne(
+      { _id: alone._id },
+      { $set: { ...draft, updatedAt: now }, $unset: { "tickets.0.note": "" } },
     );
-    if (merged.matchedCount) return;
+    return;
   }
   await reports.insertOne({
     guildId,
     ...draft,
     status: "open",
-    tickets: [ticket],
+    tickets: [{ channelId, at: now }],
     createdAt: now,
     updatedAt: now,
   });
 }
 
-/** 今天要列進彙整的回報：還沒決定的，且上次彙整後有新增或更新。 */
+/** 上次彙整後有新增或補充才需要再送一次。 */
 export function needsDigest(reports: SupportReportDoc[]): boolean {
-  return reports.some((r) => r.status === "open" && (!r.digestedAt || r.updatedAt > r.digestedAt));
+  return reports.some((r) => !r.digestedAt || r.updatedAt > r.digestedAt);
 }
 
 export async function markDigested(client: Client, reports: SupportReportDoc[], at: Date) {

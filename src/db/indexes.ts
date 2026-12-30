@@ -46,7 +46,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
     donationRecordsCollection, unmatchedDonationsCollection, dashboardAuditLogCollection,
     cronJobLogCollection, userSettingsCollection, commandStatsCollection,
-    guildSettingsCollection, supportKeysCollection, supportReportsCollection,
+    guildSettingsCollection, supportKeysCollection, supportReportsCollection, supportTakeoversCollection,
     surveyResponsesCollection, gameRoomsCollection, countersCollection,
     rssWeeklyPostsCollection, countdownsCollection, remindersCollection,
     reminderJobsCollection,
@@ -266,6 +266,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
   await supportKeysCollection
     .createIndex({ guildId: 1 }, { unique: true, name: "support_key_guild" })
     .catch((e: unknown) => logger.warn(`SupportKeys 索引建立失敗：${errMessage(e)}`));
+  await supportTakeoversCollection
+    .createIndexes([
+      { key: { channelId: 1 }, unique: true, name: "support_takeover_channel" },
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: "support_takeover_ttl" },
+    ])
+    .catch((e: unknown) => logger.warn(`SupportTakeovers 索引建立失敗：${errMessage(e)}`));
   await supportReportsCollection
     .createIndexes([
       { key: { guildId: 1, status: 1, createdAt: 1 }, name: "support_report_status" },

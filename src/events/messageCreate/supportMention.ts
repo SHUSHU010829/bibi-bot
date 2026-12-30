@@ -4,14 +4,14 @@ import type { Client, ContainerBuilder, Message, TextChannel } from "discord.js"
 import { support } from "../../config";
 import { guildCommandIds } from "../../features/guildSettings/commandRegistry";
 import { answerQuestion } from "../../features/support/aiAnswer";
-import { isSupportOpen, supportApiKey } from "../../features/support/apiKey";
+import { isSupportOpen } from "../../features/support/apiKey";
 import { isAiAvailable } from "../../features/support/claude";
 import { relevantDocs } from "../../features/support/docs";
 import { findByKeyword } from "../../features/support/keywordAnswer";
 import { buildKnowledge } from "../../features/support/knowledge";
 import { takeQuestion } from "../../features/support/limits";
 import { extractQuestion } from "../../features/support/question";
-import { parseTicket } from "../../features/support/ticketChannel";
+import { isTicketChannel } from "../../features/support/ticketChannel";
 import {
   buildAiContainer,
   buildIntroContainer,
@@ -45,8 +45,8 @@ async function supportMention(client: Client, message: Message) {
   if (!isSupportOpen(message.guildId)) return;
   const question = extractQuestion(message, client.user!.id);
   if (question === null) return;
-  // 這種票務由 supportTicket 處理，這裡再回一次會重複
-  if (supportApiKey(message.guildId) && parseTicket(message.channel as TextChannel)) return;
+  // 支援的票務由 supportTicket 處理；申訴等其他票務的內容不能送給 AI
+  if (isTicketChannel(message.channel as TextChannel)) return;
 
   try {
     const limit = takeQuestion(message.guildId!, message.author.id);

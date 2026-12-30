@@ -27,8 +27,15 @@ export function takeQuestion(guildId: string, userId: string): LimitResult {
   return { ok: true };
 }
 
-export const takeAiCall = (guildId: string): boolean =>
-  consume(guildId, "support:ai", { windowMs: DAY_MS, max: support.ai.dailyPerGuild, global: false }).allowed;
+export type AiPurpose = "question" | "ticket";
+
+/** 標記提問與票務各有額度，提問用完時票務還能繼續整理回報。 */
+export const takeAiCall = (guildId: string, purpose: AiPurpose): boolean =>
+  consume(guildId, `support:ai:${purpose}`, {
+    windowMs: DAY_MS,
+    max: purpose === "ticket" ? support.ticket.dailyAiPerGuild : support.ai.dailyPerGuild,
+    global: false,
+  }).allowed;
 
 export const takeTicketReply = (channelId: string): boolean =>
   consume(channelId, "support:ticket", {

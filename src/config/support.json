@@ -18,20 +18,22 @@
     },
     "ticket": {
       "types": ["bot_feedback", "feature_request", "other"],
-      "keepRawReportTypes": ["bot_feedback"],
       "waitSeconds": 15,
       "historyMessages": 20,
       "maxTranscriptLength": 4000,
+      "dailyAiPerGuild": 100,
       "dailyRepliesPerTicket": 15,
       "reportCron": "0 21 * * *",
       "timezone": "Asia/Taipei",
       "maxOpenReportsInPrompt": 40,
-      "keepClosedDays": 90
+      "keepClosedDays": 90,
+      "keepTakeoverDays": 365
     },
     "docsBaseUrl": "https://bibi.shushu.tw/docs",
     "siteDocs": {
       "url": "https://bibi.shushu.tw/docs-content.json",
       "exclude": ["/admin-commands"],
+      "homeOnly": ["/community", "/twitch-perks", "/server-features"],
       "refreshMinutes": 360,
       "retryMinutes": 10,
       "maxSectionLength": 4000,
@@ -44,9 +46,10 @@
       "所有功能都用斜線指令操作：在訊息框輸入 / 再選指令，依提示填參數後送出。",
       "/help 可以依分類瀏覽全部指令，/help 指令:<名稱> 直接看單一指令的參數。",
       "新手建議順序：/每日簽到 簽到、/逼幣任務、/挖礦、/釣魚、/打工。",
-      "玩法數值（機率、冷卻、價格、獎勵）寫在網站文件，網站是 bibi.shushu.tw。",
-      "帳號問題、補發、檢舉、回報錯誤：請到伺服器的客服頻道開票務，由管理員處理。"
+      "玩法數值（機率、冷卻、價格、獎勵）寫在網站文件，網站是 bibi.shushu.tw。"
     ],
+    "homeFacts": ["帳號問題、補發、檢舉、回報錯誤：請到伺服器的客服頻道開票務，由管理員處理。"],
+    "otherGuildFacts": ["帳號問題、補發、檢舉、回報錯誤：請聯絡這個伺服器的管理員。", "這個伺服器沒有開放的功能不在指令清單裡，被問到時直接說這裡沒有開放。"],
     "topics": [
       { "words": ["賺錢", "賺逼幣", "賺幣", "沒錢", "缺錢", "新手", "剛加入"], "commands": ["挖礦", "釣魚", "打工", "逼幣任務"] },
       { "words": ["破產", "救濟"], "commands": ["乞討"] },

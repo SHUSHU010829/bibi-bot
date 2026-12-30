@@ -11,6 +11,7 @@ import {
   type CommandIds,
   type HelpCommand,
 } from "../help/commandIndex";
+import { isHomeGuild } from "../guildSettings/service";
 
 export interface CommandEntry {
   /** 不含斜線的完整路徑，例如「銀行 定存」 */
@@ -25,6 +26,8 @@ export interface Knowledge {
   entries: CommandEntry[];
   byPath: Map<string, CommandEntry>;
   renamed: { oldName: string; target: string }[];
+  facts: string[];
+  home: boolean;
 }
 
 const HELP_ENTRY: CommandEntry = {
@@ -61,8 +64,11 @@ export function buildKnowledge(guildId: string | null): Knowledge {
   const names = new Set(commands.map((c) => c.name));
   const entries: CommandEntry[] = [HELP_ENTRY];
   for (const command of commands) collect(command, "", entries);
+  const home = isHomeGuild(guildId);
   return {
     entries,
+    home,
+    facts: [...support.facts, ...(home ? support.homeFacts : support.otherGuildFacts)],
     byPath: new Map(entries.map((e) => [e.path, e])),
     renamed: Object.entries(RENAMED)
       .filter(([oldName, target]) => !names.has(oldName) && isPathAvailable(guildId, target))

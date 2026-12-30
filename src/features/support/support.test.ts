@@ -9,7 +9,7 @@ import type { SupportReportDoc } from "../../types/db";
 import { answerQuestion, cleanAnswer, wrap } from "./aiAnswer";
 import { decryptKey, describeSupportKey, encryptKey, isSupportOpen, setSupportKey, supportApiKey } from "./apiKey";
 import { askClaude, isAiAvailable, type Post } from "./claude";
-import { pickSections, splitPages } from "./docs";
+import { isPageAvailable, pickSections, splitPages } from "./docs";
 import { findByKeyword } from "./keywordAnswer";
 import { buildKnowledge, docFor, matchPath } from "./knowledge";
 import { takeAiCall, takeQuestion } from "./limits";
@@ -17,8 +17,10 @@ import { extractQuestion } from "./question";
 import { needsDigest } from "./reportService";
 import { buildDigestContainer, buildReportContainer } from "./reportView";
 import { parseTicket } from "./ticketChannel";
-import { triageTicket } from "./ticketTriage";
+import { clip, clipStart } from "./text";
+import { findDuplicate, triageTicket } from "./ticketTriage";
 import { buildAiContainer, buildKeywordContainer } from "./view";
+import supportMention = require("../../events/messageCreate/supportMention");
 import handleSupportReport = require("../../events/interactionCreate/handleSupportReport");
 
 const { support, suggestion } = config;
@@ -87,9 +89,10 @@ test("冷卻與次數各伺服器分開算", () => {
   assert.ok(!third.ok && !third.notify);
   assert.equal(takeQuestion(OTHER, "u1").ok, true);
 
-  for (let i = 0; i < support.ai.dailyPerGuild; i++) assert.equal(takeAiCall("cap"), true);
-  assert.equal(takeAiCall("cap"), false);
-  assert.equal(takeAiCall("cap2"), true);
+  for (let i = 0; i < support.ai.dailyPerGuild; i++) assert.equal(takeAiCall("cap", "question"), true);
+  assert.equal(takeAiCall("cap", "question"), false);
+  assert.equal(takeAiCall("cap2", "question"), true);
+  assert.equal(takeAiCall("cap", "ticket"), true);
 });
 
 test("回答寫到不存在的指令或沒講完就作廢，網址會拿掉", async () => {
@@ -117,7 +120,7 @@ test("連續失敗只暫停那一個伺服器", async () => {
   const other = OTHER;
   await setSupportKey(keyClient(), other, KEY, "u", async () => "ok");
   for (let i = 0; i < support.ai.failuresBeforePause; i++) {
-    assert.equal(await askClaude({ guildId: other, system: "", user: "", schema: {} }, failing), null);
+    assert.equal(await askClaude({ guildId: other, purpose: "question", system: "", user: "", schema: {} }, failing), null);
   }
   assert.equal(isAiAvailable(other), false);
   assert.equal(isAiAvailable(HOME), true);
@@ -192,33 +195,77 @@ const report = (over: Partial<SupportReportDoc> = {}): SupportReportDoc => ({
   ...over,
 });
 
-test("票務判斷：問題、錯誤、重複、不完整的結果", async () => {
-  const base = { answer: "", commands: [], title: "", summary: "", follow_up: "", duplicate_of: 0 };
-  const open = [report({ title: "A" }), report({ title: "B" })];
-  const run = (out: object) => triageTicket(HOME, "玩家：壞了", knowledge, "", open, reply({ ...base, ...out }));
+test("票務判斷：問題、錯誤、不完整的結果，連結會拿掉", async () => {
+  const base = { answer: "", commands: [], title: "", summary: "", follow_up: "" };
+  const run = (out: object) => triageTicket(HOME, "玩家：壞了", knowledge, "", reply({ ...base, ...out }));
 
-  const question = await run({ kind: "question", answer: "用 `/釣魚`", commands: ["釣魚"] });
-  assert.equal(question?.kind, "question");
-  const bug = await run({ kind: "bug", title: "壞了", summary: "說明", duplicate_of: 2 });
-  assert.ok(bug?.kind === "bug" && bug.duplicateOf === open[1]);
-  const wish = await run({ kind: "wish", title: "想要", summary: "說明", duplicate_of: 9 });
-  assert.ok(wish?.kind === "wish" && wish.duplicateOf === null);
+  assert.equal((await run({ kind: "question", answer: "用 `/釣魚`", commands: ["釣魚"] }))?.kind, "question");
+  assert.deepEqual(await run({ kind: "bug", title: "[壞了](https://x.y)", summary: "看 https://x.y/z 說明", follow_up: "[a](<https://x>)" }), {
+    kind: "bug",
+    title: "壞了",
+    summary: "看  說明",
+    followUp: "a",
+  });
   assert.equal(await run({ kind: "bug" }), null);
   assert.deepEqual(await run({ kind: "other" }), { kind: "other" });
+});
+
+test("判斷重複是獨立的請求，只回編號，未整理的不列入", async () => {
+  const open = [report({ title: "A" }), report({ title: "秘密", kind: "unsorted" }), report({ title: "B" })];
+  let sent = "";
+  const spy =
+    (n: number): Post =>
+    async (url, body, options) => {
+      sent = JSON.stringify(body);
+      return reply({ duplicate_of: n })(url, body, options);
+    };
+  const draft = { title: "壞了", summary: "說明" };
+  assert.equal(await findDuplicate(HOME, draft, open, spy(2)), open[2]);
+  assert.doesNotMatch(sent, /秘密/);
+  assert.equal(await findDuplicate(HOME, draft, open, spy(0)), null);
+  assert.equal(await findDuplicate(HOME, draft, open, spy(9)), null);
+  assert.equal(await findDuplicate(HOME, draft, [open[1]], failing), null);
+});
+
+test("其他伺服器不會拿到沒開放功能的說明", () => {
+  process.env.MULTI_GUILD_IDS = OTHER;
+  const other = buildKnowledge(OTHER);
+  for (const path of ["/lottery", "/world-events/mainline", "/community"]) {
+    assert.equal(isPageAvailable(path, other), false, path);
+    assert.equal(isPageAvailable(path, knowledge), true, path);
+  }
+  assert.equal(isPageAvailable("/fishing", other), true);
+  assert.doesNotMatch(other.facts.join(), /票務/);
+});
+
+test("申訴單裡標記機器人不會有任何動作", async () => {
+  const message = {
+    author: { bot: false, id: "1" },
+    guildId: HOME,
+    content: `<@${BOT}> 我要檢舉`,
+    channel: { type: ChannelType.GuildText, name: `${suggestion.types.appeal_report.channelPrefix}-x`, topic: "建議創建者：1" },
+    reply: () => assert.fail("不該回覆"),
+  } as unknown as Message;
+  await supportMention({ user: { id: BOT } } as unknown as Client, message);
+  assert.equal(takeQuestion(HOME, "1").ok, true);
+});
+
+test("長度依字元切，不會切壞表情符號", () => {
+  assert.equal(clip("🎣🎣🎣", 2), "🎣🎣");
+  assert.equal(clipStart("a🎣🎣", 1), "🎣");
 });
 
 test("彙整只在有新的待決回報時才送，元件與字數不超過上限", () => {
   const past = new Date(Date.now() - 1000);
   assert.equal(needsDigest([report({ digestedAt: past })]), true);
   assert.equal(needsDigest([report({ digestedAt: new Date(Date.now() + 1000) })]), false);
-  assert.equal(needsDigest([report({ status: "accepted" })]), false);
 
   const many = Array.from({ length: 40 }, (_, i) =>
-    report({ title: "長".repeat(60), status: i % 2 ? "open" : "accepted", tickets: Array(9).fill({ channelId: "1".repeat(19), at: past }) }),
+    report({ title: "🎣".repeat(50), status: i % 2 ? "open" : "accepted", tickets: Array(9).fill({ channelId: "1".repeat(19), at: past, note: "長".repeat(900) }) }),
   );
   for (const c of [buildDigestContainer(many), buildReportContainer({ ...many[0], summary: "長".repeat(600) })]) {
     assert.ok(componentCount(c.toJSON()) <= 40);
-    assert.ok(textOf(c).length < 8000);
+    assert.ok(textOf(c).length < 9500);
   }
   assert.match(textOf(buildDigestContainer(many)), /還有 15 筆沒列出/);
   assert.doesNotMatch(textOf(buildReportContainer(report({ status: "fixed" }))), /supportReport_/);

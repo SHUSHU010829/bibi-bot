@@ -5,6 +5,7 @@ import { support } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import { bigrams, findByKeyword } from "./keywordAnswer";
 import { docFor, type Knowledge } from "./knowledge";
+import { clip } from "./text";
 import logger = require("../../utils/logger");
 
 const MINUTE_MS = 60_000;
@@ -39,7 +40,7 @@ export function splitPages(pages: DocPage[]): Section[] {
           const heading = body.slice(0, body.indexOf("\n")).replace(/^#+ /, "");
           return {
             path: page.path,
-            text: `【${page.title}】\n${body.slice(0, support.siteDocs.maxSectionLength)}`,
+            text: `【${page.title}】\n${clip(body, support.siteDocs.maxSectionLength)}`,
             grams: bigrams(body),
             titleGrams: bigrams(`${page.title} ${heading}`),
           };
@@ -67,8 +68,19 @@ export async function loadSections(): Promise<Section[]> {
   return sections;
 }
 
+/** 這個伺服器沒有的功能，說明頁也不給，免得把玩家指到不存在的指令。 */
+export function isPageAvailable(path: string, knowledge: Knowledge): boolean {
+  if (!knowledge.home && support.siteDocs.homeOnly.some((p) => path === p || path.startsWith(`${p}/`))) return false;
+  // 子頁沒有自己的設定時，跟著最近的上層頁面
+  const [owner] = support.docs
+    .filter((d) => path === d.path || path.startsWith(`${d.path}/`))
+    .sort((a, b) => b.path.length - a.path.length);
+  return !owner || owner.commands.some((c) => knowledge.byPath.has(c));
+}
+
 /** 挑出和問題最相關的段落，總長不超過設定的上限。 */
-export function pickSections(question: string, knowledge: Knowledge, all: Section[]): string {
+export function pickSections(question: string, knowledge: Knowledge, everything: Section[]): string {
+  const all = everything.filter((s) => isPageAvailable(s.path, knowledge));
   const asked = bigrams(question);
   const relatedPaths = new Set(
     findByKeyword(question, knowledge).matches.map((e) => docFor(e.path)?.url.slice(support.docsBaseUrl.length)),

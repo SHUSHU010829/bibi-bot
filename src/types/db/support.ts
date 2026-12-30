@@ -17,6 +17,21 @@ export type SupportReportKind = "bug" | "wish" | "unsorted";
 /** open＝等管理員決定；accepted＝要處理；fixed / declined＝結案 */
 export type SupportReportStatus = "open" | "accepted" | "fixed" | "declined";
 
+export interface SupportReportTicket {
+  channelId: string;
+  at: Date;
+  /** 這張單自己的說明；回報的主要說明寫的是別張單，或 AI 沒整理成功時才有 */
+  note?: string;
+}
+
+/** SupportTakeovers：管理團隊已經接手的票務，AI 不再發言。 */
+export interface SupportTakeoverDoc {
+  _id?: ObjectId;
+  guildId: string;
+  channelId: string;
+  expiresAt: Date;
+}
+
 /** SupportReports：從票務整理出的回報。不存回報者 ID，公開票務是匿名的。 */
 export interface SupportReportDoc {
   _id?: ObjectId;
@@ -26,7 +41,7 @@ export interface SupportReportDoc {
   summary: string;
   status: SupportReportStatus;
   /** 同一個問題可能有好幾張單 */
-  tickets: { channelId: string; at: Date }[];
+  tickets: SupportReportTicket[];
   createdAt: Date;
   updatedAt: Date;
   /** 上次放進每日彙整的時間；之後有更新會再列一次 */

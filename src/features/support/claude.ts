@@ -4,7 +4,7 @@ import axios from "axios";
 import { support } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import { supportApiKey } from "./apiKey";
-import { takeAiCall } from "./limits";
+import { takeAiCall, type AiPurpose } from "./limits";
 import logger = require("../../utils/logger");
 
 const ANTHROPIC_API = "https://api.anthropic.com/v1/messages";
@@ -39,6 +39,7 @@ export const isAiAvailable = (guildId: string): boolean =>
 
 export interface AskOptions {
   guildId: string;
+  purpose: AiPurpose;
   system: string;
   user: string;
   schema: object;
@@ -46,11 +47,11 @@ export interface AskOptions {
 
 /** 回傳照 schema 的 JSON；沒有金鑰、超過今日上限或失敗時回 null。 */
 export async function askClaude(
-  { guildId, system, user, schema }: AskOptions,
+  { guildId, purpose, system, user, schema }: AskOptions,
   post: Post = axios.post,
 ): Promise<Record<string, unknown> | null> {
   if (!isAiAvailable(guildId)) return null;
-  if (!takeAiCall(guildId)) {
+  if (!takeAiCall(guildId, purpose)) {
     logger.warn(`[Support] 伺服器 ${guildId} 今天的 AI 回答次數用完了`);
     return null;
   }

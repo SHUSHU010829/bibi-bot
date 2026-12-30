@@ -10,10 +10,11 @@ import {
 
 import type { SupportReportDoc, SupportReportKind, SupportReportStatus } from "../../types/db";
 import { NEXT_STATUS } from "./reportService";
+import { clip } from "./text";
 
 const COLOR = 0xffa500;
 const LIST_LIMIT = 25;
-const TITLE_LENGTH = 60;
+const NOTE_LENGTH = 500;
 const TICKET_LINKS = 5;
 
 const KIND: Record<SupportReportKind, { emoji: string; label: string }> = {
@@ -54,7 +55,7 @@ export function buildDigestContainer(reports: SupportReportDoc[]) {
   // 等決定的排前面；超過選單上限的先不列，處理掉幾筆後就會出現
   const listed = [...open, ...accepted].slice(0, LIST_LIMIT);
   const line = (r: SupportReportDoc) =>
-    `${KIND[r.kind].emoji} ${r.title.slice(0, TITLE_LENGTH)}${r.tickets.length > 1 ? `（${r.tickets.length} 張單）` : ""}`;
+    `${KIND[r.kind].emoji} ${r.title}${r.tickets.length > 1 ? `（${r.tickets.length} 張單）` : ""}`;
   const section = (label: string, status: SupportReportStatus, total: number) => {
     const lines = listed.filter((r) => r.status === status).map(line);
     return lines.length ? text(`**${label}（${total}）**\n${lines.join("\n")}`) : null;
@@ -75,7 +76,7 @@ export function buildDigestContainer(reports: SupportReportDoc[]) {
           .setPlaceholder("選一筆看說明並決定怎麼處理")
           .addOptions(
             listed.map((r) => ({
-              label: r.title.slice(0, 100),
+              label: r.title,
               description: `${KIND[r.kind].label}・${STATUS[r.status].label}`,
               emoji: KIND[r.kind].emoji,
               value: r._id!.toHexString(),
@@ -94,10 +95,10 @@ export function buildDigestContainer(reports: SupportReportDoc[]) {
 
 export function buildReportContainer(report: SupportReportDoc) {
   const id = report._id!.toHexString();
-  const links = report.tickets
-    .slice(-TICKET_LINKS)
-    .map((t) => `<#${t.channelId}>`)
-    .join("　");
+  // 有補充說明的單優先列，才不會被後來加入的單擠掉
+  const shown = [...report.tickets.filter((t) => t.note), ...report.tickets.filter((t) => !t.note)].slice(0, TICKET_LINKS);
+  const tickets = shown.map((t) => `<#${t.channelId}>${t.note ? `：${clip(t.note, NOTE_LENGTH)}` : ""}`).join("\n");
+  const hidden = report.tickets.length - shown.length;
   const container = new ContainerBuilder()
     .setAccentColor(COLOR)
     .addTextDisplayComponents(
@@ -108,7 +109,7 @@ export function buildReportContainer(report: SupportReportDoc) {
     )
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(text(report.summary))
-    .addTextDisplayComponents(text(`票務：${links}`));
+    .addTextDisplayComponents(text(`**票務**\n${tickets}${hidden > 0 ? `\n-# 還有 ${hidden} 張單沒列出` : ""}`));
 
   const next = NEXT_STATUS[report.status] || [];
   if (next.length) {
