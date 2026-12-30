@@ -47,7 +47,9 @@
       "town_raider",
       "town_master",
       "town_returner",
-      "gate_regular"
+      "gate_regular",
+      "invite_host",
+      "town_newcomer"
     ],
     "defs": {
       "coal_collector": {
@@ -341,6 +343,18 @@
         "emoji": "🏮",
         "category": "town",
         "desc": "參加鎮口怪事滿 10 次"
+      },
+      "invite_host": {
+        "name": "牽線人",
+        "emoji": "🧵",
+        "category": "town",
+        "desc": "邀請的朋友待滿 7 天，其中 3 天有活動"
+      },
+      "town_newcomer": {
+        "name": "新居民",
+        "emoji": "🏡",
+        "category": "town",
+        "desc": "受朋友邀請加入，待滿 7 天，其中 3 天有活動"
       },
       "town_raider": {
         "name": "攔路虎",

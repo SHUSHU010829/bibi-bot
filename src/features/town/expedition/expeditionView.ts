@@ -6,7 +6,7 @@ import {
   ContainerBuilder,
   StringSelectMenuBuilder,
 } from "discord.js";
-import { comeback, dungeon, town } from "../../../config";
+import { comeback, dungeon, inviteSystem, town } from "../../../config";
 import { COIN_EMOJI } from "../../../constants/coin";
 import type { ExpeditionDoc, ExpeditionLeg, ExpeditionTactic, GearKey } from "../../../types/db";
 import { TOWN_COLOR, OK_COLOR, text, divider, relTime } from "../uiCommon";
@@ -237,7 +237,7 @@ export function buildLegReport(result: LegResult): ContainerBuilder {
   return container;
 }
 
-export function buildResult({ doc, payouts, mentors, reunions }: Settlement): ContainerBuilder {
+export function buildResult({ doc, payouts, mentors, reunions, partners }: Settlement): ContainerBuilder {
   const bonus = relayBonus(doc.legs);
   const head = [`## 🏁 ${title(doc)}結束`, ...doc.legs.map(legLine)];
   doc.legs.forEach((leg, i) => {
@@ -248,6 +248,14 @@ export function buildResult({ doc, payouts, mentors, reunions }: Settlement): Co
     (p) => `<@${p.userId}>${mentors.includes(p.userId) ? `（帶人 +${pct(cfg().mentorBonus)}）` : ""}\n${haulText(p.items, p.coins)}`,
   );
   for (const [a, b] of reunions) head.push(`🤝 <@${a}> 和 <@${b}> 久別重逢，各拿行動力補給 ×${comeback.friendSupplies}`);
+  for (const { inviterId, inviteeId, inviterPaid } of partners) {
+    const gift = `行動力補給 ×${inviteSystem.stay.partnerSupplies}`;
+    head.push(
+      inviterPaid
+        ? `🏡 同鄉 <@${inviterId}> 和 <@${inviteeId}> 第一次一起遠征，各拿${gift}`
+        : `🏡 同鄉 <@${inviterId}> 和 <@${inviteeId}> 第一次一起遠征，<@${inviteeId}> 拿${gift}（<@${inviterId}> 這個月的次數滿了）`,
+    );
+  }
   return new ContainerBuilder()
     .setAccentColor(OK_COLOR)
     .addTextDisplayComponents(text(head.join("\n")))

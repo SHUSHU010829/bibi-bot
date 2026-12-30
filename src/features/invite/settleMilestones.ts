@@ -5,6 +5,7 @@ import { inviteSystem } from "../../config";
 import type { InviteRecordDoc } from "../../types/db";
 import type { WithId } from "mongodb";
 import grantCoins = require("../economy/grantCoins");
+import { grantPerks } from "./partners";
 import { countPaidThisMonth, dueStage } from "./stayReward";
 import logger = require("../../utils/logger");
 
@@ -86,5 +87,18 @@ export async function settleMilestones(client: Client): Promise<void> {
     } catch (error) {
       logger.error(`[INVITE] 分期發放 ${record.inviteeId}: ${error}`);
     }
+  }
+  await settlePerks(client);
+}
+
+/** 發過第一筆、還沒拿到稱號和顏色的；中斷的下次接著發 */
+async function settlePerks(client: Client): Promise<void> {
+  const records = await client.inviteRecordsCollection
+    .find({ plan: 2, status: "active", firstPaidAt: { $exists: true }, perksPaidAt: { $exists: false } })
+    .toArray();
+  for (const record of records) {
+    const guild = client.guilds.cache.get(record.guildId);
+    if (!guild) continue;
+    await grantPerks(client, guild, record).catch((e) => logger.error(`[INVITE] 同鄉獎勵 ${record.inviteeId}: ${e}`));
   }
 }

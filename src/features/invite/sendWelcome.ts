@@ -139,7 +139,7 @@ function buildDmContainer({
   }
   if (stayPlan) {
     const stay = inviteSystem.stay;
-    lines.push(`-# 待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，再送你 ${stay.inviteeBonus.toLocaleString()}`);
+    lines.push(`-# 待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，再送你 ${stay.inviteeBonus.toLocaleString()} 和限定稱號。你們現在是同鄉，打 \`/鎮\` 看得到彼此`);
   }
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(lines.join("\n")),
@@ -188,7 +188,7 @@ function buildInviterDmContainer({
     const stay = inviteSystem.stay;
     lines.push(
       `🏅 這是你邀請的第 **${position}** 位`,
-      `${COIN_EMOJI} 朋友待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，你拿 **${stay.firstReward.toLocaleString()}**`,
+      `${COIN_EMOJI} 朋友待滿 ${stay.firstDays} 天、其中 ${stay.firstActiveDays} 天有活動，你拿 **${stay.firstReward.toLocaleString()}**、限定稱號和 ${stay.color.days} 天的限定名字顏色`,
       `${COIN_EMOJI} 待滿 ${stay.secondDays} 天、其中 ${stay.secondActiveDays} 天有活動，你再拿 **${stay.secondReward.toLocaleString()}**`,
     );
   } else if (cappedByDaily || inviterReward <= 0) {

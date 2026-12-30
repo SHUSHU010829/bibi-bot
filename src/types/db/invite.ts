@@ -19,6 +19,12 @@ export interface InviteRecordDoc {
   plan?: 2;
   firstPaidAt?: Date;
   secondPaidAt?: Date;
+  /** 稱號和限定顏色都發完了 */
+  perksPaidAt?: Date;
+  /** 同鄉第一次一起打完遠征、補給已發 */
+  partnerPaidAt?: Date;
+  /** 那次邀請人也有拿（用來算每月上限） */
+  partnerInviterPaid?: boolean;
 }
 
 /**

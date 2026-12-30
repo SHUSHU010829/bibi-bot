@@ -3,9 +3,12 @@ import { DateTime } from "luxon";
 import { inviteSystem } from "../../config";
 import type { Client } from "discord.js";
 import type { InviteRecordDoc } from "../../types/db";
+import { def } from "../gameTitles/gameTitleService";
 
 const DAY_MS = 86400000;
 const cfg = inviteSystem.stay;
+
+const titleName = (id: string) => def(id)!.name;
 
 export type InviteStage = "first" | "second";
 
@@ -29,7 +32,7 @@ export function clawbackAmount(record: InviteRecordDoc, now = Date.now()): numbe
   return days > inviteSystem.clawbackDays ? 0 : Math.max(0, Math.floor(record.rewardGranted || 0));
 }
 
-const monthStart = () => DateTime.now().setZone(inviteSystem.dailyResetTimezone).startOf("month").toJSDate();
+export const monthStart = () => DateTime.now().setZone(inviteSystem.dailyResetTimezone).startOf("month").toJSDate();
 
 /** 這個月已經有幾位朋友達標並發了第一期 */
 export const countPaidThisMonth = (client: Client, guildId: string, inviterId: string) =>
@@ -58,6 +61,8 @@ export async function stayRewardLines(client: Client, guildId: string, inviterId
     [
       "**🎯 朋友留下來就有獎**",
       `待滿 ${cfg.firstDays} 天、${cfg.firstActiveDays} 天有活動：你 +${n(cfg.firstReward)}，朋友 +${n(cfg.inviteeBonus)}（等待中 ${waitingFirst} 人）`,
+      `　再加：你拿稱號「${titleName(cfg.inviterTitle)}」和限定名字顏色 ${cfg.color.days} 天，朋友拿稱號「${titleName(cfg.inviteeTitle)}」`,
+      `　之後一起打完一次接力遠征：各拿行動力補給 ×${cfg.partnerSupplies}（你每月最多 ${cfg.partnerMonthlyMax} 次）`,
       `待滿 ${cfg.secondDays} 天、${cfg.secondActiveDays} 天有活動：你再 +${n(cfg.secondReward)}（等待中 ${waitingSecond} 人）`,
       "",
       `**🗓️ 這個月發過第一筆**\n${paid} / ${cfg.monthlyMax} 位${paid >= cfg.monthlyMax ? "，其他人留到下個月發" : ""}`,

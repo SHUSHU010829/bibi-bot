@@ -63,13 +63,15 @@ export function buildPanel(
     hasOpenTrip = false,
     recruiting = false,
     unlock,
+    partners,
     comeback,
-  }: { notice?: string; hasOpenTrip?: boolean; recruiting?: boolean; unlock: Unlocks; comeback?: ComebackEntry },
+  }: { notice?: string; hasOpenTrip?: boolean; recruiting?: boolean; unlock: Unlocks; partners?: string; comeback?: ComebackEntry },
 ): ContainerBuilder {
   const container = new ContainerBuilder()
     .setAccentColor(TOWN_COLOR)
     .addTextDisplayComponents(text("## 🏘️ 逼逼鎮"));
   if (notice) container.addTextDisplayComponents(text(notice));
+  if (partners) container.addTextDisplayComponents(text(partners));
   if (comeback) {
     container
       .addSeparatorComponents(divider())

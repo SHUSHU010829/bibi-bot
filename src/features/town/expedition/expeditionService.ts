@@ -14,6 +14,7 @@ import { getOrCreate } from "../../mining/miningProfile";
 import logger = require("../../../utils/logger");
 import { quotaKey, withUserLock } from "../../../utils/userLock";
 import * as apService from "../apService";
+import { rewardPartners, type PartnerPayout } from "../../invite/partners";
 import { rewardReunions } from "../comeback/comebackService";
 import { applySellTaper } from "../sellTaper";
 import { capItems } from "../deliver";
@@ -408,6 +409,8 @@ export interface Settlement {
   mentors: string[];
   /** 敘舊包配成對的兩人，各拿補給 */
   reunions: [string, string][];
+  /** 第一次一起打完的同鄉，各拿補給 */
+  partners: PartnerPayout[];
 }
 
 /** 隊裡有人打得比遠征深度淺時，其他人拿帶人加給（每週有次數上限） */
@@ -434,13 +437,18 @@ async function claimMentors(client: Client, doc: ExpeditionDoc): Promise<Set<str
   return mentors;
 }
 
+const rewardBonds = async (client: Client, doc: ExpeditionDoc): Promise<Pick<Settlement, "reunions" | "partners">> => ({
+  reunions: await rewardReunions(client, doc, cfg().legs),
+  partners: await rewardPartners(client, doc, cfg().legs),
+});
+
 /** 狀態已是 settling 的遠征：先把整份帳寫下來，再逐筆發放 */
 async function distribute(client: Client, doc: ExpeditionDoc): Promise<Settlement> {
   const mentors = await claimMentors(client, doc);
   const payouts = splitPool(doc.legs, mentors).map((s) => ({ ...s, paid: false }));
   await client.expeditionsCollection.updateOne({ exp_id: doc.exp_id }, { $set: { payouts } });
   await payOut(client, { ...doc, payouts });
-  return { doc, payouts, mentors: [...mentors], reunions: await rewardReunions(client, doc, cfg().legs) };
+  return { doc, payouts, mentors: [...mentors], ...(await rewardBonds(client, doc)) };
 }
 
 async function payOut(client: Client, doc: ExpeditionDoc): Promise<void> {
@@ -500,7 +508,7 @@ export async function sweep(client: Client): Promise<Settlement[]> {
     logger.warn(`expedition ${doc.exp_id} 停在 settling，補處理`);
     if (doc.payouts) {
       await payOut(client, doc);
-      results.push({ doc, payouts: doc.payouts, mentors: doc.mentors ?? [], reunions: await rewardReunions(client, doc, cfg().legs) });
+      results.push({ doc, payouts: doc.payouts, mentors: doc.mentors ?? [], ...(await rewardBonds(client, doc)) });
     } else {
       results.push(await distribute(client, doc));
     }

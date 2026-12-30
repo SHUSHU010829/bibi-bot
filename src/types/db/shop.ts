@@ -35,6 +35,8 @@ export interface UserInventoryDoc {
   /** 贊助發放的道具（grantDonationPerks）會帶這兩個欄位 */
   source?: string;
   freeGrant?: boolean;
+  /** 邀請限定顏色：已經算過天數的朋友 */
+  grants?: string[];
 }
 
 /** ShopTransactions。TTL 180 天，只當購買紀錄與「今日已購」的來源用。 */

@@ -20,7 +20,19 @@
       "trackDays": 60,
       "monthlyMax": 5,
       "inviteeBonus": 2000,
-      "minAccountAgeDays": 30
+      "minAccountAgeDays": 30,
+      "inviterTitle": "invite_host",
+      "inviteeTitle": "town_newcomer",
+      "color": {
+        "itemId": "invite_color",
+        "name": "迎客珊瑚",
+        "roleName": "🏮 迎客珊瑚",
+        "hex": "#FF7F66",
+        "days": 30
+      },
+      "partnerSupplies": 2,
+      "partnerMonthlyMax": 3,
+      "partnersShown": 3
     }
   }
 }
