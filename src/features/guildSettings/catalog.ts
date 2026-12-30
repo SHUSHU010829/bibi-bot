@@ -29,6 +29,8 @@ export interface ChannelDef {
   hidden?: boolean;
   /** 內容只適合給管理員看 */
   private?: boolean;
+  /** 只有主伺服器用得到，其他伺服器的設定頁不顯示 */
+  homeOnly?: boolean;
   /** 主伺服器的預設值在 config 裡的位置，由前往後取第一個有值的 */
   homePaths: string[];
 }
