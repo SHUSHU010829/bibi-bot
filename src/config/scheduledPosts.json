@@ -1,7 +1,7 @@
 {
   "scheduledPosts": {
     "enabled": true,
-    "channelId": "1511655301953228800",
+    "channelId": "1511610220856475701",
     "mentionRoleId": "1511642998180544592",
     "cronSchedule": "* * * * *",
     "timezone": "Asia/Taipei",
