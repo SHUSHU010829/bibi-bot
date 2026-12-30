@@ -360,6 +360,19 @@
         "handlers": []
       },
       {
+        "key": "support",
+        "emoji": "💬",
+        "name": "客服問答",
+        "description": "標記機器人並寫下問題，它會直接回答指令怎麼用。",
+        "defaultEnabled": true,
+        "commands": [],
+        "handlers": [
+          "interactionCreate/handleSupportReport",
+          "messageCreate/supportMention",
+          "messageCreate/supportTicket"
+        ]
+      },
+      {
         "key": "homeServer",
         "emoji": "🏠",
         "name": "主伺服器專屬",
@@ -730,6 +743,17 @@
         "homePaths": [
           "eventFundraise.reviewChannelId"
         ]
+      },
+      {
+        "key": "supportReports",
+        "module": "support",
+        "name": "問題回報彙整",
+        "description": "票務裡的錯誤回報與許願，每天整理一次給管理員決定。",
+        "type": "text",
+        "unsetLabel": "私訊給機器人開發者",
+        "private": true,
+        "homeOnly": true,
+        "homePaths": []
       },
       {
         "key": "seasonal",
