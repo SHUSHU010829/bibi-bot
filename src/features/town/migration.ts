@@ -143,6 +143,7 @@ export async function planFor(client: Client, userId: string, guildId: string): 
   const leftover = plan.refundCoins || plan.supplies || plan.quests.length || plan.milestones.length;
   if (leftover) return plan;
   if (profile?.migrated_elder) return null;
+  if (profile?.migrated_at) return profile.elder_due ? plan : null;
   return (await wasHereBefore(client, userId, guildId, await firstRunAt(client))) ? plan : null;
 }
 
@@ -250,8 +251,10 @@ export async function applyFor(client: Client, userId: string, guildId: string):
   const elder = await wasHereBefore(client, userId, guildId, await firstRunAt(client));
   await client.townProfilesCollection.updateOne(
     { userId, guildId, migrated_at: { $exists: false } },
-    { $set: { migrated_at: new Date() } },
+    // 資格要在發幣前定下來：發幣會替沒有錢包的人開戶，重試時再看開戶時間就會誤判成新玩家
+    { $set: { migrated_at: new Date(), elder_due: elder } },
   );
+  const profile = await client.townProfilesCollection.findOne({ userId, guildId });
 
   // 上次沒發完的先補，才輪得到收新的
   await payItems(client, userId, guildId);
@@ -260,7 +263,7 @@ export async function applyFor(client: Client, userId: string, guildId: string):
   await collectItems(client, userId, guildId);
   await payItems(client, userId, guildId);
 
-  if (elder) {
+  if (profile?.elder_due) {
     await gameTitleService.grant(client, { userId, guildId, titleId: "town_elder", announce: false, source: "town_migration" });
     await client.townProfilesCollection.updateOne({ userId, guildId }, { $set: { migrated_elder: true } });
   }

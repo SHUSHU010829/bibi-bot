@@ -103,6 +103,7 @@ export async function scheduleOpening(client: Client): Promise<void> {
     logger.error(`[TOWN] TOWN_OPEN_AT「${bad}」格式不對，不會自動開鎮`);
     await tellDevelopers(client, `⚠️ 開鎮時間「${bad}」格式不對，逼逼鎮不會自動開。請改成像 2027-01-15T12:00:00+08:00 的寫法，或填 never。`);
   }
+  if (!developersId.length) logger.warn("[TOWN] 沒有設定 DEVELOPER_IDS，開鎮補償的結果只會寫在 log");
   const at = townOpenAt();
   if (at !== null && !isTownLive()) {
     const local = DateTime.fromMillis(at, { zone: town.timezone }).toFormat("yyyy/MM/dd HH:mm");

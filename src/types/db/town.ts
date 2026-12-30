@@ -36,6 +36,8 @@ export interface TownProfileDoc {
   challenge?: ChallengeState;
   /** 開鎮搬遷跑過的時間，防止重複發放 */
   migrated_at?: Date;
+  /** 第一次搬遷時判定的元老資格 */
+  elder_due?: boolean;
   /** 已發過元老稱號 */
   migrated_elder?: boolean;
   /** 已入帳補給的補償編號，防止重複發放 */
