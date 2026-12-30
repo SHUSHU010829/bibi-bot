@@ -153,7 +153,7 @@ export async function partnerLines(client: Client, userId: string, guildId: stri
     const full = readyOne.inviterId === userId && !(await inviterHasRoom(client, guildId, userId));
     lines.push(
       full
-        ? `-# 你這個月的 ${cfg.partnerMonthlyMax} 次補給領滿了。現在一起打完接力遠征只有朋友拿${gift}，下個月再打就兩人都有。`
+        ? `-# 你這個月的 ${cfg.partnerMonthlyMax} 次補給領滿了。現在一起打完接力遠征只有朋友拿${gift}，下個月再打就兩人都有，但朋友加入 ${cfg.trackDays} 天內才算。`
         : `-# 一起打完一次三棒的接力遠征，第一次各拿${gift}。`,
     );
   } else if (waiting.length) {
