@@ -59,6 +59,7 @@ import supportJson from "./support.json";
 import kobo99Json from "./kobo99.json";
 import townJson from "./town.json";
 import guildSettingsJson from "./guildSettings.json";
+import scheduledPostsJson from "./scheduledPosts.json";
 
 export const {
   normalChannelId,
@@ -134,3 +135,4 @@ export const { support } = supportJson;
 export const { kobo99 } = kobo99Json;
 export const { town } = townJson;
 export const { guildSettings } = guildSettingsJson;
+export const { scheduledPosts } = scheduledPostsJson;
