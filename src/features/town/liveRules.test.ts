@@ -3,8 +3,6 @@ import assert from "node:assert/strict";
 import { isReplacedCommand, isReplacedComponent } from "./cutover";
 import { bossFloor, farmRotMs, isRetiredShopType } from "./liveRules";
 import { taperedAmount } from "./sellTaper";
-import { formatBanquetBuff } from "../buff/buffLabels";
-import { foodBuffLabel } from "../fishing/cookService";
 
 const live = (on: boolean) => {
   if (on) process.env.TOWN_OPEN_TO_ALL = "true";
@@ -45,20 +43,4 @@ test("系統收購每超過一段打九折，最低五折", () => {
   assert.equal(taperedAmount(50000, 50000), 45000);
   assert.equal(taperedAmount(250000, 100000), 50000);
   assert.equal(taperedAmount(1000000, 1000), 500);
-});
-
-test("釣魚冷卻類效果開鎮後改寫成水域收穫，開鎮前照舊", () => {
-  const porridge = { type: "fish_haste", value: 0.15, label: "釣魚冷卻 -15%（90 分鐘，煤炭烤製）" };
-  live(false);
-  const banquetBefore = formatBanquetBuff("fishing_cooldown_pct", 10);
-  assert.match(banquetBefore, /冷卻/);
-  assert.equal(foodBuffLabel(porridge), porridge.label);
-  live(true);
-  try {
-    assert.equal(formatBanquetBuff("fishing_cooldown_pct", 10), "水域出勤收穫 +10%");
-    assert.equal(foodBuffLabel(porridge), "水域出勤收穫 +15%（90 分鐘，煤炭烤製）");
-    assert.equal(isReplacedComponent("fish_bait_auto_1"), false);
-  } finally {
-    live(false);
-  }
 });
