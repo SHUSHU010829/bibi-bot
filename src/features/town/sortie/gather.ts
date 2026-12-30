@@ -350,3 +350,13 @@ export function cooldownEventActive(location: "mine" | "water"): boolean {
   const pct = location === "mine" ? buffs.mining_cooldown_pct : buffs.fishing_cooldown_pct;
   return (pct || 0) > 0;
 }
+
+/** 鎮上沒有釣魚冷卻：料理與宴會的「釣魚冷卻縮短」改成水域收穫加成 */
+export async function waterHasteBonus(client: Client, { userId, guildId }: GatherActor): Promise<number> {
+  const profile = await getOrCreate(client, userId, guildId);
+  const { activeBanquet } = await buffResolver.getGuildClubBuffs(client, userId, guildId);
+  const banquetPct = (activeBanquet?.buffs || [])
+    .filter((b) => b.type === "fishing_cooldown_pct")
+    .reduce((sum, b) => sum + b.value, 0);
+  return cookService.getFoodFishHaste(profile) + banquetPct / 100;
+}

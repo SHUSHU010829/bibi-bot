@@ -237,9 +237,9 @@ async function renderSources(
     if (banquet && banquet.expires_at > Date.now()) {
       const { guildBanquet } = require("../../config");
       const menu = guildBanquet?.menus?.[banquet.menu_id];
-      const { formatBuff } = require("./buffLabels");
+      const { formatBanquetBuff } = require("./buffLabels");
       const buffStr = (banquet.buffs || [])
-        .map((b) => formatBuff(b.type, b.value))
+        .map((b) => formatBanquetBuff(b.type, b.value))
         .join("・");
       lines.push(
         `• 🍽️ 公會宴會「${menu?.emoji || ""}${menu?.name || banquet.menu_id}」：${buffStr}（<t:${Math.floor(banquet.expires_at / 1000)}:R>）`

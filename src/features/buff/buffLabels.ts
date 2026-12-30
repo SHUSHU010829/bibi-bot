@@ -1,6 +1,8 @@
 // 所有 buff key 對應的中文顯示標籤與格式化方式。
 // UI 一律走這裡查；嚴禁直接把 buff key 印到玩家看得到的訊息。
 
+import { isTownLive } from "../town/access";
+
 export interface BuffMeta {
   label: string;
   unit: string;
@@ -63,5 +65,9 @@ export const formatValue = (key: string, value: number): string => {
 
 export const formatBuff = (key: string, value: number): string =>
   `${labelOf(key)} ${formatValue(key, value)}`;
+
+/** 宴會的釣魚冷卻效果在鎮上是水域收穫加成；公會建築與世界事件另有換算，不走這裡 */
+export const formatBanquetBuff = (key: string, value: number): string =>
+  key === "fishing_cooldown_pct" && isTownLive() ? `水域出勤收穫 +${value}%` : formatBuff(key, value);
 
 export { BUFF_META };

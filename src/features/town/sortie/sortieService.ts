@@ -203,6 +203,14 @@ export async function start(
     notes.push(`探秘 +${Math.round(perks().explorerYield * 100)}%`);
   }
 
+  if (location === "water") {
+    const haste = await gather.waterHasteBonus(client, actor);
+    if (haste > 0) {
+      yieldMult *= 1 + haste;
+      notes.push(`料理與宴會 +${Math.round(haste * 100)}%`);
+    }
+  }
+
   const trip: SortieTripDoc = {
     trip_id: new ObjectId().toString(),
     userId,
@@ -569,6 +577,9 @@ function rollWorldEvent(client: Client, trip: SortieTripDoc): void {
   const events = require("../../worldEvent/worldEventService") as typeof import("../../worldEvent/worldEventService");
   if (trip.location === "mine") {
     for (const [ore] of trip.haul.ores) events.rollTrigger(client, "mining_drop", { ore }).catch(() => {});
+  }
+  if (trip.location === "water") {
+    for (const [fish] of trip.haul.fishes) events.rollTrigger(client, "fish_catch", { fish }).catch(() => {});
   }
   for (const battle of trip.haul.battles) {
     if (battle.won) {
