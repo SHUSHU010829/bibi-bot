@@ -46,7 +46,7 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
     donationRecordsCollection, unmatchedDonationsCollection, dashboardAuditLogCollection,
     cronJobLogCollection, userSettingsCollection, commandStatsCollection,
-    guildSettingsCollection,
+    guildSettingsCollection, supportKeysCollection, supportReportsCollection,
     surveyResponsesCollection, gameRoomsCollection, countersCollection,
     rssWeeklyPostsCollection, countdownsCollection, remindersCollection,
     reminderJobsCollection,
@@ -263,6 +263,18 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     );
 
   // UserSettings：(userId, guildId) 唯一
+  await supportKeysCollection
+    .createIndex({ guildId: 1 }, { unique: true, name: "support_key_guild" })
+    .catch((e: unknown) => logger.warn(`SupportKeys 索引建立失敗：${errMessage(e)}`));
+  await supportReportsCollection
+    .createIndexes([
+      { key: { guildId: 1, status: 1, createdAt: 1 }, name: "support_report_status" },
+      { key: { "tickets.channelId": 1 }, name: "support_report_ticket" },
+      // 只有結案的回報有 expiresAt，還沒決定的不會被清掉
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0, name: "support_report_ttl" },
+    ])
+    .catch((e: unknown) => logger.warn(`SupportReports 索引建立失敗：${errMessage(e)}`));
+
   await guildSettingsCollection
     .createIndex({ guildId: 1 }, { unique: true, name: "uniq_guild_settings" })
     .catch((e) =>

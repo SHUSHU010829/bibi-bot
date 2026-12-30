@@ -15,6 +15,8 @@ import type {
   CommandStat,
   RolePanelsDoc,
   SuggestionPanelsDoc,
+  SupportKeyDoc,
+  SupportReportDoc,
   VoiceSession,
   RecommendationDoc,
   FreeGamePushedDoc,
@@ -244,6 +246,8 @@ declare module "discord.js" {
     guildsClubCollection: Collection<GuildClub>;
     /** GuildSettings */
     guildSettingsCollection: Collection<GuildSettingsDoc>;
+    supportKeysCollection: Collection<SupportKeyDoc>;
+    supportReportsCollection: Collection<SupportReportDoc>;
     /** HiloGames */
     hiloGamesCollection: Collection<HiloGameDoc>;
     /** HorseRaceGames */

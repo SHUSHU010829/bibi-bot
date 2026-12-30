@@ -10,6 +10,9 @@ ChannelType,
   MessageFlags
 } from "discord.js";
 import config = require("../../config");
+import { isModuleEnabled } from "../../features/guildSettings/service";
+import { supportApiKey } from "../../features/support/apiKey";
+import { PUBLIC_TICKET_TOPIC, isSupportTicketType } from "../../features/support/ticketChannel";
 import { loadPanels } from "../../utils/suggestionPanelsStore";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
@@ -255,7 +258,7 @@ async function createSuggestionChannel(client: Client, interaction: ButtonIntera
       name: channelName,
       type: ChannelType.GuildText,
       parent: parentCategory,
-      topic: isPublic ? "公開討論（匿名）" : `建議創建者：${interaction.user.id}`,
+      topic: isPublic ? PUBLIC_TICKET_TOPIC : `建議創建者：${interaction.user.id}`,
       permissionOverwrites,
     });
 
@@ -291,6 +294,10 @@ async function createSuggestionChannel(client: Client, interaction: ButtonIntera
       .setEmoji("🔒")
       .setStyle(ButtonStyle.Danger);
 
+    const aiReads =
+      isSupportTicketType(selectedType) &&
+      isModuleEnabled(interaction.guildId, "support") &&
+      !!supportApiKey(interaction.guildId);
     const head = isPublic ? "" : `${interaction.user}\n`;
     const welcomeContainer = new ContainerBuilder()
       .setAccentColor(0xffd700)
@@ -300,7 +307,8 @@ async function createSuggestionChannel(client: Client, interaction: ButtonIntera
             suggestionType.welcomeMessage.replace(
               "{user}",
               isPublic ? "大家" : interaction.user.toString(),
-            ),
+            ) +
+            (aiReads ? "\n\n-# 🤖 這張單會先由 AI 閱讀：使用問題直接回答，錯誤回報與許願整理後交給管理員。" : ""),
         ),
       )
       .addSeparatorComponents(new SeparatorBuilder())
