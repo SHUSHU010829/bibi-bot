@@ -129,6 +129,9 @@ import type {
   TwitchScoreFlushDoc,
   VotingProposalDoc,
   TownProfileDoc,
+  GuildShopPurchaseDoc,
+  FeastDoc,
+  FeastSlotDoc,
   SortieTripDoc,
   CommissionDoc,
   CaravanDoc,
@@ -381,6 +384,12 @@ declare module "discord.js" {
     /** Caravans */
     caravansCollection: Collection<CaravanDoc>;
     expeditionsCollection: Collection<ExpeditionDoc>;
+    /** GuildShopPurchases */
+    guildShopPurchasesCollection: Collection<GuildShopPurchaseDoc>;
+    /** Feasts */
+    feastsCollection: Collection<FeastDoc>;
+    /** FeastSlots */
+    feastSlotsCollection: Collection<FeastSlotDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */

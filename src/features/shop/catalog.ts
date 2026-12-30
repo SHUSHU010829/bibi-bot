@@ -16,6 +16,7 @@ export type ShopItemType =
   | "mining_hp_potion_large"
   | "mining_whetstone_inferior"
   | "fishing_rod"
+  | "fishing_rare_bait"
   | "role_color"
   | "role_color_custom"
   | "custom_title"

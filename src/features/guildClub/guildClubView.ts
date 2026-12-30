@@ -12,6 +12,8 @@ import {
   UserSelectMenuBuilder,
 } from "discord.js";
 
+import { isGuildShopLive } from "./shop/shelf";
+import { shopEntryButton } from "./shop/guildShopView";
 import type { Guild } from "discord.js";
 
 import { guildClub, guildBuildings } from "../../config";
@@ -327,6 +329,11 @@ function buildInfoContainer({
           .setStyle(ButtonStyle.Secondary)
       )
     );
+    if (isGuildShopLive()) {
+      container.addActionRowComponents(
+        new ActionRowBuilder<ButtonBuilder>().addComponents(shopEntryButton(viewerId))
+      );
+    }
   }
 
   if (role === "leader") {

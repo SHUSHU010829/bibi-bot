@@ -20,7 +20,7 @@ const openAtSetting = (): string => (process.env.TOWN_OPEN_AT || town?.openAt ||
 /** 一定要有時區：少了時區會照主機時區解讀，差 8 小時。其他寫法一律不收，免得被猜成別的日期。 */
 const OPEN_AT_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
-function parseOpenAt(raw: string): number | null {
+export function parseOpenAt(raw: string): number | null {
   if (!OPEN_AT_FORMAT.test(raw)) return null;
   const at = DateTime.fromISO(raw);
   return at.isValid ? at.toMillis() : null;

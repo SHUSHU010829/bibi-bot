@@ -68,11 +68,22 @@ export interface GuildClub {
   warehouse_settings?: GuildClubWarehouseSettings;
   active_banquet?: GuildClubBanquet | null;
   last_banquet_at?: Date | null;
+  /** 公會商店本週已進貨的商品；week 不是本週就當作還沒進貨 */
+  shop_stock?: { week: string; opened: string[] };
   chat_thread_id?: string | null;
   chat_thread_created_at?: Date;
   created_at: Date;
   disbanded_at: Date | null;
   updated_at: Date;
+}
+
+/** GuildShopPurchases：(userId, guildId, week) 唯一。跟著人走而不是公會，換公會不會重算上限。 */
+export interface GuildShopPurchaseDoc {
+  userId: string;
+  guildId: string;
+  week: string;
+  bought: Record<string, number>;
+  created_at: Date;
 }
 
 export type GuildClubRole = "leader" | "vice_leader" | "member";
