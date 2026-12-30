@@ -87,6 +87,8 @@ import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
 import { commandChannelLinkId, guildChannelId } from "../../features/guildSettings/service";
+import { RAID_SETTINGS_PREFIX, potionSettingsButton } from "../../features/dungeon/potionSettings";
+import { isTownLive } from "../../features/town/access";
 import logger = require("../../utils/logger");
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
@@ -107,7 +109,6 @@ const RAID_PREP_PREFIX = "raid_prep_";         // BOSS 出戰準備面板：raid
 const RAID_CHOICE_PREFIX = "raid_choice_";     // 選擇事件：raid_choice_<ownerId>_<optIdx>_<eventId>
 const RAID_STAMINA_PICK_PREFIX = "raid_stamina_pick_"; // 體力耗盡時先選要喝哪個大小：raid_stamina_pick_<ownerId>
 const RAID_USE_STAMINA_PREFIX = "raid_use_stamina_"; // 喝體力藥水：raid_use_stamina_<ownerId>_<tier?>（tier ∈ small/medium/large；缺省用最大）
-const RAID_SETTINGS_PREFIX = "raid_settings_"; // 開設定面板：raid_settings_<ownerId>
 const RAID_PREF_TOGGLE_PREFIX = "raid_pref_toggle_"; // SelectMenu：自動生命藥水開關
 const RAID_PREF_TIER_PREFIX = "raid_pref_tier_";     // SelectMenu：生命藥水用哪瓶偏好
 const RAID_PREF_STAMINA_TOGGLE_PREFIX = "raid_pref_sta_toggle_"; // SelectMenu：自動體力藥水開關
@@ -422,12 +423,7 @@ function buildActionsRow(ownerId: string, status: DungeonStatus, themeId = "mine
       .setLabel("🔄 重整")
       .setStyle(ButtonStyle.Secondary),
   );
-  row.addComponents(
-    new ButtonBuilder()
-      .setCustomId(`${RAID_SETTINGS_PREFIX}${ownerId}_${themeId}`)
-      .setLabel("⚙️ 設定")
-      .setStyle(ButtonStyle.Secondary),
-  );
+  row.addComponents(potionSettingsButton(ownerId, themeId));
   return row;
 }
 
@@ -445,12 +441,18 @@ function buildSettingsPanel(ownerId: string, status: DungeonStatus, themeId = "m
   const autoStamina = status.autoStamina === true;
   const staTier = status.autoStaminaTier || "smallest";
 
+  // 開鎮後沒有體力藥水、手動補血與舊面板，只留生命藥水的設定
+  const live = isTownLive();
   const stateLines = [
     `💊 自動生命藥水：**${autoPotion ? "✅ 開啟" : "⛔ 關閉"}**（${TIER_LABELS[tier] || tier}）`,
-    "-# HP ≤ 30% 時自動補血；關閉時戰鬥中完全不自動吃，請在面板手動補血。",
+    live
+      ? "-# 地城出勤時 HP ≤ 30% 會自動補血；關閉後就不會用到生命藥水。"
+      : "-# HP ≤ 30% 時自動補血；關閉時戰鬥中完全不自動吃，請在面板手動補血。",
+  ];
+  if (!live) stateLines.push(
     `🥤 自動體力藥水：**${autoStamina ? "✅ 開啟" : "⛔ 關閉"}**（${TIER_LABELS[staTier] || staTier}）`,
     "-# 體力不足以進場時自動喝體力藥水補到夠；關閉時需自己按按鈕喝。",
-  ];
+  );
 
   const toggleSelect = new StringSelectMenuBuilder()
     .setCustomId(`${RAID_PREF_TOGGLE_PREFIX}${ownerId}_${themeId}`)
@@ -461,7 +463,7 @@ function buildSettingsPanel(ownerId: string, status: DungeonStatus, themeId = "m
         .setValue("on")
         .setDefault(autoPotion),
       new StringSelectMenuOptionBuilder()
-        .setLabel("⛔ 關閉自動生命藥水（完全手動補血）")
+        .setLabel(live ? "⛔ 關閉自動生命藥水" : "⛔ 關閉自動生命藥水（完全手動補血）")
         .setValue("off")
         .setDefault(!autoPotion),
     );
@@ -501,11 +503,14 @@ function buildSettingsPanel(ownerId: string, status: DungeonStatus, themeId = "m
 
   const container = new ContainerBuilder()
     .setAccentColor(0x3498db)
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent("## ⚙️ 地下城設定"))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent(live ? "## ⚙️ 生命藥水設定" : "## ⚙️ 地下城設定"))
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(stateLines.join("\n")))
     .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(toggleSelect))
-    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(tierSelect))
+    .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(tierSelect));
+  if (live) return container;
+
+  return container
     .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(staToggleSelect))
     .addActionRowComponents(new ActionRowBuilder<StringSelectMenuBuilder>().addComponents(staTierSelect))
     .addActionRowComponents(
@@ -516,7 +521,6 @@ function buildSettingsPanel(ownerId: string, status: DungeonStatus, themeId = "m
           .setStyle(ButtonStyle.Primary),
       ),
     );
-  return container;
 }
 
 async function buildEntryPanel(client: Client, interaction: CommandEntryInteraction, { themeId = "mine" } = {}) {
