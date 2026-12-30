@@ -97,7 +97,7 @@ export function buildProgress(
 export const helloText = (userId: string, state: ComebackState): string =>
   state.friend
     ? `🎒 <@${userId}> 回到逼逼鎮了！想找 <@${state.friend}> 一起跑一趟接力遠征，有空的人也來接一棒。`
-    : `🎒 <@${userId}> 回到逼逼鎮了！有遠征缺人的話可以找他。`;
+    : `🎒 <@${userId}> 回到逼逼鎮了！有遠征缺人的話可以找這位老朋友。`;
 
 /** /鎮 面板上的入口 */
 export interface ComebackEntry {
