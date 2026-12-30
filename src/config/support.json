@@ -29,15 +29,28 @@
       "keepClosedDays": 90,
       "keepTakeoverDays": 365
     },
+    "aliases": {
+      "鎬子": ["礦稿", "礦鎬", "稿子", "搞子", "十字鎬", "十字稿", "鎬"],
+      "釣竿": ["釣桿", "釣杆", "魚竿", "魚桿", "釣具"],
+      "武器": ["刀子", "劍"],
+      "盾牌": ["防具", "護甲", "盾"],
+      "作物": ["種什麼", "種菜", "種子", "蔬菜"]
+    },
     "docsBaseUrl": "https://bibi.shushu.tw/docs",
     "siteDocs": {
       "url": "https://bibi.shushu.tw/docs-content.json",
       "exclude": ["/admin-commands"],
       "homeOnly": ["/community", "/casino/bingo-hall", "/twitch-perks", "/server-features"],
+      "secrets": {
+        "paths": ["/casino", "/lottery"],
+        "pattern": "賠率|倍率|機率|勝率|中獎率|優勢|投報|RTP|期望|回報率|%|％|[×x]\\s?\\d|\\d+(\\.\\d+)?\\s?(倍|:\\s?1)"
+      },
       "refreshMinutes": 360,
       "retryMinutes": 10,
       "maxSectionLength": 4000,
-      "maxPromptLength": 12000,
+      "maxPromptLength": 16000,
+      "maxReadLength": 24000,
+      "maxReadPages": 3,
       "relatedBonus": 6,
       "minScore": 4
     },
@@ -46,7 +59,7 @@
       "所有功能都用斜線指令操作：在訊息框輸入 / 再選指令，依提示填參數後送出。",
       "/help 可以依分類瀏覽全部指令，/help 指令:<名稱> 直接看單一指令的參數。",
       "新手建議順序：/每日簽到 簽到、/逼幣任務、/挖礦、/釣魚、/打工。",
-      "玩法數值（機率、冷卻、價格、獎勵）寫在網站文件，網站是 bibi.shushu.tw。"
+      "玩法數值（冷卻、價格、獎勵）寫在網站文件，網站是 bibi.shushu.tw。"
     ],
     "homeFacts": ["帳號問題、補發、檢舉、回報錯誤：請到伺服器的客服頻道開票務，由管理員處理。"],
     "otherGuildFacts": ["帳號問題、補發、檢舉、回報錯誤：請聯絡這個伺服器的管理員。", "這個伺服器沒有開放的功能不在指令清單裡，被問到時直接說這裡沒有開放。"],

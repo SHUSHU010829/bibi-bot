@@ -43,15 +43,17 @@ export interface AskOptions {
   system: string;
   user: string;
   schema: object;
+  /** 同一題的第二次請求，不再扣一次額度 */
+  followUp?: boolean;
 }
 
 /** 回傳照 schema 的 JSON；沒有金鑰、超過今日上限或失敗時回 null。 */
 export async function askClaude(
-  { guildId, purpose, system, user, schema }: AskOptions,
+  { guildId, purpose, system, user, schema, followUp }: AskOptions,
   post: Post = axios.post,
 ): Promise<Record<string, unknown> | null> {
   if (!isAiAvailable(guildId)) return null;
-  if (!takeAiCall(guildId, purpose)) {
+  if (!followUp && !takeAiCall(guildId, purpose)) {
     logger.warn(`[Support] 伺服器 ${guildId} 今天的 AI 回答次數用完了`);
     return null;
   }

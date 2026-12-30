@@ -1,5 +1,6 @@
 import { support } from "../../config";
 import { askClaude, type Post } from "./claude";
+import type { QuestionDocs } from "./docs";
 import { matchPath, type CommandEntry, type Knowledge } from "./knowledge";
 import { clip, withoutLinks } from "./text";
 
@@ -7,8 +8,10 @@ const MAX_COMMANDS = 3;
 
 /** 直接標記提問與票務共用的回答規則。 */
 export const ANSWER_RULES = `- 用繁體中文、口語、直接講重點，約 150 字以內。需要步驟時用條列。
-- 只根據下面的「網站說明」「指令清單」「舊指令」「補充資訊」回答。數字（機率、冷卻、價格、獎勵）只有「網站說明」寫了才能講，照原文講，不要自己推算。
-- 沒寫到的內部設定（例如沒公開的機率、公式、判定方式、防作弊規則、後台資料、未推出的內容、程式與資料庫）不要猜，也不要暗示你知道但不能說，直接說網站沒有公開這個資訊。只是你不確定時，請玩家看網站說明或 /help。
+- 玩家常打錯字、同音字或用別的說法（例如「礦稿」「稿子」就是「鎬子」），照遊戲裡最接近的東西理解，直接用正確名稱回答，不要糾正，也不要說找不到那個詞。
+- 只根據下面的「網站說明」「指令清單」「舊指令」「補充資訊」回答。數字（機率、冷卻、價格、獎勵）只有「網站說明」寫了才能講，照原文講，不要編造。
+- 沒寫到的內部設定（例如沒公開的機率、公式、判定方式、防作弊規則、後台資料、未推出的內容、程式與資料庫）不要猜，也不要給線索，說這個不能透露就好。只是你不確定時，請玩家看網站說明或 /help。
+- 賭場與彩券的賠率、倍率、中獎機率、勝率、投報率、莊家優勢一律不回答，也不要透露大概數字或哪個比較好贏；玩法和指令可以說明。
 - 提到指令時一律用反引號包住完整指令，例如 \`/銀行 定存\`。只能寫清單裡有的指令；參數用文字說明，不要寫進反引號。
 - commands 欄位填與答案最相關的指令，最多 3 個，由最相關排到最不相關，不含斜線。沒有相關指令就填空陣列。
 - 不要輸出網址，不要標記任何人。
@@ -27,19 +30,22 @@ const INSTRUCTIONS = `你是 Discord 機器人「逼逼機器人」的客服，�
 - 閒聊時可以放開一點，接梗、回嘴都行。
 
 先判斷 kind：
-- help：想知道指令或遊戲功能怎麼用、在哪裡、為什麼不能用。
-- chat：其他都算，包含打招呼、抱怨、閒聊，以及生活問題（例如晚餐吃什麼、好累、今天星期幾）。就算有指令剛好和話題有關，只要玩家不是在問指令，就是 chat。
+- help：正式在問指令或操作步驟，例如「轉帳要怎麼用」「農場怎麼收成」「冷卻多久」「為什麼不能挖礦」。
+- chat：其他都算。包含閒聊、抱怨、生活問題（例如晚餐吃什麼），也包含要建議或意見（例如鎬子怎麼選、新手先玩什麼、錢要花在哪）。分不出來就選 chat。
 
-kind 是 chat 時，像群組裡的朋友一樣回話：
-- 直接回應玩家說的事。要建議就真的給一個，例如問晚餐就直接推薦一道具體的菜，不要叫玩家自己去用指令。
-- 一到三句話，不用條列，不用標題，不解釋參數或按鈕。
-- 有很貼切的指令時，最後可以順口提一個，例如「還是拿不定主意就丟給 \`/吃什麼\` 抽」。沒有就不提。
+kind 是 chat 時，像群組裡很懂這個遊戲的朋友一樣回話：
+- 直接講你的看法，給一個明確的答案，不要叫玩家自己去查或用指令，也不要說沒有資料、不敢講。
+- 閒聊與生活問題一到三句話，例如問晚餐就直接推薦一道具體的菜。
+- 遊戲裡的選擇題（鎬子、釣竿、武器、盾牌、作物、食物、怎麼賺錢等）直接說新手用什麼、老手用什麼，各自的優點和缺點，最後給一句結論。像在打字聊天，分成幾個短句或短行，約 200 字以內，不要標題、表格，也不要列參數。
+- 建議可以憑「網站說明」裡的數值、材料、取得方式和一般遊戲常識自己判斷；沒有數字佐證時講方向就好，不要編數字、道具名稱或功能。
+- 有很貼切的指令時可以順口提一個，例如「還是拿不定主意就丟給 \`/吃什麼\` 抽」。沒有就不提。
 - commands 填空陣列。
-- 你不知道現在的時間、天氣和新聞，不要編。醫療、法律、投資這類事不要給專業建議，關心一下就好。
+- 你不知道現在的時間、天氣和新聞，不要編。醫療、法律、現實投資這類事不要給專業建議，關心一下就好。
 
 規則：
 ${ANSWER_RULES}
-- 「只根據網站說明回答」指的是和這個機器人、遊戲有關的事；日常閒聊不受限，但聊到遊戲內部設定時仍照上面的規則。`;
+- 遇到不能透露的事，用俏皮的方式帶過，例如「這是莊家的秘密，跟你說了莊家怎麼賺！」，每次換個說法，不要用「沒有公開」這種制式回答。
+- 「只根據網站說明回答」指的是指令用法、數字和遊戲規則；建議、意見和閒聊可以自由發揮，但沒公開的內部設定與賭場賠率仍然不回答。`;
 
 const SCHEMA = {
   type: "object",
@@ -50,6 +56,19 @@ const SCHEMA = {
   },
   required: ["kind", "answer", "commands"],
   additionalProperties: false,
+};
+
+const READ_RULE = `# 說明頁目錄
+問題和遊戲有關，而且「網站說明」的段落不夠回答時，不要說沒有資料：把最可能有答案的頁面路徑填進 pages（最多 ${support.siteDocs.maxReadPages} 個），answer 填空字串，系統會把整頁內容給你再答一次。段落已經足夠，或是和遊戲無關的閒聊，pages 就填空陣列。
+`;
+
+const FIRST_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    ...SCHEMA.properties,
+    pages: { type: "array", items: { type: "string" }, description: "還需要看的說明頁路徑" },
+  },
+  required: [...SCHEMA.required, "pages"],
 };
 
 export interface AiAnswer {
@@ -101,19 +120,31 @@ export async function answerQuestion(
   guildId: string,
   question: string,
   knowledge: Knowledge,
-  docs: string,
+  docs: QuestionDocs,
   post?: Post,
 ): Promise<(AiAnswer & { chat: boolean }) | null> {
-  const raw = await askClaude(
-    {
-      guildId,
-      purpose: "question",
-      system: `${INSTRUCTIONS}\n\n${knowledgePrompt(knowledge, docs)}`,
-      user: wrap("question", question),
-      schema: SCHEMA,
-    },
-    post,
-  );
-  const answer = raw && cleanAnswer(raw, knowledge);
-  return answer && { ...answer, chat: raw.kind === "chat" };
+  const ask = (excerpts: string, extra: { schema: object; suffix?: string; followUp?: boolean }) =>
+    askClaude(
+      {
+        guildId,
+        purpose: "question",
+        system: [INSTRUCTIONS, knowledgePrompt(knowledge, excerpts), extra.suffix].filter(Boolean).join("\n\n"),
+        user: wrap("question", question),
+        schema: extra.schema,
+        followUp: extra.followUp,
+      },
+      post,
+    );
+
+  const first = await ask(docs.excerpts, { schema: FIRST_SCHEMA, suffix: `${READ_RULE}${docs.index}` });
+  if (!first) return null;
+  const paths = Array.isArray(first.pages) ? first.pages.filter((p): p is string => typeof p === "string") : [];
+  const pages = paths.length ? docs.read(paths) : "";
+  const second = pages ? await ask(pages, { schema: SCHEMA, followUp: true }) : null;
+
+  for (const raw of [second, first]) {
+    const answer = raw && cleanAnswer(raw, knowledge);
+    if (answer) return { ...answer, chat: raw.kind === "chat" };
+  }
+  return null;
 }
