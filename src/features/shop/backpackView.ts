@@ -27,6 +27,8 @@ import { getPickaxeRepairCost, applyRepairDiscount } from "../mining/mineService
 import * as buildingService from "../guildClub/buildingService";
 import { effectiveMaxOf, baseWithBonus, bonusSuffix } from "../mining/equipDurability";
 import * as dungeonService from "../mining/dungeonService";
+import { potionSettingsButton } from "../dungeon/potionSettings";
+import { isTownLive } from "../town/access";
 import * as orePriceEngine from "../oreMarket/orePriceEngine";
 import * as eventEngine from "../event/eventEngine";
 import * as bossView from "../boss/bossView";
@@ -1342,10 +1344,17 @@ async function buildBackpackView(
         : `✅ 自動藥水開啟（${
             { smallest: "最小可用", largest: "最大可用", small: "只用小瓶", medium: "只用中瓶", large: "只用大瓶" }[status.autoPotionTier] || "最小可用"
           }）`;
-      potionLines.push(`-# ${autoLabel}・到 /地下城 面板「💊 補血」可手動使用，或點「⚙️ 設定」改偏好`);
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(potionLines.join("\n")),
-      );
+      if (isTownLive()) {
+        potionLines.push(`-# ${autoLabel}・地城出勤時 HP ≤ 30% 自動使用`);
+        container.addSectionComponents(
+          new SectionBuilder()
+            .addTextDisplayComponents(new TextDisplayBuilder().setContent(potionLines.join("\n")))
+            .setButtonAccessory(potionSettingsButton(userId)),
+        );
+      } else {
+        potionLines.push(`-# ${autoLabel}・到 /地下城 面板「💊 補血」可手動使用，或點「⚙️ 設定」改偏好`);
+        container.addTextDisplayComponents(new TextDisplayBuilder().setContent(potionLines.join("\n")));
+      }
 
       // 樓層解鎖進度
       const floorLines: string[] = ["### 🏚️ 樓層解鎖進度"];
