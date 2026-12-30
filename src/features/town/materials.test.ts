@@ -72,6 +72,15 @@ test("陷阱預設自動使用，高級一半、簡易四分之一", () => {
   assert.equal(trapTiers.trapTier("basic").rewardPct, 0.25);
 });
 
+test("陷阱戰報：擋下、沒領到、沒夾住都講，什麼都沒發生就不講", () => {
+  const text = (r: Partial<trapTiers.TrapReport>) =>
+    trapTiers.reportLines({ trapBlocksBlocked: 0, trapFailures: 0, trapCoins: 0, trapUnpaid: 0, ...r }).join("\n");
+  assert.equal(text({}), "");
+  assert.match(text({ trapBlocksBlocked: 1, trapCoins: 303 }), /\+303/);
+  assert.match(text({ trapBlocksBlocked: 1, trapUnpaid: 1 }), /每天最多領 8 次/);
+  assert.match(text({ trapFailures: 1 }), /沒夾住/);
+});
+
 test("藏寶圖只有隊長能附，第二棒開打後就不行", () => {
   const doc = { leaderId: "a", status: "open", legs: [], conditions: ["calm", "calm", "calm"] } as unknown as ExpeditionDoc;
   assert.equal(canAttachMap(doc, "a"), true);

@@ -1209,13 +1209,13 @@ async function buildBackpackView(
     }
     // 高級陷阱保護中（自動抵擋農場 raid，與農場 raid 系統強相關，放這裡）
     const farmTrapUses = trapTiers.totalTrapUses(farmProfile);
-    if (farmTrapUses > 0) {
+    if (farmTrapUses > 0 || !trapTiers.isAutoOn(farmProfile)) {
       container.addSectionComponents(
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
               `🪤 **農場陷阱**：剩 ${farmTrapUses} 次\n`
-                + `-# ${trapTiers.describeHoldings(farmProfile).join("・")}\n`
+                + (farmTrapUses > 0 ? `-# ${trapTiers.describeHoldings(farmProfile).join("・")}\n` : "")
                 + `-# ${trapTiers.rewardText()}。想自己打、拿全部就關掉`,
             ),
           )

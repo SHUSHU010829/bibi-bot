@@ -474,23 +474,23 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   // 收成前先兌現待處理的入侵：raid_at 已到就翻成 raided，擋下這次收成，
   // 讓玩家無法用 /收成 繞過怪物（觸發與 /農場 查看 完全一致）。
   const profileForBuff = await getOrCreate(client, userId, guildId);
-  const { trapCoins } = await applyPendingRaids(client, { userId, guildId, plots: [plot], profile: profileForBuff, username, member });
+  const trap = await applyPendingRaids(client, { userId, guildId, plots: [plot], profile: profileForBuff, username, member });
 
   const live = resolveLiveStatus(plot);
   if (live.status === "rotted") {
     // 直接清掉爛掉的地塊
     await coll(client).deleteOne({ userId, guildId, plotIndex });
-    return { ok: false as const, reason: "rotted" as const, crop: plot.crop };
+    return { ok: false as const, reason: "rotted" as const, trap, crop: plot.crop };
   }
   if (live.status === "raided") {
-    return { ok: false as const, reason: "under_raid" as const, plot: live };
+    return { ok: false as const, reason: "under_raid" as const, trap, plot: live };
   }
   if (live.status !== "ready") {
-    return { ok: false as const, reason: "not_ready" as const, plot: live, readyAt: plot.ready_at };
+    return { ok: false as const, reason: "not_ready" as const, trap, plot: live, readyAt: plot.ready_at };
   }
 
   const crop = cropDef(plot.crop);
-  if (!crop) return { ok: false as const, reason: "invalid_crop" as const };
+  if (!crop) return { ok: false as const, reason: "invalid_crop" as const, trap };
 
   const [lo, hi] = crop.payout || [0, 0];
   const baseCoins = randInt(lo, hi);
@@ -500,7 +500,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   const veggieCap = veggieBagCapacity(profileForBuff, farming);
   const veggieUsedNow = veggieBagUsed(profileForBuff);
   if (isBagLimitEnforced(farming.bagLimitEnforceAt) && veggieUsedNow >= veggieCap) {
-    return { ok: false as const, reason: "veggie_bag_full" as const, used: veggieUsedNow, cap: veggieCap, crop: plot.crop };
+    return { ok: false as const, reason: "veggie_bag_full" as const, trap, used: veggieUsedNow, cap: veggieCap, crop: plot.crop };
   }
   const fertBonus = plot.yield_bonus_pct || 0;
   const foodBonus = getFoodFarmYieldBonus(profileForBuff);
@@ -614,7 +614,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
     veggieBagCap: veggieCap,
     veggieBagUsed: veggieUsedNow + harvestCount,
     xpGained,
-    trapCoins,
+    trap,
   };
 }
 
@@ -630,13 +630,13 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
   const plots = await getPlots(client, userId, guildId, plotCount);
   const now = Date.now();
   // 一鍵收成同樣先兌現入侵：被翻成 raided 的地塊會自然被下面的 ready 篩選排除，收不到。
-  const { trapCoins } = await applyPendingRaids(client, { userId, guildId, plots, profile, now, username, member });
+  const trap = await applyPendingRaids(client, { userId, guildId, plots, profile, now, username, member });
   const readyPlots = plots
     .map((p) => resolveLiveStatus(p, now))
     .filter((p) => p.status === "ready");
 
   if (readyPlots.length === 0) {
-    return { ok: false as const, reason: "no_ready_plot" as const, results: [] };
+    return { ok: false as const, reason: "no_ready_plot" as const, trap, results: [] };
   }
 
   const foodBonus = getFoodFarmYieldBonus(profile);
@@ -719,7 +719,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
   }
 
   if (results.length === 0) {
-    return { ok: false as const, reason: bagFull ? "veggie_bag_full" : "harvest_failed", bagFull, results: [] };
+    return { ok: false as const, reason: bagFull ? "veggie_bag_full" : "harvest_failed", trap, bagFull, results: [] };
   }
 
   await client.miningProfilesCollection.updateOne(
@@ -764,7 +764,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
     }
   }
 
-  return { ok: true as const, results, bagFull, xpGained, trapCoins };
+  return { ok: true as const, results, bagFull, xpGained, trap };
 }
 
 // 一鍵清除所有已枯萎地塊：以即時狀態判定，包含尚未被 cron 寫成 rotted、但 expires_at 已過的作物。

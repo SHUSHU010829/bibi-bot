@@ -22,6 +22,7 @@ import {
   buildHarvestAnnouncement,
 } from "../../features/farm/farmAnnouncer";
 import type { ChatInputCommandInteraction, Client, SendableChannels } from "discord.js";
+import { reportLines, type TrapReport } from "../../features/farm/trapTiers";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -37,12 +38,12 @@ const fertilizerDefs = (farming?.fertilizers || {}) as Record<
   Partial<NonNullable<typeof farming.fertilizers>[keyof NonNullable<typeof farming.fertilizers>]>
 >;
 
-function errorContainer(title: string, body: string, hint?: string) {
+function errorContainer(title: string, body: string, hint?: string, trap?: TrapReport) {
   return new ContainerBuilder()
     .setAccentColor(0xe74c3c)
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`# ${title}`))
     .addSeparatorComponents(new SeparatorBuilder())
-    .addTextDisplayComponents(new TextDisplayBuilder().setContent(body))
+    .addTextDisplayComponents(new TextDisplayBuilder().setContent([body, ...reportLines(trap)].join("\n")))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${hint}`));
 }
 
@@ -65,6 +66,7 @@ async function harvestAll(client: Client, interaction: ChatInputCommandInteracti
           "🌱 沒有可收成的地塊",
           "目前沒有任何成熟的作物。",
           "用 `/農場 查看` 看看成長進度，或先 `/農場` 種點什麼",
+          result.trap,
         )],
         flags: MessageFlags.IsComponentsV2,
       });
@@ -76,6 +78,7 @@ async function harvestAll(client: Client, interaction: ChatInputCommandInteracti
           "🥬 菜籃滿了，收不下！",
           `**目前菜籃**：${bf.used} / ${bf.cap} 個（已滿）\n先賣掉一些菜，再回來一鍵收成。`,
           "到 `/背包` →「🌾 農場」賣菜，或 `/商店` 買背包擴充（一次擴礦石袋／魚袋／菜籃 各 +5）",
+          result.trap,
         )],
         flags: MessageFlags.IsComponentsV2,
       });
@@ -88,7 +91,7 @@ async function harvestAll(client: Client, interaction: ChatInputCommandInteracti
     bagFull: result.bagFull,
     userId,
     xpGained: result.xpGained,
-    trapCoins: result.trapCoins,
+    trap: result.trap,
   });
   await interaction.editReply({
     components: [container],
@@ -190,6 +193,7 @@ const command: BibiCommand = {
               "🥀 作物已枯萎",
               `${def.emoji || ""} **${def.name || result.crop}** 已超過保鮮期，地塊已清空。`,
               "下次成熟後盡快收成！",
+              result.trap,
             )],
             flags: MessageFlags.IsComponentsV2,
           });
@@ -201,6 +205,7 @@ const command: BibiCommand = {
               "⚔️ 地塊被入侵！",
               `**${raid?.monsterEmoji || "👾"} ${raid?.monsterName || "怪物"}** 正在侵擾這塊地。`,
               "回 `/農場` 點「防禦」擊退牠才能收成",
+              result.trap,
             )],
             flags: MessageFlags.IsComponentsV2,
           });
@@ -214,6 +219,7 @@ const command: BibiCommand = {
               "⏱️ 還沒成熟",
               readyLine,
               "用 `/農場 施肥` 縮短成長時間",
+              result.trap,
             )],
             flags: MessageFlags.IsComponentsV2,
           });
@@ -225,6 +231,7 @@ const command: BibiCommand = {
               "🥬 菜籃滿了，收不下！",
               `**目前菜籃**：${result.used} / ${result.cap} 個（已滿）\n${def.emoji || ""} ${def.name || "作物"} 還留在地塊上，先賣掉一些菜再收。`,
               "到 `/背包` →「🌾 農場」點「賣全部」，或到 `/商店` 買背包擴充（一次擴礦石袋／魚袋／菜籃 各 +5）",
+              result.trap,
             )],
             flags: MessageFlags.IsComponentsV2,
           });
@@ -245,7 +252,7 @@ const command: BibiCommand = {
         `💰 賣得金幣：**+${result.coins} 幣** ${yieldText}`,
       ];
       if (result.xpGained > 0) lines.push(`⭐ 經驗值：**+${result.xpGained}**`);
-      if (result.trapCoins > 0) lines.push(`🪤 陷阱擋下怪物：**+${result.trapCoins.toLocaleString()} 幣**`);
+      lines.push(...reportLines(result.trap));
       if (result.fertilizers.length > 0) {
         const fertNames = result.fertilizers
           .map((k) => fertilizerDefs[k]?.emoji || "")

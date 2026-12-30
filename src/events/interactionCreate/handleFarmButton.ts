@@ -34,6 +34,7 @@ import {
 } from "discord.js";
 
 import { farming } from "../../config";
+import { reportLines } from "../../features/farm/trapTiers";
 import * as farmService from "../../features/farm/farmService";
 import { bagStatusLine } from "../../features/mining/bagStatus";
 import {
@@ -1166,28 +1167,29 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       });
 
       if (!harvestAll.ok) {
+        const trapLines = "trap" in harvestAll ? reportLines(harvestAll.trap) : [];
         if (harvestAll.reason === "veggie_bag_full" && harvestAll.bagFull) {
           const bf = harvestAll.bagFull;
           return replyEphemeralContainer(interaction, errContainer(
             "🥬 菜籃滿了，收不下！",
-            `**目前菜籃**：${bf.used} / ${bf.cap} 個（已滿）\n先賣掉一些菜，再回來一鍵收成。`,
+            `**目前菜籃**：${bf.used} / ${bf.cap} 個（已滿）\n先賣掉一些菜，再回來一鍵收成。${trapLines.map((l) => `\n${l}`).join("")}`,
             "到 `/背包` →「🌾 農場」賣菜，或 `/商店` 買背包擴充（一次擴礦石袋／魚袋／菜籃 各 +5）",
           ));
         }
         if (harvestAll.reason === "no_ready_plot") {
           return replyEphemeralContainer(
             interaction,
-            errContainer("🌱 沒有可收成的地塊", "目前沒有任何成熟的作物。", "等成熟後再回來"),
+            errContainer("🌱 沒有可收成的地塊", ["目前沒有任何成熟的作物。", ...trapLines].join("\n"), "等成熟後再回來"),
           );
         }
         return replyEphemeralContainer(
           interaction,
-          errContainer("🔧 收成失敗", "所有可收成的地塊都收成失敗了。", "請呼叫舒舒！"),
+          errContainer("🔧 收成失敗", ["所有可收成的地塊都收成失敗了。", ...trapLines].join("\n"), "請呼叫舒舒！"),
         );
       }
 
       const results = harvestAll.results;
-      const c = buildHarvestAllContainer({ results, bagFull: harvestAll.bagFull, userId, xpGained: harvestAll.xpGained, trapCoins: harvestAll.trapCoins });
+      const c = buildHarvestAllContainer({ results, bagFull: harvestAll.bagFull, userId, xpGained: harvestAll.xpGained, trap: harvestAll.trap });
 
       const hooks = results.flatMap((r) => farmHarvestQuestHooks(r));
       applyQuestHooks(client, ctxOf(interaction), hooks).catch(() => {});
@@ -1221,11 +1223,12 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
         plotIndex: plotNo,
       });
       if (!result.ok) {
+        const trapLines = "trap" in result ? reportLines(result.trap) : [];
         if (result.reason === "veggie_bag_full") {
           const def: Partial<CropDef> = CROPS[result.crop] || {};
           return replyEphemeralContainer(interaction, errContainer(
             "🥬 菜籃滿了，收不下！",
-            `**目前菜籃**：${result.used} / ${result.cap} 個（已滿）\n${def.emoji || ""} ${def.name || "作物"} 還留在地塊上，先賣掉一些菜再收。`,
+            `**目前菜籃**：${result.used} / ${result.cap} 個（已滿）\n${def.emoji || ""} ${def.name || "作物"} 還留在地塊上，先賣掉一些菜再收。${trapLines.map((l) => `\n${l}`).join("")}`,
             "到 `/背包` →「🌾 農場」賣菜，或 `/商店` 買背包擴充（一次擴礦石袋／魚袋／菜籃 各 +5）",
           ));
         }
@@ -1236,7 +1239,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
           empty_plot: ["❌ 空地塊", `地塊 ${plotNo + 1} 沒種任何東西。`, "點空地塊下方「種植」按鈕種點什麼"],
         };
         const [t, b, h] = map[result.reason as keyof typeof map] || ["🔧 收成失敗", `原因：\`${result.reason}\``, ""];
-        return replyEphemeralContainer(interaction, errContainer(t, b, h));
+        return replyEphemeralContainer(interaction, errContainer(t, [b, ...trapLines].join("\n"), h));
       }
       const def = result.cropDef;
       const yieldText = result.yieldBonus > 0 ? `（+${Math.round(result.yieldBonus * 100)}% 收成）` : "";
@@ -1250,7 +1253,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
             : ""),
         `💰 收益 **+${result.coins} 幣** ${yieldText}`,
         result.xpGained > 0 ? `⭐ 經驗值 **+${result.xpGained}**` : null,
-        result.trapCoins > 0 ? `🪤 陷阱擋下怪物 **+${result.trapCoins.toLocaleString()} 幣**` : null,
+        ...reportLines(result.trap),
         bonusText || null,
         bagStatusLine({
           label: "菜籃",
