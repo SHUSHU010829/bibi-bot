@@ -7,7 +7,7 @@ import {
 import { MONEY_EMOJI } from "../../constants/coin";
 import { coinSystem, casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet, overLimitReason } from "../../features/casino/betLimit";
 import { rollThree } from "../../features/casino/sicbo/dice";
 import { settleRound } from "../../features/casino/sicbo/engine";
 import {
@@ -114,9 +114,9 @@ const command: BibiCommand = {
         if (amountRaw === null || amountRaw === undefined) {
           return interaction.editReply(`第 ${i} 注少了金額！`);
         }
-        const parsed = parseBetAmount(amountRaw, balance);
+        const parsed = parseCasinoBet(amountRaw, balance);
         if (!parsed.ok) {
-          return interaction.editReply(`第 ${i} 注金額格式錯誤：${parsed.reason}`);
+          return interaction.editReply(`第 ${i} 注無法下注：${parsed.reason}`);
         }
         const amount = parsed.amount;
         if (amount < minBet) {
@@ -152,6 +152,8 @@ const command: BibiCommand = {
       }
 
       const totalBet = bets.reduce((s, b) => s + b.amount, 0);
+      const overLimit = overLimitReason(totalBet);
+      if (overLimit) return interaction.editReply(`無法下注：${overLimit}（${bets.length} 注合計）。`);
 
       if (balance < totalBet) {
         return interaction.editReply(

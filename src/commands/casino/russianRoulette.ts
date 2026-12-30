@@ -10,7 +10,7 @@ import {
 import { coinSystem, casino } from "../../config";
 import { MONEY_EMOJI } from "../../constants/coin";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet } from "../../features/casino/betLimit";
 import { buildWaitingPayload } from "../../features/casino/russianRoulette/render";
 import { startGame, cancelAndRefund } from "../../features/casino/russianRoulette/service";
 import { MODES } from "../../features/casino/russianRoulette/engine";
@@ -20,6 +20,7 @@ import type { RouletteModeKey } from "../../features/casino/russianRoulette/engi
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function getCfg() {
@@ -76,15 +77,12 @@ const command: BibiCommand = {
       const maxPlayers = cfg.maxPlayers ?? 6;
       const windowSec = cfg.joinWindowSeconds ?? 120;
 
-      const announceChannelId = cfg.announceChannelId;
-      if (!announceChannelId) {
-        return interaction.editReply("🔧 左輪公佈頻道未設定，請聯絡舒舒！");
-      }
+      const announceChannelId = guildChannelId(interaction.guildId, "russianRoulette") ?? interaction.channelId;
       const fetchedChannel = await client.channels
         .fetch(announceChannelId)
         .catch(() => null);
       if (!fetchedChannel?.isTextBased?.()) {
-        return interaction.editReply("🔧 左輪公佈頻道無法存取，請聯絡舒舒！");
+        return interaction.editReply("🔧 機器人看不到左輪頻道，請管理員到網站的伺服器設定頁重新選擇。");
       }
 
       const rawAnte = interaction.options.getString("賭注");
@@ -107,9 +105,9 @@ const command: BibiCommand = {
 
       const before = await client.userCoinsCollection.findOne({ userId, guildId });
       const balance = before?.totalCoins || 0;
-      const parsed = parseBetAmount(rawAnte, balance);
+      const parsed = parseCasinoBet(rawAnte, balance);
       if (!parsed.ok) {
-        return interaction.editReply(`賭注格式錯誤：${parsed.reason}`);
+        return interaction.editReply(`無法開桌：${parsed.reason}`);
       }
       const ante = parsed.amount;
       if (ante < minAnte) {

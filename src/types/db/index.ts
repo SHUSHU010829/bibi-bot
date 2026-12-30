@@ -34,3 +34,4 @@ export * from "./work";
 export * from "./donation";
 export * from "./voting";
 export * from "./town";
+export * from "./guildSettings";

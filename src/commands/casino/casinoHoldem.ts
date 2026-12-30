@@ -7,7 +7,7 @@ import { MONEY_EMOJI } from "../../constants/coin";
 
 import { coinSystem, casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet, maxBet } from "../../features/casino/betLimit";
 import { startGame } from "../../features/casino/casinoHoldem/engine";
 import { renderMessage } from "../../features/casino/casinoHoldem/renderer";
 import { saveLastBet } from "../../features/casino/replay";
@@ -84,14 +84,14 @@ const command: BibiCommand = {
       });
       const balance = before?.totalCoins || 0;
 
-      const parsed = parseBetAmount(rawAnte, balance);
+      const parsed = parseCasinoBet(rawAnte, balance);
       if (!parsed.ok) {
-        return interaction.editReply(`底注格式錯誤：${parsed.reason}`);
+        return interaction.editReply(`無法下注：${parsed.reason}`);
       }
       let ante = parsed.amount;
       // 梭哈（all）：留住跟注的 2 倍，底注取 floor(balance/3)。
       if (parsed.mode === "all") {
-        ante = Math.floor(balance / 3);
+        ante = Math.min(Math.floor(balance / 3), maxBet());
         if (ante < minBet) {
           return interaction.editReply(
             `${MONEY_EMOJI} 餘額不足以梭哈！跟注需保留 3 倍底注，目前 **${balance.toLocaleString()}** credits，至少需 ${(minBet * 3).toLocaleString()}。`

@@ -69,10 +69,10 @@ const command: BibiCommand = {
         await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
 
       const club = await getMemberClub(client, userId, guildId);
-      const sMax = staminaMax(interaction.member, club);
+      const sMax = staminaMax(guildId, interaction.member, club);
       const stamina = resolveStamina(profile, sMax).stamina;
 
-      const worldYieldPct = (worldEventBuffs.getCachedBuffs().farm_yield_pct || 0) / 100;
+      const worldYieldPct = (worldEventBuffs.getCachedBuffs(guildId).farm_yield_pct || 0) / 100;
       const foodYieldPct = getFoodFarmYieldBonus(profile);
 
       const container = buildFarmContainer({

@@ -11,6 +11,7 @@ import type { WithId } from "mongodb";
 
 import { casino } from "../../../config";
 import type { JackpotPoolDoc } from "../../../types/db/casino";
+import { guildChannelId } from "../../../features/guildSettings/service";
 import logger = require("../../../utils/logger");
 
 /** 一個里程碑的文案模板；threshold 以下用前一個模板 */
@@ -110,8 +111,7 @@ async function announcePoolMilestone(
   doc: WithId<JackpotPoolDoc>,
   milestone: number
 ): Promise<void> {
-  const cfg = getCfg();
-  const channelId = cfg.announceChannelId;
+  const channelId = guildChannelId(doc.guildId, "slotJackpot");
   if (!channelId) return;
 
   // isTextBased() 窄化後含沒有 send() 的 PartialGroupDMChannel，照既有做法另存一份

@@ -14,6 +14,7 @@ import createAdminDonationRouter = require("./adminDonationApi");
 import createAdminUsersRouter = require("./adminUsersApi");
 import createAdminCronRouter = require("./adminCronApi");
 import createAdminEconomyRouter = require("./adminEconomyApi");
+import createGuildSettingsRouter = require("./guildSettingsApi");
 import createPublicProfileHandler = require("./publicProfileApi");
 import requireAdmin = require("./middleware/requireAdmin");
 import requireDatabase = require("./middleware/requireDatabase");
@@ -91,6 +92,9 @@ function startHttpServer(client: Client): Server {
   app.use("/api/v1/admin/users", createAdminUsersRouter(client));
   app.use("/api/v1/admin/cron", createAdminCronRouter(client));
   app.use("/api/v1/admin/economy", createAdminEconomyRouter(client));
+
+  // 各伺服器的功能開關與通知頻道（網站的伺服器設定頁）
+  app.use("/api/v1/guild-settings", createGuildSettingsRouter(client));
 
   const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     logger.error({ source: "http", err: err.message, stack: err.stack }, "HTTP unhandled error");

@@ -7,7 +7,7 @@ import {
 import { MONEY_EMOJI } from "../../constants/coin";
 import { coinSystem, casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { parseCasinoBet } from "../../features/casino/betLimit";
 import { spin } from "../../features/casino/slot/slotMachine";
 import {
   contribute as contributeJackpot,
@@ -25,6 +25,7 @@ import type { SendableChannels } from "discord.js";
 import { displayNameOf } from "../../utils/memberRoles";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function getSlotConfig() {
@@ -99,9 +100,9 @@ const command: BibiCommand = {
           : Promise.resolve(null),
       ]);
       const balance = before?.totalCoins || 0;
-      const parsed = parseBetAmount(rawBet, balance);
+      const parsed = parseCasinoBet(rawBet, balance);
       if (!parsed.ok) {
-        return interaction.editReply(`下注格式錯誤：${parsed.reason}`);
+        return interaction.editReply(`無法下注：${parsed.reason}`);
       }
       const bet = parsed.amount;
       if (bet < minBet) {
@@ -316,7 +317,7 @@ const command: BibiCommand = {
       });
 
       // 爆池公告
-      const announceChannelId = jackpotCfg?.announceChannelId;
+      const announceChannelId = guildChannelId(guildId, "slotJackpot");
       if (jackpotBust > 0 && announceChannelId) {
         try {
           const ch = await client.channels.fetch(announceChannelId).catch(() => null);

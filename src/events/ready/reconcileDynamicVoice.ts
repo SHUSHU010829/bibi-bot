@@ -5,14 +5,13 @@
 //    避免冷啟動後孤兒頻道再也無法自動清理）
 
 import { ChannelType } from "discord.js";
-import { createVoiceChannelId, voiceChannel } from "../../config";
+import { voiceChannel } from "../../config";
 import * as dynamicChannels from "../../utils/dynamicChannelStore";
 import type { Client, ClientUser, VoiceBasedChannel } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function reconcileDynamicVoice(client: Client) {
-  if (!createVoiceChannelId) return;
-
   let removed = 0;
   let deleted = 0;
   let adopted = 0;
@@ -56,12 +55,13 @@ async function reconcileDynamicVoice(client: Client) {
   // Pass 2: adopt 同分類下未追蹤、且名稱符合預設的孤兒頻道
   try {
     for (const [, guild] of client.guilds.cache) {
-      const createChannel = guild.channels.cache.get(createVoiceChannelId);
+      const createChannelId = guildChannelId(guild.id, "dynamicVoice");
+      const createChannel = createChannelId ? guild.channels.cache.get(createChannelId) : null;
       if (!createChannel || !createChannel.parentId) continue;
 
       const siblings = guild.channels.cache.filter(
         (ch) =>
-          ch.id !== createVoiceChannelId &&
+          ch.id !== createChannelId &&
           ch.type === ChannelType.GuildVoice &&
           ch.parentId === createChannel.parentId &&
           !dynamicChannels.has(ch.id) &&

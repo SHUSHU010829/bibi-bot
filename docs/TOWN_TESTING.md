@@ -74,25 +74,33 @@ docker rm -f bibi-test-mongo
 
 再執行上面第 5 步。
 
-## 正式開鎮（上線當天）
+## 正式開鎮（自動）
 
 > 合併到 `master` 會直接部署正式機。
 
-開放前在正式機用 `TOWN_TESTER_IDS` 試玩，動到的是**真實資料**（素材、逼幣會真的增減）。要隨便玩請用上面的測試機器人。
+開鎮時間寫在 `config/town.json` 的 `town.openAt`（台灣時間 2027/1/8 12:00）。時間到之前部署沒關係，玩法不變，只有開發者與 `TOWN_TESTER_IDS` 能進 `/鎮`；其他人打 `/鎮` 會看到開張時間，`/成就` 會多出還沒解鎖的「逼逼鎮」稱號。開放前試玩動到的是**真實資料**（素材、逼幣會真的增減），要隨便玩請用上面的測試機器人。
 
-1. 先把 develop 併到 master，`town.openToAll` 維持 `false`：玩法不變，只有 `/成就` 會多出還沒解鎖的「逼逼鎮」稱號。
-2. 開鎮當天在正式機 `.env` 設 `MAINTENANCE_MODE=true` 並重啟 bot。
-3. 試算（不寫入）：
-   ```bash
-   docker exec bbbot node dist/scripts/townMigrate.js
-   ```
-   看人數和金額合不合理。
-4. 寫入：
-   ```bash
-   docker exec bbbot node dist/scripts/townMigrate.js --apply
-   ```
-   備份明細寫在 `DATA_DIR`，含使用者 ID，不要放進 git。
-5. 把 `config/town.json` 的 `town.openToAll` 改成 `true`，併到 master。
-6. 部署完成後把 `MAINTENANCE_MODE` 改回 `false` 並重啟。
+時間一到，機器人自己會：
 
-搬遷內容：冷卻券與體力藥水按商店原價折成逼幣；連續通行證換行動力補給（買的每張 5 個、其他 2 個）；本期已完成未領的舊任務代領；發「逼逼鎮元老」稱號。重跑不會重複發，只會補處理第一次之後又拿到的舊道具；第 5 步完成後可以再跑一次 `--apply` 收尾。
+1. 把舊玩法導向 `/鎮`，改版規則一起生效。不用重啟，也不用開維修模式。
+2. 發放補償：冷卻券與體力藥水按商店原價折成逼幣；連續通行證換行動力補給（買的每張 5 個、其他 2 個）；本期已完成未領的舊任務代領；發「逼逼鎮元老」稱號。
+3. 10 分鐘後再收尾一次，補處理開鎮瞬間才拿到的舊道具。
+
+有人發放失敗會每分鐘重試，中途重啟會接著發，都不會重複發。備份明細寫在 `DATA_DIR`，含使用者 ID，不要放進 git。log 用 `docker logs bbbot 2>&1 | grep TOWN` 看。
+
+### 開鎮前先看補償金額
+
+只試算、不寫入：
+
+```bash
+docker exec bbbot node dist/scripts/townMigrate.js
+```
+
+### 延後或取消
+
+在正式機 `.env` 設 `TOWN_OPEN_AT`，再執行 `docker compose up -d bot`（只用 `restart` 不會重讀 `.env`）：
+
+- 延後：`TOWN_OPEN_AT=2027-01-15T12:00:00+08:00`
+- 先不開：`TOWN_OPEN_AT=never`
+
+開鎮後也可以用同一個方法關回去，但已經折抵的舊道具不會退回來。

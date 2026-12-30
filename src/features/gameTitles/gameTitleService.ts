@@ -11,8 +11,9 @@ import type {
   UserLevelsDoc,
 } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
-import { gameTitles, mining, commandChannels } from "../../config";
+import { gameTitles, mining } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 遊戲區共用稱號系統。
@@ -194,7 +195,7 @@ export async function grant(
   // 重新發放（含 admin 設定期限）時也刷新 meta，確保 grantedAt / expiresAt 正確
   await writeTitleMeta(client, { userId, guildId, titleId, expiresAt, source });
   if (newlyAdded && announce) {
-    await announceUnlock(client, { member, userId, titleId }).catch(() => {});
+    await announceUnlock(client, { member, userId, guildId, titleId }).catch(() => {});
   }
   return { newlyAdded };
 }
@@ -655,22 +656,13 @@ export async function progress(
   return out;
 }
 
-export function announceChannelId() {
-  return (
-    cfg().announceChannelId ||
-    mining?.announceChannelId ||
-    commandChannels?.mining?.[0] ||
-    ""
-  );
-}
-
 export async function announceUnlock(
   client: Client,
-  { member, userId, titleId }: { member?: MemberLike | null; userId: string; titleId: string },
+  { member, userId, guildId, titleId }: { member?: MemberLike | null; userId: string; guildId: string; titleId: string },
 ) {
   const d = def(titleId);
   if (!d) return;
-  const channelId = announceChannelId();
+  const channelId = guildChannelId(guildId, "titles");
   if (!channelId) return;
   const ch = await client.channels.fetch(channelId).catch(() => null);
   if (!ch?.isTextBased?.()) return;

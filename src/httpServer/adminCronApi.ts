@@ -3,12 +3,13 @@ import type { Client } from "discord.js";
 
 import logger = require("../utils/logger");
 import requireAdmin = require("./middleware/requireAdmin");
+import requireHomeGuild = require("./middleware/requireHomeGuild");
 import withAudit = require("./middleware/withAudit");
 import { listJobs, getJob, runJobNow } from "../utils/cronRegistry";
 
 function createAdminCronRouter(client: Client): Router {
   const router = express.Router();
-  router.use(requireAdmin(client));
+  router.use(requireAdmin(client), requireHomeGuild);
 
   // GET /api/v1/admin/cron/jobs — 列出所有已註冊任務 + 最近一次紀錄
   //

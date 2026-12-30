@@ -341,7 +341,7 @@ async function nextOffer(client: Client, actor: SortieActor, trip: SortieTripDoc
     return offer;
   }
   const location = trip.location as "mine" | "water";
-  const shift = (trip.mods.danger ? 1 : 0) - (gather.cooldownEventActive(location) ? 1 : 0);
+  const shift = (trip.mods.danger ? 1 : 0) - (gather.cooldownEventActive(trip.guildId, location) ? 1 : 0);
   return { portions, risk: rollRisk(shift) };
 }
 
@@ -568,11 +568,11 @@ async function rollEncounter(client: Client, actor: SortieActor, trip: SortieTri
 function rollWorldEvent(client: Client, trip: SortieTripDoc): void {
   const events = require("../../worldEvent/worldEventService") as typeof import("../../worldEvent/worldEventService");
   if (trip.location === "mine") {
-    for (const [ore] of trip.haul.ores) events.rollTrigger(client, "mining_drop", { ore }).catch(() => {});
+    for (const [ore] of trip.haul.ores) events.rollTrigger(client, trip.guildId, "mining_drop", { ore }).catch(() => {});
   }
   for (const battle of trip.haul.battles) {
     if (battle.won) {
-      events.rollTrigger(client, "dungeon_clear", { theme: battle.theme, floor: battle.floor }).catch(() => {});
+      events.rollTrigger(client, trip.guildId, "dungeon_clear", { theme: battle.theme, floor: battle.floor }).catch(() => {});
     }
   }
 }

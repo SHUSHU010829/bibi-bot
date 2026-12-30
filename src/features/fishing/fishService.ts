@@ -134,16 +134,18 @@ export function fishSuccessRate({
   foodSuccess,
   netActive,
   gc,
+  guildId,
 }: {
   rodDef: RodDef;
   foodSuccess: number | undefined;
   netActive: boolean;
   gc: buffResolver.GuildClubBuffs;
+  guildId: string;
 }): number {
   const netBonus = netActive ? craft?.fishingNet?.successBonus ?? 0.1 : 0;
   // 世界事件「漁港補給」buff：整數百分比 → 小數
   const worldFishSuccess =
-    (worldEventBuffs.getCachedBuffs().fishing_success_rate_pct || 0) / 100;
+    (worldEventBuffs.getCachedBuffs(guildId).fishing_success_rate_pct || 0) / 100;
   // 公會漁港 Lv3 與宴會的 fishing_success_rate_pct
   const guildFishSuccess = (gc.buffsByType.fishing_success_rate_pct || 0) / 100;
   // 限時活動「魚汛」上鉤加成（如夏日魚汛祭 +12%）
@@ -438,7 +440,7 @@ export async function fish(
 
   const netActive = (profile.fishing_net_uses || 0) > 0;
   const gc = batchCtx?.gc || (await buffResolver.getGuildClubBuffs(client, userId, guildId));
-  const successRate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive, gc });
+  const successRate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive, gc, guildId });
 
   // 釣魚計次都會消耗一次 fish_fortune（不論成功失敗），手感 buff 是「次數制」
   const consumeFortune = () =>
@@ -690,7 +692,7 @@ export async function fish(
 
   // 世界事件觸發 roll：fire-and-forget
   (require("../worldEvent/worldEventService") as typeof import("../worldEvent/worldEventService"))
-    .rollTrigger(client, "fish_catch", { fish: fishKey })
+    .rollTrigger(client, guildId, "fish_catch", { fish: fishKey })
     .catch(() => {});
 
   bus.emit("fish.done", {

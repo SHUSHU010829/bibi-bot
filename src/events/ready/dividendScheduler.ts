@@ -4,10 +4,12 @@ import { payoutAll, announce, sendDmNotifications } from "../../features/stock/d
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
 import logger = require("../../utils/logger");
+import { isModuleEnabled } from "../../features/guildSettings/service";
 
 async function listGuildIdsWithMarket(client: Client) {
   if (!client.stockMarketCollection) return [];
-  return client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
+  const ids: string[] = await client.stockMarketCollection.distinct("guildId", { enabled: { $ne: false } });
+  return ids.filter((guildId) => isModuleEnabled(guildId, "stock"));
 }
 
 async function runPayout(client: Client) {

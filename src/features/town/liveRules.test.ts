@@ -1,8 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { town } from "../../config";
+import { isTownLive, townOpenAt } from "./access";
 import { isReplacedCommand, isReplacedComponent } from "./cutover";
 import { bossFloor, farmRotMs, isRetiredShopType } from "./liveRules";
 import { taperedAmount } from "./sellTaper";
+
+// 設定檔裡的開鎮時間一到，「開放前」的測試不能跟著變
+process.env.TOWN_OPEN_AT = "never";
 
 const live = (on: boolean) => {
   if (on) process.env.TOWN_OPEN_TO_ALL = "true";
@@ -43,4 +48,28 @@ test("系統收購每超過一段打九折，最低五折", () => {
   assert.equal(taperedAmount(50000, 50000), 45000);
   assert.equal(taperedAmount(250000, 100000), 50000);
   assert.equal(taperedAmount(1000000, 1000), 500);
+});
+
+test("到了開鎮時間自動開放，差一秒都還沒開", (t) => {
+  delete process.env.TOWN_OPEN_AT;
+  try {
+    const at = townOpenAt();
+    assert.equal(at, Date.UTC(2027, 0, 8, 4, 0, 0), "台灣時間 2027/1/8 12:00");
+    assert.equal(town.openToAll, false);
+    t.mock.timers.enable({ apis: ["Date"], now: at! - 1000 });
+    assert.equal(isTownLive(), false);
+    assert.equal(isReplacedCommand("挖礦"), false);
+    t.mock.timers.setTime(at!);
+    assert.equal(isTownLive(), true);
+    assert.equal(isReplacedCommand("挖礦"), true);
+  } finally {
+    process.env.TOWN_OPEN_AT = "never";
+  }
+});
+
+test("TOWN_OPEN_AT 可以延後或取消自動開鎮", () => {
+  process.env.TOWN_OPEN_AT = "2020-01-01T00:00:00+08:00";
+  assert.equal(isTownLive(), true);
+  process.env.TOWN_OPEN_AT = "never";
+  assert.equal(isTownLive(), false);
 });

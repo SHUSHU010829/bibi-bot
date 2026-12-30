@@ -13,7 +13,7 @@ import {
   StringSelectMenuOptionBuilder,
 } from "discord.js";
 
-import { mining, dungeon, commandChannels, normalChannelId } from "../../config";
+import { mining, dungeon } from "../../config";
 import { isGameRoom } from "../../features/gameRoom/service";
 import dungeonService = require("../../features/mining/dungeonService");
 import floorService = require("../../features/dungeon/floorService");
@@ -86,6 +86,7 @@ type DungeonStatus = Awaited<ReturnType<typeof dungeonService.getDungeonStatus>>
 import type { BibiCommand, CommandEntryInteraction } from "../../types/command";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { ChatInputCommandInteraction, Client } from "discord.js";
+import { commandChannelLinkId, guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const DRAGON_HEIR_THRESHOLD = gameTitleService.def("dragon_heir")?.req?.bossKills ?? 10;
@@ -117,7 +118,7 @@ const MAX_LABEL_LEN = 80;
 // 武器快壞 / 已斷時的捷徑：Discord 按鈕無法直接觸發 slash command，
 // 改用連結按鈕把玩家導到可用 /合成 的挖礦頻道。無 guild / 頻道則回 null。
 function craftLinkButton(guildId: string | null, label = "🛠️ 去合成新武器") {
-  const channelId = commandChannels?.mining?.[0] || normalChannelId;
+  const channelId = commandChannelLinkId(guildId, "mining");
   if (!guildId || !channelId) return null;
   return new ButtonBuilder()
     .setStyle(ButtonStyle.Link)
@@ -154,7 +155,7 @@ async function dmWeaponLowDurability(
         "-# 趁還沒斷，到 `/合成` 再做一把、或到 `/裝備` 用礦石修復耐久。"
       )
     );
-  const channelId = commandChannels?.mining?.[0] || normalChannelId;
+  const channelId = commandChannelLinkId(interaction.guildId, "mining");
   if (interaction.guildId && channelId) {
     container.addActionRowComponents(
       new ActionRowBuilder<ButtonBuilder>().addComponents(
@@ -1440,9 +1441,9 @@ async function executeDungeon(client: Client, interaction: CommandEntryInteracti
 // /地下城 的面板：按鈕（繼續下一層）也會直接重跑這支，所以參數收 CommandEntryInteraction。
 async function runPanel(client: Client, interaction: CommandEntryInteraction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  // 頻道綁定：規格要求只允許在 dungeon.channelId 使用，其他頻道回 ephemeral 提示
+  // 頻道綁定：有設定地下城頻道就只允許在那裡使用，其他頻道回 ephemeral 提示
   // 例外：個人遊戲房豁免，讓玩家可以在自己房間裡玩。
-  const boundChannel = dungeon?.channelId;
+  const boundChannel = guildChannelId(interaction.guildId, "dungeon");
   const inGameRoom = isGameRoom(interaction.channelId as string);
   if (boundChannel && interaction.channelId !== boundChannel && !inGameRoom) {
     const container = new ContainerBuilder()

@@ -9,6 +9,7 @@ import type { QuestAssignment, QuestTier } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
 import grantCoins = require("../economy/grantCoins");
 import backfillQuestProgress = require("./questBackfill");
+import { isModuleEnabled } from "../guildSettings/service";
 
 const TZ = (): string => questSystem?.resetTimezone || "Asia/Taipei";
 
@@ -22,8 +23,11 @@ export const periodFor = (tier: QuestTier): string => {
   return DateTime.now().setZone(TZ()).toISODate() as string;
 };
 
-export const poolFor = (tier: QuestTier): QuestDef[] =>
-  tier === "weekly" ? weeklyQuests() : dailyQuests();
+/** 這個伺服器做得到的任務；關閉的功能不出題。 */
+export const poolFor = (tier: QuestTier, guildId: string): QuestDef[] =>
+  (tier === "weekly" ? weeklyQuests() : dailyQuests()).filter(
+    (q) => !q.module || isModuleEnabled(guildId, q.module),
+  );
 export const poolSizeFor = (tier: QuestTier): number =>
   tier === "weekly" ? cfg().weeklyPoolSize ?? 4 : cfg().dailyPoolSize ?? 5;
 export const rerollCostFor = (tier: QuestTier): number =>
@@ -93,7 +97,7 @@ export async function getOrCreateAssignment(
   });
   if (existing) return existing;
 
-  const pool = poolFor(tier);
+  const pool = poolFor(tier, guildId);
   if (pool.length === 0) return null;
   const size = Math.min(poolSizeFor(tier), pool.length);
   const quests = pickRandomIds(pool, size);
@@ -183,7 +187,7 @@ export async function rerollQuest(
     return { ok: false as const, reason: "over_limit" as const, used, limit };
   }
 
-  const poolIds = poolFor(tier).map((q) => q.id);
+  const poolIds = poolFor(tier, guildId).map((q) => q.id);
   const exclude = new Set([...(assignment.quests || []), ...(assignment.skipped || [])]);
   const candidates = poolIds.filter((id) => !exclude.has(id));
   if (candidates.length === 0) return { ok: false as const, reason: "pool_exhausted" as const };

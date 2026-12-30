@@ -209,7 +209,7 @@ export async function gatherWater(
       addMaterial("broken_net_fragments", 1, "🕸️ 破損漁網碎片");
     }
     const rodDef = rods[rodKey] || rods.bamboo;
-    const rate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive: nets > 0, gc });
+    const rate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive: nets > 0, gc, guildId });
     if (Math.random() >= rate) continue;
 
     if (nets > 0) {
@@ -345,8 +345,8 @@ export async function gatherWork(
 }
 
 /** 冷卻類世界事件讓該地點風險降一級 */
-export function cooldownEventActive(location: "mine" | "water"): boolean {
-  const buffs = worldEventBuffs.getCachedBuffs();
+export function cooldownEventActive(guildId: string, location: "mine" | "water"): boolean {
+  const buffs = worldEventBuffs.getCachedBuffs(guildId);
   const pct = location === "mine" ? buffs.mining_cooldown_pct : buffs.fishing_cooldown_pct;
   return (pct || 0) > 0;
 }

@@ -11,6 +11,7 @@ import {
 } from "../../features/casino/crash/engine";
 import { buildPlayingPayload } from "../../features/casino/crash/renderer";
 import * as tickManager from "../../features/casino/crash/tick";
+import { overLimitReason } from "../../features/casino/betLimit";
 import { saveLastBet } from "../../features/casino/replay";
 import logger = require("../../utils/logger");
 import { trackError, trackSuccess } from "../../utils/errorTracker";
@@ -95,6 +96,11 @@ async function handleCrashStartButton(client: Client, interaction: ButtonInterac
     const autoArg = parts[4];
     if (!Number.isInteger(bet) || bet <= 0 || !autoArg) {
       await replaceWithText(interaction, "🔧 按鈕資料異常，請重新執行 /賭場 火箭。");
+      return;
+    }
+    const overLimit = overLimitReason(bet);
+    if (overLimit) {
+      await replaceWithText(interaction, `🚀 無法下注：${overLimit}。請重新執行 /賭場 火箭。`);
       return;
     }
     const autocashout = autoArg === "0" ? null : Number(autoArg);

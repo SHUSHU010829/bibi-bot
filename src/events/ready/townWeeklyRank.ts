@@ -5,6 +5,7 @@ import { town } from "../../config";
 import { isTownLive } from "../../features/town/access";
 import { awardLastWeek } from "../../features/town/ranks/rankService";
 import { buildAward } from "../../features/town/ranks/rankView";
+import { guildChannelId } from "../../features/guildSettings/service";
 import { registerCron } from "../../utils/cronRegistry";
 import logger = require("../../utils/logger");
 
@@ -18,8 +19,9 @@ export = (client: Client) => {
       if (!isTownLive()) return;
       for (const guildId of await client.townProfilesCollection.distinct("guildId")) {
         const awarded = await awardLastWeek(client, guildId);
-        if (!awarded.length || !town.announceChannelId) continue;
-        const channel = await client.channels.fetch(town.announceChannelId).catch(() => null);
+        const channelId = guildChannelId(guildId, "townRank");
+        if (!awarded.length || !channelId) continue;
+        const channel = await client.channels.fetch(channelId).catch(() => null);
         if (!channel?.isSendable() || !("guildId" in channel) || channel.guildId !== guildId) continue;
         await channel
           .send({ components: [buildAward(awarded)], flags: MessageFlags.IsComponentsV2 })

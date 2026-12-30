@@ -1,3 +1,4 @@
+import { townOpenAt } from "./access";
 import {
   ContainerBuilder,
   TextDisplayBuilder,
@@ -23,8 +24,11 @@ export function errorContainer(title: string, detail: string, hint: string): Con
     .addTextDisplayComponents(text(`${detail}\n-# ${hint}`));
 }
 
-export const notOpenContainer = () =>
-  errorContainer("逼逼鎮還沒開放", "新版玩法還在測試中。", "開放時會另外公告，現在的指令照常使用。");
+export function notOpenContainer() {
+  const at = townOpenAt();
+  const when = at && at > Date.now() ? `<t:${Math.floor(at / 1000)}:F> 開張（<t:${Math.floor(at / 1000)}:R>）。` : "新版玩法還在測試中。";
+  return errorContainer("逼逼鎮還沒開放", when, "開張前，現在的指令照常使用。");
+}
 
 export const v2 = (...components: ContainerBuilder[]) => ({
   components,

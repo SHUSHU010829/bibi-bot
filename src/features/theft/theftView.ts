@@ -11,6 +11,7 @@ import type { Client, SendableChannels } from "discord.js";
 import { COIN_EMOJI } from "../../constants/coin";
 import { theft } from "../../config";
 import type { HuntResult, FleeStage, FleeStepResult, SurrenderResult } from "./theftService";
+import { guildChannelId } from "../../features/guildSettings/service";
 
 /** 反擊 / 認賠型事件（catchDetective 換皮）共用的結果形狀 */
 interface CatchOutcome {
@@ -97,10 +98,11 @@ function surrenderConfirmContainer(quote: {
 // 回傳是否有送出（未設頻道 / 與 skipChannelId 相同 → 不送，回 false，讓呼叫端決定退回原頻道）。
 async function broadcast(
   client: Client,
+  guildId: string | null,
   container: ContainerBuilder,
   skipChannelId: string | null = null
 ): Promise<boolean> {
-  const chId = theft?.announceChannelId;
+  const chId = guildChannelId(guildId, "theft");
   if (!chId || chId === skipChannelId) return false;
   const raw = await client.channels.fetch(chId).catch(() => null);
   // isTextBased() 的窄化結果含沒有 send 的 PartialGroupDMChannel，照其他 view 的做法另存。

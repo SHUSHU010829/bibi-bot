@@ -15,7 +15,8 @@ import { MONEY_EMOJI } from "../../constants/coin";
 
 import { casino } from "../../config";
 import grantCoins = require("../../features/economy/grantCoins");
-import parseBetAmount = require("../../utils/parseBetAmount");
+import { withUserLock } from "../../utils/userLock";
+import { parseCasinoBet, maxBet, overLimitReason } from "../../features/casino/betLimit";
 import { HORSES, getHorse } from "../../features/casino/horseRacing/engine";
 import { renderBettingPhase } from "../../features/casino/horseRacing/renderer";
 import {
@@ -154,7 +155,7 @@ async function openBetModal(interaction: ButtonInteraction | ModalSubmitInteract
     .setTitle(`押 ${horse.emoji} ${horse.name} (×${horse.payout.toFixed(1)})`);
   const input = new TextInputBuilder()
     .setCustomId("amount")
-    .setLabel(`下注金額（最低 ${minBet.toLocaleString()}，梭哈打 all）`)
+    .setLabel(`下注金額（${minBet.toLocaleString()}～${maxBet().toLocaleString()}，梭哈打 all）`)
     .setStyle(TextInputStyle.Short)
     .setRequired(true)
     .setPlaceholder(`例如 100 或 all`)
@@ -165,7 +166,14 @@ async function openBetModal(interaction: ButtonInteraction | ModalSubmitInteract
   await (interaction as ButtonInteraction).showModal(modal);
 }
 
-async function submitBet(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, horseIdStr: string, gameId: string) {
+// 「這場已押多少」是先查再寫，同一人連送兩次要排隊，否則會一起通過上限
+function submitBet(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, horseIdStr: string, gameId: string) {
+  return withUserLock(`horse-bet:${gameId}:${interaction.user.id}`, () =>
+    placeBet(client, interaction, horseIdStr, gameId),
+  );
+}
+
+async function placeBet(client: Client, interaction: ButtonInteraction | ModalSubmitInteraction, horseIdStr: string, gameId: string) {
   const horseId = Number(horseIdStr);
   const horse = getHorse(horseId);
   if (!horse) {
@@ -183,8 +191,14 @@ async function submitBet(client: Client, interaction: ButtonInteraction | ModalS
     guildId: interaction.guildId as string,
   });
   const preBalance = preDoc?.totalCoins || 0;
-  const parsed = parseBetAmount(raw, preBalance);
-  if (!parsed.ok || parsed.amount < minBet) {
+  const parsed = parseCasinoBet(raw, preBalance);
+  if (parsed.ok !== true) {
+    return interaction.reply({
+      content: `❌ 無法下注：${parsed.reason}`,
+      flags: MessageFlags.Ephemeral,
+    });
+  }
+  if (parsed.amount < minBet) {
     return interaction.reply({
       content: `❌ 至少下注 ${minBet.toLocaleString()} credits（可打 all 梭哈）`,
       flags: MessageFlags.Ephemeral,
@@ -205,8 +219,16 @@ async function submitBet(client: Client, interaction: ButtonInteraction | ModalS
     return interaction.editReply("🐎 售票期已結束，無法再下注。");
   }
 
-  // 餘額檢查
   const userId = interaction.user.id;
+  const alreadyBet = (game.bets || [])
+    .filter((b) => b.userId === userId)
+    .reduce((s, b) => s + b.amount, 0);
+  const overLimit = overLimitReason(alreadyBet + amount);
+  if (overLimit) {
+    return interaction.editReply(`🐎 無法下注：${overLimit}（含這場已押的 ${alreadyBet.toLocaleString()}）。`);
+  }
+
+  // 餘額檢查
   const guildId = interaction.guildId as string;
   const username =
     displayNameOf(interaction.member, interaction.user.username);

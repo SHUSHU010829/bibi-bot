@@ -1,10 +1,11 @@
 import type { Client } from "discord.js";
-import { boss, serverId } from "../../config";
+import { boss } from "../../config";
 import * as bossEngine from "./bossEngine";
 import * as bossAnnouncer from "./bossAnnouncer";
 import * as bossSpawnWindow from "./bossSpawnWindow";
 import type { BossSummonStateDoc, BossPendingSpawn } from "../../types/db";
 import { resultDoc } from "../../utils/mongoDoc";
+import { isServedGuild } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 // 「討伐能量」召喚機制：
@@ -179,7 +180,7 @@ export async function trySummon(client: Client, guildId: string) {
     ).catch(() => {});
     logger.info(`[BOSS] summon reserved at ${new Date(spawnAt).toISOString()} by ${contributorCount} contributors`);
     await bossAnnouncer
-      .announceSummonReserved(client, { spawnAt, contributorCount })
+      .announceSummonReserved(client, guildId, { spawnAt, contributorCount })
       .catch((e) => logger.error(`[BOSS] summon reserve announce failed: ${e.message}`));
     return null;
   }
@@ -215,7 +216,7 @@ export async function tickPending(client: Client, guildId: string) {
       { $set: { "pending_spawn.notified": true } },
     ).catch(() => {});
     await bossAnnouncer
-      .announcePreNotice(client, {
+      .announcePreNotice(client, guildId, {
         spawnAt: pending.spawn_at,
         source: "summon",
         contributorCount: pending.contributor_count || 0,
@@ -328,7 +329,7 @@ export async function addEnergy(client: Client, { userId, guildId, amount, miniB
 // dungeon.cleared / dungeon.mini_boss_defeated 的訂閱入口
 export async function onDungeonCleared(client: Client, { userId, guildId, won }: { userId: string; guildId: string; won?: boolean }) {
   if (!cfg().enabled || !won) return;
-  if (guildId && serverId && guildId !== serverId) return;
+  if (!isServedGuild(guildId)) return;
   await addEnergy(client, {
     userId,
     guildId,
@@ -340,7 +341,7 @@ export async function onDungeonCleared(client: Client, { userId, guildId, won }:
 
 export async function onMiniBossDefeated(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
   if (!cfg().enabled) return;
-  if (guildId && serverId && guildId !== serverId) return;
+  if (!isServedGuild(guildId)) return;
   await addEnergy(client, {
     userId,
     guildId,

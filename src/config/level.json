@@ -189,10 +189,10 @@
       "maxActivePerUser": 10,
       "earlyWithdrawPenaltyRate": 0.1,
       "terms": [
-        { "days": 7,  "rate": 0.02 },
-        { "days": 14, "rate": 0.05 },
-        { "days": 30, "rate": 0.12 },
-        { "days": 90, "rate": 0.40 }
+        { "days": 7,  "rate": 0.004 },
+        { "days": 14, "rate": 0.01 },
+        { "days": 30, "rate": 0.025 },
+        { "days": 90, "rate": 0.08 }
       ]
     },
     "marketAntiLaundering": {

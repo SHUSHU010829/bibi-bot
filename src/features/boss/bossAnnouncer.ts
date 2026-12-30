@@ -9,6 +9,7 @@ import * as bossBars from "./bossBars";
 import * as bossEngine from "./bossEngine";
 import type { BossEventDoc, BossSpawnSource } from "../../types/db";
 import type { BossSettlement } from "./bossTypes";
+import { guildChannelId } from "../../features/guildSettings/service";
 
 function pickFrom<T>(arr: T[] | undefined | null): T | null {
   if (!Array.isArray(arr) || arr.length === 0) return null;
@@ -21,6 +22,15 @@ async function resolveChannel(client: Client, id: string | undefined | null): Pr
   if (!id) return null;
   const ch = await client.channels.fetch(id).catch(() => null);
   return ch?.isTextBased?.() ? (ch as SendableChannels) : null;
+}
+
+// 登場與結算同時發到戰場頻道與紀錄頻道
+async function sendToBattleAndChronicle(client: Client, guildId: string, payload: MessageCreateOptions) {
+  const targets = new Set([guildChannelId(guildId, "boss"), guildChannelId(guildId, "bossChronicle")]);
+  for (const id of targets) {
+    const ch = await resolveChannel(client, id);
+    if (ch) await ch.send(payload).catch(() => {});
+  }
 }
 
 type NoticeCfg = Partial<typeof boss.preNotice> & { enabled?: boolean };
@@ -39,19 +49,19 @@ function fillNotice(tpl: string, { spawnAt, minutes, contributorCount }: { spawn
 }
 
 // 出沒預告專用頻道（跟戰鬥頻道分開，只放「幾點會出現」這種小通知）。
-async function sendNotice(client: Client, content: string | null | undefined) {
+async function sendNotice(client: Client, guildId: string, content: string | null | undefined) {
   const nc = noticeCfg();
   if (!nc.enabled || !content) return;
-  const ch = await resolveChannel(client, nc.channelId || boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(guildId, "bossNotice"));
   if (!ch) return;
   await ch.send({ content, allowedMentions: { parse: [] } }).catch(() => {});
 }
 
 // 能量集滿的當下：先講「魔王被喚醒了，幾點會來」，不然玩家只看到能量條歸零會以為壞掉。
-export async function announceSummonReserved(client: Client, { spawnAt, contributorCount }: { spawnAt: number; contributorCount?: number }) {
+export async function announceSummonReserved(client: Client, guildId: string, { spawnAt, contributorCount }: { spawnAt: number; contributorCount?: number }) {
   const tpl = pickFrom(noticeCfg().reserveMessages);
   if (!tpl) return;
-  await sendNotice(client, fillNotice(tpl, {
+  await sendNotice(client, guildId, fillNotice(tpl, {
     spawnAt,
     minutes: noticeCfg().minutesBefore ?? 0,
     contributorCount,
@@ -59,12 +69,12 @@ export async function announceSummonReserved(client: Client, { spawnAt, contribu
 }
 
 // 出沒前 minutesBefore 分鐘的小通知（召喚場與週六固定場共用）。
-export async function announcePreNotice(client: Client, { spawnAt, source, contributorCount }: { spawnAt: number; source?: BossSpawnSource | "saturday" | null; contributorCount?: number }) {
+export async function announcePreNotice(client: Client, guildId: string, { spawnAt, source, contributorCount }: { spawnAt: number; source?: BossSpawnSource | "saturday" | null; contributorCount?: number }) {
   const nc = noticeCfg();
   const tpl = pickFrom(source === "saturday" ? nc.saturdayMessages : nc.summonMessages);
   if (!tpl) return;
   const minutes = Math.max(1, Math.round((spawnAt - Date.now()) / 60000));
-  await sendNotice(client, fillNotice(tpl, { spawnAt, minutes, contributorCount }));
+  await sendNotice(client, guildId, fillNotice(tpl, { spawnAt, minutes, contributorCount }));
 }
 
 // 出場公告刻意只講「開打前要知道的三件事」：牠多硬、打到什麼時候、每人能砍幾刀。
@@ -188,19 +198,14 @@ export async function announceSpawn(client: Client, bossDoc: BossEventDoc, opts:
 
   // 出場公告同步到戰鬥頻道與編年史頻道（結算公告同樣走兩邊）。
   const payload = { embeds: [embed], allowedMentions: { parse: [] } };
-  const liveCh = await resolveChannel(client, boss?.announceChannelId);
-  if (liveCh) await liveCh.send(payload).catch(() => {});
-  if (boss?.chronicleChannelId && boss.chronicleChannelId !== boss.announceChannelId) {
-    const chronicleCh = await resolveChannel(client, boss.chronicleChannelId);
-    if (chronicleCh) await chronicleCh.send(payload).catch(() => {});
-  }
+  await sendToBattleAndChronicle(client, bossDoc.guild_id, payload);
 
   // 召喚後立即建立置頂即時看板
   bossBoard.scheduleRefresh(client, bossDoc.guild_id, true);
 }
 
 export async function announcePhase(client: Client, bossDoc: BossEventDoc, newPhase: string) {
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(bossDoc.guild_id, "boss"));
   if (!ch) return;
   const tpl = (boss?.phaseAnnouncements as Record<string, string | undefined>)?.[newPhase];
   if (!tpl) return;
@@ -211,10 +216,10 @@ export async function announcePhase(client: Client, bossDoc: BossEventDoc, newPh
 // 魔王技能 / 脫戰回血的即時播報。events 由 bossSkills.tick 或攻擊結果（破甲）帶出來。
 type SkillEvent = { text?: string | null; hint?: string | null };
 
-export async function announceSkillEvents(client: Client, events: (SkillEvent | null | undefined)[] | null | undefined) {
+export async function announceSkillEvents(client: Client, guildId: string, events: (SkillEvent | null | undefined)[] | null | undefined) {
   const list = (events || []).filter((e): e is SkillEvent & { text: string } => !!e?.text);
   if (!list.length) return;
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(guildId, "boss"));
   if (!ch) return;
   for (const e of list) {
     const content = e.hint ? `${e.text}\n${e.hint}` : e.text;
@@ -223,7 +228,7 @@ export async function announceSkillEvents(client: Client, events: (SkillEvent | 
 }
 
 export async function announceCombo(client: Client, bossDoc: BossEventDoc, userId: string) {
-  const ch = await resolveChannel(client, boss?.announceChannelId);
+  const ch = await resolveChannel(client, guildChannelId(bossDoc.guild_id, "boss"));
   if (!ch) return;
   const tpl = boss?.comboAnnouncement || "⚡ Combo 滿格！（<@{user}>）";
   const text = tpl.replace(/\{user\}/g, userId).replace(/\{name\}/g, bossDoc.name ?? "");
@@ -242,12 +247,7 @@ export async function announceSettlement(client: Client, settlement: BossSettlem
     flags: MessageFlags.IsComponentsV2,
     allowedMentions: { parse: [] },
   };
-  const liveCh = await resolveChannel(client, boss?.announceChannelId);
-  if (liveCh) await liveCh.send(payload).catch(() => {});
-  if (boss?.chronicleChannelId && boss.chronicleChannelId !== boss.announceChannelId) {
-    const chronicleCh = await resolveChannel(client, boss.chronicleChannelId);
-    if (chronicleCh) await chronicleCh.send(payload).catch(() => {});
-  }
+  await sendToBattleAndChronicle(client, settlement.bossDoc.guild_id, payload);
 
   // 戰鬥結束：移除置頂看板（結算公告已取代它）
   if (settlement?.bossDoc?.guild_id) {

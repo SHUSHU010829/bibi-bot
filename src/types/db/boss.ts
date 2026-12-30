@@ -183,7 +183,7 @@ export interface BossPlayerStatDoc {
   item_damage?: number;
   hits?: number;
   counters?: number;
-  /** damage 再加上「沒砍完的刀數 × 本場每刀平均 × unusedHitWeight」 */
+  /** damage 再加上「沒砍出去的刀數 × 本場每刀平均」，算法見 bossPlayerStats.potentialDamage */
   capacity_damage?: number;
 
   // 以下只有場次摘要列（user_id = null）才有

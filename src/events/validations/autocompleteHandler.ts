@@ -1,5 +1,6 @@
 import getLocalCommands = require("../../utils/getLocalCommands");
 import type { Client, Interaction } from "discord.js";
+import { isCommandEnabled } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function autocompleteHandler(client: Client, interaction: Interaction) {
@@ -11,6 +12,7 @@ async function autocompleteHandler(client: Client, interaction: Interaction) {
   );
 
   if (!commandObject?.autocomplete) return;
+  if (!isCommandEnabled(interaction.guildId, interaction.commandName)) return interaction.respond([]);
 
   try {
     await commandObject.autocomplete(client, interaction);

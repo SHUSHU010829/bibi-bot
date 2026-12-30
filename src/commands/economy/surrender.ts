@@ -85,13 +85,13 @@ const command: BibiCommand = {
             `# 🙇 通緝解除\n${interaction.user} 向警方自首，已繳交保釋金，重新做人。`
           )
         );
-      const broadcasted = await broadcast(client, washContainer);
+      const broadcasted = await broadcast(client, interaction.guildId, washContainer);
       if (!broadcasted) {
         await (interaction.channel as SendableChannels | null)
           ?.send({ components: [washContainer], flags: MessageFlags.IsComponentsV2 })
           .catch(() => {});
       }
-      theftBoard.refresh(client).catch(() => {});
+      theftBoard.refresh(client, interaction.guildId).catch(() => {});
 
       return interaction.editReply({
         components: [container],

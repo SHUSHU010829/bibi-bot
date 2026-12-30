@@ -9,6 +9,7 @@ import { mining } from "../../config";
 import * as orePriceEngine from "../../features/oreMarket/orePriceEngine";
 import { registerCron } from "../../utils/cronRegistry";
 import type { Client, SendableChannels } from "discord.js";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 function fmtDate(dateStr: string | null | undefined) {
@@ -25,10 +26,8 @@ function trendLabel(cur: number, base: number) {
 }
 
 async function announce(client: Client, date: string, prices: Record<string, number>) {
-  const channelId = mining?.oreMarket?.announceChannelId;
-  if (!channelId) return;
-  const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
-  if (!channel?.isTextBased?.()) return;
+  const targets = channelTargets(client, "oreMarket");
+  if (targets.length === 0) return;
 
   const lines = Object.entries(mining.ores).map(([key, def]) => {
     const base = def.price || 0;
@@ -49,9 +48,13 @@ async function announce(client: Client, date: string, prices: Record<string, num
       ),
     );
 
-  await channel
-    .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
-    .catch((e) => logger.warn(`[MARKET] 行情公告發送失敗：${e.message}`));
+  for (const { channelId } of targets) {
+    const channel = (await client.channels.fetch(channelId).catch(() => null)) as SendableChannels | null;
+    if (!channel?.isTextBased?.()) continue;
+    await channel
+      .send({ components: [container], flags: MessageFlags.IsComponentsV2 })
+      .catch((e) => logger.warn(`[MARKET] 行情公告發送失敗：${e.message}`));
+  }
 }
 
 async function runDailyMarket(client: Client) {

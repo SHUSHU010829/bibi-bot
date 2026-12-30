@@ -9,6 +9,7 @@ import * as questService from "../../features/quests/questService";
 import notifyQuestClaim = require("../../features/quests/notifyQuestClaim");
 import { getQuestById } from "../../features/quests/questDefinitions";
 import type { Client, Message } from "discord.js";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function messageXp(client: Client, message: Message) {
@@ -130,8 +131,9 @@ async function tryUpdateMessageQuests(client: Client, message: Message<true>) {
     }
 
     const morningDef = getQuestById("daily_morning");
-    if (morningDef && morningDef.morningChannelId) {
-      if (message.channelId === morningDef.morningChannelId) {
+    if (morningDef) {
+      const morningChannelId = guildChannelId(guildId, "morningQuest");
+      if (!morningChannelId || message.channelId === morningChannelId) {
         const tz = questSystem.resetTimezone || "Asia/Taipei";
         const hour = DateTime.now().setZone(tz).hour;
         const startH = morningDef.morningStartHour ?? 7;

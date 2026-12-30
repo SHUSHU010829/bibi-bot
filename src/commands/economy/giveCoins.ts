@@ -14,6 +14,7 @@ import { coinSystem } from "../../config";
 import type { Guild, SendableChannels } from "discord.js";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
+import { guildChannelId } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 const command: BibiCommand = {
@@ -124,7 +125,7 @@ const command: BibiCommand = {
       );
 
       // Audit log：將管理員操作公告到指定頻道
-      const auditChannelId = coinSystem?.adminGrant?.auditLogChannelId;
+      const auditChannelId = guildChannelId(interaction.guildId, "adminLog");
       if (auditChannelId) {
         try {
           const auditChannel = await client.channels

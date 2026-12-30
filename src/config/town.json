@@ -2,6 +2,7 @@
   "town": {
     "enabled": true,
     "openToAll": false,
+    "openAt": "2027-01-08T12:00:00+08:00",
     "timezone": "Asia/Taipei",
     "actionPoints": {
       "regenMs": 3600000,

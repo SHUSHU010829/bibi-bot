@@ -59,7 +59,7 @@ async function renderOverview(
   const cdMin = s.miningCdMs ? Math.round((s.miningCdMs / 60000) * 10) / 10 : null;
   const fishCdMin = s.fishingCdMs ? Math.round((s.fishingCdMs / 60000) * 10) / 10 : null;
 
-  const sMax = staminaMax(member, club);
+  const sMax = staminaMax(guildId, member, club);
   const sBonus = staminaBonus(member);
   const sGuild = staminaGuildBonus(club);
   const sBase = sMax - sBonus - sGuild;

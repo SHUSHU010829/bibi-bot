@@ -3,7 +3,7 @@ import type { Client } from "discord.js";
 import type { MemberLike } from "../../utils/memberRoles";
 import type { Filter, UpdateFilter, WithId } from "mongodb";
 import { resultDoc } from "../../utils/mongoDoc";
-import { boss, serverId } from "../../config";
+import { boss } from "../../config";
 import * as buffResolver from "../buff/buffResolver";
 import * as cook from "../fishing/cookService";
 import { getOrCreate } from "../mining/miningProfile";
@@ -177,8 +177,8 @@ export function effectiveCounterRate(bossDoc: BossEventDoc, extraBonus = 0): num
 
 // 線上人數只在有開 GuildPresences（privileged intent）時才拿得到；沒開的話 presence 恆為
 // undefined，這裡會回 0。血量因此不能只靠它，見 expectedParticipants()。
-export function countOnlineMembers(client: Client): number {
-  const guild = serverId ? client.guilds.cache.get(serverId) : null;
+export function countOnlineMembers(client: Client, guildId: string): number {
+  const guild = client.guilds.cache.get(guildId);
   if (!guild) return 0;
   let online = 0;
   for (const m of guild.members.cache.values()) {
@@ -226,7 +226,7 @@ async function recentParticipantAvg(client: Client, guildId: string): Promise<nu
 // 血量基準人數：優先用歷史參戰人數，還沒有戰績時才退回「近期活躍玩家 × 參戰率」與線上人數。
 export async function expectedParticipants(client: Client, guildId: string, activeCount: number) {
   const p = participantsCfg();
-  const online = countOnlineMembers(client);
+  const online = countOnlineMembers(client, guildId);
   const history = await recentParticipantAvg(client, guildId);
   const fromActive = (activeCount || 0) * (p.activeParticipationRatio ?? 0.45);
   const raw = history > 0 ? history : Math.max(fromActive, online);
@@ -318,6 +318,16 @@ async function recentDamagePerHit(client: Client, guildId: string) {
   return { perHit: hits > 0 ? dmg / hits : 0, samples: docs.length };
 }
 
+// 結算當下每位參戰者還剩多少體力；查不到的人不會在 Map 裡。
+async function staminaLeft(client: Client, guildId: string, ranking: RankingRow[]): Promise<Map<string, number>> {
+  if (!ranking?.length || !client.miningProfilesCollection) return new Map();
+  const profiles = await client.miningProfilesCollection
+    .find({ guildId, userId: { $in: ranking.map((r) => r.userId) } })
+    .toArray()
+    .catch(() => [] as WithId<MiningProfileDoc>[]);
+  return new Map(profiles.map((p) => [p.userId, resolveStamina(p, staminaMax(guildId)).stamina]));
+}
+
 // 戰力耗用率：魔王倒下的那一刻，全場還剩多少刀打得出來。
 //
 // 為什麼不能只看時間：出刀額度與體力一次就能倒光（一個指令最多 5 刀），
@@ -325,14 +335,13 @@ async function recentDamagePerHit(client: Client, guildId: string) {
 // 時間差距永遠頂到 maxStepUp，難度比例每場固定 +5%，等於整條回饋線沒有訊號。
 // 真正的瓶頸是刀數與體力，所以改量「還打得動幾刀」：剩越多代表這隻血量還差得遠。
 // 公會加成、攻擊庫存、封魔彈藥的額外刀數都不算進來，寧可低估剩餘戰力、少調一點。
-async function communityEffort(client: Client, bossDoc: BossEventDoc, ranking: RankingRow[], attackLimit: number): Promise<number | null> {
-  if (!ranking?.length || !client.miningProfilesCollection) return null;
-  const userIds = ranking.map((r) => r.userId);
-  const profiles = await client.miningProfilesCollection
-    .find({ guildId: bossDoc.guild_id, userId: { $in: userIds } })
-    .toArray()
-    .catch(() => [] as WithId<MiningProfileDoc>[]);
-  const staminaOf = new Map(profiles.map((p) => [p.userId, resolveStamina(p).stamina]));
+function communityEffort(
+  bossDoc: BossEventDoc,
+  ranking: RankingRow[],
+  attackLimit: number,
+  staminaOf: Map<string, number>,
+): number | null {
+  if (!ranking?.length) return null;
   let used = 0;
   let capacity = 0;
   for (const r of ranking) {
@@ -698,7 +707,7 @@ export async function applyAttack(client: Client, { userId, guildId, username, m
 
   const profile = await getOrCreate(client, userId, guildId);
   const club = await getMemberClub(client, userId, guildId);
-  const max = staminaMax(member, club);
+  const max = staminaMax(guildId, member, club);
 
   // 公會 buff 預讀（攻擊上限會吃 boss_attack_limit_bonus）
   const sum = await buffResolver.summary(client, userId, guildId, member).catch(() => null);
@@ -1217,7 +1226,8 @@ export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): 
 
   // 本場每人的基礎額度，難度回饋（還剩幾刀）與戰績都用同一份，兩邊算法不能分岔。
   const attackLimit = baseLimitFor({ ...bossDoc, bars_broken: barsBroken });
-  const effortRatio = await communityEffort(client, bossDoc, ranking, attackLimit);
+  const staminaOf = await staminaLeft(client, bossDoc.guild_id, ranking);
+  const effortRatio = communityEffort(bossDoc, ranking, attackLimit, staminaOf);
 
   await client.bossEventsCollection.updateOne(
     { boss_id: bossDoc.boss_id },
@@ -1243,6 +1253,7 @@ export async function settleBoss(client: Client, bossDoc: BossEventDoc | null): 
     barsBroken,
     attackLimit,
     effortRatio,
+    staminaOf,
   });
 
   const grade = gradeOf({ killed, clearRatio, bossDoc });

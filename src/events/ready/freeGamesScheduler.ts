@@ -4,6 +4,7 @@ import config = require("../../config");
 import { runFreeGamesJob, ensureIndexes } from "../../features/freeGames";
 import { errMessage, errStack } from "../../utils/errorInfo";
 import type { Client } from "discord.js";
+import { channelTargets } from "../../features/guildSettings/service";
 import logger = require("../../utils/logger");
 
 async function freeGamesScheduler(client: Client) {
@@ -20,16 +21,7 @@ async function freeGamesScheduler(client: Client) {
     return;
   }
 
-  const channelId =
-    process.env.DISCORD_FREE_GAMES_CHANNEL_ID ||
-    process.env.DISCORD_DEALS_CHANNEL_ID ||
-    cfg.channelId;
-  if (!channelId) {
-    logger.error(
-      `喜加一推播：DISCORD_FREE_GAMES_CHANNEL_ID / config.freeGames.channelId 未設定`
-        );
-    return;
-  }
+  const resolveChannelIds = () => channelTargets(client, "freeGames").map((t) => t.channelId);
 
   if (client.freeGamesCollection) {
     await ensureIndexes(client.freeGamesCollection);
@@ -58,7 +50,7 @@ async function freeGamesScheduler(client: Client) {
       try {
         const r = await runFreeGamesJob({
           client,
-          channelId,
+          channelIds: resolveChannelIds(),
           config: cfg,
           platform: p.platform,
           apiUrl: p.apiUrl,
