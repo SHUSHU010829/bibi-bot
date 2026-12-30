@@ -14,6 +14,7 @@ import { extractQuestion } from "../../features/support/question";
 import { isTicketChannel } from "../../features/support/ticketChannel";
 import {
   buildAiContainer,
+  buildChatText,
   buildIntroContainer,
   buildKeywordContainer,
   buildLimitContainer,
@@ -22,10 +23,11 @@ import {
 import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
 
-const reply = (message: Message, container: ContainerBuilder) =>
+const reply = (message: Message, body: ContainerBuilder | string) =>
   message.reply({
-    components: [container],
-    flags: MessageFlags.IsComponentsV2,
+    ...(typeof body === "string"
+      ? { content: body }
+      : { components: [body], flags: MessageFlags.IsComponentsV2 as const }),
     allowedMentions: { parse: [], repliedUser: false },
   });
 
@@ -35,6 +37,7 @@ async function answer(message: Message, question: string) {
   if (isAiAvailable(message.guildId!)) {
     if ("sendTyping" in message.channel) await message.channel.sendTyping().catch(() => {});
     const result = await answerQuestion(message.guildId!, question, knowledge, await relevantDocs(question, knowledge));
+    if (result?.chat) return buildChatText(result, knowledge, ids);
     if (result) return buildAiContainer(result, knowledge, ids);
   }
   return buildKeywordContainer(findByKeyword(question, knowledge), ids);
