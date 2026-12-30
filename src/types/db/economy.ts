@@ -46,6 +46,8 @@ export interface UserCoins {
  * 所以 UserCoins 文件上還會有一組無法事先列舉的 number 欄位。
  */
 export type UserCoinsDoc = UserCoins & {
+  /** 只能入帳一次的發放用過的 key，見 grantCoins 的 onceKey */
+  once_keys?: string[];
   [K in `coinsFrom_${string}`]?: number;
 };
 

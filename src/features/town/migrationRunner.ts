@@ -4,9 +4,21 @@ import path = require("node:path");
 import type { Client } from "discord.js";
 import { applyFor, listPlayers, planFor, type MigrationPlan } from "./migration";
 
+export const planDir = (): string => process.env.DATA_DIR || ".";
+
+function writePlans(plans: MigrationPlan[], apply: boolean, log: (line: string) => void): void {
+  // DATA_DIR 是掛在容器外的 volume，重新部署不會把備份弄丟
+  const file = path.join(
+    planDir(),
+    `town-migration-${apply ? "backup" : "preview"}-${Date.now()}.json`,
+  );
+  fs.writeFileSync(file, JSON.stringify(plans, null, 2));
+  log(`明細寫在 ${file}（含使用者 ID，不要放進 git）`);
+}
+
 export async function runMigration(
   client: Client,
-  { apply, log }: { apply: boolean; log: (line: string) => void },
+  { apply, log, backup = true }: { apply: boolean; log: (line: string) => void; backup?: boolean },
 ): Promise<{ players: number; failed: number }> {
   const plans: MigrationPlan[] = [];
   for (const { userId, guildId } of await listPlayers(client)) {
@@ -22,13 +34,7 @@ export async function runMigration(
   );
   if (!plans.length) return { players: 0, failed: 0 };
 
-  // DATA_DIR 是掛在容器外的 volume，重新部署不會把備份弄丟
-  const file = path.join(
-    process.env.DATA_DIR || ".",
-    `town-migration-${apply ? "backup" : "preview"}-${Date.now()}.json`,
-  );
-  fs.writeFileSync(file, JSON.stringify(plans, null, 2));
-  log(`明細寫在 ${file}（含使用者 ID，不要放進 git）`);
+  if (backup) writePlans(plans, apply, log);
   if (!apply) return { players: plans.length, failed: 0 };
 
   let failed = 0;

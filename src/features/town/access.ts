@@ -1,3 +1,4 @@
+import { DateTime } from "luxon";
 import { town, developersId } from "../../config";
 
 const testerIds = (): string[] =>
@@ -8,11 +9,27 @@ const testerIds = (): string[] =>
 
 /**
  * 自動開鎮的時間（毫秒）。.env 的 TOWN_OPEN_AT 可以蓋過設定檔，臨時延後不用改程式；
- * 填不是日期的字（例如 never）就是不自動開。
+ * 填 never 或格式不對就是不自動開。
  */
 export function townOpenAt(): number | null {
-  const at = Date.parse(process.env.TOWN_OPEN_AT || town?.openAt || "");
-  return Number.isNaN(at) ? null : at;
+  return parseOpenAt(openAtSetting());
+}
+
+const openAtSetting = (): string => (process.env.TOWN_OPEN_AT || town?.openAt || "").trim();
+
+/** 一定要有時區：少了時區會照主機時區解讀，差 8 小時。其他寫法一律不收，免得被猜成別的日期。 */
+const OPEN_AT_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
+
+function parseOpenAt(raw: string): number | null {
+  if (!OPEN_AT_FORMAT.test(raw)) return null;
+  const at = DateTime.fromISO(raw);
+  return at.isValid ? at.toMillis() : null;
+}
+
+/** 設定填了但看不懂。never 與留空是刻意不開，不算錯。 */
+export function badOpenAtSetting(): string | null {
+  const raw = openAtSetting();
+  return raw && raw !== "never" && parseOpenAt(raw) === null ? raw : null;
 }
 
 function openTimePassed(): boolean {

@@ -161,6 +161,15 @@ export interface MiningProfile {
   free_fish_used_date: string | null;
   free_fish_used_count: number;
   batch_pass_count: number;
+  /** 開鎮搬遷收走舊道具時記下的應發補償，發完就移除 */
+  town_payout?: {
+    id: string;
+    coins: number;
+    supplies: number;
+    bought: number;
+    tickets: number;
+    potions: Record<string, number>;
+  };
   batch_pass_expires_at: number;
 
   /**

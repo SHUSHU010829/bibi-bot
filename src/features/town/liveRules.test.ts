@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { town } from "../../config";
-import { isTownLive, townOpenAt } from "./access";
+import { badOpenAtSetting, isTownLive, townOpenAt } from "./access";
 import { isReplacedCommand, isReplacedComponent } from "./cutover";
 import { bossFloor, farmRotMs, isRetiredShopType } from "./liveRules";
 import { taperedAmount } from "./sellTaper";
@@ -72,4 +72,21 @@ test("TOWN_OPEN_AT 可以延後或取消自動開鎮", () => {
   assert.equal(isTownLive(), true);
   process.env.TOWN_OPEN_AT = "never";
   assert.equal(isTownLive(), false);
+});
+
+test("開鎮時間少時區或寫法不對就不開，而且講得出來", () => {
+  try {
+    for (const bad of ["2027-01-15 12:00", "1/15 12:00", "2027-1-15T12:00:00+08:00", "2027-01-15T12:00:00", "2027-02-30T12:00:00+08:00", "2020"]) {
+      process.env.TOWN_OPEN_AT = bad;
+      assert.equal(townOpenAt(), null, bad);
+      assert.equal(isTownLive(), false, bad);
+      assert.equal(badOpenAtSetting(), bad);
+    }
+    process.env.TOWN_OPEN_AT = "2027-01-15T12:00+08:00";
+    assert.equal(townOpenAt(), Date.UTC(2027, 0, 15, 4));
+    assert.equal(badOpenAtSetting(), null);
+  } finally {
+    process.env.TOWN_OPEN_AT = "never";
+  }
+  assert.equal(badOpenAtSetting(), null);
 });

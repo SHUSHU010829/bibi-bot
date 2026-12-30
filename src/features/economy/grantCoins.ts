@@ -29,6 +29,8 @@ interface GrantCoinsOpts {
   avatarHash?: string | null;
   member?: MemberLike | null;
   meta?: Record<string, unknown>;
+  /** 同一個 key 對同一位玩家只會入帳一次，給要能安全重試的發放用 */
+  onceKey?: string;
 }
 
 /** 一般入帳 / 扣款的結果。聊天類走 buffer，回傳的是 AddToBufferResult */
@@ -175,6 +177,9 @@ const grantCoins = async (
 
   if (amount === 0) return null;
 
+  const wallet = { userId: opts.userId, guildId: opts.guildId };
+  if (opts.onceKey && (await client.userCoinsCollection.findOne({ ...wallet, once_keys: opts.onceKey }))) return null;
+
   // Transaction 紀錄
   client.coinTransactionsCollection
     .insertOne({
@@ -211,8 +216,14 @@ const grantCoins = async (
   if (opts.avatarHash !== undefined) set.avatarHash = opts.avatarHash;
 
   const after = await client.userCoinsCollection.findOneAndUpdate(
-    { userId: opts.userId, guildId: opts.guildId },
-    { $inc: inc, $set: fields<UserCoinsDoc>(set), $setOnInsert: setOnInsert },
+    // 記號和餘額寫在同一次更新，中斷後重試也不會重複入帳
+    opts.onceKey ? { ...wallet, once_keys: { $ne: opts.onceKey } } : wallet,
+    {
+      $inc: inc,
+      $set: fields<UserCoinsDoc>(set),
+      $setOnInsert: setOnInsert,
+      ...(opts.onceKey ? { $push: { once_keys: opts.onceKey } } : {}),
+    },
     { upsert: true, returnDocument: "after" }
   );
 

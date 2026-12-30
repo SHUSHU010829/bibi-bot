@@ -18,6 +18,8 @@ export interface QuestProgress {
   completed?: boolean;
   claimed?: boolean;
   claimedAt?: Date;
+  /** 開鎮搬遷代領後還沒入帳的獎勵，入帳後移除 */
+  migration_due?: { coins: number; source: string };
   /** 這筆是里程碑而不是正式任務。 */
   milestone?: boolean;
   /** 累計型任務（金額 / 分鐘數）的累計值，key 由各任務自己決定（例：sellValue）。 */

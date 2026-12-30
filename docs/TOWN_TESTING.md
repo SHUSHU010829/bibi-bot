@@ -86,7 +86,7 @@ docker rm -f bibi-test-mongo
 2. 發放補償：冷卻券與體力藥水按商店原價折成逼幣；連續通行證換行動力補給（買的每張 5 個、其他 2 個）；本期已完成未領的舊任務代領；發「逼逼鎮元老」稱號。
 3. 10 分鐘後再收尾一次，補處理開鎮瞬間才拿到的舊道具。
 
-有人發放失敗會每分鐘重試，中途重啟會接著發，都不會重複發。備份明細寫在 `DATA_DIR`，含使用者 ID，不要放進 git。log 用 `docker logs bbbot 2>&1 | grep TOWN` 看。
+應發的補償會先記在玩家資料裡，入帳後才劃掉，所以發到一半斷線或重啟會接著補完，不會少發也不會重複發。失敗會自動重試，間隔從 1 分鐘拉長到最多 30 分鐘；發完與失敗時都會私訊 `DEVELOPER_IDS`。備份明細寫在 `DATA_DIR`，含使用者 ID，不要放進 git。log 用 `docker logs bbbot 2>&1 | grep TOWN` 看。
 
 ### 開鎮前先看補償金額
 
@@ -103,4 +103,6 @@ docker exec bbbot node dist/scripts/townMigrate.js
 - 延後：`TOWN_OPEN_AT=2027-01-15T12:00:00+08:00`
 - 先不開：`TOWN_OPEN_AT=never`
 
-開鎮後也可以用同一個方法關回去，但已經折抵的舊道具不會退回來。
+時間一定要寫成上面的格式並帶 `+08:00`。寫法不對就不會開，機器人啟動時會私訊開發者；啟動 log 也會印出解讀後的台灣時間。
+
+開鎮後也可以用同一個方法關回去，但已經折抵的舊道具不會退回來。要重新開鎮時填一個新的 `TOWN_OPEN_AT`，關閉期間玩家又拿到的舊道具會再折抵一次；沿用同一個時間則不會，要手動跑 `docker exec bbbot node dist/scripts/townMigrate.js --apply`。

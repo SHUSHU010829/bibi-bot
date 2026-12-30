@@ -36,6 +36,10 @@ export interface TownProfileDoc {
   challenge?: ChallengeState;
   /** 開鎮搬遷跑過的時間，防止重複發放 */
   migrated_at?: Date;
+  /** 已發過元老稱號 */
+  migrated_elder?: boolean;
+  /** 已入帳補給的補償編號，防止重複發放 */
+  migration_paid?: string[];
   /** 搬遷時累計買過的通行證張數 */
   migrated_bought_passes?: number;
   /** 換週時留下上週最高分給週一結算用 */
