@@ -26,9 +26,10 @@ export interface TripGroup {
   /** 各結局的趟數：stop / done / fail / expired */
   outcomes: Record<string, number>;
   avgSegments: number;
-  /** 平均每趟估值：直接拿到的逼幣＋礦與魚照原價 */
+  /** 平均每趟牌價：礦與魚照原價＋出勤直接給的逼幣。不是實際入帳：
+   *  背包滿了折價賣掉的仍以原價計，公會加成沒算進去。用來比較地點，不用來算發幣。 */
   avgValue: number;
-  /** 沒有原價可換算的物品總數，估值沒有算進去 */
+  /** 沒有原價可換算的物品總數，牌價沒有算進去 */
   unpricedItems: number;
 }
 
@@ -93,11 +94,13 @@ export function summarizeTrips(rows: TripRow[]): TripGroup[] {
     .sort((a, b) => b.trips - a.trips);
 }
 
-export function summarizeExpeditions(rows: ExpeditionRow[]): ThemeGroup[] {
+/** 沒人出發就過期的團也會被結算（legs 是空的），不能算進場次與占比。 */
+export function summarizeExpeditions(allRows: ExpeditionRow[]): { themes: ThemeGroup[]; emptyGroups: number } {
+  const rows = allRows.filter((r) => r.legs?.length);
   const themes = new Map<string, ExpeditionRow[]>();
   for (const row of rows) themes.set(row.theme, [...(themes.get(row.theme) || []), row]);
 
-  return [...themes.entries()]
+  const summary = [...themes.entries()]
     .map(([theme, runs]) => {
       const legs = runs.flatMap((r) => r.legs || []);
       return {
@@ -106,11 +109,12 @@ export function summarizeExpeditions(rows: ExpeditionRow[]): ThemeGroup[] {
         players: new Set(legs.map((l) => l.userId)).size,
         avgDepth: runs.reduce((s, r) => s + r.depth, 0) / runs.length,
         legs: legs.length,
-        legWinRate: legs.length ? legs.filter((l) => l.won).length / legs.length : 0,
+        legWinRate: legs.filter((l) => l.won).length / legs.length,
         shareOfRuns: runs.length / rows.length,
       };
     })
     .sort((a, b) => b.runs - a.runs);
+  return { themes: summary, emptyGroups: allRows.length - rows.length };
 }
 
 export async function collectTownMetrics(client: Client, guildId: string, from: Date, to: Date) {

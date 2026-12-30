@@ -46,8 +46,17 @@ test("沒帶或帶錯權杖都拒絕，沒設定權杖時整個停用", async ()
   delete process.env.GAME_METRICS_TOKEN;
   assert.equal((await get("", "right-token")).status, 503);
   assert.equal((await get()).status, 503);
+  process.env.GAME_METRICS_TOKEN = "  ";
+  assert.equal((await get()).status, 503);
   process.env.GAME_METRICS_TOKEN = "right-token";
   assert.deepEqual(calls, []);
+});
+
+test("權杖頭尾有空白也能通過", async () => {
+  process.env.GAME_METRICS_TOKEN = "right-token  ";
+  assert.equal((await get("?days=1", "right-token")).status, 200);
+  process.env.GAME_METRICS_TOKEN = "right-token";
+  calls.length = 0;
 });
 
 test("天數有上下限，短時間內重複查詢用快取", async () => {
@@ -61,7 +70,7 @@ test("出勤統計算出每趟估值，不含玩家 ID", () => {
   const ore = Object.keys(mining.ores)[0] as keyof typeof mining.ores;
   const fish = Object.keys(fishing.fish)[0] as keyof typeof fishing.fish;
   const result = summarizeTrips([
-    { userId: "u-secret", location: "mine", option: "", segment: 3, outcome: "done", haul: { items: { [`backpack.${ore}`]: 2 }, coins: { mine_overflow: 10 } } },
+    { userId: "u-secret", location: "mine", option: "", segment: 3, outcome: "done", haul: { items: { [`backpack.${ore}`]: 2 }, coins: { work: 10 } } },
     { userId: "u-secret", location: "mine", option: "", segment: 1, outcome: "fail", haul: { items: { other_thing: 4 }, coins: {} } },
     { userId: "u-other", location: "water", option: "river", segment: 2, outcome: "stop", haul: { items: { [`fish_bag.${fish}`]: 1 } } },
   ]);
@@ -81,9 +90,13 @@ test("遠征統計算出主題占比與勝率，不含玩家 ID", () => {
   const result = summarizeExpeditions([
     { theme: "a", depth: 2, legs: [leg("u-1", true), leg("u-2", false)] },
     { theme: "a", depth: 4, legs: [leg("u-1", true), leg("u-3", true)] },
-    { theme: "b", depth: 1, legs: [] },
+    { theme: "b", depth: 1, legs: [leg("u-1", false)] },
+    { theme: "b", depth: 9, legs: [] },
+    { theme: "c", depth: 9 },
   ]);
-  assert.deepEqual(result[0], { theme: "a", runs: 2, players: 3, avgDepth: 3, legs: 4, legWinRate: 0.75, shareOfRuns: 2 / 3 });
-  assert.equal(result[1].legWinRate, 0);
+  assert.equal(result.emptyGroups, 2);
+  assert.equal(result.themes.length, 2);
+  assert.deepEqual(result.themes[0], { theme: "a", runs: 2, players: 3, avgDepth: 3, legs: 4, legWinRate: 0.75, shareOfRuns: 2 / 3 });
+  assert.equal(result.themes[1].avgDepth, 1);
   assert.ok(!JSON.stringify(result).includes("u-"));
 });

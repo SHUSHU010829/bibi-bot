@@ -85,6 +85,9 @@ export async function collectGameMetrics(client: Client, guildId: string, days: 
       collectTownMetrics(client, guildId, from, to),
     ]);
 
+  // 最富玩家的確切餘額是個人資料，不是分布
+  const { richestWallet: _omitted, ...wealthDistribution } = { richestWallet: 0, ...wealth };
+
   return {
     generatedAt: new Date().toISOString(),
     range: { days, fromIso, toIso, timezone: TZ },
@@ -95,7 +98,7 @@ export async function collectGameMetrics(client: Client, guildId: string, days: 
     ore,
     fish,
     circulation,
-    wealth,
+    wealth: wealthDistribution,
     deposits,
     town,
   };

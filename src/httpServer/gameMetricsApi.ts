@@ -30,7 +30,7 @@ function createGameMetricsRouter(client: Client, collect = collectGameMetrics): 
   const cache = new Map<number, { at: number; body: Promise<unknown> }>();
 
   router.get("/", async (req, res, next) => {
-    const token = process.env.GAME_METRICS_TOKEN;
+    const token = process.env.GAME_METRICS_TOKEN?.trim();
     const guildId = process.env.GUILD_ID;
     if (!token || !guildId) return res.status(503).json({ error: "metrics disabled" });
     if (!tokenMatches(req, token)) return res.status(401).json({ error: "unauthorized" });
