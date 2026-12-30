@@ -13,6 +13,7 @@ import {
   buildRecruit,
   buildResult,
 } from "../../features/town/expedition/expeditionView";
+import { getOrCreate } from "../../features/mining/miningProfile";
 import * as jobService from "../../features/town/jobs/jobService";
 import { FOOD_KEYS, KIT_KEYS, gearLabel } from "../../features/town/jobs/gearLabels";
 import { errorContainer, notOpenContainer, v2, v2Ephemeral } from "../../features/town/uiCommon";
@@ -83,11 +84,12 @@ async function handleExpedition(client: Client, interaction: ButtonInteraction |
     username: interaction.user.username,
   };
   const list = async (notice?: string) => {
-    const [docs, gear] = await Promise.all([
+    const [docs, gear, profile] = await Promise.all([
       expedition.listOpen(client, actor.guildId),
       jobService.gearOf(client, actor.userId, actor.guildId),
+      getOrCreate(client, actor.userId, actor.guildId),
     ]);
-    return { ...v2(buildList(actor.userId, docs, gear, notice)), allowedMentions: NO_PING };
+    return { ...v2(buildList(actor.userId, docs, gear, profile.treasure_maps || 0, notice)), allowedMentions: NO_PING };
   };
 
   try {
@@ -121,6 +123,13 @@ async function handleExpedition(client: Client, interaction: ButtonInteraction |
       });
       if (!result.ok) return await interaction.followUp(problemView(result.problem));
       await interaction.editReply(await list("✅ 開團了，徵棒公告貼在下面。"));
+      return await interaction.followUp({ ...v2(buildRecruit(result.doc)), allowedMentions: NO_PING });
+    }
+
+    if (action === "map") {
+      const result = await expedition.attachMap(client, actor, rest[0]);
+      if (!result.ok) return await interaction.followUp(problemView(result.problem));
+      await interaction.editReply(await list("✅ 附上藏寶圖，第 2 棒變成寶藏室了。沒打到第 2 棒會還你。"));
       return await interaction.followUp({ ...v2(buildRecruit(result.doc)), allowedMentions: NO_PING });
     }
 

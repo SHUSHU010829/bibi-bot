@@ -14,6 +14,8 @@ export interface TrapTier {
   blocksPerCraft?: number;
   /** 抵擋成功率，1 = 必定抵擋 */
   blockChance?: number;
+  /** 擋下時拿到打贏逼幣的幾成 */
+  rewardPct?: number;
 }
 
 /** 陷阱次數的欄位名由 config 決定（動態字串），所以讀取端只要是物件就行 */
@@ -42,6 +44,8 @@ export function trapTier(id: string | undefined): TrapTier {
   return list.find((t) => t.id === id) || list[list.length - 1];
 }
 
+export const dailyPaidBlocks = () => cfg().dailyPaidBlocks ?? 8;
+
 export const maxStack = () => cfg().maxStack ?? 12;
 
 export function usesOf(profile: TrapHolder, tierId: string): number {
@@ -51,6 +55,13 @@ export function usesOf(profile: TrapHolder, tierId: string): number {
 export function totalTrapUses(profile: TrapHolder): number {
   return tiers().reduce((s, t) => s + usesOfField(profile, t.field), 0);
 }
+
+/** 自動使用的開關，預設開 */
+export const isAutoOn = (profile: TrapHolder) =>
+  (profile as { farm_trap_off?: boolean } | null | undefined)?.farm_trap_off !== true;
+
+export const rewardText = () =>
+  `擋下怪物時，${tiers().map((t) => `${t.name}拿打贏逼幣的 ${Math.round((t.rewardPct ?? 0) * 100)}%`).join("、")}，每天最多 ${dailyPaidBlocks()} 次`;
 
 // 玩家可見的持有摘要，例：「🪤 簡易陷阱 ×4（70% 抵擋）・⚙️ 高級陷阱 ×8」
 export function describeHoldings(profile: TrapHolder): string[] {

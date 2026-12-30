@@ -45,7 +45,9 @@
       "town_challenger",
       "town_guard",
       "town_raider",
-      "town_master"
+      "town_master",
+      "garden_helper",
+      "garden_keeper"
     ],
     "defs": {
       "coal_collector": {
@@ -327,6 +329,18 @@
         "emoji": "🎓",
         "category": "town",
         "desc": "任一職業練到 20 級"
+      },
+      "garden_helper": {
+        "name": "花圃園丁",
+        "emoji": "🌷",
+        "category": "town",
+        "desc": "幫忙種滿一次鎮民花圃"
+      },
+      "garden_keeper": {
+        "name": "花圃守護者",
+        "emoji": "🌻",
+        "category": "town",
+        "desc": "幫忙種滿 4 次鎮民花圃"
       },
       "town_raider": {
         "name": "攔路虎",

@@ -126,6 +126,7 @@ export async function availableBoss(client: Client, actor: GatherActor, spot: Fl
 
 export function rollSpoils(
   profile: MiningProfile,
+  theme: string,
   haul: SortieHaul,
   rolls: number,
   mult: number,
@@ -138,13 +139,14 @@ export function rollSpoils(
     gained.set(field, { label, qty: (gained.get(field)?.qty || 0) + qty });
   };
   let coins = 0;
+  const lootMult = themeDef(theme)?.lootMult ?? {};
 
   for (let i = 0; i < rolls; i += 1) {
     const loot = dungeonService.rollLoot(profile, 0, (l, weight) => {
       // 縮短券在鎮上沒有用途；稀有素材只在第三段掉
       if (l.kind === "cd_ticket") return 0;
       if (l.kind === "fragment" || l.id === "seed_black_rose") return weight * rareBoost;
-      return weight;
+      return weight * (lootMult[l.id] ?? 1);
     });
     const kind = loot.kind || loot.id;
     if (kind === "ore") {
@@ -189,7 +191,7 @@ export async function fightSegment(
       (portions * cfg().dungeon.lootRollsPerPortion * wins * yieldMult) / battles,
     );
     const profile = await getOrCreate(client, userId, guildId);
-    const shown = rollSpoils(profile, haul, rolls, f.rewardMultiplier || 1, input);
+    const shown = rollSpoils(profile, spot.theme, haul, rolls, f.rewardMultiplier || 1, input);
     // mini-BOSS 勝利至少給一個傳說碎片
     if (boss && !haul.items.legendary_fragments) {
       addItem(haul, "legendary_fragments", 1);
@@ -385,5 +387,15 @@ function recordRun(
     .catch((e) => logger.warn(`DungeonRuns insert: ${e.message}`));
 }
 
-export const themeName = (themeId: string): string =>
-  (dungeon.themes || []).find((t: { id: string; name: string }) => t.id === themeId)?.name || "地城";
+interface ThemeDef {
+  id: string;
+  name: string;
+  /** 主題偏重的掉落：掉落 id → 權重倍率，各主題的總價值要相近 */
+  lootMult?: Record<string, number>;
+  lootHint?: string;
+}
+
+const themeDef = (themeId: string) => (dungeon.themes as unknown as ThemeDef[]).find((t) => t.id === themeId);
+
+export const themeName = (themeId: string): string => themeDef(themeId)?.name || "地城";
+export const themeHint = (themeId: string): string => themeDef(themeId)?.lootHint || "";

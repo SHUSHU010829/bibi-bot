@@ -124,7 +124,7 @@ export interface SortieTripDoc {
   offer: SortieOffer | null;
   haul: SortieHaul;
   /** 首趟加成、疲勞、熱區、危險區，出發當下決定 */
-  mods: { yieldMult: number; hot: boolean; danger: boolean; notes: string[]; rareMult?: number; bossEase?: number };
+  mods: { yieldMult: number; hot: boolean; danger: boolean; notes: string[]; rareMult?: number; bossEase?: number; net?: boolean };
   /** 上一段發生的事，面板顯示用 */
   lastReport: string[];
   outcome: "stop" | "done" | "fail" | "expired" | null;
@@ -237,6 +237,8 @@ export interface ExpeditionDoc {
   running_by: string | null;
   /** 這一棒已經扣掉、還沒記成戰績的東西；放開認領時要退 */
   pending?: { ap: number; gear: GearKey[]; fee: number };
+  /** 附了藏寶圖的隊長：第二棒變寶藏室，打贏全隊有分 */
+  map_by?: string;
   /** 帶人加給名單，結算中斷重跑時沿用 */
   mentors?: string[];
   running_at: Date | null;

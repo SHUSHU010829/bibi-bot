@@ -13,6 +13,7 @@ import * as buffResolver from "../../buff/buffResolver";
 import * as worldEventBuffs from "../../worldEvent/worldEventBuffs";
 import * as eventEngine from "../../event/eventEngine";
 import * as cookService from "../../fishing/cookService";
+import { netExtraChance } from "../../fishing/fishingNet";
 import { fishSuccessRate, rollFishCatch, rollNonFish } from "../../fishing/fishService";
 import * as workService from "../../work/workService";
 import grantActivityXp = require("../../leveling/grantActivityXp");
@@ -36,6 +37,8 @@ export interface GatherInput {
   rareMult?: number;
   /** 冒險者「獵王」：mini-BOSS 削弱 */
   bossEase?: number;
+  /** 這趟帶了撈網：釣到魚時有機率多 1 條 */
+  net?: boolean;
 }
 
 /** 回傳這一段要顯示給玩家看的文字 */
@@ -189,7 +192,6 @@ export async function gatherWater(
   let durability = rodKey !== "bamboo" && typeof profile.rod_durability === "number"
     ? profile.rod_durability
     : null;
-  let nets = profile.fishing_net_uses || 0;
   let bait = profile.rare_bait_auto === true ? profile.rare_bait || 0 : 0;
   const foodFish = cookService.getFoodFishBonus(profile);
   const netFragChance = craft?.fishingNet?.dropChancePerFish ?? 0;
@@ -202,7 +204,7 @@ export async function gatherWater(
     materials[field] = { qty: (materials[field]?.qty || 0) + qty, label };
   };
   let coins = 0;
-  let netsUsed = 0;
+  let netExtra = 0;
   let baitUsed = 0;
   let worn = 0;
   let broke = false;
@@ -213,13 +215,9 @@ export async function gatherWater(
       addMaterial("broken_net_fragments", 1, "🕸️ 破損漁網碎片");
     }
     const rodDef = rods[rodKey] || rods.bamboo;
-    const rate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive: nets > 0, gc, guildId });
+    const rate = fishSuccessRate({ rodDef, foodSuccess: foodFish.success, netActive: false, gc, guildId });
     if (Math.random() >= rate) continue;
 
-    if (nets > 0) {
-      nets -= 1;
-      netsUsed += 1;
-    }
     if (durability !== null) {
       durability -= 1;
       worn += 1;
@@ -253,6 +251,10 @@ export async function gatherWater(
     if (!caught) continue;
     fishGained[caught.fishKey] = (fishGained[caught.fishKey] || 0) + caught.qty;
     haul.fishes.push([caught.fishKey, caught.qty]);
+    if (input.net && Math.random() < netExtraChance()) {
+      fishGained[caught.fishKey] += 1;
+      netExtra += 1;
+    }
 
     for (const drop of rareDropDefs) {
       const isRare = RARE_MATERIAL_FIELDS.includes(drop.field);
@@ -276,7 +278,6 @@ export async function gatherWater(
     );
   }
   const inc: Record<string, number> = {};
-  if (netsUsed) inc.fishing_net_uses = -netsUsed;
   if (baitUsed) inc.rare_bait = -baitUsed;
   await client.miningProfilesCollection.updateOne(
     { userId, guildId },
@@ -300,6 +301,7 @@ export async function gatherWater(
   if (scaledCoins > 0) shown.push(`💰 ${scaledCoins.toLocaleString()} 幣`);
 
   const lines = [shown.length ? shown.join("　") : "魚都跑光了"];
+  if (netExtra > 0) lines.push(`-# 🕸️ 撈網多撈了 ${netExtra} 條`);
   if (broke) lines.push("💥 釣竿斷了，之後改用竹釣竿");
   return lines;
 }

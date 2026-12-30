@@ -11,6 +11,7 @@ import {  ContainerBuilder,
 import { formatWorldEventBuff } from "../buff/buffLabels";
 import { itemLabel, itemEmoji } from "./worldEventItems";
 import { worldEvents } from "../../config";
+import { isTownLive } from "../town/access";
 import type { WorldEventDoc } from "../../types/db";
 import { descriptionOf, type WorldEventDefConfig } from "./worldEventService";
 
@@ -44,7 +45,7 @@ export function buildHomePanel({
   const c = new ContainerBuilder().setAccentColor(COLOR_INFO);
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `# 🌍 世界事件\n全伺服器共同目標。挖到稀有礦、釣到稀有魚、收草莓、通關地下城時有機率觸發。`
+      `# 🌍 世界事件\n全伺服器共同目標。挖到稀有礦、釣到稀有魚、收草莓、通關地下城時有機率觸發。${isTownLive() ? "每週五晚上 8 點還有鎮民花圃。" : ""}`
     )
   );
   c.addSeparatorComponents(new SeparatorBuilder());
@@ -65,19 +66,20 @@ export function buildHomePanel({
         const remain = (e.requirements_remaining || {})[k] || 0;
         const filled = total - remain;
         const head = `• ${itemEmoji(k)} ${itemLabel(k)}　${filled.toLocaleString()} / ${total.toLocaleString()}`;
-        return e.kind === "mainline" ? `${head}\n\`${progressBar(filled, total)}\`` : head;
+        return e.kind === "mainline" || e.kind === "garden" ? `${head}\n\`${progressBar(filled, total)}\`` : head;
       })
       .join("\n");
     const buffLines = Object.entries(e.rewards?.buffs || {})
       .map(([k, v]) => `-# 達標 buff：${formatWorldEventBuff(k, v)}`)
       .join("\n");
+    const gardenLines = e.kind === "garden" ? (eventDef(e.event_id)?.completion?.lines || []).join("\n") : "";
     const stateTxt =
       e.state === "buffing"
         ? `✅ 達標中（buff 至 <t:${Math.floor(new Date(e.ends_at).getTime() / 1000)}:R>）`
         : `⏳ 募集中（截止 <t:${Math.floor(new Date(e.ends_at).getTime() / 1000)}:R>）`;
     c.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## ${e.emoji || "🌍"} ${e.label}\n${descriptionOf(e)}\n\n${stateTxt}\n\n${reqLines}\n${buffLines}`
+        `## ${e.emoji || "🌍"} ${e.label}\n${descriptionOf(e)}\n\n${stateTxt}\n\n${reqLines}\n${buffLines}${gardenLines}`
       )
     );
     if (e.state === "collecting") {
@@ -121,7 +123,7 @@ export function buildDonatePicker({
     );
   if (opts.length === 0) {
     c.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`-# 已全數達標，等待 buff 啟動。`)
+      new TextDisplayBuilder().setContent(event.kind === "garden" ? `-# 已經種滿了，獎勵馬上發放。` : `-# 已全數達標，等待 buff 啟動。`)
     );
     return c;
   }

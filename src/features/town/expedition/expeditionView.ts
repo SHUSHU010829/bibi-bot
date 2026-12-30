@@ -12,9 +12,10 @@ import type { ExpeditionDoc, ExpeditionLeg, ExpeditionTactic, GearKey } from "..
 import { TOWN_COLOR, OK_COLOR, text, divider, relTime } from "../uiCommon";
 import { JOBS } from "../jobs/jobRules";
 import { gearLabel, gearLine, GEAR } from "../jobs/gearLabels";
+import { themeHint } from "../sortie/dungeonRun";
 import { fieldLabel } from "../sortie/labels";
 import { cfg, conditionDef, relayBonus, tacticDesc, CONDITIONS, TACTICS } from "./expeditionRules";
-import { legFee, type Choice, type LegResult, type Settlement } from "./expeditionService";
+import { canAttachMap, legFee, mapWon, type Choice, type LegResult, type Settlement } from "./expeditionService";
 
 export const EXPEDITION_PREFIX = "expedition_";
 export const expeditionId = (ownerId: string, ...parts: string[]) => `${EXPEDITION_PREFIX}${ownerId}_${parts.join("_")}`;
@@ -49,7 +50,10 @@ const legLine = (leg: ExpeditionLeg, index: number) =>
   `${leg.won ? "✅" : "💥"} 第 ${index + 1} 棒 <@${leg.userId}>　${TACTICS[leg.tactic].emoji} ${TACTICS[leg.tactic].name}`;
 
 function summary(doc: ExpeditionDoc): string {
-  const lines = [`**${title(doc)}**　隊長 <@${doc.leaderId}>`, ...doc.legs.map(legLine)];
+  const lines = [`**${title(doc)}**　隊長 <@${doc.leaderId}>`, `-# 掉落：${themeHint(doc.theme)}`, ...doc.legs.map(legLine)];
+  if (doc.map_by && doc.legs.length <= 1) {
+    lines.push(`🗺️ 隊長附了藏寶圖：第 2 棒是寶藏室，打贏全隊每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}`);
+  }
   const next = doc.legs.length;
   if (next < cfg().legs) {
     lines.push(`▶️ 第 ${next + 1} 棒：${conditionLine(doc, next)}`);
@@ -74,6 +78,7 @@ export function buildList(
   ownerId: string,
   docs: ExpeditionDoc[],
   gear: Partial<Record<GearKey, number>>,
+  maps: number,
   notice?: string,
 ): ContainerBuilder {
   const container = new ContainerBuilder()
@@ -88,7 +93,14 @@ export function buildList(
     container
       .addSeparatorComponents(divider())
       .addTextDisplayComponents(text(summary(doc)))
-      .addActionRowComponents(row(button(expeditionId(ownerId, "prep", doc.exp_id), "接下一棒", ButtonStyle.Primary)));
+      .addActionRowComponents(
+        row(
+          button(expeditionId(ownerId, "prep", doc.exp_id), "接下一棒", ButtonStyle.Primary),
+          ...(maps > 0 && canAttachMap(doc, ownerId)
+            ? [button(expeditionId(ownerId, "map", doc.exp_id), `附藏寶圖（有 ${maps} 張）`).setEmoji("🗺️")]
+            : []),
+        ),
+      );
   }
   return container
     .addSeparatorComponents(divider())
@@ -243,6 +255,8 @@ export function buildResult({ doc, payouts, mentors }: Settlement): ContainerBui
   doc.legs.forEach((leg, i) => {
     if (leg.held) head.push(`-# 第 ${i + 1} 棒的開路獎勵：${doc.legs[i + 1]?.won ? "入帳" : "下一棒沒打贏，落空"}`);
   });
+  if (mapWon(doc)) head.push(`-# 🗺️ 寶藏室打贏，每人多 ${cfg().mapCoins.toLocaleString()} ${COIN_EMOJI}（已算在下面）`);
+  else if (doc.map_by && doc.legs.length > 1) head.push("-# 🗺️ 寶藏室沒打贏，寶藏落空");
   if (bonus) head.push(`-# 接力加成 +${pct(bonus)}`);
   const lines = payouts.map(
     (p) => `<@${p.userId}>${mentors.includes(p.userId) ? `（帶人 +${pct(cfg().mentorBonus)}）` : ""}\n${haulText(p.items, p.coins)}`,

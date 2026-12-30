@@ -19,6 +19,7 @@ import {
 import { mining, craft, dungeon, fishing } from "../../config";
 import * as craftService from "../../features/mining/craftService";
 import { materialLabel } from "../../features/mining/craftMaterials";
+import { netEffectText, netUnit } from "../../features/fishing/fishingNet";
 import { bonusTransferNote } from "../../features/mining/equipDurability";
 import { useRepairTool, REPAIR_TOOL_TARGETS } from "../../features/mining/mineService";
 import type { EquipSlot } from "../../features/mining/equipDurability";
@@ -166,7 +167,7 @@ function buildSuccessContainer(result: Extract<CraftResult, { ok: true }>, userI
   if (isRepairTool) {
     tail = `**屬性**　消耗品（1 張）\n**累積合成**　${result.craftCountTotal} 件\n-# 切到「修復」分頁按下使用`;
   } else if (isFishingNet) {
-    tail = `**效果**　+${result.usesAdded} 次撈網使用次數\n**目前累計可用**　${result.usesTotal} 次\n-# 下次 /釣魚 自動套用 +10% 成功率`;
+    tail = `**效果**　撈網可用次數 +${result.usesAdded} ${netUnit()}\n**目前累計可用**　${result.usesTotal} ${netUnit()}\n-# 自動使用：${netEffectText()}`;
   } else if (isAppraisalTrigger) {
     const qualityTxt = result.quality === "high" ? "優質（diamond 機率 ×2.5）" : "劣質（與普通賭石同表）";
     tail = `**已觸發**　${qualityTxt} ×${result.appraiseQty || 1} 顆\n-# 10 分鐘內按「立刻賭石」一次開出全部，過期就失效（不退碎石）`;

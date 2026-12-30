@@ -60,7 +60,7 @@ async function spotOptions(client: Client, actor: sortie.SortieActor, location: 
     return floorService.listFloors(profile, level, themeId).flatMap((state, index) => {
       if (!state.unlocked) return [];
       const option = `${themeId}:${state.floor.floor}`;
-      return [{ value: option, label: spotName("dungeon", option), description: state.floor.name || `第 ${index + 1} 層` }];
+      return [{ value: option, label: spotName("dungeon", option), description: `${state.floor.name || `第 ${index + 1} 層`}・${dungeonRun.themeHint(themeId)}` }];
     });
   });
 }
@@ -77,6 +77,7 @@ async function confirmLines(
     const spot = dungeonRun.parseFloor(option);
     const odds = await dungeonRun.winOdds(client, actor, spot, segmentBoost(spot.floor, 1));
     lines.push(`每段 ${cfg().dungeon.battlesPerSegment} 場連戰，血量帶到下一場。第一段三連勝機率 **${percent(odds)}**。`);
+    lines.push(`🎁 ${dungeonRun.themeName(spot.theme)}的掉落：${dungeonRun.themeHint(spot.theme)}`);
     const warning = lowOddsWarning(odds);
     if (warning) lines.push(warning);
     lines.push(`-# 第二、三段怪物會變強。打輸只帶回 ${percent(cfg().failKeepPct)}。`);

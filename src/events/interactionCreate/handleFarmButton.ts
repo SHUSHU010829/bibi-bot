@@ -156,8 +156,9 @@ async function renderFarm(interaction: ButtonInteraction | StringSelectMenuInter
   const profile = await getOrCreate(client, userId, guildId);
   const plotCount = farmService.getPlotCount(profile);
   const plots = await farmService.getPlots(client, userId, guildId, plotCount);
-  const { trapBlocksRemaining, trapBlocksUsedThisOpen, trapBlocksBlocked, trapFailures, trapHoldings } =
-    await farmService.applyPendingRaids(client, { userId, guildId, plots, profile });
+  const traps = await farmService.applyPendingRaids(client, {
+    userId, guildId, plots, profile, username: interaction.user.username, member: interaction.member,
+  });
   const club = await getMemberClub(client, interaction.user.id, interaction.guildId as string);
   const sMax = staminaMax(guildId, interaction.member, club);
   const stamina = resolveStamina(profile, sMax).stamina;
@@ -167,11 +168,7 @@ async function renderFarm(interaction: ButtonInteraction | StringSelectMenuInter
     plotCount,
     maxPlots: farming.maxPlots || 8,
     stamina,
-    trapBlocksRemaining,
-    trapBlocksUsedThisOpen,
-    trapBlocksBlocked,
-    trapFailures,
-    trapHoldings,
+    ...traps,
   });
 }
 
@@ -1190,7 +1187,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       }
 
       const results = harvestAll.results;
-      const c = buildHarvestAllContainer({ results, bagFull: harvestAll.bagFull, userId, xpGained: harvestAll.xpGained });
+      const c = buildHarvestAllContainer({ results, bagFull: harvestAll.bagFull, userId, xpGained: harvestAll.xpGained, trapCoins: harvestAll.trapCoins });
 
       const hooks = results.flatMap((r) => farmHarvestQuestHooks(r));
       applyQuestHooks(client, ctxOf(interaction), hooks).catch(() => {});
@@ -1253,6 +1250,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
             : ""),
         `💰 收益 **+${result.coins} 幣** ${yieldText}`,
         result.xpGained > 0 ? `⭐ 經驗值 **+${result.xpGained}**` : null,
+        result.trapCoins > 0 ? `🪤 陷阱擋下怪物 **+${result.trapCoins.toLocaleString()} 幣**` : null,
         bonusText || null,
         bagStatusLine({
           label: "菜籃",

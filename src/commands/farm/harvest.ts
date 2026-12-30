@@ -88,6 +88,7 @@ async function harvestAll(client: Client, interaction: ChatInputCommandInteracti
     bagFull: result.bagFull,
     userId,
     xpGained: result.xpGained,
+    trapCoins: result.trapCoins,
   });
   await interaction.editReply({
     components: [container],
@@ -244,6 +245,7 @@ const command: BibiCommand = {
         `💰 賣得金幣：**+${result.coins} 幣** ${yieldText}`,
       ];
       if (result.xpGained > 0) lines.push(`⭐ 經驗值：**+${result.xpGained}**`);
+      if (result.trapCoins > 0) lines.push(`🪤 陷阱擋下怪物：**+${result.trapCoins.toLocaleString()} 幣**`);
       if (result.fertilizers.length > 0) {
         const fertNames = result.fertilizers
           .map((k) => fertilizerDefs[k]?.emoji || "")

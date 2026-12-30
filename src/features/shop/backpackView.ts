@@ -93,6 +93,8 @@ import * as foodBag from "../fishing/foodBag";
 import { foodBuffLabel } from "../fishing/cookService";
 import { rareBaitToggleButton } from "../fishing/rareBaitToggle";
 import * as foodBagView from "../fishing/foodBagView";
+import { netEffectText, netUnit } from "../fishing/fishingNet";
+import { trapToggleButton } from "../farm/trapToggle";
 import * as trapTiers from "../farm/trapTiers";
 
 function trendLabel(price: number, base: number | undefined): string {
@@ -882,7 +884,7 @@ async function buildBackpackView(
         container.addSeparatorComponents(new SeparatorBuilder());
         container.addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `### ✨ 自動生效 buff\n🕸️ **撈網生效中**：剩 ${netUses} 次（+10% 釣魚成功率）`,
+            `### ✨ 自動生效 buff\n🕸️ **撈網生效中**：剩 ${netUses} ${netUnit()}（${netEffectText()}）`,
           ),
         );
       }
@@ -910,7 +912,7 @@ async function buildBackpackView(
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-              `🗺️ **藏寶圖** ×${treasureMaps}\n-# 撕開觸發隨機事件：藏寶箱 / 體力藥水 / 寶箱怪 / 惡作劇紙條`,
+              `🗺️ **藏寶圖** ×${treasureMaps}\n-# 撕開觸發隨機事件：藏寶箱 / 體力藥水 / 寶箱怪 / 惡作劇紙條\n-# 開遠征時也能附 1 張，讓第 2 棒變成寶藏室`,
             ),
           )
           .setButtonAccessory(
@@ -929,7 +931,7 @@ async function buildBackpackView(
     else explorerZero.push("📜 藏寶圖碎片");
     if (stoneShards > 0) explorerLines.push(`<:crack_stone:1516055109199597708> **碎石** ×${stoneShards}\n-# 5 個合成劣質賭石、10 個合成優質賭石`);
     else explorerZero.push("<:crack_stone:1516055109199597708> 碎石");
-    if (netFrags > 0) explorerLines.push(`🪡 **損壞的漁網碎片** ×${netFrags}\n-# 5 個合成 1 張撈網（+10% 釣魚成功率 / 3 次）`);
+    if (netFrags > 0) explorerLines.push(`🪡 **損壞的漁網碎片** ×${netFrags}\n-# 5 個合成撈網（可用 3 ${netUnit()}，${netEffectText()}）`);
     else explorerZero.push("🪡 漁網碎片");
     if (trapFrags > 0) explorerLines.push(`🪛 **損壞的陷阱碎片** ×${trapFrags}\n-# 5 個合成 1 張高級陷阱（被動抵擋 4 次 raid）`);
     else explorerZero.push("🪛 陷阱碎片");
@@ -1206,12 +1208,16 @@ async function buildBackpackView(
     // 高級陷阱保護中（自動抵擋農場 raid，與農場 raid 系統強相關，放這裡）
     const farmTrapUses = trapTiers.totalTrapUses(farmProfile);
     if (farmTrapUses > 0) {
-      container.addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `🪤 **農場陷阱保護中**：剩 ${farmTrapUses} 次\n`
-            + `-# ${trapTiers.describeHoldings(farmProfile).join("・")}\n`
-            + `-# 自動抵擋農場怪物入侵`,
-        ),
+      container.addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              `🪤 **農場陷阱**：剩 ${farmTrapUses} 次\n`
+                + `-# ${trapTiers.describeHoldings(farmProfile).join("・")}\n`
+                + `-# ${trapTiers.rewardText()}。想自己打、拿全部就關掉`,
+            ),
+          )
+          .setButtonAccessory(trapToggleButton(userId, trapTiers.isAutoOn(farmProfile))),
       );
     }
   }

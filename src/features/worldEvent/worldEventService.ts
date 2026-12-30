@@ -4,7 +4,9 @@ import { worldEvents } from "../../config";
 import * as worldEventBuffs from "./worldEventBuffs";
 import * as serverFlags from "../serverFlags";
 import * as gameTitleService from "../gameTitles/gameTitleService";
-import { gameTitles } from "../../config";
+import { gameTitles, serverId } from "../../config";
+import grantActivityXp from "../leveling/grantActivityXp";
+import { withUserLock } from "../../utils/userLock";
 import type { Client } from "discord.js";
 import type { Filter } from "mongodb";
 import type {
@@ -86,6 +88,8 @@ const concurrent = () => cfg().concurrent || 1;
 const newEventDbId = () => `we_${crypto.randomBytes(4).toString("hex")}`;
 
 export const isMainline = (def: WorldEventDefConfig | null | undefined) => def?.kind === "mainline";
+
+const kindOf = (eventId: string): WorldEventKind => eventDef(eventId)?.kind || "buff";
 
 // 逼幣在 requirements 裡的 item id。它不是倉庫物品，扣的是錢包。
 export const CURRENCY_ITEM = "coins";
@@ -222,11 +226,11 @@ export async function isOnCooldown(client: Client, eventId: string) {
 }
 
 // 全域冷卻：任何事件觸發後 globalCooldown 內，所有事件都不能再開。
-// 主線活動不計入——否則開一次主線就把後續一般事件鎖 72 小時。
+// 主線活動與每週花圃不計入——否則開一次主線就把後續一般事件鎖 72 小時。
 export async function isOnGlobalCooldown(client: Client) {
   if (!client?.worldEventsCollection) return false;
   const last = await client.worldEventsCollection
-    .find({ kind: { $ne: "mainline" } })
+    .find({ kind: { $nin: ["mainline", "garden"] } })
     .sort({ started_at: -1 })
     .limit(1)
     .toArray()
@@ -242,34 +246,39 @@ export async function isOnGlobalCooldown(client: Client) {
 // 主線活動（kind: "mainline"）走另一條規則：它會跑好幾天甚至幾週，若也吃
 // concurrent / 冷卻，整段期間所有一般世界事件都會被鎖死；反過來它自己也不該
 // 被一般事件的並發數擋住。所以兩邊在計數時互相排除。
-export async function tryOpenEvent(client: Client, eventId: string) {
+export async function tryOpenEvent(
+  client: Client,
+  eventId: string,
+  /** 固定時段的活動：編號固定，靠唯一索引擋重複開 */
+  slot?: { eventDbId: string; endsAt: Date },
+) {
   if (!isEnabled()) return { opened: false as const, reason: "disabled" as const };
   if (!client?.worldEventsCollection) return { opened: false as const, reason: "disabled" as const };
 
   const def = eventDef(eventId);
   if (!def) return { opened: false as const, reason: "unknown_event" as const };
-  const mainline = isMainline(def);
+  const kind = kindOf(eventId);
 
   const active = await getActiveEvents(client);
   const collecting = active.filter(
-    (e) => e.state === "collecting" && isMainline(eventDef(e.event_id)) === mainline,
+    (e) => e.state === "collecting" && kindOf(e.event_id) === kind,
   ).length;
-  const limit = mainline ? 1 : concurrent();
+  const limit = kind === "buff" ? concurrent() : 1;
   if (collecting >= limit) return { opened: false as const, reason: "concurrent_full" as const };
 
-  if (!mainline) {
+  if (kind === "buff") {
     if (await isOnGlobalCooldown(client)) return { opened: false as const, reason: "global_cooldown" as const };
     if (await isOnCooldown(client, eventId)) return { opened: false as const, reason: "cooldown" as const };
   }
 
   const now = new Date();
-  const windowMs = mainline
-    ? (def.collectWindowHoursOverride || 336) * 3600 * 1000
-    : collectWindowMs();
-  const endsAt = new Date(now.getTime() + windowMs);
+  const windowMs = kind === "buff"
+    ? collectWindowMs()
+    : (def.collectWindowHoursOverride || 336) * 3600 * 1000;
+  const endsAt = slot?.endsAt ?? new Date(now.getTime() + windowMs);
 
   const doc: WorldEventDoc = {
-    event_db_id: newEventDbId(),
+    event_db_id: slot?.eventDbId ?? newEventDbId(),
     event_id: eventId,
     kind: def.kind || "buff",
     state: "collecting" as const,
@@ -325,12 +334,62 @@ export async function rollTrigger(
   return null;
 }
 
+/** 每週固定時段開花圃；中途重啟會補開，但剩太短就等下週 */
+export async function openGardenIfDue(client: Client, now = DateTime.now()) {
+  const g = cfg().garden;
+  if (!isEnabled() || !g || !isTownLive()) return null;
+  const local = now.setZone("Asia/Taipei");
+  const startAt = (weeksAgo: number) =>
+    local.startOf("week").plus({ days: g.weekday - 1, hours: g.hour }).minus({ weeks: weeksAgo });
+  const start = startAt(0) <= local ? startAt(0) : startAt(1);
+  if (local.diff(start, "hours").hours >= g.openGraceHours) return null;
+
+  const eventDbId = `garden_${start.toFormat("yyyyLLdd")}`;
+  if (await client.worldEventsCollection.findOne({ event_db_id: eventDbId })) return null;
+  const hours = eventDef(g.eventId)?.collectWindowHoursOverride || 48;
+  const r = await tryOpenEvent(client, g.eventId, { eventDbId, endsAt: start.plus({ hours }).toJSDate() });
+  return r.opened ? r.event : null;
+}
+
+/** 花圃種滿後發經驗與稱號。每個人先記名再發，中斷後重跑不會重複。 */
+export async function rewardGarden(client: Client, event: WorldEventDoc) {
+  const { xpTiers = [], titles = [] } = event.rewards;
+  let rewarded = 0;
+  for (const { _id: userId, pct } of await contributionScores(client, event)) {
+    const xp = Math.max(0, ...xpTiers.filter((t) => pct >= t.minPct).map((t) => t.xp));
+    if (!xp) continue;
+    const claimed = await client.worldEventsCollection.updateOne(
+      { event_db_id: event.event_db_id, rewarded: { $ne: userId } },
+      { $push: { rewarded: userId } },
+    );
+    if (!claimed.modifiedCount) continue;
+    rewarded += 1;
+    await grantActivityXp(client, "farm", { userId, guildId: serverId, amount: xp, meta: { event: event.event_db_id } });
+    const times = await client.worldEventsCollection.countDocuments({ event_id: event.event_id, rewarded: userId });
+    for (const t of titles) {
+      if (times < t.times) continue;
+      await gameTitleService
+        .grant(client, { userId, guildId: serverId, titleId: t.id, source: "town_garden" })
+        .catch((e) => logger.warn(`[WORLD_EVENT] 花圃稱號 ${t.id} 給 ${userId}：${errMessage(e)}`));
+    }
+  }
+  await client.worldEventsCollection.updateOne(
+    { event_db_id: event.event_db_id },
+    { $set: { rewarded_at: new Date() } },
+  );
+  return rewarded;
+}
+
 // 捐獻：自動扣 (個人 mining profile / 公會倉庫) 並更新進度。
 // 規則：
 //   - rare ores（iron / gold / coal）優先扣個人背包，不足則扣公會倉庫
 //   - 魚、菜先扣個人對應袋子，不足扣公會倉庫
 //   - 玩家可指定 from = "personal" | "guild" 強制來源
-export async function donate(
+// 同一個人的捐獻排隊處理：每日上限是先查再寫，連點會超過。
+export const donate = (client: Client, args: Parameters<typeof donateNow>[1]) =>
+  withUserLock(`world_event:${args.userId}`, () => donateNow(client, args));
+
+async function donateNow(
   client: Client,
   {
     userId,
@@ -572,16 +631,16 @@ async function applyProgress(
   let buffStarted = false;
   let buffEndsAt: Date | null = null;
   if (completed && updDoc.state === "collecting") {
-    // 主線活動給的是永久解鎖，沒有會過期的 buff —— 直接收成 ended，
+    // 主線活動給的是永久解鎖、花圃給經驗與稱號，都沒有會過期的 buff —— 直接收成 ended，
     // 否則 24 小時後 settleExpired 會發一則「buff 結束」公告，
     // 但深層礦脈根本不會關掉。
-    const mainline = isMainline(eventDef(updDoc.event_id));
+    const noBuff = kindOf(updDoc.event_id) !== "buff";
     const buffMs = (eventDef(updDoc.event_id)?.buffDurationHoursOverride || 0) * 3600 * 1000
       || defaultBuffMs();
     const endsAt = new Date(Date.now() + buffMs);
     const transition = await client.worldEventsCollection.findOneAndUpdate(
       { event_db_id: eventDbId, state: "collecting" },
-      mainline
+      noBuff
         ? { $set: { state: "completed", completed_at: new Date(), updated_at: new Date() } }
         : { $set: { state: "buffing", buff_started_at: new Date(), ends_at: endsAt, updated_at: new Date() } },
       { returnDocument: "after" }

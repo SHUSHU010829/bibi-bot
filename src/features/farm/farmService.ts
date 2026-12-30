@@ -1,6 +1,7 @@
 import "colors";
 import type { Client } from "discord.js";
 import type { AnyBulkWriteOperation, MatchKeysAndValues } from "mongodb";
+import { DateTime } from "luxon";
 import { farming } from "../../config";
 import { getOrCreate, veggieBagCapacity, veggieBagUsed } from "../mining/miningProfile";
 import { isBagLimitEnforced } from "../mining/bagStatus";
@@ -473,7 +474,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
   // 收成前先兌現待處理的入侵：raid_at 已到就翻成 raided，擋下這次收成，
   // 讓玩家無法用 /收成 繞過怪物（觸發與 /農場 查看 完全一致）。
   const profileForBuff = await getOrCreate(client, userId, guildId);
-  await applyPendingRaids(client, { userId, guildId, plots: [plot], profile: profileForBuff });
+  const { trapCoins } = await applyPendingRaids(client, { userId, guildId, plots: [plot], profile: profileForBuff, username, member });
 
   const live = resolveLiveStatus(plot);
   if (live.status === "rotted") {
@@ -613,6 +614,7 @@ export async function harvestCrop(client: Client, { userId, guildId, username, m
     veggieBagCap: veggieCap,
     veggieBagUsed: veggieUsedNow + harvestCount,
     xpGained,
+    trapCoins,
   };
 }
 
@@ -628,7 +630,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
   const plots = await getPlots(client, userId, guildId, plotCount);
   const now = Date.now();
   // 一鍵收成同樣先兌現入侵：被翻成 raided 的地塊會自然被下面的 ready 篩選排除，收不到。
-  await applyPendingRaids(client, { userId, guildId, plots, profile, now });
+  const { trapCoins } = await applyPendingRaids(client, { userId, guildId, plots, profile, now, username, member });
   const readyPlots = plots
     .map((p) => resolveLiveStatus(p, now))
     .filter((p) => p.status === "ready");
@@ -762,7 +764,7 @@ export async function harvestAllCrops(client: Client, { userId, guildId, usernam
     }
   }
 
-  return { ok: true as const, results, bagFull, xpGained };
+  return { ok: true as const, results, bagFull, xpGained, trapCoins };
 }
 
 // 一鍵清除所有已枯萎地塊：以即時狀態判定，包含尚未被 cron 寫成 rotted、但 expires_at 已過的作物。
@@ -1205,45 +1207,71 @@ export async function applyPendingRaids(client: Client, {
     plots,
     profile,
     now = Date.now(),
+    username,
+    member,
   }: {
     userId: string;
     guildId: string;
     plots: FarmPlotDoc[];
     profile?: MiningProfileDoc | null;
     now?: number;
+    username?: string;
+    member?: MemberLike;
   }) {
   const remaining: Record<string, number> = {};
   // 陷阱庫存欄位名由 trapTiers 的 config 決定（simple_trap / advanced_trap…），動態取用。
   const trapCounts = (profile || {}) as Record<string, number | undefined>;
   for (const t of trapTiers.tiers()) remaining[t.field] = trapCounts[t.field] || 0;
-  const usedByField: Record<string, number> = {};
+  const trapsOn = trapTiers.isAutoOn(profile);
   let trapBlocksUsedThisOpen = 0;
   let trapFailures = 0;
+  let trapCoins = 0;
+  let trapUnpaid = 0;
   const raided: FarmPlotDoc[] = [];
 
-  // 取出一次抵擋機會：由弱到強，回傳是否真的擋下來
-  const consumeTrap = () => {
-    for (const t of trapTiers.tiers()) {
+  // 取出一次抵擋機會：由弱到強，擋下來才回傳用掉的那一階
+  const consumeTrap = async () => {
+    for (const t of trapsOn ? trapTiers.tiers() : []) {
       if (remaining[t.field] <= 0) continue;
+      const taken = await client.miningProfilesCollection.updateOne(
+        { userId, guildId, [t.field]: { $gte: 1 } },
+        { $inc: { [t.field]: -1 }, $set: { updatedAt: new Date() } },
+      );
+      if (!taken.modifiedCount) {
+        remaining[t.field] = 0;
+        continue;
+      }
       remaining[t.field] -= 1;
-      usedByField[t.field] = (usedByField[t.field] || 0) + 1;
       trapBlocksUsedThisOpen += 1;
-      const blocked = Math.random() < (t.blockChance ?? 1);
-      if (!blocked) trapFailures += 1;
-      return blocked;
+      if (Math.random() < (t.blockChance ?? 1)) return t;
+      trapFailures += 1;
+      return null;
     }
-    return false;
+    return null;
   };
 
   for (const p of plots) {
     if (p.raid?.active) continue;
     if (!shouldTriggerRaid(p, now)) continue;
-    if (consumeTrap()) {
-      await coll(client).updateOne(
-        { userId, guildId, plotIndex: p.plotIndex },
-        { $set: { raid_at: null, updatedAt: new Date() } },
-      );
-      p.raid_at = null;
+    // 先認領這次入侵：同時開兩個農場畫面時，只有一邊能用陷阱和領逼幣
+    const claimed = await coll(client).updateOne(
+      { userId, guildId, plotIndex: p.plotIndex, raid_at: p.raid_at },
+      { $set: { raid_at: null, updatedAt: new Date() } },
+    );
+    if (!claimed.modifiedCount) {
+      const fresh = await coll(client).findOne({ userId, guildId, plotIndex: p.plotIndex });
+      if (fresh) Object.assign(p, fresh);
+      continue;
+    }
+    p.raid_at = null;
+    const tier = await consumeTrap();
+    if (tier) {
+      const [lo, hi] = farming.raid.winRewards.coins;
+      const reward = Math.floor(randInt(lo, hi) * (tier.rewardPct ?? 0));
+      if (reward > 0) {
+        if (await claimTrapPay(client, userId, guildId)) trapCoins += reward;
+        else trapUnpaid += 1;
+      }
       continue;
     }
     const live = resolveLiveStatus(p, now);
@@ -1253,28 +1281,51 @@ export async function applyPendingRaids(client: Client, {
     if (raid) {
       p.status = "raided";
       p.raid = raid;
-      p.raid_at = null;
       raided.push(p);
     }
   }
-  if (trapBlocksUsedThisOpen > 0) {
-    const inc: ProfileInc = {};
-    for (const [field, n] of Object.entries(usedByField)) inc[field] = -n;
-    await client.miningProfilesCollection.updateOne(
-      { userId, guildId },
-      { $inc: inc, $set: { updatedAt: new Date() } },
-    );
+  if (trapCoins > 0) {
+    const grant = await grantCoins(client, {
+      userId, guildId, username, member, amount: trapCoins, source: "farm_trap_block",
+    });
+    if (grant && "granted" in grant && grant.granted) trapCoins = grant.granted;
   }
   return {
     trapBlocksRemaining: Object.values(remaining).reduce((a, b) => a + b, 0),
     trapBlocksUsedThisOpen,
     trapBlocksBlocked: trapBlocksUsedThisOpen - trapFailures,
     trapFailures,
+    trapCoins,
+    trapUnpaid,
+    trapsOn,
     // remaining 是「這次消耗完之後」的狀態；傳入的 profile 沒被 mutate，
     // 呼叫端拿 profile 去算會顯示舊數字。
     trapHoldings: trapTiers.describeHoldings(remaining),
     raided,
   };
+}
+
+/** 每天有次數上限的陷阱逼幣，領得到才回傳 true */
+async function claimTrapPay(client: Client, userId: string, guildId: string): Promise<boolean> {
+  const today = DateTime.now().setZone("Asia/Taipei").toFormat("yyyy-MM-dd");
+  await client.miningProfilesCollection.updateOne(
+    { userId, guildId, trap_pay_date: { $ne: today } },
+    { $set: { trap_pay_date: today, trap_pay_count: 0 } },
+  );
+  const paid = await client.miningProfilesCollection.updateOne(
+    { userId, guildId, trap_pay_date: today, trap_pay_count: { $lt: trapTiers.dailyPaidBlocks() } },
+    { $inc: { trap_pay_count: 1 } },
+  );
+  return paid.modifiedCount > 0;
+}
+
+export async function toggleTraps(client: Client, { userId, guildId }: { userId: string; guildId: string }) {
+  const on = !trapTiers.isAutoOn(await getOrCreate(client, userId, guildId));
+  await client.miningProfilesCollection.updateOne(
+    { userId, guildId },
+    { $set: { farm_trap_off: !on, updatedAt: new Date() } },
+  );
+  return on;
 }
 
 // 標記地塊進入 raid 狀態。回傳怪物資訊。

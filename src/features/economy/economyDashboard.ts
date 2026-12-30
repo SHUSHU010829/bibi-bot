@@ -55,7 +55,7 @@ export const PURE_MINT_SOURCES = new Set<string>([
   "quest_daily", "quest_weekly", "quest_event",
   "stock_dividend", "stock_raffle_prize", "stock_rebate", "invite_reward", "invite_welcome",
   "donation", "encounter",
-  "farm_harvest", "farm_raid", "farm_sell", "farm_raid_trap",
+  "farm_harvest", "farm_raid", "farm_sell", "farm_raid_trap", "farm_trap_block",
   "boss_loot", "boss_killer", "boss_kill_bonus", "boss_first_strike", "boss_participation", "boss_treasure", "boss_event",
   "guild_create_refund", "guild_donate_refund", "guild_disband_payout",
   "deposit_interest",
@@ -717,7 +717,7 @@ export async function aggregateCropFlow(
       {
         $match: {
           guildId,
-          source: { $in: ["farm_plant", "farm_harvest", "farm_sell", "farm_raid", "farm_raid_trap", "farm_expand"] },
+          source: { $in: ["farm_plant", "farm_harvest", "farm_sell", "farm_raid", "farm_raid_trap", "farm_trap_block", "farm_expand"] },
           date: { $gte: fromIso, $lte: toIso },
         },
       },
@@ -760,7 +760,7 @@ export async function aggregateCropFlow(
       expandCost += Math.abs(r.amount);
       continue;
     }
-    if (source === "farm_raid_trap") {
+    if (source === "farm_raid_trap" || source === "farm_trap_block") {
       raidPayout += Math.max(0, r.amount);
       continue;
     }
@@ -1026,7 +1026,7 @@ export const MARKET_GROUPS = {
   work: ["work"],
   mining: ["mining_sell", "stone_appraisal", "stone_appraisal_overflow", "mine_overflow", "gift_overflow"],
   fishing: ["fish_sell", "fish_loot"],
-  farming: ["farm_plant", "farm_harvest", "farm_sell", "farm_raid", "farm_raid_trap", "farm_expand"],
+  farming: ["farm_plant", "farm_harvest", "farm_sell", "farm_raid", "farm_raid_trap", "farm_trap_block", "farm_expand"],
   treasure: ["treasure_map"],
   daily: ["daily"],
   leveling: ["levelup", "milestone"],

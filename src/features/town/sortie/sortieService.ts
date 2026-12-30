@@ -14,6 +14,7 @@ import * as floorService from "../../dungeon/floorService";
 import * as hpService from "../../dungeon/hpService";
 import * as guildClubService from "../../guildClub/guildClubService";
 import * as buffResolver from "../../buff/buffResolver";
+import { netExtraChance } from "../../fishing/fishingNet";
 import { locationUnlockDesc } from "../../fishing/fishService";
 import * as eventEngine from "../../event/eventEngine";
 import * as workService from "../../work/workService";
@@ -265,9 +266,24 @@ export async function start(
     await client.sortieTripsCollection.updateOne({ trip_id: trip.trip_id }, { $set: { mods: trip.mods } });
   }
 
+  if (location === "water") {
+    const net = await client.miningProfilesCollection.updateOne(
+      { userId, guildId, fishing_net_uses: { $gte: 1 } },
+      { $inc: { fishing_net_uses: -1 } },
+    );
+    if (net.modifiedCount) {
+      trip.mods.net = true;
+      trip.mods.notes.push(`撈網 ${Math.round(netExtraChance() * 100)}% 多撈一條`);
+      await client.sortieTripsCollection.updateOne({ trip_id: trip.trip_id }, { $set: { mods: trip.mods } });
+    }
+  }
+
   try {
     await runSegment(client, actor, trip, { portions: 1, boss: false });
   } catch (error) {
+    if (trip.mods.net) {
+      await client.miningProfilesCollection.updateOne({ userId, guildId }, { $inc: { fishing_net_uses: 1 } });
+    }
     await client.sortieTripsCollection.deleteOne({ trip_id: trip.trip_id });
     await apService.refund(client, actor, cost);
     throw error;
@@ -292,6 +308,7 @@ async function runSegment(
     yieldMult: trip.mods.yieldMult,
     rareMult: trip.mods.rareMult,
     bossEase: trip.mods.bossEase,
+    net: trip.mods.net,
   };
   let failed = false;
 

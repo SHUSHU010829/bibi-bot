@@ -42,6 +42,7 @@ import { toolEffectText } from "../mining/repairTools";
 // 武器 / 盾的中文標籤只有一份：features/dungeon/equipDurabilityView（CLAUDE.md #9）
 import { weaponLabel, shieldLabel } from "../dungeon/equipDurabilityView";
 import * as buildingService from "../guildClub/buildingService";
+import { netEffectText, netUnit } from "../fishing/fishingNet";
 import * as trapTiers from "../farm/trapTiers";
 import { effectiveMaxOf, bonusSuffix } from "../mining/equipDurability";
 import {
@@ -402,7 +403,7 @@ function recipeBodyText(
       propLine = `效果：+${Math.round((tdef.duraPct || 0) * 100)}% 耐久 ・ ${deltaTxt} ・ 鎬/劍/盾/釣竿通用`;
     } else if (type === "fishing_net") {
       const fcfg = craft?.fishingNet || {};
-      propLine = `效果：+${Math.round((fcfg.successBonus || 0) * 100)}% 釣魚成功率 ・ ${fcfg.usesPerCraft || 3} 次釣魚成功後失效`;
+      propLine = `效果：${netEffectText()} ・ 可用 ${fcfg.usesPerCraft || 3} ${netUnit()}`;
     } else if (type === "stone_appraisal_trigger") {
       const q = recipe.result?.quality;
       propLine = q === "high"
@@ -414,9 +415,10 @@ function recipeBodyText(
       const rate = pct >= 100 ? "**必定抵擋**" : `**${pct}% 抵擋**（會失效）`;
       propLine =
         `效果：+${t.blocksPerCraft || 4} 次被動抵擋，${rate}`
-        + `・期望擋下 ${((t.blocksPerCraft || 4) * (t.blockChance ?? 1)).toFixed(1)} 次（共用上限 ${trapTiers.maxStack()}）`;
+        + `・期望擋下 ${((t.blocksPerCraft || 4) * (t.blockChance ?? 1)).toFixed(1)} 次（共用上限 ${trapTiers.maxStack()}）`
+        + `・每次擋下拿打贏逼幣的 ${Math.round((t.rewardPct ?? 0) * 100)}%`;
     } else if (type === "treasure_map") {
-      propLine = `效果：合成 1 張藏寶圖，到 /背包 「探險道具」按「使用 1 張」撕開觸發隨機事件`;
+      propLine = `效果：合成 1 張藏寶圖，到 /背包 「探險道具」按「使用 1 張」撕開，或附在自己開的遠征`;
     } else if (type === "sealing_ammo") {
       const acfg = require("../../config").boss?.sealingAmmo || {};
       propLine = `效果：魔王戰攻擊次數 +${acfg.attackLimitBonus || 0}・世界王傷害 +${acfg.bossDamagePct || 0}%（另需 ${(acfg.coinCost || 0).toLocaleString()} 逼幣）`;

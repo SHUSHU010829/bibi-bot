@@ -79,7 +79,7 @@ async function claimAnnounce(client: Client, eventDbId: string, phase: string) {
 function buildOpenContainer(event: WorldEvent) {
   const c = new ContainerBuilder().setAccentColor(event.color || COLOR_OPEN);
   const def: Partial<WorldEventDefConfig> = eventDef(event.event_id) || {};
-  const mainline = event.kind === "mainline";
+  const heading = { mainline: "主線活動開啟", garden: "本週花圃開種", buff: "世界事件開啟" }[event.kind];
   const daily = event.daily_limits || {};
   const reqLines = Object.entries(event.requirements_remaining || {})
     .map(([k, v]) => {
@@ -92,7 +92,7 @@ function buildOpenContainer(event: WorldEvent) {
     .join("\n");
   c.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `# ${event.emoji || "🌍"} ${mainline ? "主線活動開啟" : "世界事件開啟"}：${event.label}\n${worldEventService.descriptionOf(event)}`
+      `# ${event.emoji || "🌍"} ${heading}：${event.label}\n${worldEventService.descriptionOf(event)}`
     )
   );
   // 先講「達標後拿得到什麼」再講「要交什麼」——沒有這段，玩家只看得到成本。
@@ -102,8 +102,10 @@ function buildOpenContainer(event: WorldEvent) {
     c.addSeparatorComponents(new SeparatorBuilder());
     c.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `🎁 **達標後全服永久解鎖**\n${unlockLines.join("\n")}\n` +
-          `-# 這些是永久開放，不是限時 buff。`
+        event.kind === "garden"
+          ? `🎁 **種滿後的獎勵**\n${unlockLines.join("\n")}`
+          : `🎁 **達標後全服永久解鎖**\n${unlockLines.join("\n")}\n` +
+              `-# 這些是永久開放，不是限時 buff。`
       )
     );
   }
@@ -228,7 +230,9 @@ function buildEndContainer(event: WorldEvent, kind: string) {
   const body =
     kind === "buff_ended"
       ? `全服 buff 已停止，感謝大家的貢獻。`
-      : `本次募集未達標，全服 buff 不會啟動。請等下次機會。`;
+      : event.kind === "garden"
+        ? `這週的花圃沒有種滿，種到 ${overallProgressPct(event)}%。下週五晚上再試一次。`
+        : `本次募集未達標，全服 buff 不會啟動。請等下次機會。`;
   c.addTextDisplayComponents(new TextDisplayBuilder().setContent(title));
   c.addSeparatorComponents(new SeparatorBuilder());
   c.addTextDisplayComponents(new TextDisplayBuilder().setContent(body));
@@ -264,12 +268,17 @@ async function scanOnce(client: Client) {
     }
   }
 
+  await worldEventService
+    .openGardenIfDue(client)
+    .catch((e) => logger.warn(`[WORLD_EVENT] 花圃開啟失敗：${e.message}`));
+
   // 2) 廣播：新開的 collecting + 新進入的 buffing（這兩個值得 ping）
   const active = await worldEventService.getActiveEvents(client);
   for (const e of active) {
     if (e.state === "collecting") {
       if (await claimAnnounce(client, e.event_db_id, "open")) {
-        await sendAnnounce(client, channelId, buildOpenContainer(e), { ping: true });
+        // 每週固定的花圃不標記身分組，免得變成洗通知
+        await sendAnnounce(client, channelId, buildOpenContainer(e), { ping: e.kind !== "garden" });
       }
     } else if (e.state === "buffing") {
       if (await claimAnnounce(client, e.event_db_id, "buff_started")) {
@@ -292,6 +301,13 @@ async function scanOnce(client: Client) {
   // 3) 主線達標公告：mainline 達標後 state 直接進 completed（沒有會過期的
   //    buffing 階段），所以不在 getActiveEvents 裡，得另外撈才發得出來。
   for (const e of await worldEventService.getRecentlyCompleted(client)) {
+    if (e.kind === "garden") {
+      if (!e.rewarded_at) await worldEventService.rewardGarden(client, e);
+      if (await claimAnnounce(client, e.event_db_id, "completed")) {
+        await sendAnnounce(client, channelId, buildBuffStartContainer(e));
+      }
+      continue;
+    }
     if (await claimAnnounce(client, e.event_db_id, "completed")) {
       await sendAnnounce(client, channelId, buildBuffStartContainer(e), { ping: true });
     }

@@ -15,7 +15,7 @@
         "name": "藏寶箱",
         "emoji": "📦",
         "weight": 50,
-        "effect": { "type": "bonus_coins", "min": 50, "max": 500 },
+        "effect": { "type": "bonus_coins", "min": 700, "max": 1500 },
         "text": "你按著藏寶圖找到一個塵封的寶箱，撬開後翻出了一袋金幣！"
       },
       {
@@ -31,7 +31,7 @@
         "name": "寶箱怪襲來",
         "emoji": "👹",
         "weight": 17,
-        "effect": { "type": "mimic", "winCoinsMin": 50, "winCoinsMax": 500, "slimeReward": 2, "loseStamina": 1 },
+        "effect": { "type": "mimic", "winCoinsMin": 700, "winCoinsMax": 1500, "slimeReward": 2, "loseStamina": 1 },
         "text": "你打開寶箱…竟然是一隻寶箱怪！"
       },
       {
