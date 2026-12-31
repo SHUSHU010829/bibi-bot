@@ -1,0 +1,20 @@
+{
+  "comeback": {
+    "enabled": true,
+    "awayDays": 30,
+    "windowDays": 14,
+    "cooldownDays": 180,
+    "potions": 2,
+    "soloGear": ["ration", "toolbox"],
+    "friendSupplies": 2,
+    "friendCooldownDays": 30,
+    "friendActiveDays": 14,
+    "daySupplies": { "day2": 1, "day3": 2 },
+    "titleId": "town_returner",
+    "changes": [
+      "挖礦、釣魚、地下城和打工都改成從 `/鎮` 出勤，不用再等冷卻。",
+      "每趟分三段，走得越深收穫越多，風險也越高，你決定何時收工。",
+      "多了職業和接力遠征：三個人各打一棒，不必同時在線。"
+    ]
+  }
+}

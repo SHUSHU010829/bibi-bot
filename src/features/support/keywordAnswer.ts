@@ -1,6 +1,5 @@
 // 不用 AI 的備援：依問題裡出現的字找最相關的指令。
-import { support } from "../../config";
-import type { CommandEntry, Knowledge } from "./knowledge";
+import { supportTopics, type CommandEntry, type Knowledge } from "./knowledge";
 
 // 問句裡幾乎都會出現、對找指令沒有幫助的字
 const NOISE =
@@ -34,7 +33,7 @@ export function findByKeyword(question: string, knowledge: Knowledge): KeywordRe
   const scores = new Map<string, number>();
   const add = (path: string, score: number) => scores.set(path, (scores.get(path) || 0) + score);
 
-  for (const topic of support.topics) {
+  for (const topic of supportTopics()) {
     if (!topic.words.some((word) => text.includes(word))) continue;
     topic.commands.forEach((path, i) => {
       if (knowledge.byPath.has(path)) add(path, 12 - i);

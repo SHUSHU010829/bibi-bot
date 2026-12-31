@@ -14,6 +14,8 @@ import {
   countTodayRewardedInvites,
   getDailyCap,
 } from "../../features/invite/rewardFormula";
+import { stayRewardLines } from "../../features/invite/stayReward";
+import { isTownLive } from "../../features/town/access";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import logger = require("../../utils/logger");
@@ -108,21 +110,23 @@ const command: BibiCommand = {
               `📊 淨收益：**${netCoins.toLocaleString()}** 金幣`,
           ),
         )
-        .addSeparatorComponents(new SeparatorBuilder())
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(
+        .addSeparatorComponents(new SeparatorBuilder());
+
+      const [rules, footer] = isTownLive()
+        ? await stayRewardLines(client, guildId, userId)
+        : [
             `**🎯 下一筆邀請可獲得**\n` +
-              (todayRemaining === 0
-                ? "今日已達邀請次數上限，明日再開放"
-                : `${nextReward.toLocaleString()} 金幣${atCap ? "（已達單筆上限）" : ""}`) +
-              (dailyCap > 0
-                ? `\n\n**🗓️ 今日剩餘有獎次數**\n${todayRemaining} / ${dailyCap} 次`
-                : ""),
-          ),
-        )
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(`-# ${footerText}`),
-        );
+                (todayRemaining === 0
+                  ? "今日已達邀請次數上限，明日再開放"
+                  : `${nextReward.toLocaleString()} 金幣${atCap ? "（已達單筆上限）" : ""}`) +
+                (dailyCap > 0
+                  ? `\n\n**🗓️ 今日剩餘有獎次數**\n${todayRemaining} / ${dailyCap} 次`
+                  : ""),
+            footerText,
+          ];
+      container
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(rules))
+        .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${footer}`));
 
       await interaction.editReply({
         components: [container],

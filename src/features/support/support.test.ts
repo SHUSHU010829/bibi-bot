@@ -10,7 +10,7 @@ import type { SupportReportDoc } from "../../types/db";
 import { answerQuestion, cleanAnswer, wrap } from "./aiAnswer";
 import { decryptKey, describeSupportKey, encryptKey, isSupportOpen, setSupportKey, supportApiKey } from "./apiKey";
 import { askClaude, isAiAvailable, type Post } from "./claude";
-import { isPageAvailable, pageIndex, pickSections, readPages, splitPages } from "./docs";
+import { docsMaxAgeMs, isPageAvailable, pageIndex, pickSections, readPages, splitPages } from "./docs";
 import { findByKeyword } from "./keywordAnswer";
 import { buildKnowledge, docFor, matchPath } from "./knowledge";
 import { takeAiCall, takeQuestion } from "./limits";
@@ -29,6 +29,8 @@ const HOME = config.serverId;
 const OTHER = "222222222222222222";
 const BOT = "999999999999999999";
 const KEY = `sk-ant-${"a".repeat(40)}`;
+// 開鎮時間一到，「開放前」的測試不能跟著變
+process.env.TOWN_OPEN_AT = "never";
 const knowledge = buildKnowledge(HOME);
 
 const NO_DOCS = { excerpts: "", index: "", read: () => "" };
@@ -62,6 +64,49 @@ test("設定裡的指令都真的存在，而且不含管理員指令", () => {
   assert.deepEqual(missing, []);
   assert.equal(knowledge.byPath.has("伺服器管理"), false);
   assert.equal(knowledge.byPath.has("dev"), false);
+});
+
+test("開鎮前客服不提 /鎮，開鎮後把舊玩法指到 /鎮", () => {
+  assert.equal(knowledge.byPath.has("鎮"), false);
+  assert.ok(findByKeyword("怎麼釣魚", knowledge).matches.some((m) => m.path === "釣魚"));
+  assert.doesNotMatch(knowledge.facts.join(), /\/鎮/);
+  assert.equal(isPageAvailable("/town", knowledge), true);
+
+  process.env.TOWN_OPEN_TO_ALL = "true";
+  const live = buildKnowledge(HOME);
+  const paths = [...support.town.topics, ...support.town.docs].flatMap((x) => x.commands);
+  assert.deepEqual(paths.filter((p) => !live.byPath.has(p)), []);
+  for (const question of ["怎麼釣魚", "新手要做什麼賺錢", "挖礦冷卻多久", "行動力怎麼回復"]) {
+    assert.equal(findByKeyword(question, live).matches[0]?.path, "鎮", question);
+  }
+  assert.deepEqual(findByKeyword("怎麼釣魚", live).renamed, [{ oldName: "釣魚", target: support.town.replacedBy }]);
+  assert.equal(matchPath(live, "/挖礦"), null);
+  assert.equal(docFor("鎮")?.title, "逼逼鎮");
+  assert.match(live.facts.join(), /\/鎮/);
+  assert.doesNotMatch(live.facts.join(), /逼幣任務、\/挖礦/);
+});
+
+test("開鎮後可以說明舊指令搬到哪，舊玩法的說明頁也還查得到", () => {
+  const raw = { answer: "`/挖礦` 已經搬到 `/鎮` 了", commands: ["鎮", "挖礦"] };
+  assert.equal(cleanAnswer(raw, knowledge), null, "開鎮前不能提 /鎮");
+
+  process.env.TOWN_OPEN_TO_ALL = "true";
+  const live = buildKnowledge(HOME);
+  assert.equal(cleanAnswer(raw, live)?.answer, raw.answer);
+  assert.deepEqual(cleanAnswer(raw, live)?.commands.map((c) => c.path), ["鎮"]);
+  assert.equal(cleanAnswer({ answer: "用 `/不存在`", commands: [] }, live), null);
+  for (const path of ["/fishing", "/mining", "/mining/deep-vein", "/dungeon", "/dungeon/hp-combat"]) {
+    assert.equal(isPageAvailable(path, live), true, path);
+  }
+});
+
+test("剛開鎮時勤勞重讀網站說明，之後恢復平常頻率", () => {
+  const at = "2020-01-01T12:00:00+08:00";
+  process.env.TOWN_OPEN_AT = at;
+  const minutes = (hours: number) => docsMaxAgeMs(false, Date.parse(at) + hours * 3_600_000) / 60_000;
+  assert.equal(minutes(1), support.town.refreshMinutes);
+  assert.equal(minutes(25), support.siteDocs.refreshMinutes);
+  assert.equal(docsMaxAgeMs(true) / 60_000, support.siteDocs.retryMinutes);
 });
 
 test("指令比對：多打參數可以，打錯子指令不行", () => {

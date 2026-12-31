@@ -41,6 +41,12 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     worldEventContributionsCollection, worldEventAnnouncementsCollection,
     workProfilesCollection, duelGamesCollection, theftProfilesCollection, wantedListCollection,
     theftLogsCollection, dungeonRunsCollection, swordBreaksCollection,
+    townProfilesCollection,
+    sortieTripsCollection,
+    commissionsCollection,
+    caravansCollection,
+    expeditionsCollection,
+    gateEventsCollection,
     marketListingsCollection, barterListingsCollection, marketplaceMailboxCollection,
     marketSalesCollection, cooldownRemindersCollection, notifySettingsCollection,
     oreMarketPricesCollection, eventAnnouncementsCollection, donationSessionsCollection,
@@ -1195,6 +1201,10 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
 
     // 釣魚系統索引（Phase S4）
     await fishLogsCollection.createIndex(
+      { user_id: 1, guild_id: 1, ts: -1 },
+      { name: "fish_logs_user_guild_time" }
+    ).catch((e) => logger.warn(`FishLogs user index: ${e.message}`));
+    await fishLogsCollection.createIndex(
       { guild_id: 1, ts: -1 },
       { name: "fish_logs_guild_time" }
     ).catch((e) => logger.warn(`FishLogs index: ${e.message}`));
@@ -1409,6 +1419,10 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
     ).catch((e) => logger.warn(`FishLogs TTL index: ${e.message}`));
     // 挖礦記錄：排行榜 / 成就 / 彩虹石計數用，TTL 90 天
     await mineLogsCollection.createIndex(
+      { user_id: 1, guild_id: 1, ts: -1 },
+      { name: "mine_logs_user_guild_time" }
+    );
+    await mineLogsCollection.createIndex(
       { guild_id: 1, ts: -1 },
       { name: "mine_logs_guild_time" }
     );
@@ -1481,6 +1495,91 @@ export async function ensureIndexes(database: Db, collections: DbCollections) {
       { ts: 1 },
       { expireAfterSeconds: 90 * 24 * 60 * 60, name: "theft_logs_ttl_90d" }
     ).catch((e) => logger.warn(`TheftLogs TTL: ${e.message}`));
+
+    await townProfilesCollection.createIndex(
+      { userId: 1, guildId: 1 },
+      { unique: true, name: "town_profiles_user_guild" }
+    ).catch((e) => logger.warn(`TownProfiles uniq: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { userId: 1, guildId: 1 },
+      { unique: true, partialFilterExpression: { open: true }, name: "sortie_one_open_trip" }
+    ).catch((e) => logger.warn(`SortieTrips uniq: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { userId: 1, guildId: 1, day: 1 },
+      { name: "sortie_user_day" }
+    ).catch((e) => logger.warn(`SortieTrips day: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { open: 1, expires_at: 1 },
+      { name: "sortie_open_expiry" }
+    ).catch((e) => logger.warn(`SortieTrips expiry: ${e.message}`));
+    await sortieTripsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "sortie_ttl_90d" }
+    ).catch((e) => logger.warn(`SortieTrips TTL: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { commission_id: 1 },
+      { unique: true, name: "commissions_id" }
+    ).catch((e) => logger.warn(`Commissions id: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { guildId: 1, status: 1, created_at: -1 },
+      { name: "commissions_board" }
+    ).catch((e) => logger.warn(`Commissions board: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { requesterId: 1, guildId: 1, status: 1 },
+      { name: "commissions_requester" }
+    ).catch((e) => logger.warn(`Commissions requester: ${e.message}`));
+    await commissionsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "commissions_ttl_90d" }
+    ).catch((e) => logger.warn(`Commissions TTL: ${e.message}`));
+    await caravansCollection.createIndex(
+      { caravan_id: 1 },
+      { unique: true, name: "caravans_id" }
+    ).catch((e) => logger.warn(`Caravans id: ${e.message}`));
+    await caravansCollection.createIndex(
+      { status: 1, departs_at: 1 },
+      { name: "caravans_due" }
+    ).catch((e) => logger.warn(`Caravans due: ${e.message}`));
+    await caravansCollection.createIndex(
+      { guildId: 1, week: 1 },
+      { name: "caravans_week" }
+    ).catch((e) => logger.warn(`Caravans week: ${e.message}`));
+    await caravansCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "caravans_ttl_90d" }
+    ).catch((e) => logger.warn(`Caravans TTL: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { exp_id: 1 },
+      { unique: true, name: "expeditions_id" }
+    ).catch((e) => logger.warn(`Expeditions uniq: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { guildId: 1, status: 1, expires_at: 1 },
+      { name: "expeditions_open" }
+    ).catch((e) => logger.warn(`Expeditions open: ${e.message}`));
+    await expeditionsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 90 * 24 * 60 * 60, name: "expeditions_ttl_90d" }
+    ).catch((e) => logger.warn(`Expeditions ttl: ${e.message}`));
+    await gateEventsCollection.createIndex(
+      { guildId: 1, day: 1 },
+      { unique: true, name: "gate_events_guild_day" }
+    ).catch((e) => logger.warn(`GateEvents uniq: ${e.message}`));
+    await gateEventsCollection.createIndex(
+      { event_id: 1 },
+      { unique: true, name: "gate_events_id" }
+    ).catch((e) => logger.warn(`GateEvents id: ${e.message}`));
+    await gateEventsCollection.createIndex(
+      { status: 1, closes_at: 1 },
+      { name: "gate_events_due" }
+    ).catch((e) => logger.warn(`GateEvents due: ${e.message}`));
+    await gateEventsCollection.createIndex(
+      { created_at: 1 },
+      { expireAfterSeconds: 180 * 24 * 60 * 60, name: "gate_events_ttl_180d" }
+    ).catch((e) => logger.warn(`GateEvents ttl: ${e.message}`));
+    await inviteRecordsCollection.createIndex(
+      { plan: 1, status: 1, joinedAt: 1 },
+      { name: "invite_records_milestones" }
+    ).catch((e) => logger.warn(`InviteRecords milestones: ${e.message}`));
 
     // 地下城戰鬥紀錄索引（Phase H+）：玩家近期戰鬥 / 主題統計 / TTL 30 天
     await dungeonRunsCollection.createIndex(

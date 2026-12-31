@@ -3,6 +3,7 @@ import { inviteSystem } from "../../config";
 import { findUsedInvite } from "../../features/invite/inviteCache";
 import grantInviteRewardService = require("../../features/invite/grantInviteReward");
 import sendWelcomeNotice = require("../../features/invite/sendWelcome");
+import { isTownLive } from "../../features/town/access";
 import logger = require("../../utils/logger");
 
 async function grantInviteReward(client: Client, member: GuildMember) {
@@ -13,7 +14,7 @@ async function grantInviteReward(client: Client, member: GuildMember) {
   let result: Awaited<ReturnType<typeof grantInviteRewardService>> | null = null;
 
   if (inviteSystem?.enabled) {
-    const minAgeDays = Math.max(0, Number(inviteSystem.minInviteeAccountAgeDays || 0));
+    const minAgeDays = Math.max(0, isTownLive() ? inviteSystem.stay.minAccountAgeDays : Number(inviteSystem.minInviteeAccountAgeDays || 0));
     const ageDays =
       (Date.now() - (member.user?.createdTimestamp || Date.now())) /
       (24 * 60 * 60 * 1000);
@@ -60,6 +61,7 @@ async function grantInviteReward(client: Client, member: GuildMember) {
     inviterReward: result?.inviterReward || 0,
     activeCount: result?.activeCount || 0,
     cappedByDaily: !!result?.cappedByDaily,
+    stayPlan: !!result?.stayPlan,
   }).catch((e) =>
     logger.error(`[INVITE] welcome notice error: ${e.message}`)
   );

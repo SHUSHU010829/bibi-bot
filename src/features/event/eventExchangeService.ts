@@ -9,6 +9,9 @@ import type { Client } from "discord.js";
 import type { EventExchange } from "./eventEngine";
 import type { MemberLike } from "../../utils/memberRoles";
 import logger = require("../../utils/logger");
+import { town } from "../../config";
+import { isTownLive } from "../town/access";
+import { grantSupplies } from "../town/supplies";
 
 /** 兌換成本的統一視角：限定魚與限定礦石只差在扣哪個袋子、怎麼稱呼 */
 export interface ExchangeCost {
@@ -153,6 +156,23 @@ async function grantReward(
       meta: { exchange: exchange.id, event: exchange.eventId, times },
     }).catch(() => null);
     return { text: `🪙 ${(g?.granted ?? rw.qty).toLocaleString()} 幣` };
+  }
+  if (rw.type === "cdTicket" && isTownLive()) {
+    const amount = rw.qty * town.retired.cdTicketRefund;
+    await grantCoins(client, {
+      userId,
+      guildId,
+      username,
+      amount,
+      source: "event_prize",
+      meta: { exchange: exchange.id, event: exchange.eventId, times },
+    });
+    return { text: `🪙 ${amount.toLocaleString()} 幣（冷卻券已停用，改發逼幣）` };
+  }
+  if (rw.type === "batchPass" && isTownLive()) {
+    const qty = rw.qty * town.retired.freePassSupplies;
+    await grantSupplies(client, userId, guildId, qty);
+    return { text: `🍱 行動力補給 ×${qty}` };
   }
   if (rw.type === "cdTicket") {
     await client.miningProfilesCollection.updateOne(

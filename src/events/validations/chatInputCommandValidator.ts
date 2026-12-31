@@ -1,3 +1,4 @@
+import { buildRedirect, isReplacedCommand } from "../../features/town/cutover";
 import {
 ContainerBuilder,
   TextDisplayBuilder,
@@ -123,7 +124,8 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
 
     // 頻道分流：各伺服器自己設定，沒設定就不限制。私人(ephemeral)與管理員/開發者指令豁免。
     // 用錯頻道就回覆一則 ephemeral 提醒，引導到對應頻道。
-    if (interaction.guildId && !inGameRoom) {
+    // 測試機器人的伺服器沒有設定檔裡那些頻道，分流會把指令全部擋掉
+    if (interaction.guildId && !inGameRoom && process.env.TEST_BOT !== "true") {
       const exempt =
         target.adminAnyChannel &&
         interaction.memberPermissions?.has(PermissionFlagsBits.Administrator);
@@ -220,6 +222,11 @@ async function chatInputCommandValidator(client: Client, interaction: ChatInputC
         });
         return;
       }
+    }
+
+    if (isReplacedCommand(interaction.commandName)) {
+      await safeReply(interaction, { components: [buildRedirect(interaction.user.id)] });
+      return;
     }
 
     recordUsage(commandObject.route ? fullName : interaction.commandName);

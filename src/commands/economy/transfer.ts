@@ -175,7 +175,9 @@ function renderError(
       const remain = Math.max(0, res.dailyCap - res.usedToday);
       return errPayload({
         title: "📈 今日轉帳額度已達上限",
-        detail: `今日已轉 **${res.usedToday.toLocaleString()}** / ${res.dailyCap.toLocaleString()}，剩 **${remain.toLocaleString()}**。`,
+        detail:
+          `今日已用 **${res.usedToday.toLocaleString()}** / ${res.dailyCap.toLocaleString()}，剩 **${remain.toLocaleString()}**。` +
+          (res.commissionToday ? `\n其中委託酬金 ${res.commissionToday.toLocaleString()}。` : ""),
         hint: "額度每日 00:00 重置；提升信用分可提高每日額度（防洗幣機制）",
       });
     }

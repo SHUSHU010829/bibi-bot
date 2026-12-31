@@ -23,6 +23,7 @@ import { deferReplySafe } from "../../utils/safeAck";
 import { COIN_EMOJI } from "../../constants/coin";
 import type { ButtonInteraction, Client } from "discord.js";
 import logger = require("../../utils/logger");
+import { applySellTaper } from "../../features/town/sellTaper";
 const SELL_PREFIX = "fish_sell_";
 const BAG_PREFIX  = "fish_bag_";
 
@@ -63,7 +64,7 @@ async function handleFishButton(client: Client, interaction: ButtonInteraction) 
         );
       }
 
-      const total = fishDef.price * have;
+      const gross = fishDef.price * have;
 
       await client.miningProfilesCollection.updateOne(
         { userId, guildId },
@@ -73,6 +74,7 @@ async function handleFishButton(client: Client, interaction: ButtonInteraction) 
         }
       );
 
+      const { total, note: taperNote } = await applySellTaper(client, userId, guildId, `fish_${fishKey}`, gross);
       const grant = await grantCoins(client, {
         userId,
         guildId,
@@ -95,7 +97,8 @@ async function handleFishButton(client: Client, interaction: ButtonInteraction) 
           new TextDisplayBuilder().setContent(
             `${fishDef.emoji} **${fishDef.name}** ×${have} 賣出！\n` +
             `${COIN_EMOJI} **+${granted.toLocaleString()} 幣**（單價 ${fishDef.price} 幣）${bonusLine}\n` +
-            `餘額：${balance.toLocaleString()} 幣`
+            `餘額：${balance.toLocaleString()} 幣` +
+            (taperNote ? `\n${taperNote}` : "")
           )
         );
 

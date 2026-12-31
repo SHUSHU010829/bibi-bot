@@ -7,6 +7,9 @@ import * as service from "./eventExchangeService";
 import { buildExchangeView, buildQtyModal } from "./eventExchangeView";
 import { defaultProfile } from "../mining/miningProfile";
 
+// 這裡測的是開鎮前的規則，不能到了開鎮時間就跟著變
+process.env.TOWN_OPEN_AT = "never";
+
 const at = (iso: string) => eventEngine.parseTime(iso) as number;
 const ids = (iso: string) => eventEngine.getEventExchanges(at(iso)).map((x) => x.id);
 

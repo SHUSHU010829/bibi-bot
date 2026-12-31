@@ -64,6 +64,7 @@ import type { MiningProfileDoc } from "../../types/db";
 import { errStack } from "../../utils/errorInfo";
 import type { ButtonInteraction, Client, SendableChannels, StringSelectMenuInteraction } from "discord.js";
 import logger = require("../../utils/logger");
+import { applySellTaper } from "../../features/town/sellTaper";
 
 // 失敗訊息表：標題、說明、提示（沒有提示的那一欄寫 null）
 type ErrorLines = [string, string, string | null];
@@ -1549,10 +1550,12 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       const price = typeof cropMarket.prices?.[cropKey as keyof typeof cropMarket.prices] === "number"
         ? cropMarket.prices[cropKey as keyof typeof cropMarket.prices]
         : orePriceEngine.cropBasePrice(cropKey);
-      const total = have * price;
       await client.miningProfilesCollection.updateOne(
         { userId: interaction.user.id, guildId: interaction.guildId as string },
         { $inc: { [`veggie_bag.${cropKey}`]: -have }, $set: { updatedAt: new Date() } },
+      );
+      const { total, note: taperNote } = await applySellTaper(
+        client, interaction.user.id, interaction.guildId as string, `veggie_${cropKey}`, have * price,
       );
       const grant = await grantCoins(client, {
         userId: interaction.user.id,
@@ -1565,7 +1568,7 @@ async function handleFarmButton(client: Client, interaction: ButtonInteraction |
       });
       const c = buildSuccessContainer(
         `${def.emoji} 賣出 ${def.name}`,
-        `${def.emoji} **${def.name}** ×${have}\n→ **+${total.toLocaleString()} 幣**\n餘額：${(grant?.doc?.totalCoins ?? 0).toLocaleString()}`,
+        `${def.emoji} **${def.name}** ×${have}\n→ **+${total.toLocaleString()} 幣**\n餘額：${(grant?.doc?.totalCoins ?? 0).toLocaleString()}${taperNote ? `\n${taperNote}` : ""}`,
         interaction.user.id,
       );
       return interaction.editReply({

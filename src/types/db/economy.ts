@@ -24,6 +24,8 @@ export interface ChatBuffer {
 }
 
 export interface UserCoins {
+  /** 只能入帳一次的發放用過的 key，見 grantCoins 的 onceKey */
+  once_keys?: string[];
   userId: string;
   guildId: string;
   totalCoins: number;

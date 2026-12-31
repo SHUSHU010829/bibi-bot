@@ -1,6 +1,9 @@
 // 所有 buff key 對應的中文顯示標籤與格式化方式。
 // UI 一律走這裡查；嚴禁直接把 buff key 印到玩家看得到的訊息。
 
+import { town } from "../../config";
+import { isTownLive } from "../town/access";
+
 export interface BuffMeta {
   label: string;
   unit: string;
@@ -63,5 +66,28 @@ export const formatValue = (key: string, value: number): string => {
 
 export const formatBuff = (key: string, value: number): string =>
   `${labelOf(key)} ${formatValue(key, value)}`;
+
+// 鎮上沒有冷卻，冷卻類加成依來源換成不同效果，顯示要跟著來源走。
+const TOWN_PLACE: Record<string, string> = { mining_cooldown_pct: "礦坑", fishing_cooldown_pct: "水域" };
+const townPlaceOf = (key: string): string | undefined => (isTownLive() ? TOWN_PLACE[key] : undefined);
+
+/** 公會建築等級在鎮上對應的收穫加成（%） */
+export const buildingYieldPct = (level: number): number => {
+  const table = town.sortie.guildBuildingYield;
+  return Math.round((table[Math.max(0, Math.min(level, table.length - 1))] ?? 0) * 100);
+};
+
+export const formatBuildingBuff = (key: string, value: number, level: number): string => {
+  const place = townPlaceOf(key);
+  return place ? `${place}出勤收穫 +${buildingYieldPct(level)}%` : formatBuff(key, value);
+};
+
+export const formatWorldEventBuff = (key: string, value: number): string => {
+  const place = townPlaceOf(key);
+  return place ? `${place}出勤風險降一級` : formatBuff(key, value);
+};
+
+export const formatBanquetBuff = (key: string, value: number): string =>
+  key === "fishing_cooldown_pct" && isTownLive() ? `水域出勤收穫 +${value}%` : formatBuff(key, value);
 
 export { BUFF_META };

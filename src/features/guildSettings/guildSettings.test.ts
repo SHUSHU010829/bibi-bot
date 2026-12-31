@@ -26,6 +26,9 @@ import {
   saveSettings,
 } from "./service";
 
+// 這裡測的是開鎮前的規則，不能到了開鎮時間就跟著變
+process.env.TOWN_OPEN_AT = "never";
+
 const HOME = config.serverId;
 const OTHER = "222222222222222222";
 const ADMIN = "333333333333333333";

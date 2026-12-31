@@ -165,6 +165,12 @@ function stealErrorContainer(
   target: User,
 ) {
   switch (result.reason) {
+    case "role_forbidden":
+      return errorContainer(
+        "🎭 這週的身分不能偷",
+        "捕快和良民這週不能偷竊。",
+        "週一可以在 /鎮 的「身分」重選。"
+      );
     case "self_wanted":
       return errorContainer(
         "🚨 你正在通緝中",

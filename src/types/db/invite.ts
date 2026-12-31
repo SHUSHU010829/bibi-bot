@@ -15,6 +15,16 @@ export interface InviteRecordDoc {
   cappedByDaily: boolean;
   clawedBackAt: Date | null;
   clawedBackAmount?: number;
+  /** 2 = 朋友留下來才分兩期發獎；沒有這欄的是加入當下就發完的舊紀錄 */
+  plan?: 2;
+  firstPaidAt?: Date;
+  secondPaidAt?: Date;
+  /** 稱號和限定顏色都發完了 */
+  perksPaidAt?: Date;
+  /** 同鄉第一次一起打完遠征、補給已發 */
+  partnerPaidAt?: Date;
+  /** 那次邀請人也有拿（用來算每月上限） */
+  partnerInviterPaid?: boolean;
 }
 
 /**

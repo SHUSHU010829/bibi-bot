@@ -18,6 +18,7 @@ import type { QuestAssignment, QuestProgress, QuestTier } from "../../types/db";
 import grantCoins = require("../economy/grantCoins");
 import notifyQuestReady = require("./notifyQuestReady");
 import logger = require("../../utils/logger");
+import { isTownLive } from "../town/access";
 
 /** 任務達標通知 / 自動領取時要用的呼叫端資訊：誰觸發的、從哪個互動來的。 */
 export interface ClaimCtx {
@@ -86,6 +87,8 @@ interface MilestoneDef {
 
 // 關掉太多功能時，做得到的任務會比里程碑門檻少，門檻跟著降才拿得到。
 const milestonesFor = (tier: QuestTier, guildId: string): MilestoneDef[] => {
+  // 開鎮後沒有日常週常可做，里程碑跟著收掉
+  if (isTownLive()) return [];
   const list: MilestoneDef[] = questSystem?.milestones?.[tier] || [];
   const available = questAssignmentService.poolFor(tier, guildId).filter((q) => (q.spawnChance ?? 1) >= 1).length;
   return list.map((m) => ({ ...m, count: Math.min(m.count, Math.max(1, available)) }));

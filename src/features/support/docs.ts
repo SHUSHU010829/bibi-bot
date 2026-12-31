@@ -4,8 +4,9 @@ import axios from "axios";
 import { support } from "../../config";
 import { errMessage } from "../../utils/errorInfo";
 import { bigrams, findByKeyword } from "./keywordAnswer";
-import { docFor, type Knowledge } from "./knowledge";
+import { docFor, supportDocs, type Knowledge } from "./knowledge";
 import { clip } from "./text";
+import { isTownLive, townOpenAt } from "../town/access";
 import logger = require("../../utils/logger");
 
 const MINUTE_MS = 60_000;
@@ -26,7 +27,8 @@ interface Section {
 }
 
 let sections: Section[] = [];
-let refreshAt = 0;
+let loadedAt = -Infinity;
+let loadFailed = false;
 let loading: Promise<void> | null = null;
 
 const { paths: secretPaths, pattern } = support.siteDocs.secrets;
@@ -71,16 +73,25 @@ async function refresh() {
   try {
     const { data } = await axios.get<{ pages: DocPage[] }>(support.siteDocs.url, { timeout: 10_000 });
     sections = splitPages(data.pages);
-    refreshAt = Date.now() + support.siteDocs.refreshMinutes * MINUTE_MS;
+    loadFailed = false;
   } catch (err) {
     // 保留上次讀到的內容；從來沒讀到時，客服只會依指令清單回答
-    refreshAt = Date.now() + support.siteDocs.retryMinutes * MINUTE_MS;
+    loadFailed = true;
     logger.warn(`[Support] 讀不到網站說明文件：${errMessage(err)}`);
   }
+  loadedAt = Date.now();
+}
+
+/** 網站在開鎮後才換成新說明，剛開鎮的這段時間要勤勞一點重讀，否則會拿舊玩法回答好幾個小時。 */
+export function docsMaxAgeMs(failed: boolean, now = Date.now()): number {
+  if (failed) return support.siteDocs.retryMinutes * MINUTE_MS;
+  const openAt = townOpenAt();
+  const justOpened = isTownLive() && openAt !== null && now - openAt < support.town.refreshHours * 60 * MINUTE_MS;
+  return (justOpened ? support.town.refreshMinutes : support.siteDocs.refreshMinutes) * MINUTE_MS;
 }
 
 export async function loadSections(): Promise<Section[]> {
-  if (Date.now() >= refreshAt) {
+  if (Date.now() - loadedAt >= docsMaxAgeMs(loadFailed)) {
     loading ??= refresh().finally(() => (loading = null));
     await loading;
   }
@@ -91,10 +102,10 @@ export async function loadSections(): Promise<Section[]> {
 export function isPageAvailable(path: string, knowledge: Knowledge): boolean {
   if (!knowledge.home && support.siteDocs.homeOnly.some((p) => path === p || path.startsWith(`${p}/`))) return false;
   // 子頁沒有自己的設定時，跟著最近的上層頁面
-  const [owner] = support.docs
+  const [owner] = supportDocs()
     .filter((d) => path === d.path || path.startsWith(`${d.path}/`))
     .sort((a, b) => b.path.length - a.path.length);
-  return !owner || owner.commands.some((c) => knowledge.byPath.has(c));
+  return !owner || owner.commands.some((c) => knowledge.byPath.has(c) || knowledge.replaced.includes(c));
 }
 
 /** 挑出和問題最相關的段落，總長不超過設定的上限。 */

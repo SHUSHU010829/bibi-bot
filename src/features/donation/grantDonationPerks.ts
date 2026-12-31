@@ -7,6 +7,8 @@ import { coinsForAmount, roleName, platformLabel } from "./code";
 import { donation } from "../../config";
 import type { SendableChannels, Client, GuildMember } from "discord.js";
 import type { DonationTier } from "./code";
+import { isTownLive } from "../town/access";
+import { grantSupplies } from "../town/supplies";
 
 /** 發放時用到的 donation_records 欄位。 */
 interface DonationRecordLike {
@@ -98,6 +100,13 @@ async function grantDonationPerks(
   if (tier?.items && client.miningProfilesCollection) {
     const inc: Record<string, number> = {};
     for (const [itemId, qty] of Object.entries(tier.items)) {
+      // 開放逼逼鎮後方案附的冷卻券改成行動力補給
+      if (itemId === "cd_ticket" && isTownLive()) {
+        await grantSupplies(client, userId, guildId, 1).catch((err) =>
+          logger.error({ source: "donation-grant", phase: "supplies", tradeNo: record.tradeNo, err: (err as Error).message }, "supply grant failed"),
+        );
+        continue;
+      }
       const field = MINING_ITEM_FIELD[itemId];
       if (!field || !qty) continue;
       inc[field] = (inc[field] || 0) + qty;

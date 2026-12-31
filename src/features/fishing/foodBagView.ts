@@ -14,7 +14,7 @@ import type { InteractionEditReplyOptions } from "discord.js";
 import { fishing } from "../../config";
 import * as foodBag from "./foodBag";
 import type { FreshFoodItem } from "./foodBag";
-import { foodBuffValueDesc } from "./cookService";
+import { foodBuffLabel, foodBuffValueDesc } from "./cookService";
 import type { CookRecipe, FoodBuffPreview, UseFoodResult } from "./cookService";
 import type { ActiveFoodBuff, FoodBuffType, MiningProfile } from "../../types/db";
 
@@ -153,7 +153,7 @@ export function buildQtyChooserView({
     .addSeparatorComponents(new SeparatorBuilder())
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `**效果**：${buffDef?.label || buffShortDesc(buffDef?.type, buffDef?.value)}\n` +
+        `**效果**：${foodBuffLabel(buffDef)}\n` +
         `-# 每份 +${usesPer} 次，可累計。倉庫共有 ${total} 份，` +
         `會從最舊那份開始吃${total > 25 ? "（一次最多選 25 份）" : ""}。`
       )
@@ -286,7 +286,7 @@ export function buildBagView({
     const buffDef = oldest.useCoal && (recipe.coalFuel || 0) > 0 && recipe.coalBuff
       ? recipe.coalBuff
       : recipe.buff;
-    const effectFull = buffDef?.label || buffShortDesc(buffDef?.type, buffDef?.value);
+    const effectFull = foodBuffLabel(buffDef);
     const isUseBased = buffDef?.uses != null;
 
     const rangeText = items.length === 1

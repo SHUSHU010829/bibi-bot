@@ -18,6 +18,7 @@ import type {
   ChatInputCommandInteraction,
 } from "discord.js";
 import { developersId } from "../../config";
+import { isTownLive } from "../../features/town/access";
 import type { BibiCommand } from "../../types/command";
 import { errStack } from "../../utils/errorInfo";
 import { guildCommandIds } from "../../features/guildSettings/commandRegistry";
@@ -52,7 +53,8 @@ const TEXT_LIMIT = 4000;
 const SELECT_LIMIT = 25;
 
 // 首頁「新手從這裡開始」
-const STARTERS: { name: string; sub?: string; hint: string }[] = [
+interface Starter { name: string; sub?: string; hint: string }
+const OLD_STARTERS: Starter[] = [
   { name: "每日簽到", sub: "簽到", hint: "每天領 XP 和逼幣" },
   { name: "逼幣任務", hint: "看今天做什麼有獎勵" },
   { name: "挖礦", hint: "挖礦石賺第一桶金" },
@@ -60,6 +62,16 @@ const STARTERS: { name: string; sub?: string; hint: string }[] = [
   { name: "打工", hint: "穩定收入" },
   { name: "背包", hint: "看看自己有什麼" },
 ];
+
+const TOWN_STARTERS: Starter[] = [
+  { name: "每日簽到", sub: "簽到", hint: "每天領 XP 和逼幣" },
+  { name: "鎮", hint: "用行動力出勤，挖礦、釣魚、打工、地下城都在這裡" },
+  { name: "背包", hint: "看看自己有什麼" },
+];
+
+// 開鎮時間到了就要換，不能在載入時決定
+const groupBlurb = (key: string) =>
+  key === "adventure" && isTownLive() ? "逼逼鎮（出勤、委託、商隊）、農場、魔王、決鬥" : GROUPS[key].blurb;
 
 function sortedCategories(viewer: Viewer) {
   const { byCategory } = loadCommandIndex(viewer.guildId);
@@ -107,7 +119,7 @@ function buildCategorySelect(currentCategory: string | null, viewer: Viewer, dis
     const meta = GROUPS[key];
     return {
       label: `${meta.label} (${cmds.length})`,
-      description: meta.blurb.slice(0, 100),
+      description: groupBlurb(key).slice(0, 100),
       value: key,
       emoji: meta.emoji,
       default: key === currentCategory,
@@ -157,7 +169,7 @@ function buildHomeContainer(ctx: ViewContext) {
   const { viewer } = ctx;
   const categories = sortedCategories(ctx.viewer);
   const names = new Set(loadCommandIndex(viewer.guildId).commands.map((c) => c.name));
-  const starters = STARTERS.filter((s) => names.has(s.name))
+  const starters = (isTownLive() ? TOWN_STARTERS : OLD_STARTERS).filter((s) => names.has(s.name))
     .map((s) => `${mention(ctx.ids, s.name, s.sub)}　${s.hint}`)
     .join("\n");
 
@@ -174,7 +186,7 @@ function buildHomeContainer(ctx: ViewContext) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         categories
-          .map(([key]) => `${GROUPS[key].emoji} **${GROUPS[key].label}**\n-# ${GROUPS[key].blurb}`)
+          .map(([key]) => `${GROUPS[key].emoji} **${GROUPS[key].label}**\n-# ${groupBlurb(key)}`)
           .join("\n"),
       ),
     )

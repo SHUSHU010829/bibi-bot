@@ -24,6 +24,7 @@ import type {
   SeedKey,
 } from "../../types/db";
 import type { MemberLike } from "../../utils/memberRoles";
+import { farmRotMs } from "../town/liveRules";
 
 /** 玩家操作的共用參數；member 用來讀身分組加成 */
 interface FarmActorArgs {
@@ -287,7 +288,7 @@ export async function plantCrop(client: Client, {
 
   const now = Date.now();
   const ready_at = now + (crop.growMs - buildingReductionMs);
-  const expires_at = ready_at + crop.rotMs;
+  const expires_at = ready_at + farmRotMs(crop.rotMs);
   // ready_at / expires_at 在這裡一定寫得出來（FarmPlotDoc 上是選填，是為了相容
   // status: "empty" 的空地塊文件），呼叫端要讀成熟時間，所以這裡收斂成必填。
   const plotDoc: FarmPlotDoc & Required<Pick<FarmPlotDoc, "ready_at" | "expires_at">> = {
@@ -354,7 +355,7 @@ export async function plantAllCrops(client: Client, { userId, guildId, username,
 
   const now = Date.now();
   const ready_at = now + (crop.growMs - buildingReductionMs);
-  const expires_at = ready_at + crop.rotMs;
+  const expires_at = ready_at + farmRotMs(crop.rotMs);
 
   // 種子與金幣在記憶體結算：逐塊決定扣種子或扣幣，超出預算即停。
   let seedRemaining = crop.seedKey ? (profile.seed_bag?.[crop.seedKey as SeedKey] || 0) : 0;
@@ -879,7 +880,7 @@ export async function fertilize(client: Client, {
 
   // 更新地塊
   const newReadyAt = Math.max(Date.now(), (plot.ready_at || 0) - appliedReductionMs);
-  const newExpiresAt = newReadyAt + (crop?.rotMs || 0);
+  const newExpiresAt = newReadyAt + farmRotMs(crop?.rotMs || 0);
   const newYieldBonus = Math.min(yieldCap, startYield + yieldAdd);
 
   await coll(client).updateOne(
@@ -1058,7 +1059,7 @@ export async function fertilizeAll(
     if (reason) { skipped.push({ plotIndex: live.plotIndex, reason }); continue; }
 
     const newReadyAt = Math.max(now, (live.ready_at || 0) - appliedReductionMs);
-    const newExpiresAt = newReadyAt + (crop?.rotMs || 0);
+    const newExpiresAt = newReadyAt + farmRotMs(crop?.rotMs || 0);
     const newYieldBonus = Math.min(yieldCap, startYield + perYield);
     bulkOps.push({
       updateOne: {

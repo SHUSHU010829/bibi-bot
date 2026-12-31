@@ -3,6 +3,9 @@
 
 import type { Client } from "discord.js";
 import { COIN_EMOJI } from "../../constants/coin";
+import { town } from "../../config";
+import grantCoins = require("../economy/grantCoins");
+import { isTownLive } from "../town/access";
 
 /** 任務可發的道具獎勵：key → 中文標籤 + 寫入 miningProfiles 的欄位。 */
 export interface ItemRewardDef {
@@ -43,7 +46,18 @@ export const grantQuestItems = async (
   guildId: string,
   rewardItems: RewardItems,
 ): Promise<GrantedItem[]> => {
-  const entries = itemEntries(rewardItems);
+  // 限時活動任務還可能帶冷卻券；開放後改折逼幣
+  const entries = itemEntries(rewardItems).filter(([key]) => !(isTownLive() && key === "cd_ticket"));
+  const tickets = isTownLive() ? rewardItems?.cd_ticket || 0 : 0;
+  if (tickets > 0) {
+    await grantCoins(client, {
+      userId,
+      guildId,
+      amount: tickets * town.retired.cdTicketRefund,
+      source: "quest_event",
+      meta: { cdTickets: tickets },
+    });
+  }
   if (entries.length === 0) return [];
   const inc: Record<string, number> = {};
   for (const [key, qty] of entries) {

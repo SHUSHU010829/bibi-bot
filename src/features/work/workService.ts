@@ -133,25 +133,23 @@ export async function checkAvailability(client: Client, { userId, guildId }: Pic
   return { ok: true as const, profile, claimsToday, maxClaims };
 }
 
-// 執行一次打工。workTypeKey 決定工作類型（穩定 / 拚一波），連帶決定事件表。
-// 每日次數用 CoinTransactions(source=work) 當日筆數判定，免額外計數欄位。
-export async function doWork(client: Client, { userId, guildId, member, username, workTypeKey }: WorkActorArgs) {
-  const avail = await checkAvailability(client, { userId, guildId });
-  if (!avail.ok) return avail;
-
-  const now = Date.now();
-  const profile = avail.profile;
-  const claimsToday = avail.claimsToday;
-  const maxClaims = avail.maxClaims;
-
+// 擲一次打工的工作、事件與基礎報酬，不碰冷卻與每日次數。
+// /打工 與逼逼鎮出勤共用。
+export async function rollWorkPay(
+  client: Client,
+  {
+    userId,
+    guildId,
+    workTypeKey,
+    workCount,
+  }: { userId: string; guildId: string; workTypeKey?: string; workCount: number },
+) {
   const workType = resolveWorkType(workTypeKey);
-
   const jobs: string[] = work.jobs || [];
   const job = jobs.length
     ? jobs[Math.floor(Math.random() * jobs.length)]
     : "打了一份零工";
   // 依目前累計次數（升級前）決定報酬區間
-  const workCount = profile?.work_count_total || 0;
   const levelInfo = resolveWorkLevel(workCount);
   const min = levelInfo.minReward;
   const max = levelInfo.maxReward;
@@ -173,6 +171,24 @@ export async function doWork(client: Client, { userId, guildId, member, username
       foodWorkBonus = getFoodWorkBonus(miningProfile);
     }
   } catch { /* 讀不到 profile 就忽略食物加成 */ }
+
+  return { job, workType, event, eventMult, eventText, baseAmount, foodWorkBonus, miningProfile };
+}
+
+// 執行一次打工。workTypeKey 決定工作類型（穩定 / 拚一波），連帶決定事件表。
+// 每日次數用 CoinTransactions(source=work) 當日筆數判定，免額外計數欄位。
+export async function doWork(client: Client, { userId, guildId, member, username, workTypeKey }: WorkActorArgs) {
+  const avail = await checkAvailability(client, { userId, guildId });
+  if (!avail.ok) return avail;
+
+  const now = Date.now();
+  const profile = avail.profile;
+  const claimsToday = avail.claimsToday;
+  const maxClaims = avail.maxClaims;
+
+  const workCount = profile?.work_count_total || 0;
+  const { job, workType, event, eventMult, eventText, baseAmount, foodWorkBonus, miningProfile } =
+    await rollWorkPay(client, { userId, guildId, workTypeKey, workCount });
 
   const amount = Math.max(1, Math.floor(baseAmount * eventMult * (1 + foodWorkBonus)));
 

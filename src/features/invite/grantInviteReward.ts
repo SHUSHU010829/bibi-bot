@@ -6,6 +6,7 @@ import {
   countTodayRewardedInvites,
   getDailyCap,
 } from "./rewardFormula";
+import { isTownLive } from "../town/access";
 import type { Client, Guild, GuildMember, User } from "discord.js";
 import logger = require("../../utils/logger");
 
@@ -42,11 +43,13 @@ const grantInviteReward = async (
   }
 
   const activeCount = await countActiveInvites(client, guildId, inviterId);
-  const baseAmount = computeReward(activeCount);
+  // 開鎮後邀請人改成朋友留下來才分期領，加入當下不發
+  const stayPlan = isTownLive();
+  const baseAmount = stayPlan ? 0 : computeReward(activeCount);
 
   const dailyCap = getDailyCap();
   let cappedByDaily = false;
-  if (dailyCap > 0) {
+  if (!stayPlan && dailyCap > 0) {
     const todayCount = await countTodayRewardedInvites(
       client,
       guildId,
@@ -95,6 +98,7 @@ const grantInviteReward = async (
       rewardGranted: granted?.granted || 0,
       activeCountBefore: activeCount,
       cappedByDaily,
+      ...(stayPlan ? { plan: 2 as const } : {}),
       clawedBackAt: null,
     })
     .catch((e) => {
@@ -142,6 +146,7 @@ const grantInviteReward = async (
     inviterReward: granted?.granted || 0,
     activeCount,
     cappedByDaily,
+    stayPlan,
     welcomeAmount: welcomeGranted,
   };
 };

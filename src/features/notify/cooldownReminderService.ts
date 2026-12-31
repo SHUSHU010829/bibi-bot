@@ -19,6 +19,7 @@ import * as notifyPrefs from "./notifyPrefs";
 import type { Client } from "discord.js";
 import type { WithId } from "mongodb";
 import type { CooldownReminderDoc } from "../../types/db";
+import { isTownLive } from "../town/access";
 import { commandChannelLinkId, isHomeGuild } from "../../features/guildSettings/service";
 
 export const CUSTOM_ID_PREFIX = "cdnotify";
@@ -356,6 +357,8 @@ async function advanceAfterNotify(
 
 // 掃描所有到點且尚未通知的訂閱，DM 提醒。先原子標記 notified 再 DM，避免重複洗版。
 export async function scanAndNotify(client: Client) {
+  // 開放逼逼鎮後沒有冷卻可以提醒了
+  if (isTownLive()) return;
   const c = coll(client);
   if (!c) return;
 

@@ -6,6 +6,9 @@ import { donation } from "../../config";
 import { platformLabel } from "./code";
 import type { SendableChannels, Client } from "discord.js";
 import type { DonationSku } from "./code";
+import { town } from "../../config";
+import { isTownLive } from "../town/access";
+import { grantSupplies } from "../town/supplies";
 
 // SKU 的 item → MiningProfiles 欄位對照。獨立小額商品發放走這裡，不碰依金額換算的方案回饋。
 const SKU_ITEM_FIELD: Record<string, string> = {
@@ -48,7 +51,21 @@ async function grantSkuPerks(
   const updates: SkuUpdates = {};
   const { userId, guildId } = record;
 
-  const field = SKU_ITEM_FIELD[skuDef.item];
+  // 開放逼逼鎮後通行證用不到了，已經付款的改發行動力補給
+  const asSupply = isTownLive() && skuDef.item === "batch_pass";
+  const field = asSupply ? undefined : SKU_ITEM_FIELD[skuDef.item];
+  if (asSupply && skuDef.qty > 0) {
+    try {
+      await grantSupplies(client, userId, guildId, skuDef.qty * town.retired.donationPassSupplies);
+      updates.itemsGranted = true;
+    } catch (err) {
+      logger.error(
+        { source: "donation-grant", phase: "sku-supplies", tradeNo: record.tradeNo, err: (err as Error).message },
+        "sku supply grant failed",
+      );
+      trackError("donation-grant", err, { phase: "sku-supplies", tradeNo: record.tradeNo });
+    }
+  }
   if (field && skuDef.qty > 0 && client.miningProfilesCollection) {
     try {
       await client.miningProfilesCollection.updateOne(
@@ -142,10 +159,14 @@ async function sendSkuDm(client: Client, record: SkuRecord, skuDef: DonationSku)
     ...(showTradeNo ? [`交易編號：\`${record.tradeNo}\``] : []),
     "",
     `## 🎟️ ${skuDef.name}`,
-    `- 已放入你的背包 ×${skuDef.qty}`,
-    "",
-    "到 `/背包` 切到「🎟️ 通行證」分類按「啟用」，啟用後 1 小時內無視等級即可連續挖礦與連續釣魚。",
-    "-# 連續操作仍照冷卻扣 CD 縮短券，記得先備好券！",
+    ...(isTownLive()
+      ? [`- 改版後通行證換成 🍱 行動力補給 ×${skuDef.qty * town.retired.donationPassSupplies}`, "", "到 `/鎮` 使用。"]
+      : [
+          `- 已放入你的背包 ×${skuDef.qty}`,
+          "",
+          "到 `/背包` 切到「🎟️ 通行證」分類按「啟用」，啟用後 1 小時內無視等級即可連續挖礦與連續釣魚。",
+          "-# 連續操作仍照冷卻扣 CD 縮短券，記得先備好券！",
+        ]),
   ];
 
   const container = new ContainerBuilder()

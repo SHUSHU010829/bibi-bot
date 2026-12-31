@@ -1,6 +1,6 @@
-// 釣魚結果訊息上「自動吃稀有魚餌」開關按鈕處理器。
+// 「自動吃稀有魚餌」開關按鈕處理器（釣魚結果訊息與 /背包 農場頁共用）。
 //
-// 按鈕 customId = fish_bait_auto_<ownerId>（見 commands/fishing/fish.js）。
+// 按鈕 customId = fish_bait_auto_<ownerId>（見 features/fishing/rareBaitToggle）。
 // 開關狀態存在 MiningProfiles.rare_bait_auto（預設 false），每次釣魚時才依當下庫存換算要不要吃餌。
 // 切換後不重建整個結果訊息（會洗掉 Components V2 內容），只就地改這顆按鈕的 label / style。
 
@@ -75,7 +75,7 @@ async function handleFishBaitAuto(client: Client, interaction: ButtonInteraction
     if (interaction.user.id !== ownerId) {
       await replyEphemeral(
         interaction,
-        "🚫 這是別人的魚餌開關，請呼叫自己的 /釣魚～",
+        "🚫 這是別人的魚餌開關，請到自己的 /背包 切換～",
       );
       return;
     }

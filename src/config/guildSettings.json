@@ -57,6 +57,7 @@
           "economy"
         ],
         "commands": [
+          "鎮",
           "挖礦",
           "深挖",
           "行情",
@@ -71,8 +72,12 @@
         ],
         "handlers": [
           "interactionCreate/handleBatchPassActivate",
+          "interactionCreate/handleCaravan",
+          "interactionCreate/handleCommission",
+          "interactionCreate/handleComeback",
           "interactionCreate/handleCookButton",
           "interactionCreate/handleDeepMineButton",
+          "interactionCreate/handleExpedition",
           "interactionCreate/handleFarmButton",
           "interactionCreate/handleFishAgainButton",
           "interactionCreate/handleFishBaitAuto",
@@ -82,6 +87,7 @@
           "interactionCreate/handleFishLocationChange",
           "interactionCreate/handleFoodBagButton",
           "interactionCreate/handleFoodMenuButton",
+          "interactionCreate/handleGateEvent",
           "interactionCreate/handleMineAgainButton",
           "interactionCreate/handleMineBagButton",
           "interactionCreate/handleMineBatch",
@@ -91,7 +97,12 @@
           "interactionCreate/handleSellConfirmButton",
           "interactionCreate/handleSellModalSubmit",
           "interactionCreate/handleSellPickSelect",
+          "interactionCreate/handleSortie",
           "interactionCreate/handleStoneAppraisal",
+          "interactionCreate/handleTownButton",
+          "interactionCreate/handleTownChallenge",
+          "interactionCreate/handleTownJob",
+          "interactionCreate/handleTownQuest",
           "interactionCreate/handleUseTreasureMap",
           "interactionCreate/handleWorkButton",
           "interactionCreate/handleWorkshopButton"
@@ -516,6 +527,28 @@
         "useGeneral": true,
         "homePaths": [
           "treasureMap.announceChannelId"
+        ]
+      },
+      {
+        "key": "townRank",
+        "module": "gathering",
+        "name": "逼逼鎮週排行",
+        "description": "每週一公布上週的逼逼鎮排行。",
+        "type": "text",
+        "useGeneral": true,
+        "homePaths": [
+          "town.announceChannelId"
+        ]
+      },
+      {
+        "key": "townGate",
+        "module": "gathering",
+        "name": "鎮口怪事",
+        "description": "每週三、日晚上 8 點的小事件，按按鈕就能參加。建議選大家平常聊天的頻道。",
+        "type": "text",
+        "unsetLabel": "不舉辦",
+        "homePaths": [
+          "townGate.announceChannelId"
         ]
       },
       {

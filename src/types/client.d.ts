@@ -129,6 +129,12 @@ import type {
   UnmatchedDonationDoc,
   TwitchScoreFlushDoc,
   VotingProposalDoc,
+  TownProfileDoc,
+  SortieTripDoc,
+  CommissionDoc,
+  CaravanDoc,
+  ExpeditionDoc,
+  GateEventDoc,
 } from "./db";
 
 /** 語音 XP 的 in-memory session（voiceStateUpdate 延遲建立，非 DB） */
@@ -370,6 +376,17 @@ declare module "discord.js" {
     theftLogsCollection: Collection<TheftLogDoc>;
     /** TheftProfiles */
     theftProfilesCollection: Collection<TheftProfileDoc>;
+    /** TownProfiles */
+    townProfilesCollection: Collection<TownProfileDoc>;
+    /** SortieTrips */
+    sortieTripsCollection: Collection<SortieTripDoc>;
+    /** Commissions */
+    commissionsCollection: Collection<CommissionDoc>;
+    /** Caravans */
+    caravansCollection: Collection<CaravanDoc>;
+    expeditionsCollection: Collection<ExpeditionDoc>;
+    /** GateEvents */
+    gateEventsCollection: Collection<GateEventDoc>;
     /** TowerGames */
     towerGamesCollection: Collection<TowerGameDoc>;
     /** TwitchLiveState */
